@@ -8,8 +8,8 @@ import { resolveWorkerRoute } from '../src/runtime/oar/oar-worker-dispatch.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
-} from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+} from '../src/runtime/coordinator/oar-coordinator-mcp.js';
+import { defaultAppendSystemPromptLoader } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

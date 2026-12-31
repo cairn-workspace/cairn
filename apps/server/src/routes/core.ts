@@ -100,8 +100,8 @@ import {
   streamSessionsOf,
 } from '../runtime/conversations/team-stream-session.js';
 import { conversationTeamId } from '../runtime/tasks/tool-guards.js';
-import { runCoordinatorOneShot } from '../services/coordinator/coordinator-oneshot.js';
-import { installMissingCoordinatorRuntime } from '../services/coordinator/host-runtime-block.js';
+import { runCoordinatorOneShot } from '../runtime/coordinator/coordinator-oneshot.js';
+import { installMissingCoordinatorRuntime } from '../runtime/coordinator/host-runtime-block.js';
 import { readTeamRoutingSettings } from '../system/bootstrap.js';
 import type { AppContext } from '../system/context.js';
 import { readDeployStatus } from '../system/deploy-status.js';

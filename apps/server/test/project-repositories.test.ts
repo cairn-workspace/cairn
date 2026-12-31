@@ -20,8 +20,8 @@ import {
   buildCoordinatorShipPromptSection,
   settleOarSessionShipIfPending,
 } from '../src/runtime/tasks/task-ship.js';
-import { invokeCoordinatorUpdateProject } from '../src/services/coordinator/coordinator-update-project.js';
-import { deliveryFact } from '../src/services/coordinator/delivery-fact.js';
+import { invokeCoordinatorUpdateProject } from '../src/runtime/coordinator/coordinator-update-project.js';
+import { deliveryFact } from '../src/runtime/coordinator/delivery-fact.js';
 import { repositoriesOfProjectRow, toProjectRecord } from '../src/state/projects/git.js';
 import { projectTurnContextTraced } from '../src/state/projects/project-instructions.js';
 import { updateProject } from '../src/state/projects/project-update.js';

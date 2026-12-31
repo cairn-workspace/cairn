@@ -3,7 +3,7 @@ import type { StepRow } from '../src/machines/machine-deps.js';
 import {
   isUnseenWakeTurn,
   turnKindForStep,
-} from '../src/services/coordinator/coordinator-reply-source.js';
+} from '../src/runtime/coordinator/coordinator-reply-source.js';
 import { bootServer } from './helpers.js';
 
 function fakeStep(overrides: Partial<StepRow> = {}): StepRow {

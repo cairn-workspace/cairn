@@ -83,8 +83,8 @@ import {
 import { listTasks } from '../src/runtime/tasks/tasks.js';
 import { readOarStreamTail, toTodoRecords } from '../src/runtime/tasks/todo-read.js';
 import { createTodo, listTodos } from '../src/runtime/tasks/todos.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import { getChiefEnvelope } from '../src/services/coordinator/service.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
+import { getChiefEnvelope } from '../src/runtime/coordinator/service.js';
 import {
   buildBootstrapPayload,
   listTeamMachines,

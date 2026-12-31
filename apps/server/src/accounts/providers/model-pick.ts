@@ -21,14 +21,14 @@ import type { Db } from '../../db/client.js';
 import { provider, session } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { saveThreadModel } from '../../runtime/conversations/conversation-model-store.js';
-import { wakeCoordinator } from '../../services/coordinator/coordinator-context.js';
+import { wakeCoordinator } from '../../runtime/coordinator/coordinator-context.js';
 import {
   type ChiefDeps,
   getChiefThread,
   latestThreadTurnError,
   requireWritableThread,
   retryFailedChiefTurns,
-} from '../../services/coordinator/service.js';
+} from '../../runtime/coordinator/service.js';
 import { taskRunnableSources } from './providers.js';
 import { readWaitingQuotaWaits } from './quota-classifier.js';
 import { releaseParkedSteps } from './quota-wait.js';

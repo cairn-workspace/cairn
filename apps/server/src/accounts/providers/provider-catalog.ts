@@ -47,7 +47,7 @@ import {
   CODEX_API,
   CODEX_BASE_URL,
   CODEX_PROVIDER_ID,
-} from '../../services/coordinator/codex-login.js';
+} from '../../runtime/coordinator/codex-login.js';
 
 const STREAMS: Record<string, () => ProviderStreams> = {
   'anthropic-messages': anthropicMessagesApi,

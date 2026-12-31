@@ -13,11 +13,11 @@ import {
   closeTaskCardsForSession,
   hasPendingTaskCard,
   writeQuestion,
-} from '../src/services/coordinator/coordinator-question-store.js';
-import { createCoordinatorDispatchRuntime } from '../src/services/coordinator/oar-coordinator-mcp-task-control.js';
-import type { CoordinatorMcpDeps } from '../src/services/coordinator/oar-coordinator-mcp-validation.js';
-import { ensureChief } from '../src/services/coordinator/service.js';
-import { wakeStateToken } from '../src/services/coordinator/wake-state.js';
+} from '../src/runtime/coordinator/coordinator-question-store.js';
+import { createCoordinatorDispatchRuntime } from '../src/runtime/coordinator/oar-coordinator-mcp-task-control.js';
+import type { CoordinatorMcpDeps } from '../src/runtime/coordinator/oar-coordinator-mcp-validation.js';
+import { ensureChief } from '../src/runtime/coordinator/service.js';
+import { wakeStateToken } from '../src/runtime/coordinator/wake-state.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

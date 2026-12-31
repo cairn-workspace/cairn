@@ -9,7 +9,7 @@ import {
   recordTurnProviderOutcome,
   settleCoordinatorTurn,
 } from '../src/runtime/oar/agent-turn-kernel.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/service.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

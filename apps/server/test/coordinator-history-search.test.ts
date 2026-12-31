@@ -5,12 +5,12 @@ import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import {
   coordinatorThreadRow,
   ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
+} from '../src/runtime/coordinator/coordinator-store.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
-} from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { searchCoordinatorHistory } from '../src/services/coordinator/thread-search-index.js';
+} from '../src/runtime/coordinator/oar-coordinator-mcp.js';
+import { searchCoordinatorHistory } from '../src/runtime/coordinator/thread-search-index.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

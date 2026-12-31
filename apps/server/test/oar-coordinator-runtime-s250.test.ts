@@ -13,7 +13,7 @@ import {
   createCoordinatorLifecycleStore,
   createCoordinatorRuntimeRegistry,
   openCoordinatorOarSession,
-} from '../src/services/coordinator/oar-coordinator-runtime.js';
+} from '../src/runtime/coordinator/oar-coordinator-runtime.js';
 import {
   FAKE_ACCEPTED,
   FAKE_COMPACTED,

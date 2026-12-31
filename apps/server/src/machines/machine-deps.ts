@@ -22,7 +22,7 @@ import type { FetchLike } from '../lib/github.js';
 import type { KeySecretBox } from '../lib/secret-box.js';
 import type { OarWorkerDispatchDeps } from '../runtime/oar/oar-worker-dispatch-deps.js';
 import { includingArchived } from '../runtime/tasks/active-records.js';
-import { upsertChiefMessage } from '../services/coordinator/coordinator-store.js';
+import { upsertChiefMessage } from '../runtime/coordinator/coordinator-store.js';
 import { publicFileSourceRow, resolveFileSource } from '../state/projects/file-source.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';

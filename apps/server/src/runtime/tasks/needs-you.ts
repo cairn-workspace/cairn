@@ -3,7 +3,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { build, session, todo } from '../../db/schema.js';
 import { HttpError, NotFoundError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { hasPendingTaskCard } from '../../services/coordinator/coordinator-question-store.js';
+import { hasPendingTaskCard } from '../coordinator/coordinator-question-store.js';
 import { outsideArchivedProject } from '../../state/projects/project-visibility.js';
 import { OWNED_CANDIDATE, ownershipOf } from '../../system/owner-state.js';
 import type { BuildDeps } from './build-core.js';

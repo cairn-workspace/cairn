@@ -13,11 +13,11 @@ import { nowMs } from '../src/lib/ids.js';
 import { executeAction } from '../src/runtime/actions/action-registry.js';
 import { compactionStateBlock } from '../src/runtime/conversations/compaction-state.js';
 import { createTodo, setTodoArchived, setTodoPhase } from '../src/runtime/tasks/todos.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import { steerChiefMessage } from '../src/services/coordinator/coordinator-turns.js';
-import { classifyBatchItemsFromDb } from '../src/services/coordinator/holding-updates-summary.js';
-import { getChiefEnvelope } from '../src/services/coordinator/status.js';
-import { appendChiefWatch } from '../src/services/coordinator/watch-store.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
+import { steerChiefMessage } from '../src/runtime/coordinator/coordinator-turns.js';
+import { classifyBatchItemsFromDb } from '../src/runtime/coordinator/holding-updates-summary.js';
+import { getChiefEnvelope } from '../src/runtime/coordinator/status.js';
+import { appendChiefWatch } from '../src/runtime/coordinator/watch-store.js';
 import { bootServer, postProject } from './helpers.js';
 
 function seedChiefAndThread(srv: Awaited<ReturnType<typeof bootServer>>) {

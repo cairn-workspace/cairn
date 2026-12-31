@@ -25,7 +25,7 @@ import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { dispatchOarWorker } from '../src/runtime/oar/oar-worker-dispatch.js';
 import { stopActiveStepsAfterExit } from '../src/runtime/tasks/build-stop.js';
 import { updateTodo } from '../src/runtime/tasks/todos.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { githubAuthFake } from './fakes/github-auth.js';
 import { bootServer, insertMachine, seedTaskModel, type TestServer } from './helpers.js';
 

@@ -3,7 +3,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { machine, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { getTodo } from '../../runtime/tasks/todo-read.js';
-import { linkWorkerTodoAndWatch } from '../../services/coordinator/oar-coordinator-mcp-todo-link.js';
+import { linkWorkerTodoAndWatch } from '../coordinator/oar-coordinator-mcp-todo-link.js';
 import type { AppContext } from '../../system/context.js';
 import { inheritTodoRequestState } from './dispatch-request-lineage.js';
 import { dispatchOarWorker, isRunnerEligibleForDispatch } from './oar-worker-dispatch.js';

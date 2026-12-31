@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { machine as machineTable, team as teamTable } from '../src/db/schema.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

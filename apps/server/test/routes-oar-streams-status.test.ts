@@ -17,8 +17,8 @@ import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { oarApprovalCardId } from '../src/runtime/oar/oar-control-plane-hooks.js';
 import { DEFAULT_QUOTA_COOLDOWN_MS } from '../src/runtime/oar/worker-dispatch-runner-selection.js';
-import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { askQuestionContentOf } from '../src/runtime/coordinator/coordinator-question-store.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 
 function activeQuotaCooldownUntil(

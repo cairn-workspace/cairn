@@ -35,10 +35,10 @@ import {
 import {
   type MachineWakePort,
   stopProjectChiefTurns,
-} from '../../services/coordinator/coordinator-turns.js';
-import { dropHeldUpdatesForTodos } from '../../services/coordinator/holding-updates.js';
-import { isPersonDecider } from '../../services/coordinator/person-decider.js';
-import { removeChiefWatchesForProject } from '../../services/coordinator/watch-store.js';
+} from '../coordinator/coordinator-turns.js';
+import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
+import { isPersonDecider } from '../coordinator/person-decider.js';
+import { removeChiefWatchesForProject } from '../coordinator/watch-store.js';
 import { isPersonalSpace } from '../../state/projects/project-scope.js';
 import { deleteProject } from '../../state/projects/projects.js';
 import type { ConversationStreamHub } from '../../system/events.js';

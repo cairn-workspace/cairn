@@ -20,8 +20,8 @@ import {
 } from '../../runtime/tasks/builds.js';
 import { PhaseTransitionError } from '../../runtime/tasks/phase.js';
 import { writeTodoPhase } from '../../runtime/tasks/todo-writers.js';
-import { liveCoordinatorInputs } from '../../services/coordinator/coordinator-inputs.js';
-import { scheduleChiefThreadTurn } from '../../services/coordinator/service.js';
+import { liveCoordinatorInputs } from '../../runtime/coordinator/coordinator-inputs.js';
+import { scheduleChiefThreadTurn } from '../../runtime/coordinator/service.js';
 import { projectOfTodo } from '../../state/projects/git.js';
 import { resolveAutomationModelChoice } from './automation-conversation.js';
 import {

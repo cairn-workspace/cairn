@@ -14,8 +14,8 @@ import {
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
 import { abortShadowCompactionSlot } from '../src/runtime/conversations/shadow-compaction.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

@@ -33,12 +33,12 @@ import {
   runnerVendorSignedIn,
   stepRuntimeFor,
 } from '../src/runtime/tasks/dispatch-eligibility.js';
-import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
-import { coordinatorRouteVerdict } from '../src/services/coordinator/coordinator-route.js';
-import { startCoordinator } from '../src/services/coordinator/index.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { sendChiefMessage } from '../src/services/coordinator/service.js';
+import { setCoordinatorWake } from '../src/runtime/coordinator/coordinator-context.js';
+import { coordinatorRouteVerdict } from '../src/runtime/coordinator/coordinator-route.js';
+import { startCoordinator } from '../src/runtime/coordinator/index.js';
+import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
+import { sendChiefMessage } from '../src/runtime/coordinator/service.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const silentLogger = pino({ level: 'silent' });

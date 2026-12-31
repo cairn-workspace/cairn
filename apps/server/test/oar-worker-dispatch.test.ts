@@ -32,10 +32,10 @@ import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams
 import { handoffOarSession } from '../src/runtime/oar/oar-session-handoff.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { buildOarWorkerEvent, dispatchOarWorker } from '../src/runtime/oar/oar-worker-dispatch.js';
-import { ensureCoordinatorWorkspace } from '../src/services/coordinator/coordinator-workspace.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { ensureCoordinatorWorkspace } from '../src/runtime/coordinator/coordinator-workspace.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
+import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
 import {
   bootServer,
   insertMachine,

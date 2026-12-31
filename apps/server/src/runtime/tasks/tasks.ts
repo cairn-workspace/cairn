@@ -18,7 +18,7 @@ import { HAND_BACK_PROVENANCE_PREFIX, turnProvenance } from '../../runtime/oar/t
 import {
   askQuestionContentOf,
   pendingChiefQuestionSql,
-} from '../../services/coordinator/coordinator-question-store.js';
+} from '../coordinator/coordinator-question-store.js';
 import { outsideArchivedProject } from '../../state/projects/project-visibility.js';
 import { ownershipsOf, sectionOf, TASKS_RECENT_MS } from '../../system/owner.js';
 import { harnessRuntimeForTeamProvider } from './dispatch-eligibility.js';

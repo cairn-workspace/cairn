@@ -33,13 +33,13 @@ import {
   closeTaskCardsForSession,
   hasPendingParkedOarQuestion,
   openWorkerCard,
-} from '../../services/coordinator/coordinator-question-store.js';
-import { baseBranchOf } from '../../services/coordinator/delivery-fact.js';
+} from '../coordinator/coordinator-question-store.js';
+import { baseBranchOf } from '../coordinator/delivery-fact.js';
 import {
   hasWatchingCoordinator,
   wakeWatchingThreadsForWorkerCompletion,
-} from '../../services/coordinator/wakes.js';
-import { restoreChiefWatchForWorkerSession } from '../../services/coordinator/watch-store.js';
+} from '../coordinator/wakes.js';
+import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
 import { githubRepoOfProject, projectOfTodo } from '../../state/projects/git.js';
 import {
   clearMainCatchUp,

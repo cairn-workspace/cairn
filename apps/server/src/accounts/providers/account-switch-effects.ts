@@ -18,7 +18,7 @@ import { and, desc, eq, gte } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefMessage, machine, team } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { coordinatorThreadRow, ensureChief } from '../../services/coordinator/coordinator-store.js';
+import { coordinatorThreadRow, ensureChief } from '../../runtime/coordinator/coordinator-store.js';
 import type { MachinePresenceFacet, TeamStreamHub } from '../../system/events.js';
 import { buildAccountQuotaRecap } from './quota-usage-recap.js';
 import {

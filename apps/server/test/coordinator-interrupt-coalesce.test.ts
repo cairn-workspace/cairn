@@ -19,14 +19,14 @@ import {
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
-import { formatCoalescedUserMessages } from '../src/services/coordinator/coordinator-inputs.js';
-import { claimPendingChiefStep } from '../src/services/coordinator/coordinator-steps.js';
+import { formatCoalescedUserMessages } from '../src/runtime/coordinator/coordinator-inputs.js';
+import { claimPendingChiefStep } from '../src/runtime/coordinator/coordinator-steps.js';
 import {
   createCoordinatorLifecycleStore,
   createCoordinatorRuntimeRegistry,
-} from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { sendChiefMessageFromComposer } from '../src/services/coordinator/service.js';
+} from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
+import { sendChiefMessageFromComposer } from '../src/runtime/coordinator/service.js';
 import { bootServer, seedRoute, type TestServer } from './helpers.js';
 
 const ACCEPTED_OUTCOME = { kind: 'accepted' } as never;

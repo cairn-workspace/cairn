@@ -16,13 +16,13 @@ import {
   COORDINATOR_PROTOCOL_PROMPT,
   DEFAULT_COORDINATOR_REANCHOR_NOTE,
 } from '../src/prompts/coordinator.js';
-import { openProjectChannel } from '../src/services/coordinator/channels.js';
+import { openProjectChannel } from '../src/runtime/coordinator/channels.js';
 import {
   describeDispatchOutcome,
   sanitizeDisplayMachineName,
-} from '../src/services/coordinator/coordinator-tool-summary.js';
-import { COORDINATOR_CORE_TOOL_NAMES } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+} from '../src/runtime/coordinator/coordinator-tool-summary.js';
+import { COORDINATOR_CORE_TOOL_NAMES } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
+import { defaultAppendSystemPromptLoader } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
 import { bootServer, insertMachine } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 

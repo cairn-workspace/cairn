@@ -40,7 +40,7 @@ import {
   updateTodo,
 } from '../runtime/tasks/todos.js';
 import { requireTeamTodo } from '../runtime/tasks/tool-guards.js';
-import { requireCoordinatorRule } from '../services/coordinator/helpers.js';
+import { requireCoordinatorRule } from '../runtime/coordinator/helpers.js';
 import { markArtifactNotesSent } from '../state/artifacts/artifact-notes.js';
 import { assertProjectWritable, assertTodoWritable } from '../state/projects/project-writable.js';
 import type { AppContext } from '../system/context.js';

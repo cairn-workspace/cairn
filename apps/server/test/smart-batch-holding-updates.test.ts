@@ -10,7 +10,7 @@ import {
 } from '../src/db/schema.js';
 import { enqueueCoalescedWorkerWake } from '../src/runtime/oar/oar-worker-wake-coalesce.js';
 import { recordClientPresence } from '../src/runtime/tasks/thread-presence.js';
-import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
+import { setCoordinatorWake } from '../src/runtime/coordinator/coordinator-context.js';
 import {
   ACTIVE_CHAT_QUIET_WINDOW_MS,
   clearSmartPresenceAndHolding,
@@ -20,13 +20,13 @@ import {
   getThreadHoldingUpdates,
   isStepHeldBySmartBatch,
   PRESENCE_AWAY_THRESHOLD_MS,
-} from '../src/services/coordinator/holding-updates.js';
-import { formatHeldUpdatesSummary } from '../src/services/coordinator/holding-updates-summary.js';
+} from '../src/runtime/coordinator/holding-updates.js';
+import { formatHeldUpdatesSummary } from '../src/runtime/coordinator/holding-updates-summary.js';
 import {
   addChiefWatch,
   ensureChief,
   sendChiefMessageFromComposer,
-} from '../src/services/coordinator/service.js';
+} from '../src/runtime/coordinator/service.js';
 import { bootServer, req, seedRoute, type TestServer } from './helpers.js';
 
 const cleanups: Array<() => void> = [];

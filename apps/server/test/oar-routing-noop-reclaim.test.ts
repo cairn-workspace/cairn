@@ -28,8 +28,8 @@ import { dispatchOarWorker } from '../src/runtime/oar/oar-worker-dispatch.js';
 import {
   coordinatorThreadRow,
   ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
-import { promoteSilentResultReply } from '../src/services/coordinator/steps.js';
+} from '../src/runtime/coordinator/coordinator-store.js';
+import { promoteSilentResultReply } from '../src/runtime/coordinator/steps.js';
 import { deleteProject } from '../src/state/projects/projects.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 

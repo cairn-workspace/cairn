@@ -9,9 +9,9 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { chief, chiefMessage, chiefThread } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
-import { buildCoordinatorDiagnostics } from '../src/services/coordinator/coordinator-diagnostics.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { buildCoordinatorDiagnostics } from '../src/runtime/coordinator/coordinator-diagnostics.js';
+import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
 import {
   FAKE_ACCEPTED,
   FAKE_COMPACTED,

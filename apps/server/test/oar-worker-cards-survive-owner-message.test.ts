@@ -29,8 +29,8 @@ import {
   askQuestionContentOf,
   cancelPendingQuestions,
   parkPendingOarQuestionsForSession,
-} from '../src/services/coordinator/coordinator-question-store.js';
-import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
+} from '../src/runtime/coordinator/coordinator-question-store.js';
+import { createOrGetQuestion } from '../src/runtime/coordinator/coordinator-questions.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { insertMachine, req } from './helpers.js';
 

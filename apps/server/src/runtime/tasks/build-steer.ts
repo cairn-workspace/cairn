@@ -24,7 +24,7 @@ import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
 import {
   ASK_CLOSED_BY_MESSAGE_REASON,
   closeTaskCardsForSession,
-} from '../../services/coordinator/coordinator-question-store.js';
+} from '../coordinator/coordinator-question-store.js';
 import { projectOfTodo } from '../../state/projects/git.js';
 import { addUserMessageAttachmentGrants } from '../conversations/attachment-authorization.js';
 import {

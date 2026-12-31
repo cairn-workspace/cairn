@@ -23,7 +23,7 @@ import { cancelPendingOarSessionFollowups } from '../../runtime/oar/oar-worker-d
 import { notifyCoordinatorOfStoppedWorker } from '../../runtime/oar/oar-worker-todo-sync.js';
 import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
 import { supersededSessionCondition } from '../../runtime/oar/superseded-session.js';
-import { firstActiveWatchThreadIdForTodo } from '../../services/coordinator/watch-store.js';
+import { firstActiveWatchThreadIdForTodo } from '../coordinator/watch-store.js';
 import type { BuildDeps } from './build-core.js';
 import { settleAfterStopPhase } from './build-stop-phase.js';
 import {

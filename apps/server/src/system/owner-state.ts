@@ -15,13 +15,13 @@ import {
   OAR_QUESTION_SESSION_PREFIX,
 } from '../runtime/oar/oar-card-markers.js';
 import { automaticRetryOwed } from '../runtime/tasks/retry-policy.js';
-import { liveCoordinatorInputs } from '../services/coordinator/coordinator-inputs.js';
+import { liveCoordinatorInputs } from '../runtime/coordinator/coordinator-inputs.js';
 import {
   pendingChiefQuestionSql,
   pendingTaskCardIds,
   pendingTaskCardIdsBySession,
-} from '../services/coordinator/coordinator-question-store.js';
-import { parseChiefTrigger } from '../services/coordinator/coordinator-store.js';
+} from '../runtime/coordinator/coordinator-question-store.js';
+import { parseChiefTrigger } from '../runtime/coordinator/coordinator-store.js';
 
 type TodoRow = typeof todo.$inferSelect;
 type StepRow = {

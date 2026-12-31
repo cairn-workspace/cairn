@@ -23,7 +23,7 @@ import {
   type HandoffFacts,
 } from '../src/runtime/oar/oar-session-handoff.js';
 import { readOarStreamFileRecords } from '../src/runtime/oar/oar-stream-file-io.js';
-import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { askQuestionContentOf } from '../src/runtime/coordinator/coordinator-question-store.js';
 import {
   bootServer,
   insertMachine,

@@ -2,7 +2,7 @@ import type { ModelRef, StepActionOrigin } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { build } from '../../db/schema.js';
 import { HttpError, NotFoundError } from '../../lib/errors.js';
-import { assertSplitProposalExecutable } from '../../services/coordinator/split-proposal.js';
+import { assertSplitProposalExecutable } from '../coordinator/split-proposal.js';
 import { assertTodoWritable } from '../../state/projects/project-writable.js';
 import { findClientMessage } from '../conversations/client-message.js';
 import type { BuildDeps } from './build-core.js';

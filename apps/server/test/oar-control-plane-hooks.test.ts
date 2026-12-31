@@ -13,7 +13,7 @@ import {
   settleOarApproval,
 } from '../src/runtime/oar/oar-control-plane-hooks.js';
 import { recordClientPresence } from '../src/runtime/tasks/thread-presence.js';
-import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { askQuestionContentOf } from '../src/runtime/coordinator/coordinator-question-store.js';
 import { projectTurnContextTraced } from '../src/state/projects/project-instructions.js';
 import { bootServer } from './helpers.js';
 

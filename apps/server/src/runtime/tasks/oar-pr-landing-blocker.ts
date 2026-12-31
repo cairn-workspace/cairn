@@ -5,7 +5,7 @@ import { session, todo } from '../../db/schema.js';
 import type { GithubCheckRun, GithubPullPanel } from '../../lib/github.js';
 import { parseGithubPrUrl } from '../../lib/github-pr-url.js';
 import { nowMs } from '../../lib/ids.js';
-import { closeMergeCardsForSession } from '../../services/coordinator/coordinator-question-store.js';
+import { closeMergeCardsForSession } from '../coordinator/coordinator-question-store.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import { type CheckTally, latestCheckRunsByName, mergeStateOf } from './thread-pr.js';
 import { getTodo } from './todo-read.js';

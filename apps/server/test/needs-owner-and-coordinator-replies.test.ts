@@ -14,8 +14,8 @@ import { ingestNeedsOwnerWorkspaceAttachments } from '../src/runtime/oar/worker-
 import {
   coordinatorThreadRow,
   ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
-import { formatHeldUpdatesSummary } from '../src/services/coordinator/holding-updates-summary.js';
+} from '../src/runtime/coordinator/coordinator-store.js';
+import { formatHeldUpdatesSummary } from '../src/runtime/coordinator/holding-updates-summary.js';
 import { bootServer } from './helpers.js';
 
 const disposables: (() => void)[] = [];

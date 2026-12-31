@@ -5,9 +5,9 @@ import type { OarRuntimeSession } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { recordTurnOutcome } from '../src/services/coordinator/turn-outcome.js';
+import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
+import { recordTurnOutcome } from '../src/runtime/coordinator/turn-outcome.js';
 import { bootServer } from './helpers.js';
 
 const tempDirs: string[] = [];

@@ -12,7 +12,7 @@ import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { dispatchOarWorker } from '../src/runtime/oar/oar-worker-dispatch.js';
 import { claudeCodeUsable, devinUsable } from '../src/runtime/tasks/dispatch-eligibility.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { bootServer, insertMachine, seedTaskModel } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-multi-harness-routing';

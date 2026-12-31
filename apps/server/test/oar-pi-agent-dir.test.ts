@@ -30,8 +30,8 @@ import {
   syncCoordinatorPiAgentDir,
 } from '../src/runtime/oar/oar-pi-agent-dir.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
 import {
   FAKE_ACCEPTED,
   makeAvailableInstallation,

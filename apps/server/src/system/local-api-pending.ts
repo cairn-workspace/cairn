@@ -16,7 +16,7 @@ import {
   APPROVAL_CARD_ID_PREFIX,
   askQuestionContentOf,
   proposalIdOfCard,
-} from '../services/coordinator/coordinator-question-store.js';
+} from '../runtime/coordinator/coordinator-question-store.js';
 import type { ConversationStreamHub } from './events.js';
 
 export function listLocalApiPending(

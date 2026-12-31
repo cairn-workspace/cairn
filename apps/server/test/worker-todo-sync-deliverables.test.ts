@@ -13,7 +13,7 @@ import {
   surfaceWorkerDeliverables,
   surfaceWorkerSessionAttachments,
 } from '../src/runtime/oar/worker-todo-sync-deliverables.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { bootServer, seedResearchProject, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

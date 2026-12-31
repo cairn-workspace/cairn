@@ -6,7 +6,7 @@ import { createTodo } from '../src/runtime/tasks/todos.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
-} from '../src/services/coordinator/oar-coordinator-mcp.js';
+} from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 describe('Coordinator archive_tasks tool', () => {

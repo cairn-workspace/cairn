@@ -21,20 +21,20 @@ function makeTempRepo() {
   git(dir, ['init', '-b', 'main']);
   git(dir, ['config', 'user.email', 'test@cairn.local']);
   git(dir, ['config', 'user.name', 'Cairn Test']);
-  mkdirSync(join(dir, 'apps/server/src/services/coordinator'), { recursive: true });
+  mkdirSync(join(dir, 'apps/server/src/runtime/coordinator'), { recursive: true });
   mkdirSync(join(dir, 'docs/tla/runtime'), { recursive: true });
-  writeFileSync(join(dir, 'apps/server/src/services/coordinator/loop.ts'), 'export const v = 1;\n');
+  writeFileSync(join(dir, 'apps/server/src/runtime/coordinator/loop.ts'), 'export const v = 1;\n');
   git(dir, ['add', '.']);
   git(dir, ['commit', '-m', 'base']);
   return dir;
 }
 
 test('isStatefulRuntimePath matches coordinator, oar, and nsh app-store runtime files only', () => {
-  assert.equal(isStatefulRuntimePath('apps/server/src/services/coordinator/dispatch.ts'), true);
+  assert.equal(isStatefulRuntimePath('apps/server/src/runtime/coordinator/dispatch.ts'), true);
   assert.equal(isStatefulRuntimePath('apps/server/src/runtime/oar/session.ts'), true);
   assert.equal(isStatefulRuntimePath('apps/nsh/src/store/app-store/sync.ts'), true);
   assert.equal(
-    isStatefulRuntimePath('apps/server/src/services/coordinator/dispatch.test.ts'),
+    isStatefulRuntimePath('apps/server/src/runtime/coordinator/dispatch.test.ts'),
     false,
   );
   assert.equal(isStatefulRuntimePath('apps/server/src/runtime/oar/types.ts'), false);
@@ -45,7 +45,7 @@ test('isStatefulRuntimePath matches coordinator, oar, and nsh app-store runtime 
 
 test('negative control: fails with doc pointer and remediation when stateful path changed without TLA+ or opt-out', () => {
   const res = evaluateTlaStateMachineGate({
-    changedFiles: ['apps/server/src/services/coordinator/dispatch.ts'],
+    changedFiles: ['apps/server/src/runtime/coordinator/dispatch.ts'],
     prBody: 'Refactored coordinator dispatch loop.',
   });
   assert.equal(res.ok, false);
@@ -95,14 +95,14 @@ test('passes for non-stateful paths and skips draft or merge_group events', () =
   );
   assert.equal(
     evaluateTlaStateMachineGate({
-      changedFiles: ['apps/server/src/services/coordinator/dispatch.ts'],
+      changedFiles: ['apps/server/src/runtime/coordinator/dispatch.ts'],
       isDraft: true,
     }).skipped,
     true,
   );
   assert.equal(
     evaluateTlaStateMachineGate({
-      changedFiles: ['apps/server/src/services/coordinator/dispatch.ts'],
+      changedFiles: ['apps/server/src/runtime/coordinator/dispatch.ts'],
       eventName: 'merge_group',
     }).skipped,
     true,
@@ -113,7 +113,7 @@ test('end-to-end git repo run fails without evidence and passes with docs/tla/ c
   const dir = makeTempRepo();
   try {
     writeFileSync(
-      join(dir, 'apps/server/src/services/coordinator/loop.ts'),
+      join(dir, 'apps/server/src/runtime/coordinator/loop.ts'),
       'export const v = 2;\n',
     );
     git(dir, ['add', '.']);

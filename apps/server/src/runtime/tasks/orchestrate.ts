@@ -9,7 +9,7 @@ import {
   existingProjectChannelThread,
   pickedProjectOf,
   sendChiefMessage,
-} from '../../services/coordinator/service.js';
+} from '../coordinator/service.js';
 import { assertProjectWritable } from '../../state/projects/project-writable.js';
 import type { ConversationStreamHub } from '../../system/events.js';
 import { getTodo, isCorrectionTask, type TodoDeps } from './todos.js';

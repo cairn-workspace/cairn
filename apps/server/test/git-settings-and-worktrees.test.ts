@@ -23,7 +23,7 @@ import { buildOarWorkerEvent } from '../src/runtime/oar/oar-worker-dispatch.js';
 import { oarWorkerDispatchOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
 import { resolveOarWorkerPlacement } from '../src/runtime/oar/worker-dispatch-event-plan.js';
 import { createPrAutoFixWatcher } from '../src/runtime/tasks/pr-autofix.js';
-import { deliveryFact } from '../src/services/coordinator/delivery-fact.js';
+import { deliveryFact } from '../src/runtime/coordinator/delivery-fact.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

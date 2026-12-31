@@ -5,9 +5,9 @@ import { createLocalApiApp } from '../src/routes/local-api.js';
 import { proposalCardId } from '../src/runtime/actions/action-proposals.js';
 import { proposeAction } from '../src/runtime/actions/proposal-store.js';
 import { OAR_METERED_DISPATCH_ACTION } from '../src/runtime/oar/oar-worker-dispatch.js';
-import { ACTION_PROPOSAL_CARD_MARKER } from '../src/services/coordinator/coordinator-question-store.js';
-import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
-import { ensureChief } from '../src/services/coordinator/service.js';
+import { ACTION_PROPOSAL_CARD_MARKER } from '../src/runtime/coordinator/coordinator-question-store.js';
+import { createOrGetQuestion } from '../src/runtime/coordinator/coordinator-questions.js';
+import { ensureChief } from '../src/runtime/coordinator/service.js';
 import { bootServer, postProject, seedRoute, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

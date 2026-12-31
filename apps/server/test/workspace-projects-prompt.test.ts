@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { project } from '../src/db/schema.js';
 import { COORDINATOR_PROTOCOL_PROMPT } from '../src/prompts/coordinator.js';
-import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+import { defaultAppendSystemPromptLoader } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
 import { formatWorkspaceProjectsPromptSection } from '../src/state/projects/project-instructions.js';
 import { bootServer, type TestServer } from './helpers.js';
 

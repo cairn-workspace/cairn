@@ -28,7 +28,7 @@ sequenceDiagram
 | Module | Responsibility |
 |---|---|
 | `apps/daemon/src/oar-git-receipt.ts`, `apps/daemon/src/oar-git-receipt/` | Collects verifiable git state (`build-receipt.ts`, `remote-git.ts`, `remote-landing.ts`, `custom-ship.ts`) |
-| `apps/server/src/services/coordinator/merge-authority.ts` | Verifies owner approval quote (`ownerQuote`) before authorizing landing |
+| `apps/server/src/runtime/coordinator/merge-authority.ts` | Verifies owner approval quote (`ownerQuote`) before authorizing landing |
 | `apps/server/src/runtime/tasks/merge-confirm.ts` | Builds commit-bound merge cards (`mergeCardOf`) and validates approvals (`startConfirmedMerge`) |
 | `apps/server/src/runtime/tasks/task-ship.ts` | Validates exact `headSha` (`409 head-moved` on drift), dispatches repo-owned landing instructions to the owning worker, and runs idempotent restart/stop reconciliation (`advanceMergeQueues`) |
 | `apps/server/src/services/projects/main-catch-up.ts` | Runs test merges against moved base branches and detects conflicts before landing |

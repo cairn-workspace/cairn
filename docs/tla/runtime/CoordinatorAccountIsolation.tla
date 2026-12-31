@@ -1,10 +1,10 @@
 ---- MODULE CoordinatorAccountIsolation ----
 \* Formal isolation model for Coordinator account launch & runtime info (Issue #7260 PR 1):
 \*   apps/server/src/index.ts
-\*   apps/server/src/services/coordinator/coordinator-account.ts
-\*   apps/server/src/services/coordinator/oar-coordinator-supervisor/session-lifecycle.ts
-\*   apps/server/src/services/coordinator/oar-coordinator-supervisor/prompts.ts
-\*   apps/server/src/services/coordinator/agent-settings-control-plane.ts
+\*   apps/server/src/runtime/coordinator/coordinator-account.ts
+\*   apps/server/src/runtime/coordinator/oar-coordinator-supervisor/session-lifecycle.ts
+\*   apps/server/src/runtime/coordinator/oar-coordinator-supervisor/prompts.ts
+\*   apps/server/src/runtime/coordinator/agent-settings-control-plane.ts
 \*
 \* Mut selects the implementation ("none") or a negative control:
 \*   "fallbackHostEnv"       missing isolated account dir silently falls back to {} host env

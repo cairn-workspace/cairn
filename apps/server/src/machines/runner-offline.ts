@@ -18,7 +18,7 @@ import {
   type ChiefDeps,
   coordinatorThreadRow,
   ensureChief,
-} from '../services/coordinator/service.js';
+} from '../runtime/coordinator/service.js';
 import { machineRowDisplayName } from './machine-display.js';
 
 export const RUNNER_OFFLINE_NOTICE_MS = 2 * 60_000;

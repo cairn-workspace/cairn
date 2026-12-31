@@ -30,7 +30,7 @@ const S292_AUDITED_FILES: readonly string[] = [
   'apps/server/src/accounts/providers/automatic-account-switch.ts',
   'apps/server/src/machines/runtime-availability.ts',
   'apps/server/src/runtime/tasks/dispatch-eligibility.ts',
-  'apps/server/src/services/coordinator/coordinator-steps.ts',
+  'apps/server/src/runtime/coordinator/coordinator-steps.ts',
   'packages/shared/src/protocol/brief-file.ts',
   'apps/daemon/src/engine/oar/presence-capabilities.ts',
   'apps/server/src/runtime/oar/oar-worker-dispatch.ts',
@@ -133,7 +133,7 @@ describe('s292: unify all 24 harnesses and block hardcoded subsets', () => {
     const roots = [
       join(REPO_ROOT, 'packages/shared/src'),
       join(REPO_ROOT, 'apps/daemon/src/engine/oar'),
-      join(REPO_ROOT, 'apps/server/src/services'),
+      join(REPO_ROOT, 'apps/server/src/runtime'),
     ];
     const violations: string[] = [];
     for (const root of roots) {

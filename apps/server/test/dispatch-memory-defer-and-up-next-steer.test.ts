@@ -18,8 +18,8 @@ import { resumeMemoryDeferredTodosForMachine } from '../src/runtime/oar/memory-d
 import {
   coordinatorThreadRow,
   ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
-import { searchCoordinatorHistory } from '../src/services/coordinator/thread-search-index.js';
+} from '../src/runtime/coordinator/coordinator-store.js';
+import { searchCoordinatorHistory } from '../src/runtime/coordinator/thread-search-index.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 

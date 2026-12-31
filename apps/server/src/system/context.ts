@@ -31,7 +31,7 @@ import type { CompactionSummarize } from '../runtime/conversations/compaction-su
 import type { OarHandoffSummarize } from '../runtime/oar/oar-session-handoff.js';
 import type { OarStreamStore } from '../runtime/oar/oar-stream-store.js';
 import type { RemoteTaskAppProxy } from '../runtime/tasks/task-app-preview.js';
-import type { OarCoordinatorSupervisor } from '../services/coordinator/oar-coordinator-supervisor.js';
+import type { OarCoordinatorSupervisor } from '../runtime/coordinator/oar-coordinator-supervisor.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import type { LocalApiController } from './local-api.js';
 import type { ReleaseWatcher } from './release-watcher.js';

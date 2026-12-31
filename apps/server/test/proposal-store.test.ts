@@ -22,7 +22,7 @@ import {
   proposeAction,
   settlePendingProposal,
 } from '../src/runtime/actions/proposal-store.js';
-import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { askQuestionContentOf } from '../src/runtime/coordinator/coordinator-question-store.js';
 import { bootServer } from './helpers.js';
 
 function setupWorld() {

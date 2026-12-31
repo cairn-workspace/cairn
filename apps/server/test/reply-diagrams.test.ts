@@ -8,7 +8,7 @@ import { settleCoordinatorTurn } from '../src/runtime/oar/agent-turn-kernel.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { syncOarWorkerTodoStatus } from '../src/runtime/oar/oar-worker-todo-sync.js';
 import { backfillReplyDiagrams } from '../src/runtime/tasks/reply-diagrams.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/service.js';
 import {
   bootServer,
   insertMachine,

@@ -8,7 +8,7 @@ import {
   handleMessageTask,
   handleShipTask,
   handleStopTask,
-} from '../src/services/coordinator/oar-coordinator-mcp-task-control.js';
+} from '../src/runtime/coordinator/oar-coordinator-mcp-task-control.js';
 import { bootServer, postProject } from './helpers.js';
 
 describe('oar-coordinator-mcp-task-control', () => {

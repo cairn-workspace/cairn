@@ -7,7 +7,7 @@ import {
   addChiefWatch,
   getChiefEnvelope,
   triggerChiefWakes,
-} from '../src/services/coordinator/service.js';
+} from '../src/runtime/coordinator/service.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

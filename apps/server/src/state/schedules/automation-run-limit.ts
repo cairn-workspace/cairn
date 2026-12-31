@@ -21,12 +21,12 @@ import {
   type OarSessionControlDeps,
   workerSessionForTodo,
 } from '../../runtime/tasks/queued-send.js';
-import { signalCoordinator } from '../../services/coordinator/coordinator-signal.js';
+import { signalCoordinator } from '../../runtime/coordinator/coordinator-signal.js';
 import {
   type ChiefTurnDeps,
   liveChiefSteps,
   settleChiefActiveRun,
-} from '../../services/coordinator/coordinator-turns.js';
+} from '../../runtime/coordinator/coordinator-turns.js';
 import type { ScheduleDeps } from './schedule-cadence.js';
 import { notifyScheduleTarget } from './schedule-history.js';
 

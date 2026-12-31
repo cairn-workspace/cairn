@@ -26,12 +26,12 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
-import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
-import * as coordinatorWaits from '../src/services/coordinator/coordinator-quota-resume.js';
-import { startCoordinator } from '../src/services/coordinator/index.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { sendChiefMessage } from '../src/services/coordinator/service.js';
-import { getChiefEnvelope } from '../src/services/coordinator/status.js';
+import { setCoordinatorWake } from '../src/runtime/coordinator/coordinator-context.js';
+import * as coordinatorWaits from '../src/runtime/coordinator/coordinator-quota-resume.js';
+import { startCoordinator } from '../src/runtime/coordinator/index.js';
+import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { sendChiefMessage } from '../src/runtime/coordinator/service.js';
+import { getChiefEnvelope } from '../src/runtime/coordinator/status.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const MODEL = 'person-deepseek-v4-1-flash-261017';

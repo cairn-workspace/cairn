@@ -5,7 +5,7 @@ import { OAR_QUESTION_SESSION_PREFIX } from '../src/runtime/oar/oar-card-markers
 import {
   coordinatorThreadRow,
   ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
+} from '../src/runtime/coordinator/coordinator-store.js';
 import { bootServer, req, sqliteClientOf, type TestServer } from './helpers.js';
 
 const NOW = Date.now();

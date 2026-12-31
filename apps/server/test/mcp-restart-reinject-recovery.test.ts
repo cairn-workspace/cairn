@@ -14,11 +14,11 @@ import { chiefThread, project, todo } from '../src/db/schema.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { createAutonomousTodo } from '../src/runtime/tasks/todos.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import {
   mountCoordinatorMcpServers,
   resolveCairnOarMcpBridgeScript,
-} from '../src/services/coordinator/oar-coordinator-mcp.js';
+} from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { bootServer } from './helpers.js';
 
 interface JsonRpcResponse {

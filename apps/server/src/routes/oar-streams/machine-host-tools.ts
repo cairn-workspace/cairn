@@ -69,8 +69,8 @@ import {
   publishQuestion,
   readQuestion,
   writeQuestion,
-} from '../../services/coordinator/coordinator-question-store.js';
-import { enqueueChiefStep } from '../../services/coordinator/steps.js';
+} from '../../runtime/coordinator/coordinator-question-store.js';
+import { enqueueChiefStep } from '../../runtime/coordinator/steps.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody } from '../helpers.js';
 import {

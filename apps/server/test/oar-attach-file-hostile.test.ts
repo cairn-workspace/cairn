@@ -8,8 +8,8 @@ import { attachOarWorkerFile } from '../src/runtime/conversations/agent-attachme
 import {
   coordinatorThreadRow,
   ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
-import { mountCoordinatorMcpServers } from '../src/services/coordinator/oar-coordinator-mcp.js';
+} from '../src/runtime/coordinator/coordinator-store.js';
+import { mountCoordinatorMcpServers } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

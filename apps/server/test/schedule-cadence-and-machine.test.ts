@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { machine, project, schedule, session, todo } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/service.js';
 import { createScheduleRunner } from '../src/state/schedules/scheduler-fire.js';
 import { createSchedule, updateSchedule } from '../src/state/schedules/schedules.js';
 import { bootServer, req, type TestServer } from './helpers.js';

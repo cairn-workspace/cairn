@@ -72,7 +72,7 @@ test('a modified prompt registry file without the approved label fails', () => {
 
 test('coordinator wake prompt templates stay free of DB imports while data assembly stays unprotected', () => {
   const templateRel = 'apps/server/src/prompts/coordinator-wakes.ts';
-  const assemblyRel = 'apps/server/src/services/coordinator/prompts.ts';
+  const assemblyRel = 'apps/server/src/runtime/coordinator/prompts.ts';
   assert.equal(isPromptApprovalPath(templateRel), true);
   assert.equal(isPromptApprovalPath(assemblyRel), false);
   const templateSrc = readFileSync(join(REPO_ROOT, templateRel), 'utf8');
@@ -145,11 +145,11 @@ test('only the registry directories and the gate script are protected, matched b
     'scripts/gates/prompt-approval-gate.mjs',
     'scripts/gates/prompt-injection-boundary-gate.mjs',
     'scripts/gates/prompt-injection-boundary-gate.test.mjs',
-    'apps/server/src/services/coordinator/oar-coordinator-supervisor/prompts.ts',
+    'apps/server/src/runtime/coordinator/oar-coordinator-supervisor/prompts.ts',
     'apps/server/src/prompts/coordinator-wakes.ts',
-    'apps/server/src/services/coordinator/coordinator-inputs.ts',
+    'apps/server/src/runtime/coordinator/coordinator-inputs.ts',
     'apps/server/src/runtime/oar/oar-control-plane-hooks.ts',
-    'apps/server/src/services/coordinator/oar-coordinator-mcp.ts',
+    'apps/server/src/runtime/coordinator/oar-coordinator-mcp.ts',
     'packages/oar-runtime/src/mcp/mcp-tool-economy.ts',
     'apps/daemon/src/engine/oar/runner-accounts/login.ts',
     'apps/daemon/src/engine/oar/runner-accounts/probe.ts',
@@ -160,8 +160,8 @@ test('only the registry directories and the gate script are protected, matched b
     'packages/shared/src/prompts.ts',
     'packages/shared/src/prompts-legacy/a.ts',
     'packages/shared/test/prompts/a.test.ts',
-    'apps/server/src/services/coordinator/prompts.ts',
-    'apps/server/src/services/coordinator/service.ts',
+    'apps/server/src/runtime/coordinator/prompts.ts',
+    'apps/server/src/runtime/coordinator/service.ts',
     'apps/daemon/src/prompts/a.ts',
     'scripts/gates/prompt-approval-gate.test.mjs',
   ]) {
@@ -172,18 +172,18 @@ test('only the registry directories and the gate script are protected, matched b
 test('architecture contract SSOT files and docs/tla/ require the approved label while routine implementation files stay open', () => {
   const lockedPaths = [
     'docs/tla/runtime/Task.tla',
-    'apps/server/src/services/coordinator/prompt-split.ts',
+    'apps/server/src/runtime/coordinator/prompt-split.ts',
     'apps/server/src/state/projects/project-instructions.ts',
     'packages/shared/src/protocol/tool-names.ts',
     'packages/shared/src/tools/tool-surface.ts',
     'packages/shared/src/contracts/mcp-tiering.ts',
     'packages/oar-runtime/src/mcp/no-action-tool.ts',
-    'apps/server/src/services/coordinator/communication-tools.ts',
+    'apps/server/src/runtime/coordinator/communication-tools.ts',
     'packages/oar-runtime/src/engine/role-profile.ts',
     'packages/oar-runtime/src/engine/worker-safety.ts',
-    'apps/server/src/services/coordinator/merge-authority.ts',
-    'apps/server/src/services/coordinator/holding-updates.ts',
-    'apps/server/src/services/coordinator/turn-outcome.ts',
+    'apps/server/src/runtime/coordinator/merge-authority.ts',
+    'apps/server/src/runtime/coordinator/holding-updates.ts',
+    'apps/server/src/runtime/coordinator/turn-outcome.ts',
     'apps/server/src/memory/memory-conflict.ts',
     'apps/server/src/memory/memory-prefix-cache.ts',
   ];
@@ -625,12 +625,12 @@ test('exempts pure relative import-path relocations on non-prompt protected file
   const { dir, base } = repoWithChange(t, (root) => {
     write(
       root,
-      'apps/server/src/services/coordinator/coordinator-inputs.ts',
+      'apps/server/src/runtime/coordinator/coordinator-inputs.ts',
       "import type { StepRow } from '../machines/step-row.js';\nexport const x = 1;\n",
     );
     write(
       root,
-      'apps/server/src/services/coordinator/oar-coordinator-supervisor/prompts.ts',
+      'apps/server/src/runtime/coordinator/oar-coordinator-supervisor/prompts.ts',
       [
         "import { foo } from '../../conversations/compaction-state.js';",
         "import { formatMachinesRoutingPromptSection } from '../../machines/machine-health.js';",
@@ -642,12 +642,12 @@ test('exempts pure relative import-path relocations on non-prompt protected file
   // Relocation only (with biome-style alphabetical import reordering across hunks)
   write(
     dir,
-    'apps/server/src/services/coordinator/coordinator-inputs.ts',
+    'apps/server/src/runtime/coordinator/coordinator-inputs.ts',
     "import type { StepRow } from '../../machines/step-row.js';\nexport const x = 1;\n",
   );
   write(
     dir,
-    'apps/server/src/services/coordinator/oar-coordinator-supervisor/prompts.ts',
+    'apps/server/src/runtime/coordinator/oar-coordinator-supervisor/prompts.ts',
     [
       "import { formatMachinesRoutingPromptSection } from '../../../machines/machine-health.js';",
       "import { foo } from '../../conversations/compaction-state.js';",
@@ -665,7 +665,7 @@ test('exempts pure relative import-path relocations on non-prompt protected file
   // Negative control 1: changing a prompt/logic line alongside an import relocation MUST still fail
   write(
     dir,
-    'apps/server/src/services/coordinator/oar-coordinator-supervisor/prompts.ts',
+    'apps/server/src/runtime/coordinator/oar-coordinator-supervisor/prompts.ts',
     [
       "import { formatMachinesRoutingPromptSection } from '../../../machines/machine-health.js';",
       "import { foo } from '../../conversations/compaction-state.js';",

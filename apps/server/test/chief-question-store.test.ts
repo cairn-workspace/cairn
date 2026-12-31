@@ -18,8 +18,8 @@ import {
   chiefQuestionWakeups,
   hasPendingParkedOarQuestion,
   parkPendingOarQuestionsForSession,
-} from '../src/services/coordinator/coordinator-question-store.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+} from '../src/runtime/coordinator/coordinator-question-store.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 function questionPayload(

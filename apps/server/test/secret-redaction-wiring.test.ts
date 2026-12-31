@@ -15,12 +15,12 @@ import { createServerLogger } from '../src/lib/logger.js';
 import { upsertMessage } from '../src/machines/machine-deps.js';
 import { insertMessageRow } from '../src/runtime/conversations/transcript.js';
 import { readRunTrace } from '../src/runtime/oar/run-trace.js';
-import { buildCoordinatorDiagnostics } from '../src/services/coordinator/coordinator-diagnostics.js';
+import { buildCoordinatorDiagnostics } from '../src/runtime/coordinator/coordinator-diagnostics.js';
 import {
   coordinatorThreadRow,
   ensureChief,
   upsertChiefMessage,
-} from '../src/services/coordinator/coordinator-store.js';
+} from '../src/runtime/coordinator/coordinator-store.js';
 import { bootServer } from './helpers.js';
 import { insertStepFixture } from './step-groups-fixture.js';
 

@@ -2,8 +2,8 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { COORDINATOR_PROTOCOL_PROMPT } from '../src/prompts/coordinator.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { assertCoordinatorStablePrefix } from '../src/services/coordinator/prompt-split.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
+import { assertCoordinatorStablePrefix } from '../src/runtime/coordinator/prompt-split.js';
 import { bootServer } from './helpers.js';
 
 describe('Coordinator dispatch/briefing & steer boundary', () => {

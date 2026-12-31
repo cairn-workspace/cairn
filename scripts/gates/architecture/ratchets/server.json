@@ -2,7 +2,7 @@
   "slice": "server",
   "issue": 8182,
   "root": "apps/server/src",
-  "locked": false,
+  "locked": true,
   "unplacedRootFiles": [],
-  "legacyDirs": ["services"]
+  "legacyDirs": []
 }

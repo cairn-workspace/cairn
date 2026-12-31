@@ -20,10 +20,10 @@ import {
   type ChiefDeps,
   coordinatorThreadRow,
   ensureChief,
-} from '../../services/coordinator/coordinator-store.js';
-import { baseBranchOf, shipLandedOnBase } from '../../services/coordinator/delivery-fact.js';
-import { getChiefThread } from '../../services/coordinator/helpers.js';
-import { postThreadReport, removeChiefWatches } from '../../services/coordinator/service.js';
+} from '../coordinator/coordinator-store.js';
+import { baseBranchOf, shipLandedOnBase } from '../coordinator/delivery-fact.js';
+import { getChiefThread } from '../coordinator/helpers.js';
+import { postThreadReport, removeChiefWatches } from '../coordinator/service.js';
 import { settleLandedWaitingMergeTodo } from '../../state/projects/main-catch-up.js';
 import type { TeamStreamHub } from '../../system/events.js';
 import type { OarStreamStore } from './oar-stream-store.js';

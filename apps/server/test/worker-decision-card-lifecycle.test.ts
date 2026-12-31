@@ -21,14 +21,14 @@ import { listTasks } from '../src/runtime/tasks/tasks.js';
 import {
   askQuestionContentOf,
   writeQuestion,
-} from '../src/services/coordinator/coordinator-question-store.js';
-import { extractMergeRevise } from '../src/services/coordinator/coordinator-questions.js';
+} from '../src/runtime/coordinator/coordinator-question-store.js';
+import { extractMergeRevise } from '../src/runtime/coordinator/coordinator-questions.js';
 import {
   coordinatorThreadRow,
   ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
-import { buildHandoffSummaryForThread } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
-import { renderWakeState, wakeStateToken } from '../src/services/coordinator/wake-state.js';
+} from '../src/runtime/coordinator/coordinator-store.js';
+import { buildHandoffSummaryForThread } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
+import { renderWakeState, wakeStateToken } from '../src/runtime/coordinator/wake-state.js';
 import { projectTurnContextTraced } from '../src/state/projects/project-instructions.js';
 import { bootServer, req, seedRoute } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';

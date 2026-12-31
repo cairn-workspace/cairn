@@ -26,8 +26,8 @@ import {
   askQuestionContentOf,
   hasPendingTaskCard,
   pendingTaskCardIds,
-} from '../src/services/coordinator/coordinator-question-store.js';
-import { settleInteractionCard } from '../src/services/coordinator/interaction-card-settlement.js';
+} from '../src/runtime/coordinator/coordinator-question-store.js';
+import { settleInteractionCard } from '../src/runtime/coordinator/interaction-card-settlement.js';
 import { ownershipOf } from '../src/system/owner-state.js';
 import { bootServer } from './helpers.js';
 

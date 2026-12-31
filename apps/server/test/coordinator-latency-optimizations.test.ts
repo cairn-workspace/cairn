@@ -20,18 +20,18 @@ import {
 import { nowMs } from '../src/lib/ids.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
-import { updateAgentToolGroups } from '../src/services/coordinator/agent-settings-control-plane.js';
-import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import { startCoordinator } from '../src/services/coordinator/index.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+import { updateAgentToolGroups } from '../src/runtime/coordinator/agent-settings-control-plane.js';
+import { setCoordinatorWake } from '../src/runtime/coordinator/coordinator-context.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
+import { startCoordinator } from '../src/runtime/coordinator/index.js';
+import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
 import {
   enqueueChiefStep,
   sendChiefMessage,
   sendChiefMessageFromComposer,
-} from '../src/services/coordinator/service.js';
-import { wakeProvenance } from '../src/services/coordinator/steps.js';
+} from '../src/runtime/coordinator/service.js';
+import { wakeProvenance } from '../src/runtime/coordinator/steps.js';
 import {
   type AssistantFrameEvent,
   createFakeCoordinatorSession,

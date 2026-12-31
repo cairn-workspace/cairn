@@ -11,7 +11,7 @@ import { and, eq } from 'drizzle-orm';
 import { todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import type { OarWorkerDispatchDeps } from '../../runtime/oar/oar-worker-dispatch.js';
-import { restoreChiefWatchForWorkerSession } from '../../services/coordinator/watch-store.js';
+import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
 import { resolveQuestionAttachments } from '../conversations/question-attachments.js';
 import { shipPlanOf, startOarSessionShip } from './task-ship.js';
 

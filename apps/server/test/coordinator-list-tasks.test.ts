@@ -4,11 +4,11 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { machine, project, session, team, todo } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
-import { taskMatchesQuery } from '../src/services/coordinator/coordinator-task-list.js';
+import { taskMatchesQuery } from '../src/runtime/coordinator/coordinator-task-list.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
-} from '../src/services/coordinator/oar-coordinator-mcp.js';
+} from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

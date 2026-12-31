@@ -27,7 +27,7 @@ function makeTempRepo() {
     `app.get('/api/health', () => {});\napp.post('/api/teams/:teamId/tasks', () => {});\n`,
   );
   write(
-    'apps/server/src/services/coordinator/oar-coordinator-mcp.ts',
+    'apps/server/src/runtime/coordinator/oar-coordinator-mcp.ts',
     `export const COORDINATOR_CORE_TOOL_NAMES = ['ask_user', 'dispatch_task'];\n`,
   );
   write(

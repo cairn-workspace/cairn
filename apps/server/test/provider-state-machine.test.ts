@@ -22,9 +22,9 @@ import {
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { teamWideProviderQuotaCooldownUntil } from '../src/runtime/oar/worker-dispatch-runner-selection.js';
-import { startCoordinator } from '../src/services/coordinator/index.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { sendChiefMessage } from '../src/services/coordinator/service.js';
+import { startCoordinator } from '../src/runtime/coordinator/index.js';
+import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { sendChiefMessage } from '../src/runtime/coordinator/service.js';
 import { bootServer, insertMachine, machineToken, seedRoute, type TestServer } from './helpers.js';
 import { openMemoryDb } from './test-db.js';
 

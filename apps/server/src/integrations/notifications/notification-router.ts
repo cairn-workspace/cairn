@@ -32,7 +32,7 @@ import { evaluatePresenceRouting } from '../../runtime/tasks/thread-presence.js'
 import {
   pendingQuestionInThread,
   questionNoticeText,
-} from '../../services/coordinator/coordinator-question-store.js';
+} from '../../runtime/coordinator/coordinator-question-store.js';
 import { canDeliverNotification } from '../../state/projects/project-visibility.js';
 import type { TeamStreamHub } from '../../system/events.js';
 import { localeOfUser } from '../../system/user-locale.js';

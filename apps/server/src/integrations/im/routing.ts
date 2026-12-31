@@ -19,14 +19,14 @@ import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { turnProvenance } from '../../runtime/oar/turn-provenance.js';
 import { messageThreadAsUser } from '../../runtime/tasks/thread-message.js';
-import { stopChiefTurn } from '../../services/coordinator/coordinator-turns.js';
+import { stopChiefTurn } from '../../runtime/coordinator/coordinator-turns.js';
 import {
   type ChiefDeps,
   coordinatorThreadRow,
   enqueueChiefStep,
   ensureChief,
   insertChiefMessageOnce,
-} from '../../services/coordinator/service.js';
+} from '../../runtime/coordinator/service.js';
 import type { ImSendScope } from './delivery.js';
 import {
   blockFallbacks,

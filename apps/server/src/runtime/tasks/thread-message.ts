@@ -12,8 +12,8 @@ import { build, chiefMessage, todo } from '../../db/schema.js';
 import { HttpError, taskArchived } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { tidyText } from '../../lib/tidy-text.js';
-import { hasPendingTaskCard } from '../../services/coordinator/coordinator-question-store.js';
-import { coordinatorThreadRow, ensureChief } from '../../services/coordinator/service.js';
+import { hasPendingTaskCard } from '../coordinator/coordinator-question-store.js';
+import { coordinatorThreadRow, ensureChief } from '../coordinator/service.js';
 import { assertProjectWritable } from '../../state/projects/project-writable.js';
 import { pauseAutomationsOnHumanTakeover } from '../../state/schedules/automation-pipeline.js';
 import {

@@ -14,7 +14,7 @@ import { chiefThread, machine } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { KeyedWakeup } from '../lib/wait-signal.js';
 import { NotFoundError } from '../runtime/tasks/builds.js';
-import { prewarmCoordinator } from '../services/coordinator/coordinator-context.js';
+import { prewarmCoordinator } from '../runtime/coordinator/coordinator-context.js';
 import type { MachinePresenceFacet } from '../system/events.js';
 import { syncAgentBrowserComputers } from './agent-browser-computer.js';
 import { syncDesktopComputer } from './desktop-computer.js';

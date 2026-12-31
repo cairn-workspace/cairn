@@ -18,7 +18,7 @@ import { buildOarAppendSystemPrompt } from '../src/runtime/oar/oar-control-plane
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
-} from '../src/services/coordinator/oar-coordinator-mcp.js';
+} from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 describe('Coordinator list_machines, update_project, and structured role metadata (#6142)', () => {

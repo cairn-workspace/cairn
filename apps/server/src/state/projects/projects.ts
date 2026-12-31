@@ -29,8 +29,8 @@ import { retireTodoDeliverables } from '../../machines/machine-deliverables.js';
 import { clearCjkDualFts } from '../../memory/cjk-fts5.js';
 import { cancelPendingOarSessionFollowups } from '../../runtime/oar/oar-worker-dispatch.js';
 import { deleteTodosByIds } from '../../runtime/tasks/todo-writers.js';
-import { dropHeldUpdatesForTodos } from '../../services/coordinator/holding-updates.js';
-import { removeChiefWatchesForProject } from '../../services/coordinator/watch-store.js';
+import { dropHeldUpdatesForTodos } from '../../runtime/coordinator/holding-updates.js';
+import { removeChiefWatchesForProject } from '../../runtime/coordinator/watch-store.js';
 import { isGithubRepoRef, type RepoCtx } from './git.js';
 import { dispatchHostedCleanup, enqueueHostedCleanup } from './hosted-cleanup.js';
 import {

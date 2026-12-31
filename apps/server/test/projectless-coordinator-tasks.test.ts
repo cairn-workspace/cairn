@@ -7,7 +7,7 @@ import { listTodos, setTodoArchived } from '../src/runtime/tasks/todos.js';
 import {
   linkWorkerTodoAndWatch,
   recordTodoWithoutStarting,
-} from '../src/services/coordinator/oar-coordinator-mcp-todo-link.js';
+} from '../src/runtime/coordinator/oar-coordinator-mcp-todo-link.js';
 import { canDeliverNotification } from '../src/state/projects/project-visibility.js';
 import { assertTodoWritable } from '../src/state/projects/project-writable.js';
 import { TeamStreamHub } from '../src/system/events.js';

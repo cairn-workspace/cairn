@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefThread } from '../src/db/schema.js';
 import { DEFAULT_COORDINATOR_REANCHOR_NOTE } from '../src/prompts/coordinator.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import {
   describeDispatchOutcome,
   describeInspectStatus,
   describeSteerOutcome,
   describeStopOutcome,
-} from '../src/services/coordinator/coordinator-tool-summary.js';
+} from '../src/runtime/coordinator/coordinator-tool-summary.js';
 import { bootServer, insertMachine, seedResearchProject, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 

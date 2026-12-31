@@ -8,7 +8,7 @@ import {
 import { dailyUsage } from '../src/accounts/providers/usage-daily.js';
 import { chiefThread, chiefTurnUsage, tokenUsage } from '../src/db/schema.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
-import { channelUsageSummary } from '../src/services/coordinator/coordinator-context.js';
+import { channelUsageSummary } from '../src/runtime/coordinator/coordinator-context.js';
 import { bootServer } from './helpers.js';
 
 const HOUR = 3_600_000;

@@ -14,9 +14,9 @@ import {
   MEMORY_EDIT_CLARIFY_PREFIX,
   settleMemoryEditTurn,
 } from '../src/memory/memory-edit-turns.js';
-import { submitChiefMessage } from '../src/services/coordinator/messages.js';
-import { refuseRestrictedTurnTool } from '../src/services/coordinator/report-turn.js';
-import { listChiefThreads, retryFailedChiefTurns } from '../src/services/coordinator/service.js';
+import { submitChiefMessage } from '../src/runtime/coordinator/messages.js';
+import { refuseRestrictedTurnTool } from '../src/runtime/coordinator/report-turn.js';
+import { listChiefThreads, retryFailedChiefTurns } from '../src/runtime/coordinator/service.js';
 import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 import { req } from './helpers.js';
 

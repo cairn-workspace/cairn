@@ -25,20 +25,20 @@ import { setThreadModel } from '../runtime/conversations/conversation-model.js';
 import { sendBuildSteer } from '../runtime/tasks/builds.js';
 import { queueTaskMessage } from '../runtime/tasks/task-message-queue.js';
 import { requireTeamConversation } from '../runtime/tasks/tool-guards.js';
-import { prewarmCoordinator } from '../services/coordinator/coordinator-context.js';
-import { buildCoordinatorDiagnostics } from '../services/coordinator/coordinator-diagnostics.js';
-import { chiefThreadEnvelope } from '../services/coordinator/coordinator-envelope.js';
-import { parseAnswerBody } from '../services/coordinator/coordinator-questions.js';
-import { chiefRowOf, existingCoordinatorThread } from '../services/coordinator/coordinator-rows.js';
+import { prewarmCoordinator } from '../runtime/coordinator/coordinator-context.js';
+import { buildCoordinatorDiagnostics } from '../runtime/coordinator/coordinator-diagnostics.js';
+import { chiefThreadEnvelope } from '../runtime/coordinator/coordinator-envelope.js';
+import { parseAnswerBody } from '../runtime/coordinator/coordinator-questions.js';
+import { chiefRowOf, existingCoordinatorThread } from '../runtime/coordinator/coordinator-rows.js';
 import {
   steerChiefMessage,
   stopChiefTurn,
   withdrawChiefMessage,
-} from '../services/coordinator/coordinator-turns.js';
+} from '../runtime/coordinator/coordinator-turns.js';
 import {
   type SettleInteractionCardDeps,
   settleInteractionCard,
-} from '../services/coordinator/interaction-card-settlement.js';
+} from '../runtime/coordinator/interaction-card-settlement.js';
 import {
   chiefThreadView,
   ensureChief,
@@ -50,7 +50,7 @@ import {
   requireWritableThread,
   retryFailedChiefTurns,
   sendChiefMessageFromComposer,
-} from '../services/coordinator/service.js';
+} from '../runtime/coordinator/service.js';
 import { markArtifactNotesSent } from '../state/artifacts/artifact-notes.js';
 import type { AppContext } from '../system/context.js';
 import { jsonBody, requireTeam, svcOf, zodJson, zodQuery } from './helpers.js';

@@ -10,9 +10,9 @@ import * as todosMod from '../src/runtime/tasks/todos.js';
 import {
   coordinatorThreadRow,
   ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
-import * as taskListMod from '../src/services/coordinator/coordinator-task-list.js';
-import * as threadSearchMod from '../src/services/coordinator/thread-search-index.js';
+} from '../src/runtime/coordinator/coordinator-store.js';
+import * as taskListMod from '../src/runtime/coordinator/coordinator-task-list.js';
+import * as threadSearchMod from '../src/runtime/coordinator/thread-search-index.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];
@@ -37,7 +37,7 @@ describe('Issue #8186 server consolidation invariants', () => {
   });
 
   test('consolidates searchCoordinatorHistory into thread-search-index.ts with CJK FTS5 parity', () => {
-    expect(existsSync(join(SERVER_SRC, 'services/coordinator/coordinator-history-search.ts'))).toBe(
+    expect(existsSync(join(SERVER_SRC, 'runtime/coordinator/coordinator-history-search.ts'))).toBe(
       false,
     );
     const searchFn = (threadSearchMod as Record<string, unknown>).searchCoordinatorHistory as

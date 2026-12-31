@@ -14,7 +14,7 @@ import { machine, team } from '../src/db/schema.js';
 import { machineRuntimeAvailable } from '../src/machines/runtime-availability.js';
 import { resolveOarWorkerRunner } from '../src/runtime/oar/oar-worker-dispatch.js';
 import { workerToolsRefusal } from '../src/runtime/tasks/dispatch-eligibility.js';
-import { openCoordinatorOarSession } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { openCoordinatorOarSession } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
 import { openMemoryDb } from './test-db.js';
 
 function seedTeamAndMachine(

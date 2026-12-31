@@ -15,9 +15,9 @@ import type { Db } from '../db/client.js';
 import { chiefThread, memoryEdit, type memoryEditReceipt } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
-import { wakeCoordinator } from '../services/coordinator/coordinator-context.js';
-import type { ChiefDeps } from '../services/coordinator/service.js';
-import { enqueueChiefStep, ensureChief } from '../services/coordinator/service.js';
+import { wakeCoordinator } from '../runtime/coordinator/coordinator-context.js';
+import type { ChiefDeps } from '../runtime/coordinator/service.js';
+import { enqueueChiefStep, ensureChief } from '../runtime/coordinator/service.js';
 import { assertProjectWritable } from '../state/projects/project-writable.js';
 import {
   MEMORY_EDIT_CLARIFY_PREFIX,

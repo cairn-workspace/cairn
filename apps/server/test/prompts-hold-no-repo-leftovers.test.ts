@@ -11,7 +11,7 @@ test('model-facing text names nothing that only exists in our own setup', () => 
     [
       'packages/shared/src/prompts/**/*.ts',
       'apps/server/src/prompts/**/*.ts',
-      'apps/server/src/services/coordinator/**/*.ts',
+      'apps/server/src/runtime/coordinator/**/*.ts',
       'apps/server/src/runtime/tasks/task-ship.ts',
       'apps/server/src/runtime/oar/**/*.ts',
       'apps/server/src/state/schedules/**/*.ts',
@@ -39,8 +39,8 @@ const PROMPT_FILES = [
   'packages/shared/src/protocol/issue-fence.ts',
   'packages/shared/src/protocol/prompts.ts',
   'apps/server/src/prompts/**/*.ts',
-  'apps/server/src/services/coordinator/wake-state.ts',
-  'apps/server/src/services/coordinator/delivery-fact.ts',
+  'apps/server/src/runtime/coordinator/wake-state.ts',
+  'apps/server/src/runtime/coordinator/delivery-fact.ts',
   'apps/server/src/runtime/oar/worker-todo-sync-prompts.ts',
 ];
 

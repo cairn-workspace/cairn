@@ -11,7 +11,7 @@ import { machine, routingRule, team } from '../../db/schema.js';
 import {
   type CoordinatorRouteRefusal,
   coordinatorRouteVerdict,
-} from '../../services/coordinator/coordinator-route.js';
+} from '../../runtime/coordinator/coordinator-route.js';
 import {
   defaultCoordinatorChoice,
   resolveRuleProvider,

@@ -10,8 +10,8 @@ import {
   buildPiAgentCredential,
   syncCoordinatorPiAgentDir,
 } from '../src/runtime/oar/oar-pi-agent-dir.js';
-import { coordinatorRoute } from '../src/services/coordinator/coordinator-route.js';
-import { coordinatorProviders } from '../src/services/coordinator/credentials.js';
+import { coordinatorRoute } from '../src/runtime/coordinator/coordinator-route.js';
+import { coordinatorProviders } from '../src/runtime/coordinator/credentials.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 function watchTeamEvents(s: TestServer) {

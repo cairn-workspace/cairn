@@ -17,15 +17,15 @@ import { getTodo } from '../src/runtime/tasks/todo-read.js';
 import {
   coordinatorThreadRow,
   ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
-import { startCoordinator } from '../src/services/coordinator/index.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { settleWakePrompt } from '../src/services/coordinator/prompts.js';
+} from '../src/runtime/coordinator/coordinator-store.js';
+import { startCoordinator } from '../src/runtime/coordinator/index.js';
+import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { settleWakePrompt } from '../src/runtime/coordinator/prompts.js';
 import {
   buildSettleFallbackNotice,
   renderWakeState,
   wakeStateToken,
-} from '../src/services/coordinator/wake-state.js';
+} from '../src/runtime/coordinator/wake-state.js';
 import { bootServer, seedRoute } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

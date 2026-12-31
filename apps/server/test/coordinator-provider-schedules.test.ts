@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { convertProviderSchedules } from '../src/accounts/providers/provider-schedule-conversion.js';
 import { chiefMessage, type chiefThread, schedule } from '../src/db/schema.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/service.js';
 import { serverTimezone } from '../src/state/schedules/schedules.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 

@@ -36,7 +36,7 @@ import {
   oarWorkerDispatchOf,
 } from '../runtime/oar/oar-worker-dispatch-context.js';
 import { writeSessionStatus } from '../runtime/oar/session-writers.js';
-import { bindTeamThreadsToAccount } from '../services/coordinator/thread-account.js';
+import { bindTeamThreadsToAccount } from '../runtime/coordinator/thread-account.js';
 import type { AppContext } from '../system/context.js';
 import type { MachinePresenceFacet } from '../system/events.js';
 import {

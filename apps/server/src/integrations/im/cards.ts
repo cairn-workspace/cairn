@@ -16,9 +16,9 @@ import type { OarWorkerDispatchDeps } from '../../runtime/oar/oar-worker-dispatc
 import {
   askQuestionContentOf,
   proposalIdOfCard,
-} from '../../services/coordinator/coordinator-question-store.js';
-import { settleInteractionCard } from '../../services/coordinator/interaction-card-settlement.js';
-import type { ChiefDeps } from '../../services/coordinator/service.js';
+} from '../../runtime/coordinator/coordinator-question-store.js';
+import { settleInteractionCard } from '../../runtime/coordinator/interaction-card-settlement.js';
+import type { ChiefDeps } from '../../runtime/coordinator/service.js';
 import type { ImSendScope } from './delivery.js';
 import { imCallback } from './formatting.js';
 import type { ImInboundAction, ImLiveSession, ImOutboundMessage } from './types.js';

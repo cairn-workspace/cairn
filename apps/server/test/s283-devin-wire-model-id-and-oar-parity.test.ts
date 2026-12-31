@@ -9,7 +9,7 @@ import {
 } from '../src/accounts/providers/top-models.js';
 import { machine as machineTable } from '../src/db/schema.js';
 import { resolveWorkerRouteCandidates } from '../src/runtime/oar/worker-dispatch-routing.js';
-import { coordinatorRoute } from '../src/services/coordinator/coordinator-route.js';
+import { coordinatorRoute } from '../src/runtime/coordinator/coordinator-route.js';
 import { bootServer, insertMachine, issueApiKey } from './helpers.js';
 
 const disposables: (() => void)[] = [];

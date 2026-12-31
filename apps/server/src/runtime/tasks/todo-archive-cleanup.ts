@@ -8,9 +8,9 @@ import { nowMs } from '../../lib/ids.js';
 import {
   closeMergeCardsForSession,
   closeTaskCardsForSession,
-} from '../../services/coordinator/coordinator-question-store.js';
-import { dropHeldUpdatesForTodos } from '../../services/coordinator/holding-updates.js';
-import { removeChiefWatchesForTodos } from '../../services/coordinator/watch-store.js';
+} from '../coordinator/coordinator-question-store.js';
+import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
+import { removeChiefWatchesForTodos } from '../coordinator/watch-store.js';
 import {
   ARCHIVED_SCHEDULE_PAUSE_REASON,
   pauseTodoSchedule,

@@ -21,8 +21,8 @@ import { writeTodoPhase } from '../../runtime/tasks/todo-writers.js';
 import {
   ASK_CLOSED_BY_MESSAGE_REASON,
   closeTaskCardsForSession,
-} from '../../services/coordinator/coordinator-question-store.js';
-import { restoreChiefWatchForWorkerSession } from '../../services/coordinator/watch-store.js';
+} from '../coordinator/coordinator-question-store.js';
+import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
 import { assertProjectWritable } from '../../state/projects/project-writable.js';
 import { collectHandoffFacts, deterministicHandoffBrief } from './oar-handoff-facts.js';
 import type { OarStreamStore } from './oar-stream-store.js';

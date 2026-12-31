@@ -2,19 +2,19 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, coordinatorInput } from '../src/db/schema.js';
 import { proposeAction } from '../src/runtime/actions/proposal-store.js';
-import { coordinatorTurnRow } from '../src/services/coordinator/coordinator-inputs.js';
+import { coordinatorTurnRow } from '../src/runtime/coordinator/coordinator-inputs.js';
 import {
   ASK_CLOSED_BY_MESSAGE_REASON,
   ASK_PARKED_REASON,
   cancelPendingQuestions,
   closeQuestionsOwnerWrotePast,
-} from '../src/services/coordinator/coordinator-question-store.js';
+} from '../src/runtime/coordinator/coordinator-question-store.js';
 import {
   ASK_PARK_MS,
   createOrGetQuestion,
   holdForQuestion,
-} from '../src/services/coordinator/coordinator-questions.js';
-import { finishCoordinatorTurn } from '../src/services/coordinator/coordinator-steps.js';
+} from '../src/runtime/coordinator/coordinator-questions.js';
+import { finishCoordinatorTurn } from '../src/runtime/coordinator/coordinator-steps.js';
 import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 import { postProject, req } from './helpers.js';
 

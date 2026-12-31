@@ -10,8 +10,8 @@ import {
   resolveEffectiveHelperPolicy,
 } from '../src/runtime/oar/hierarchical-workers.js';
 import { buildOarAppendSystemPrompt } from '../src/runtime/oar/oar-control-plane-hooks.js';
-import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
-import { assertCoordinatorStablePrefix } from '../src/services/coordinator/prompt-split.js';
+import { defaultAppendSystemPromptLoader } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
+import { assertCoordinatorStablePrefix } from '../src/runtime/coordinator/prompt-split.js';
 import { bootServer } from './helpers.js';
 
 describe('s158 P5 helperPolicy and Worker/Coordinator prompts', () => {

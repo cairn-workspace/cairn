@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { coordinatorInput, todo as todoTable } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { getTodo } from '../src/runtime/tasks/todos.js';
-import { addChiefWatch, triggerChiefWakes } from '../src/services/coordinator/service.js';
+import { addChiefWatch, triggerChiefWakes } from '../src/runtime/coordinator/service.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

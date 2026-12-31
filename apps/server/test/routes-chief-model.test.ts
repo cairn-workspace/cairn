@@ -12,8 +12,8 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { askQuestionContentOf } from '../src/runtime/coordinator/coordinator-question-store.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 
 describe('PUT /api/teams/:id/chief/threads/:tid/model supervisor switching', () => {

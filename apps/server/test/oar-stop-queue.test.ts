@@ -37,8 +37,8 @@ import { sendOarWorkerControl } from '../src/runtime/tasks/queued-send.js';
 import { automaticRetryOwed } from '../src/runtime/tasks/retry-policy.js';
 import { queueTaskMessage } from '../src/runtime/tasks/task-message-queue.js';
 import { getTodo } from '../src/runtime/tasks/todos.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { createScheduler } from '../src/state/schedules/scheduler.js';
 import { bootServer, insertMachine, machineToken, req, type TestServer } from './helpers.js';
 

@@ -29,8 +29,8 @@ import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import {
   type CoordinatorHarnessRuntime,
   createCoordinatorRuntimeRegistry,
-} from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+} from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

@@ -14,8 +14,8 @@ import type { OarStreamStore } from '../../runtime/oar/oar-stream-store.js';
 import {
   type OarOneShotExecutor,
   runCoordinatorOneShot,
-} from '../../services/coordinator/coordinator-oneshot.js';
-import type { OarCoordinatorSupervisor } from '../../services/coordinator/oar-coordinator-supervisor.js';
+} from '../coordinator/coordinator-oneshot.js';
+import type { OarCoordinatorSupervisor } from '../coordinator/oar-coordinator-supervisor.js';
 import { requireTeamTodo } from '../tasks/tool-guards.js';
 import {
   type BtwContextWindow,

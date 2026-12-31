@@ -15,7 +15,7 @@ import {
   createCoordinatorLifecycleStore,
   createCoordinatorRuntimeRegistry,
   openCoordinatorOarSession,
-} from '../src/services/coordinator/oar-coordinator-runtime.js';
+} from '../src/runtime/coordinator/oar-coordinator-runtime.js';
 import { makeFakeRuntime, makeFakeSession } from './fake-oar-session.js';
 import { bootServer } from './helpers.js';
 

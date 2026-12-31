@@ -13,7 +13,7 @@ import {
   forwardOarQuestion,
 } from '../src/runtime/oar/oar-control-plane-hooks.js';
 import { reopenTodoForFollowup } from '../src/runtime/oar/oar-worker-dispatch.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import {
   bootServer,
   insertMachine,

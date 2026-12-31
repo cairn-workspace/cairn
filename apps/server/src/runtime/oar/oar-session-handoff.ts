@@ -33,7 +33,7 @@ import { writeTodoPhase } from '../../runtime/tasks/todo-writers.js';
 import {
   type OarOneShotExecutor,
   runCoordinatorOneShot,
-} from '../../services/coordinator/coordinator-oneshot.js';
+} from '../coordinator/coordinator-oneshot.js';
 import type { TeamStreamHub } from '../../system/events.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import {

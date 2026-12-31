@@ -25,8 +25,8 @@ import { resolvePendingWorkerControl } from '../src/routes/oar-streams/shared.js
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { oarApprovalCardId } from '../src/runtime/oar/oar-control-plane-hooks.js';
 import { oarStreamStoreOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import { settleOarApprovalCard } from '../src/services/coordinator/interaction-card-settlement.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
+import { settleOarApprovalCard } from '../src/runtime/coordinator/interaction-card-settlement.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 describe('Issue #6838: Runtime approval choices and answering', () => {

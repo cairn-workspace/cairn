@@ -28,8 +28,8 @@ import {
   markOffline,
   sweepStaleMachines,
 } from '../src/machines/machines.js';
-import { claimPendingChiefStep } from '../src/services/coordinator/coordinator-steps.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { claimPendingChiefStep } from '../src/runtime/coordinator/coordinator-steps.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const FAST_CHECK_SEED = 20261212;

@@ -63,11 +63,11 @@ import {
   closeMergeCardsForSession,
   closeTaskCardsForSession,
   hasPendingTaskCard,
-} from '../../services/coordinator/coordinator-question-store.js';
-import { dropHeldUpdatesForTodos } from '../../services/coordinator/holding-updates.js';
-import { triggerChiefWakes } from '../../services/coordinator/service.js';
-import { wakeTodoIdsFromPrompt } from '../../services/coordinator/wake-state.js';
-import { removeChiefWatchesForTodos } from '../../services/coordinator/watch-store.js';
+} from '../coordinator/coordinator-question-store.js';
+import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
+import { triggerChiefWakes } from '../coordinator/service.js';
+import { wakeTodoIdsFromPrompt } from '../coordinator/wake-state.js';
+import { removeChiefWatchesForTodos } from '../coordinator/watch-store.js';
 import { projectOfTodo } from '../../state/projects/git.js';
 import { isPersonalSpace } from '../../state/projects/project-scope.js';
 import { assertProjectWritable } from '../../state/projects/project-writable.js';

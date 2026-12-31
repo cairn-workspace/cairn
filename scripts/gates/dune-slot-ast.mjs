@@ -5,7 +5,7 @@ const DUNE_ROLE_LITERALS = new Set(['coordinator', 'worker', 'helper', 'side_cha
 export const SINGLE_WRITER_OWNERS = {
   'todo.phase': 'apps/server/src/runtime/tasks/todo-writers.ts',
   'session.status': 'apps/server/src/runtime/oar/session-writers.ts',
-  'chief.watches': 'apps/server/src/services/coordinator/watch-store.ts',
+  'chief.watches': 'apps/server/src/runtime/coordinator/watch-store.ts',
   plannedScopes: 'apps/server/src/runtime/oar/worker-scope-leases.ts',
   deleteTodo: 'apps/server/src/runtime/tasks/todo-writers.ts',
   deleteProject: 'apps/server/src/state/projects/projects.ts',

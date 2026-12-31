@@ -27,7 +27,7 @@ import {
 } from '../src/runtime/oar/dispatch-request-lineage.js';
 import { handoffOarSession } from '../src/runtime/oar/oar-session-handoff.js';
 import { setTodoPhase } from '../src/runtime/tasks/todos.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const PNG_BYTES = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);

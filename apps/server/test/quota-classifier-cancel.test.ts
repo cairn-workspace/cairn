@@ -9,7 +9,7 @@ import { chiefMessage } from '../src/db/schema.js';
 import {
   coordinatorThreadRow,
   ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
+} from '../src/runtime/coordinator/coordinator-store.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

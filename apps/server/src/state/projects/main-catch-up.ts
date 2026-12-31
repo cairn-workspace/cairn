@@ -31,14 +31,14 @@ import {
   closeMergeCardsForSession,
   closeTaskCardsForSession,
   hasPendingParkedOarQuestion,
-} from '../../services/coordinator/coordinator-question-store.js';
+} from '../../runtime/coordinator/coordinator-question-store.js';
 import {
   type ChiefDeps,
   coordinatorThreadRow,
   ensureChief,
-} from '../../services/coordinator/coordinator-store.js';
-import { shipLandedOnBase } from '../../services/coordinator/delivery-fact.js';
-import { removeChiefWatchesForTodos } from '../../services/coordinator/watch-store.js';
+} from '../../runtime/coordinator/coordinator-store.js';
+import { shipLandedOnBase } from '../../runtime/coordinator/delivery-fact.js';
+import { removeChiefWatchesForTodos } from '../../runtime/coordinator/watch-store.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 
 type PublishDeps = {

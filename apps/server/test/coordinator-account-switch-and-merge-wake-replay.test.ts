@@ -22,23 +22,23 @@ import {
   askQuestionContentOf,
   CHIEF_TURN_END_REASON,
   cancelPendingQuestions,
-} from '../src/services/coordinator/coordinator-question-store.js';
-import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
+} from '../src/runtime/coordinator/coordinator-question-store.js';
+import { createOrGetQuestion } from '../src/runtime/coordinator/coordinator-questions.js';
 import {
   coordinatorThreadRow,
   ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
-import { planHarnessChange } from '../src/services/coordinator/left-harness-sessions.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+} from '../src/runtime/coordinator/coordinator-store.js';
+import { planHarnessChange } from '../src/runtime/coordinator/left-harness-sessions.js';
+import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
 import {
   requeueMissedWorkerWakes,
   requeueParkedTurnsAhead,
   retryFailedChiefTurns,
   TURN_ERROR_ID_PREFIX,
-} from '../src/services/coordinator/retry.js';
-import { threadAccountId } from '../src/services/coordinator/thread-account.js';
-import { renderWakeState, wakeStateToken } from '../src/services/coordinator/wake-state.js';
+} from '../src/runtime/coordinator/retry.js';
+import { threadAccountId } from '../src/runtime/coordinator/thread-account.js';
+import { renderWakeState, wakeStateToken } from '../src/runtime/coordinator/wake-state.js';
 import { bootServer, insertMachine, runnerConfirmingAccountChanges, seedRoute } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 import { board, HEAD } from './task-merge-harness.js';

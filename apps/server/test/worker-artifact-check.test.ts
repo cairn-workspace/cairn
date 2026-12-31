@@ -31,11 +31,11 @@ import {
   WORKER_ARTIFACT_CHECK_HEADER,
 } from '../src/runtime/oar/worker-artifact-check.js';
 import { getTodo } from '../src/runtime/tasks/todo-read.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { settleWakePrompt } from '../src/services/coordinator/prompts.js';
-import { renderWakeState, wakeStateToken } from '../src/services/coordinator/wake-state.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
+import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
+import { settleWakePrompt } from '../src/runtime/coordinator/prompts.js';
+import { renderWakeState, wakeStateToken } from '../src/runtime/coordinator/wake-state.js';
 import { bootServer, seedResearchProject } from './helpers.js';
 
 const TINY_PNG_BASE64 =

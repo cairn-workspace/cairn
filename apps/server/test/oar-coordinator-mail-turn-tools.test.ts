@@ -4,7 +4,7 @@ import { actionProposal, chief, chiefThread } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { nowMs } from '../src/lib/ids.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

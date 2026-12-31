@@ -142,7 +142,7 @@
     {
       "includes": [
         "apps/daemon/src/backend/**",
-        "apps/server/src/services/coordinator/**",
+        "apps/server/src/runtime/coordinator/**",
         "apps/server/src/db/client.ts",
         "apps/server/test/**"
       ],
@@ -188,7 +188,7 @@
     {
       "includes": [
         "apps/server/src/**",
-        "!apps/server/src/services/coordinator/**",
+        "!apps/server/src/runtime/coordinator/**",
         "!apps/server/src/db/client.ts",
         "!apps/server/src/integrations/mcp-servers.ts",
         "!apps/server/src/services/schedules/schedules.ts",
@@ -264,7 +264,7 @@
     },
     {
       "includes": [
-        "apps/server/src/services/coordinator/**",
+        "apps/server/src/runtime/coordinator/**",
         "apps/server/src/db/client.ts",
         "apps/server/src/integrations/mcp-servers.ts",
         "apps/server/src/services/schedules/schedules.ts",

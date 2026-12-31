@@ -15,8 +15,8 @@ import {
   hasUnmergedRepoChanges,
   reconcileLandedWaitingMergeTodos,
 } from '../src/runtime/oar/worker-todo-sync-state.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import { deliveryFact } from '../src/services/coordinator/delivery-fact.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
+import { deliveryFact } from '../src/runtime/coordinator/delivery-fact.js';
 import { bootServer, seedResearchProject, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

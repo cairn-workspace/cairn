@@ -7,8 +7,8 @@ import {
   OAR_APPROVAL_SESSION_PREFIX,
   OAR_QUESTION_SESSION_PREFIX,
 } from '../src/runtime/oar/oar-card-markers.js';
-import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
-import { ensureChief } from '../src/services/coordinator/service.js';
+import { createOrGetQuestion } from '../src/runtime/coordinator/coordinator-questions.js';
+import { ensureChief } from '../src/runtime/coordinator/service.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

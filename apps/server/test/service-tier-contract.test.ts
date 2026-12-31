@@ -6,7 +6,7 @@ import { oarStreamStoreOf } from '../src/runtime/oar/oar-worker-dispatch-context
 import {
   coordinatorThreadRow,
   ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
+} from '../src/runtime/coordinator/coordinator-store.js';
 import { bootServer, issueApiKey, req } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

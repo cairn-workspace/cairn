@@ -48,7 +48,7 @@ import { newUuidv7 } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { toTodoRecords } from '../src/runtime/tasks/todo-read.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { buildBootstrapPayload } from '../src/system/bootstrap.js';
 import { bootServer, insertMachine, req, sqliteClientOf } from './helpers.js';
 

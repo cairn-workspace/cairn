@@ -7,9 +7,9 @@ import { notifyOwnership } from '../integrations/notifications/notifications.js'
 import type { VapidKeys } from '../integrations/notifications/push.js';
 import { nowMs } from '../lib/ids.js';
 import { getTodo } from '../runtime/tasks/todo-read.js';
-import type { ChiefDeps } from '../services/coordinator/coordinator-store.js';
-import { settleChiefActiveRun } from '../services/coordinator/coordinator-turns.js';
-import { enqueueOwnershipWake } from '../services/coordinator/service.js';
+import type { ChiefDeps } from '../runtime/coordinator/coordinator-store.js';
+import { settleChiefActiveRun } from '../runtime/coordinator/coordinator-turns.js';
+import { enqueueOwnershipWake } from '../runtime/coordinator/service.js';
 import {
   adoptWakeStepId,
   COORDINATOR_TURN_DEADLINE_MS,

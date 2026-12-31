@@ -10,7 +10,7 @@ import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { forwardOarQuestion } from '../src/runtime/oar/oar-control-plane-hooks.js';
 import { createTodo, getTodo } from '../src/runtime/tasks/todos.js';
-import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { askQuestionContentOf } from '../src/runtime/coordinator/coordinator-question-store.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { insertMachine } from './helpers.js';
 

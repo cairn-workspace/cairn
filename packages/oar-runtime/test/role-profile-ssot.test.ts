@@ -88,7 +88,7 @@ describe('RoleProfile single source of truth (#8542)', () => {
     expect(serverHostTools).toContain("roleAllowsTrustTier('worker', 'workspace_exec')");
 
     const coordDispatch = readFileSync(
-      resolve(REPO_ROOT, 'apps/server/src/services/coordinator/oar-coordinator-mcp-dispatch.ts'),
+      resolve(REPO_ROOT, 'apps/server/src/runtime/coordinator/oar-coordinator-mcp-dispatch.ts'),
       'utf8',
     );
     expect(coordDispatch).toContain("assertRoleCapability(role, 'dispatch_tasks')");
@@ -98,7 +98,7 @@ describe('RoleProfile single source of truth (#8542)', () => {
     const coordTaskControl = readFileSync(
       resolve(
         REPO_ROOT,
-        'apps/server/src/services/coordinator/oar-coordinator-mcp-task-control.ts',
+        'apps/server/src/runtime/coordinator/oar-coordinator-mcp-task-control.ts',
       ),
       'utf8',
     );
@@ -106,14 +106,14 @@ describe('RoleProfile single source of truth (#8542)', () => {
     expect(coordTaskControl).toContain("assertRoleTrustTier(role, 'state_mutation')");
 
     const coordQuery = readFileSync(
-      resolve(REPO_ROOT, 'apps/server/src/services/coordinator/oar-coordinator-mcp-query.ts'),
+      resolve(REPO_ROOT, 'apps/server/src/runtime/coordinator/oar-coordinator-mcp-query.ts'),
       'utf8',
     );
     expect(coordQuery).toContain("assertRoleCapability(role, 'ask_owner')");
     expect(coordQuery).toContain("assertRoleTrustTier(role, 'owner_interaction')");
 
     const coordComm = readFileSync(
-      resolve(REPO_ROOT, 'apps/server/src/services/coordinator/communication-tools.ts'),
+      resolve(REPO_ROOT, 'apps/server/src/runtime/coordinator/communication-tools.ts'),
       'utf8',
     );
     expect(coordComm).toContain('getRoleProfile(role)');
@@ -122,7 +122,7 @@ describe('RoleProfile single source of truth (#8542)', () => {
     expect(coordComm).toContain("assertRoleTrustTier(role, 'owner_interaction')");
 
     const coordRuntime = readFileSync(
-      resolve(REPO_ROOT, 'apps/server/src/services/coordinator/oar-coordinator-runtime.ts'),
+      resolve(REPO_ROOT, 'apps/server/src/runtime/coordinator/oar-coordinator-runtime.ts'),
       'utf8',
     );
     expect(coordRuntime).toContain('getRoleProfile(role)');
@@ -132,7 +132,7 @@ describe('RoleProfile single source of truth (#8542)', () => {
     const coordLifecycle = readFileSync(
       resolve(
         REPO_ROOT,
-        'apps/server/src/services/coordinator/oar-coordinator-supervisor/session-lifecycle.ts',
+        'apps/server/src/runtime/coordinator/oar-coordinator-supervisor/session-lifecycle.ts',
       ),
       'utf8',
     );
@@ -141,7 +141,7 @@ describe('RoleProfile single source of truth (#8542)', () => {
     const coordScratch = readFileSync(
       resolve(
         REPO_ROOT,
-        'apps/server/src/services/coordinator/oar-coordinator-supervisor/scratch-session.ts',
+        'apps/server/src/runtime/coordinator/oar-coordinator-supervisor/scratch-session.ts',
       ),
       'utf8',
     );

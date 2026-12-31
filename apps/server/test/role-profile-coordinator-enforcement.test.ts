@@ -6,16 +6,16 @@ import {
   buildCoordinatorCommunicationTools,
   type CommunicationToolDeps,
   createReplyToOwnerTool,
-} from '../src/services/coordinator/communication-tools.js';
+} from '../src/runtime/coordinator/communication-tools.js';
 import {
   type CoordinatorDispatchRuntime,
   handleDispatchTask,
   handleMessageTask,
   handleShipTask,
   handleStopTask,
-} from '../src/services/coordinator/oar-coordinator-mcp-dispatch.js';
-import { handleAskUser } from '../src/services/coordinator/oar-coordinator-mcp-query.js';
-import type { CoordinatorMcpDeps } from '../src/services/coordinator/oar-coordinator-mcp-validation.js';
+} from '../src/runtime/coordinator/oar-coordinator-mcp-dispatch.js';
+import { handleAskUser } from '../src/runtime/coordinator/oar-coordinator-mcp-query.js';
+import type { CoordinatorMcpDeps } from '../src/runtime/coordinator/oar-coordinator-mcp-validation.js';
 import { bootServer } from './helpers.js';
 
 function makeStubRuntime(): CoordinatorDispatchRuntime {

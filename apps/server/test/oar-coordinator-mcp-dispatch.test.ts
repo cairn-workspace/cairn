@@ -6,8 +6,8 @@ import { createTodo } from '../src/runtime/tasks/todos.js';
 import {
   createCoordinatorDispatchRuntime,
   handleDispatchTask,
-} from '../src/services/coordinator/oar-coordinator-mcp-dispatch.js';
-import { supersedePriorFailedTodos } from '../src/services/coordinator/oar-coordinator-mcp-todo-link.js';
+} from '../src/runtime/coordinator/oar-coordinator-mcp-dispatch.js';
+import { supersedePriorFailedTodos } from '../src/runtime/coordinator/oar-coordinator-mcp-todo-link.js';
 import { bootServer, insertMachine, postProject } from './helpers.js';
 
 describe('oar-coordinator-mcp-dispatch', () => {

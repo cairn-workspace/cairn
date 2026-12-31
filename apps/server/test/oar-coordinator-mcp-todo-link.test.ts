@@ -7,7 +7,7 @@ import {
   linkWorkerTodoAndWatch,
   recordTodoWithoutStarting,
   supersedePriorFailedTodos,
-} from '../src/services/coordinator/oar-coordinator-mcp-todo-link.js';
+} from '../src/runtime/coordinator/oar-coordinator-mcp-todo-link.js';
 import { bootServer, postProject } from './helpers.js';
 
 describe('oar-coordinator-mcp-todo-link', () => {

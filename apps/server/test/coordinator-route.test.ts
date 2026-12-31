@@ -6,7 +6,7 @@ import { machine as machineTable, routingRule } from '../src/db/schema.js';
 import {
   coordinatorRoute,
   coordinatorRouteVerdict,
-} from '../src/services/coordinator/coordinator-route.js';
+} from '../src/runtime/coordinator/coordinator-route.js';
 import { bootServer, issueApiKey, type TestServer } from './helpers.js';
 
 const BYOK_KEY = 'sk-ant-api-test-byok';

@@ -14,7 +14,7 @@ import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { handoffOarSession } from '../src/runtime/oar/oar-session-handoff.js';
 import { dispatchOarWorker } from '../src/runtime/oar/oar-worker-dispatch.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-worker-secrets';

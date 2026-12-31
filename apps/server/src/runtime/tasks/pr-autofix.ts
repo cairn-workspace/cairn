@@ -24,8 +24,8 @@ import {
   archiveCleanWorktreesForBuild,
   readTeamGitSettings,
 } from '../../machines/machine-worktrees.js';
-import { hasPendingTaskCard } from '../../services/coordinator/coordinator-question-store.js';
-import { shipLandedOnBase } from '../../services/coordinator/delivery-fact.js';
+import { hasPendingTaskCard } from '../coordinator/coordinator-question-store.js';
+import { shipLandedOnBase } from '../coordinator/delivery-fact.js';
 import { githubRepoOfProject } from '../../state/projects/git.js';
 import { settleLandedWaitingMergeTodo } from '../../state/projects/main-catch-up.js';
 import type { BuildDeps } from './build-core.js';

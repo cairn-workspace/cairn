@@ -15,7 +15,7 @@ import type { Db } from '../../db/client.js';
 import { attachment, chiefThread, designVersion } from '../../db/schema.js';
 import { HttpError, taskArchived } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { requireWritableThread } from '../../services/coordinator/helpers.js';
+import { requireWritableThread } from '../coordinator/helpers.js';
 import { validateAttachmentUpload, writeAttachmentFile } from '../conversations/attachments.js';
 import { requireTeamTodo } from './tool-guards.js';
 

@@ -36,9 +36,9 @@ import {
   askQuestionContentOf,
   proposalIdOfCard,
   publishQuestion,
-} from '../../services/coordinator/coordinator-question-store.js';
-import { isPersonDecider } from '../../services/coordinator/person-decider.js';
-import { type ChiefDeps, enqueueChiefStep } from '../../services/coordinator/service.js';
+} from '../coordinator/coordinator-question-store.js';
+import { isPersonDecider } from '../coordinator/person-decider.js';
+import { type ChiefDeps, enqueueChiefStep } from '../coordinator/service.js';
 import {
   deleteProjectInTx,
   finalizeProjectDelete,

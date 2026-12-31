@@ -32,7 +32,7 @@ import {
   sendPushToUser,
 } from '../src/integrations/notifications/push.js';
 import { setTodoPhase } from '../src/runtime/tasks/todos.js';
-import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
+import { createOrGetQuestion } from '../src/runtime/coordinator/coordinator-questions.js';
 import { loadConfig } from '../src/system/config.js';
 import { bootServer, postProject, req } from './helpers.js';
 

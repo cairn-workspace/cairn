@@ -7,7 +7,7 @@ import {
 import {
   assertCoordinatorStablePrefix,
   PromptReanchorTracker,
-} from '../src/services/coordinator/prompt-split.js';
+} from '../src/runtime/coordinator/prompt-split.js';
 
 describe('coordinator prompt-split & 8-turn re-anchor', () => {
   test('assertCoordinatorStablePrefix accepts the Cairn-authored protocol prompt', () => {

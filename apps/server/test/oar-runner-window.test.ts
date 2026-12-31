@@ -5,7 +5,7 @@ import { machine as machineTable, session as sessionTable, team } from '../src/d
 import { HttpError } from '../src/lib/errors.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { dispatchOarWorkerSession } from '../src/runtime/tasks/queued-send.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-runner-window';

@@ -10,7 +10,7 @@ import {
   oarStreamStoreOf,
   oarWorkerDispatchOf,
 } from '../src/runtime/oar/oar-worker-dispatch-context.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 function createProject(s: TestServer, name: string): string {

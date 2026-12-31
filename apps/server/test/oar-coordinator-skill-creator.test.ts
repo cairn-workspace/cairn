@@ -4,7 +4,7 @@ import { PassThrough } from 'node:stream';
 import { runStdioMcpBridge } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
-import { mountCoordinatorMcpServers } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { mountCoordinatorMcpServers } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 let server: TestServer | null = null;

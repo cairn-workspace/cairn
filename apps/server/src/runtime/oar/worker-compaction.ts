@@ -31,7 +31,7 @@ import {
 import {
   hasPendingParkedOarQuestion,
   hasPendingTaskCard,
-} from '../../services/coordinator/coordinator-question-store.js';
+} from '../coordinator/coordinator-question-store.js';
 import {
   collectHandoffFacts,
   deterministicHandoffBrief,

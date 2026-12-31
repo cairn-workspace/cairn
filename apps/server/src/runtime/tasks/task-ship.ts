@@ -25,7 +25,7 @@ import {
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
 } from '../../runtime/oar/oar-worker-dispatch.js';
-import type { ChiefDeps } from '../../services/coordinator/coordinator-store.js';
+import type { ChiefDeps } from '../coordinator/coordinator-store.js';
 import { repositoriesOfProjectRow } from '../../state/projects/git.js';
 import {
   clearMainCatchUp,

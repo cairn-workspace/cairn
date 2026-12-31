@@ -9,11 +9,11 @@ import { createPrAutoFixWatcher } from '../src/runtime/tasks/pr-autofix.js';
 import {
   askQuestionContentOf,
   writeQuestion,
-} from '../src/services/coordinator/coordinator-question-store.js';
+} from '../src/runtime/coordinator/coordinator-question-store.js';
 import {
   coordinatorThreadRow,
   ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
+} from '../src/runtime/coordinator/coordinator-store.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 function jsonResponse(body: unknown, status = 200): Response {

@@ -15,7 +15,7 @@ import { type MachineDeps, type StepRow, stepTeamId } from '../../machines/machi
 import {
   finishCoordinatorTurn,
   recordStepUsage,
-} from '../../services/coordinator/coordinator-steps.js';
+} from '../coordinator/coordinator-steps.js';
 
 export function agentTurnKind(stepRow: { kind: StepKind; buildId: string }): AgentTurnKind {
   return agentTurnKindOf(stepRow.kind, stepRow.buildId);
