@@ -99,9 +99,9 @@ InterruptPreOutputCoalesce ==
   /\ PendingSet(msgState) # {}
   /\ LET pending == PendingSet(msgState)
          merged == turnMsgs \cup pending
-     IN /\ turnMsgs' = merged
-        /\ msgState' = [x \in Messages |-> IF x \in pending THEN "in_turn" ELSE msgState[x]]
-        /\ deliveredMsgs' = deliveredMsgs \cup pending
+     IN /\ turnMsgs' = IF Mut = "dropPendingOnComplete" THEN turnMsgs ELSE merged
+        /\ msgState' = [x \in Messages |-> IF x \in pending THEN (IF Mut = "dropPendingOnComplete" THEN "answered" ELSE "in_turn") ELSE msgState[x]]
+        /\ deliveredMsgs' = IF Mut = "dropPendingOnComplete" THEN deliveredMsgs ELSE deliveredMsgs \cup pending
         /\ coalescedPreOutput' = (coalescedPreOutput \/ merged = Messages)
         /\ UNCHANGED <<msgOrder, turnState, nextOrder, partialOrder,
                        interruptUserOrder, replyCount, bothPendingBeforeClaim, maxReplyCoverage>>

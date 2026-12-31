@@ -7,6 +7,8 @@ EXTENDS Naturals
 \* Mut selects "none" or a negative control:
 \*   - "silentDrop": breaks NeverPromptsWithoutMcpHandshake by prompting even
 \*     when the MCP server did not complete tools/list handshake.
+\*   - "leakCrippledSession": breaks CrippledSessionsDisposed by omitting
+\*     crippledDisposed increment when an open attempt fails MCP handshake.
 \*   - "skipColdFallback": breaks ResumeMcpLossTriesColdFallbackBeforeFail by
 \*     failing immediately after direct_resume exhausts retries without trying
 \*     a fresh cold_fallback open.
@@ -70,7 +72,7 @@ OpenAttempt ==
          /\ crippledDisposed' = crippledDisposed
        ELSE
          /\ openCalls' = openCalls + 1
-         /\ crippledDisposed' = crippledDisposed + 1
+         /\ crippledDisposed' = IF Mut = "leakCrippledSession" THEN crippledDisposed ELSE crippledDisposed + 1
          /\ mcpHandshakeOk' = FALSE
          /\ IF attempts + 1 < 2 THEN
               /\ phase' = "opening"

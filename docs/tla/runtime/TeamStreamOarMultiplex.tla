@@ -7,7 +7,8 @@
 \* Mut selects the implementation ("none") or a negative control:
 \*   "noGenGuard"      async replay ignores generation/active check after unsub
 \*   "noAuthCheck"     oar.subscribe skips cross-team or revoked-device check
-\*   "noReplayDedupe"  delivery skips globalSeq > lastSentSeq deduplication
+\*   "noReplayDedupe"       delivery skips globalSeq > lastSentSeq deduplication
+\*   "leakListenerOnUnsub"  unsubscribe clears subActive without detaching listenerAttached
 
 EXTENDS Naturals
 
@@ -94,7 +95,7 @@ Unsubscribe ==
   /\ wsOpen
   /\ subActive
   /\ subActive' = FALSE
-  /\ listenerAttached' = FALSE
+  /\ listenerAttached' = IF Mut = "leakListenerOnUnsub" THEN listenerAttached ELSE FALSE
   /\ subGen' = IF subGen < MaxGen THEN subGen + 1 ELSE subGen
   /\ UNCHANGED <<
        wsOpen, deviceRevoked, replaying, replayGen, storeSeq, lastSentSeq,
