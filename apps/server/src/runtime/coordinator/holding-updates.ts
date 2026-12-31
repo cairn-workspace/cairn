@@ -15,7 +15,11 @@ import {
 } from './holding-updates-summary.js';
 import { activeWatchTodoIds } from './watch-store.js';
 
-export type { HeldWakeItem, HoldingFlushReason } from './holding-updates-summary.js';
+export type {
+  BatchSummaryItem,
+  HeldWakeItem,
+  HoldingFlushReason,
+} from './holding-updates-summary.js';
 
 /** 30-minute threshold for Rule 1 (unfocused >30m) and Rule 2 (continuously focused idle >30m). */
 export const PRESENCE_AWAY_THRESHOLD_MS = 30 * 60_000;
