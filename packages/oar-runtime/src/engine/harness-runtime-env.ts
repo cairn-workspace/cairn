@@ -39,12 +39,16 @@ export function buildHarnessRuntimeEnv(input: BuildHarnessRuntimeEnvInput): Reco
     for (const key of CLAUDE_STRIPPED_ENV_KEYS) {
       env[key] = '';
     }
+    env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1';
   } else if (input.runtime === 'codebuddy') {
     for (const key of CODEBUDDY_STRIPPED_ENV_KEYS) {
       if (!hasEnvKey(dispatched, key, platform)) {
         env[key] = '';
       }
     }
+    env.CODEBUDDY_DISABLE_AUTO_MEMORY = '1';
+    env.CODEBUDDY_CODE_DISABLE_AUTO_MEMORY = '1';
+    env.CODEBUDDY_DISABLE_CRON = '1';
   } else if (input.runtime === 'opencode') {
     if (!hasEnvKey(dispatched, 'OPENCODE_AUTH_CONTENT', platform)) {
       env.OPENCODE_AUTH_CONTENT = '';

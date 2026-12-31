@@ -26,6 +26,7 @@ import {
   TOOL_NAMES,
   WORKSPACE_MARKERS,
 } from '@cairn/shared';
+import { listAgentVisibleOps } from '@cairn/shared/client-api';
 import { and, eq } from 'drizzle-orm';
 import { listLiveModelCatalog } from '../../accounts/providers/top-models.js';
 import { project, session, todo } from '../../db/schema.js';
@@ -50,7 +51,12 @@ import { assertProjectWritable } from '../../state/projects/project-writable.js'
 import { executeAutomationsTool } from '../../state/schedules/automations-tool.js';
 import { TeamStreamHub } from '../../system/events.js';
 import { listLocalApiPending } from '../../system/local-api-pending.js';
-import { resolveCoordinatorRuntimeInfo } from './agent-settings-control-plane.js';
+import {
+  buildDesensitizedAgentSnapshot,
+  dispatchAgentToolOp,
+  readAgentToolGroups,
+  resolveCoordinatorRuntimeInfo,
+} from './agent-settings-control-plane.js';
 import { searchCairnDocs } from './cairn-docs-search.js';
 import { postCodeCard } from './code-cards.js';
 import { postConnectorCard } from './connector-cards.js';
@@ -945,12 +951,14 @@ export function handleRequestConnector(deps: CoordinatorMcpDeps, args: Record<st
   return { requestId: card.requestId, status: card.status, note: CONNECTOR_REQUEST_POSTED };
 }
 
-export async function handleGetRuntimeInfo(
+export async function handleGetRuntimeAndQuota(
   deps: Pick<CoordinatorMcpDeps, 'db' | 'teamId'> &
-    Partial<Pick<CoordinatorMcpDeps, 'store' | 'sessionId' | 'threadId' | 'runtimeBinding'>>,
+    Partial<
+      Pick<CoordinatorMcpDeps, 'store' | 'sessionId' | 'threadId' | 'projectId' | 'runtimeBinding'>
+    >,
 ) {
   const live = deps.runtimeBinding?.();
-  return resolveCoordinatorRuntimeInfo(deps.db, deps.teamId, {
+  const runtimeInfo = resolveCoordinatorRuntimeInfo(deps.db, deps.teamId, {
     ...(deps.store !== undefined ? { store: deps.store } : {}),
     ...(deps.sessionId !== undefined ? { sessionId: deps.sessionId } : {}),
     ...(deps.threadId !== undefined ? { threadId: deps.threadId } : {}),
@@ -959,6 +967,35 @@ export async function handleGetRuntimeInfo(
     ...(live?.accountId !== undefined ? { accountId: live.accountId } : {}),
     ...(live?.machineId !== undefined ? { machineId: live.machineId } : {}),
   });
+  const groups = readAgentToolGroups(deps.db, deps.teamId);
+  const canReadSnapshot = listAgentVisibleOps(groups).some(
+    (op) => op.id === 'settings.agent-snapshot',
+  );
+  if (!canReadSnapshot) {
+    return {
+      ...runtimeInfo,
+      settingsReadAllowed: false,
+    };
+  }
+  dispatchAgentToolOp(
+    {
+      db: deps.db,
+      teamId: deps.teamId,
+      threadId: deps.threadId ?? null,
+      scopeProjectId: deps.projectId ?? null,
+    },
+    { opId: 'settings.agent-snapshot' },
+  );
+  const { activeAccount: defaultActiveAccount, ...snapshotRest } = buildDesensitizedAgentSnapshot(
+    deps.db,
+    deps.teamId,
+  );
+  return {
+    ...runtimeInfo,
+    settingsReadAllowed: true,
+    ...snapshotRest,
+    defaultActiveAccount,
+  };
 }
 
 export async function handleListMachines(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {

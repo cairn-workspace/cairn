@@ -6,9 +6,7 @@ import { createSecret } from '../src/integrations/secrets.js';
 import { HttpError } from '../src/lib/errors.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import {
-  buildAgentSettingsControlPlaneTools,
   dispatchAgentToolOp,
-  SETTINGS_SNAPSHOT_TOOL_NAME,
   updateAgentToolGroups,
 } from '../src/runtime/coordinator/agent-settings-control-plane.js';
 import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
@@ -282,7 +280,7 @@ describe('agent settings control plane', () => {
     expect(second).toBe(first);
   });
 
-  test('coordinator tool registration respects read-settings toggle and physically omits forbid ops', () => {
+  test('get_runtime_and_quota replaces legacy tools, respects read-settings toggle, and omits forbid ops', async () => {
     const s = startServer();
     const deps = {
       db: s.db,
@@ -296,10 +294,12 @@ describe('agent settings control plane', () => {
       attachmentsDir: s.attachmentsDir,
     };
 
-    const enabledTools = buildAgentSettingsControlPlaneTools(deps);
-    expect(enabledTools.map((t) => t.name)).toContain(SETTINGS_SNAPSHOT_TOOL_NAME);
-
     const allMcpTools = buildCoordinatorMcpTools(deps);
+    const names = allMcpTools.map((t) => t.name);
+    expect(names).toContain('get_runtime_and_quota');
+    expect(names).not.toContain('get_runtime_info');
+    expect(names).not.toContain('get_settings_snapshot');
+
     const forbiddenIds = CAIRN_API_OPS.filter((op) => op.agentPolicy.risk === 'forbid').map(
       (op) => op.id,
     );
@@ -307,9 +307,24 @@ describe('agent settings control plane', () => {
       expect(allMcpTools.some((tool) => tool.name === id)).toBe(false);
     }
 
+    const runtimeQuotaTool = allMcpTools.find((t) => t.name === 'get_runtime_and_quota');
+    expect(runtimeQuotaTool).toBeDefined();
+    const enabledResult = (await runtimeQuotaTool?.invoke({})) as Record<string, unknown>;
+    expect(enabledResult.settingsReadAllowed).toBe(true);
+    expect(enabledResult).toHaveProperty('runtime');
+    expect(enabledResult).toHaveProperty('activeAccount');
+    expect(enabledResult).toHaveProperty('machines');
+    expect(enabledResult).toHaveProperty('quotaSummary');
+    expect(enabledResult).toHaveProperty('projects');
+
     updateAgentToolGroups(s.db, s.team.id, { 'read-settings': false });
-    const disabledTools = buildAgentSettingsControlPlaneTools(deps);
-    expect(disabledTools).toEqual([]);
+    const disabledResult = (await runtimeQuotaTool?.invoke({})) as Record<string, unknown>;
+    expect(disabledResult.settingsReadAllowed).toBe(false);
+    expect(disabledResult).toHaveProperty('runtime');
+    expect(disabledResult).toHaveProperty('activeAccount');
+    expect(disabledResult).not.toHaveProperty('machines');
+    expect(disabledResult).not.toHaveProperty('quotaSummary');
+    expect(disabledResult).not.toHaveProperty('projects');
   });
 
   test('dispatchAgentToolOp enforces 403 on forbid and disabled groups and routes confirm to action proposals', () => {

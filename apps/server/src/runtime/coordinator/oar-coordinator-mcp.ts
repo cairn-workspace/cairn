@@ -25,10 +25,7 @@ import type { Db } from '../../db/client.js';
 import { executeWebFetch } from '../../integrations/web-fetch.js';
 import { executeWebSearch } from '../../integrations/web-search.js';
 import { BUNDLED_FORM } from '../../system/bundle-form.js';
-import {
-  buildAgentSettingsControlPlaneTools,
-  FORBIDDEN_COORDINATOR_TOOL_NAMES,
-} from './agent-settings-control-plane.js';
+import { FORBIDDEN_COORDINATOR_TOOL_NAMES } from './agent-settings-control-plane.js';
 import {
   buildCoordinatorCommunicationTools,
   COORDINATOR_COMMUNICATION_TOOL_NAMES,
@@ -53,7 +50,7 @@ import {
   handleAskUser,
   handleAutomations,
   handleCreateProject,
-  handleGetRuntimeInfo,
+  handleGetRuntimeAndQuota,
   handleInspectTask,
   handleListMachines,
   handleListModels,
@@ -429,15 +426,15 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleListMachines(deps, args),
     },
     {
-      name: TOOL_NAMES.getRuntimeInfo,
+      name: TOOL_NAMES.getRuntimeAndQuota,
       description:
-        'Read-only sanitized runtime identity for the active Coordinator harness (harness, vendor, execution machine, and active account label without secrets or tokens).',
+        'Read-only runtime identity and account quota overview: returns active Coordinator harness/model/machine/account plus (when read-settings permission is enabled) every machine and vendor account pool with 5h/weekly quota windows and reset times, quotaSummary, providers, tool permissions, and project configs (shipInstruction, landingMode, proactivity, baseBranch). Never returns API keys, tokens, cookies, localPath, or secrets.',
       inputSchema: {
         type: 'object',
         properties: {},
         additionalProperties: false,
       },
-      invoke: () => handleGetRuntimeInfo(deps),
+      invoke: () => handleGetRuntimeAndQuota(deps),
     },
     {
       name: TOOL_NAMES.createProject,
@@ -448,7 +445,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.updateProject,
       description:
-        'Update regular project settings (name, description, instructions, shipInstruction, baseBranch, proactivity, maxConcurrent, group, icon, color). Call get_settings_snapshot first when inspecting existing project settings. Restricted or high-risk settings (repoKind, githubRepo, localPath, localMachineId, repositories, landingMode, evidenceStore, modelOverrides) are refused and return a direct link button to Project Settings.',
+        'Update regular project settings (name, description, instructions, shipInstruction, baseBranch, proactivity, maxConcurrent, group, icon, color). Call get_runtime_and_quota first when inspecting existing project settings. Restricted or high-risk settings (repoKind, githubRepo, localPath, localMachineId, repositories, landingMode, evidenceStore, modelOverrides) are refused and return a direct link button to Project Settings.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -619,7 +616,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     searchHistoryTool(deps),
     cairnDocsSearchTool(),
     ...buildCoordinatorCommunicationTools(deps),
-    ...buildAgentSettingsControlPlaneTools(deps),
   ].map((tool) => {
     const cleanDesc = tool.description?.replace(
       'Quiet automation results end with exactly <noop/>.',
