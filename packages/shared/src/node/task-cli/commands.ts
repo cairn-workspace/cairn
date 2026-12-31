@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { basename, resolve } from 'node:path';
 import { THINKING_LEVELS } from '../../models/thinking-levels.js';
 import { conversationStreamPath, createCairnApiClient } from '../../protocol/client-api/index.js';
+import { isSettledTodoPhase, isTerminalTodoPhase, isWaitingPhase } from '../../protocol/phase.js';
 import { executeApiSubcommand } from './api-command.js';
 import {
   flagBool,
@@ -33,7 +34,6 @@ import {
   readStreamText,
   requireTaskId,
   type TaskCliIo,
-  TERMINAL_PHASES,
   type TodoSummary,
 } from './shared-types.js';
 import type { ResolvedTaskTarget } from './target.js';
@@ -118,8 +118,7 @@ async function waitForTask(
   const deadline = Date.now() + options.timeoutMs;
   let todo = await api.todos.get<TodoSummary>(taskId);
 
-  const settledPhases = new Set([...TERMINAL_PHASES, 'needs_input']);
-  while (!settledPhases.has(todo.phase)) {
+  while (!isSettledTodoPhase(todo.phase) && !isWaitingPhase(todo.phase)) {
     if (Date.now() >= deadline) {
       throw new TaskCliError(
         `Timed out waiting for task ${taskId} (phase: ${todo.phase}).`,
@@ -139,8 +138,9 @@ async function waitForTask(
     output = lastAssistantOutput(page.messages);
   }
 
+  const succeeded = todo.phase === 'done' || todo.phase === 'waiting_merge';
   let structured: unknown;
-  if (options.schema !== null && todo.phase === 'done') {
+  if (options.schema !== null && succeeded) {
     const checked = validateAgainstSchema(options.schema, output);
     if (!checked.valid) {
       throw new TaskCliError(
@@ -153,7 +153,6 @@ async function waitForTask(
     structured = checked.parsed;
   }
 
-  const succeeded = todo.phase === 'done';
   if (options.quiet) {
     if (structured !== undefined) {
       io.writeOut(`${JSON.stringify(structured)}\n`);
@@ -454,7 +453,7 @@ export async function executeTaskSubcommand(
         api.instance.get<Record<string, unknown>>(),
         api.todos.ls<TodoSummary[]>(),
       ]);
-      const activeCount = tasks.filter((t) => !TERMINAL_PHASES.has(t.phase)).length;
+      const activeCount = tasks.filter((t) => !isTerminalTodoPhase(t.phase)).length;
       const summary = {
         ok: true,
         target: target.display,
