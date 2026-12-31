@@ -22,9 +22,7 @@ import {
   type HostToolsReadinessProbe,
 } from './adapter-host-tools-readiness.js';
 import type { OarWorkerLifecycle } from './lifecycle.js';
-import { ownedPromptGuidanceForRuntime } from './owned-capabilities.js';
-import { getRoleProfile, resolveRuntimeToolPolicy } from './role-profile.js';
-import { oarWorkerSessionOptions } from './session-options.js';
+import { prepareRoleSessionOpen } from './role-profile.js';
 import type { OarStreamRecordPart } from './stream-mapper.js';
 
 export type OarResumeDisposition = 'direct-resumed' | 'cold-fallback' | 'fresh';
@@ -85,41 +83,14 @@ export async function openAndBindAdapterLifecycle(params: {
       : undefined;
   const useBuiltInRuntime = options.createClient === undefined;
   const isVerifierRole = resolvedInput.role === 'verifier';
-  const toolPolicy = resolveRuntimeToolPolicy(
+  const prepared = prepareRoleSessionOpen({
     runtime,
-    getRoleProfile('worker'),
-    resolvedInput.disallowedTools,
+    role: 'worker',
     useBuiltInRuntime,
-    { readOnly: isVerifierRole },
-  );
-  if (toolPolicy.preDroppedReason !== undefined) {
-    openDropParts.push({
-      at: Date.now(),
-      kind: 'lifecycle',
-      payload: {
-        event: 'session_option_unsupported',
-        option: 'disallowedTools',
-        reason: toolPolicy.preDroppedReason,
-      },
-    });
-  }
-  const effectiveDisallowed =
-    toolPolicy.sessionDisallowedTools !== undefined
-      ? [...toolPolicy.sessionDisallowedTools]
-      : undefined;
-  const allowRefusedDisallowedTools = toolPolicy.allowRefusedDisallowedTools;
-  const ownedPromptGuidance = ownedPromptGuidanceForRuntime(
-    runtime,
-    resolvedInput.appendSystemPrompt,
-    useBuiltInRuntime,
-  );
-  const { disallowedTools: _rawDisallowedTools, ...resolvedWithoutDisallowed } = resolvedInput;
-  const sessionOptions = oarWorkerSessionOptions(
-    {
-      ...resolvedWithoutDisallowed,
-      ...(ownedPromptGuidance !== undefined ? { ownedPromptGuidance } : {}),
-      ...(effectiveDisallowed !== undefined ? { disallowedTools: effectiveDisallowed } : {}),
-      runtime,
+    readOnly: isVerifierRole,
+    mcpServers,
+    sessionInput: {
+      ...resolvedInput,
       ...(hasDeferredMcpTools !== undefined ? { hasDeferredMcpTools } : {}),
       ...(mergedEnv !== undefined ? { env: mergedEnv } : {}),
       onOpenStep: (step) => {
@@ -141,8 +112,20 @@ export async function openAndBindAdapterLifecycle(params: {
         options.onOpenStep?.(step);
       },
     },
-    mcpServers,
-  );
+  });
+  if (prepared.toolPolicy.preDroppedReason !== undefined) {
+    openDropParts.push({
+      at: Date.now(),
+      kind: 'lifecycle',
+      payload: {
+        event: 'session_option_unsupported',
+        option: 'disallowedTools',
+        reason: prepared.toolPolicy.preDroppedReason,
+      },
+    });
+  }
+  const allowRefusedDisallowedTools = prepared.allowRefusedDisallowedTools;
+  const sessionOptions = prepared.sessionOptions;
   if (sessionOptions.serviceTier !== undefined) {
     openDropParts.push({
       at: Date.now(),
