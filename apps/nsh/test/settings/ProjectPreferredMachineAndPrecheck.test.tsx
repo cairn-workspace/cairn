@@ -160,22 +160,32 @@ test("GitHub and multi-repo projects expose preferred execution machine picker a
   await app.press("git-preferred-machine-p-gh");
   await app.chooseMenuItem("Linux Build");
   await app.waitUntil(() => projectPatches.filter((p) => p.id === "p-gh" && p.body.preferredMachineId === "m2").length === 2);
-  await app.waitFor("git-runner-warning-p-gh");
-  expect(app.texts().some((line) => line.includes("Linux Build") && line.includes("Claude"))).toBe(true);
-  expect(app.shows("git-runner-warning-action-p-gh")).toBe(true);
+  await app.waitUntil(
+    () =>
+      app.shows("toast-banner") &&
+      app.shows("runner-precheck-open-accounts") &&
+      app.texts().some((line) => line.includes("Linux Build") && line.includes("Claude")),
+  );
+  expect(app.count("git-runner-warning-p-gh")).toBe(0);
   await app.screenshot(`${captureDir}/01-github-preferred-machine-missing-account.png`).catch(() => undefined);
 
   await app.press("git-preferred-machine-p-gh");
   await app.chooseMenuItem("Offline Box");
   await app.waitUntil(() => projectPatches.some((p) => p.id === "p-gh" && p.body.preferredMachineId === "m3"));
-  await app.waitFor("git-runner-warning-p-gh");
-  expect(app.texts().some((line) => line.includes("Offline Box"))).toBe(true);
+  await app.waitUntil(
+    () =>
+      app.shows("toast-banner") &&
+      app.shows("runner-precheck-open-devices") &&
+      app.texts().some((line) => line.includes("Offline Box")),
+  );
+  expect(app.count("git-runner-warning-p-gh")).toBe(0);
   await app.screenshot(`${captureDir}/02-github-preferred-machine-offline.png`).catch(() => undefined);
 
   await app.press("git-preferred-machine-p-gh");
   await app.chooseMenuItem("Mac Studio");
   await app.waitUntil(() => projectPatches.some((p) => p.id === "p-gh" && p.body.preferredMachineId === "m1"));
-  await app.waitUntil(() => !app.shows("git-runner-warning-p-gh"));
+  await app.waitUntil(() => app.shows("toast-banner") && !app.shows("runner-precheck-open-devices") && !app.shows("runner-precheck-open-accounts"));
+  expect(app.count("git-runner-warning-p-gh")).toBe(0);
 
   await app.press("project-settings-back");
   await app.waitFor("settings-project-row-p-multi");
@@ -184,7 +194,13 @@ test("GitHub and multi-repo projects expose preferred execution machine picker a
   await app.press("git-preferred-machine-p-multi");
   await app.chooseMenuItem("Linux Build");
   await app.waitUntil(() => projectPatches.some((p) => p.id === "p-multi" && p.body.preferredMachineId === "m2"));
-  await app.waitFor("git-runner-warning-p-multi");
+  await app.waitUntil(
+    () =>
+      app.shows("toast-banner") &&
+      app.shows("runner-precheck-open-accounts") &&
+      app.texts().some((line) => line.includes("Linux Build") && line.includes("Claude")),
+  );
+  expect(app.count("git-runner-warning-p-multi")).toBe(0);
 
   await app.press("project-settings-back");
   await app.waitFor("settings-project-row-p-local");
