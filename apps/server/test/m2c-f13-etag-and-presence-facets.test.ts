@@ -271,28 +271,26 @@ describe('F13 normalizeAccountsForDiff, usage.updatedAt suppression, and narrow 
   });
 
   test('normalizeAccountsForDiff preserves own __proto__ and toString keys without prototype mutation and tolerates null slots or usage', () => {
+    const baseAccountsJson = JSON.stringify({
+      toString: { activeAccountId: null, accounts: [] },
+      badNull: null,
+      badShape: { activeAccountId: 'missing-accounts' },
+      codex: {
+        activeAccountId: 'acct-1',
+        accounts: [
+          {
+            id: 'acct-1',
+            label: 'Main',
+            state: 'signed-in',
+            paused: false,
+            usage: null,
+          },
+          null,
+        ],
+      },
+    });
     const rawAccounts: MachineAccountsCapabilities = JSON.parse(
-      JSON.stringify({
-        toString: { activeAccountId: null, accounts: [] },
-        badNull: null,
-        badShape: { activeAccountId: 'missing-accounts' },
-        codex: {
-          activeAccountId: 'acct-1',
-          accounts: [
-            {
-              id: 'acct-1',
-              label: 'Main',
-              state: 'signed-in',
-              paused: false,
-              usage: null,
-            },
-            null,
-          ],
-        },
-      }).replace(
-        '{',
-        '{"__proto__":{"activeAccountId":"p1","accounts":[{"id":"p1","label":"Proto","state":"signed-in","paused":false,"usage":{"windows":[],"updatedAt":12345}}]},',
-      ),
+      `{"__proto__":{"activeAccountId":"p1","accounts":[{"id":"p1","label":"Proto","state":"signed-in","paused":false,"usage":{"windows":[],"updatedAt":12345}}]},${baseAccountsJson.slice(1)}`,
     );
 
     const normalized = normalizeAccountsForDiff(rawAccounts);

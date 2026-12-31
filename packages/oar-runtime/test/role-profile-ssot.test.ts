@@ -96,10 +96,7 @@ describe('RoleProfile single source of truth (#8542)', () => {
     expect(coordDispatch).toContain("assertRoleTrustTier(role, 'state_mutation')");
 
     const coordTaskControl = readFileSync(
-      resolve(
-        REPO_ROOT,
-        'apps/server/src/runtime/coordinator/oar-coordinator-mcp-task-control.ts',
-      ),
+      resolve(REPO_ROOT, 'apps/server/src/runtime/coordinator/oar-coordinator-mcp-task-control.ts'),
       'utf8',
     );
     expect(coordTaskControl).toContain("assertRoleCapability(role, 'mutate_durable_state')");
