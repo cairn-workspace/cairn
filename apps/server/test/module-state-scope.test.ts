@@ -119,8 +119,7 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/machines/account-pool-routing.ts:dispatchReservations':
     'short-TTL (5s) in-memory burst reservations keyed on unique teamId:machineId:vendor:accountId; auto-pruned on read and account deletion',
   'apps/server/src/runtime/oar/worker-artifact-check.ts:DIAGRAM_EXTS': 'constant lookup table',
-  'apps/server/src/runtime/oar/worker-artifact-check.ts:RASTER_IMAGE_EXTS':
-    'constant lookup table',
+  'apps/server/src/runtime/oar/worker-artifact-check.ts:RASTER_IMAGE_EXTS': 'constant lookup table',
   'apps/server/src/runtime/oar/worker-artifact-check.ts:HTML_EXTS': 'constant lookup table',
   'apps/server/src/runtime/oar/worker-artifact-check.ts:SLIDES_EXTS': 'constant lookup table',
   'apps/server/src/runtime/oar/worker-artifact-check.ts:SPREADSHEET_EXTS': 'constant lookup table',
