@@ -27,10 +27,10 @@ afterEach(() => {
 
 /** Mirrors `@botiverse/oar`'s `hasMcpCredentials` so the contract locks the guard's exact shape. */
 function credentialFields(server: McpServer): string[] {
-  const record = server as unknown as Record<string, unknown>;
-  const credentials = 'type' in server ? record.headers : record.env;
-  if (credentials === null || credentials === undefined) return [];
-  return Object.keys(credentials as Record<string, unknown>);
+  if ('type' in server) {
+    return 'headers' in server && server.headers !== undefined ? Object.keys(server.headers) : [];
+  }
+  return 'env' in server && server.env !== undefined ? Object.keys(server.env) : [];
 }
 
 function assertCredentialFreeAntigravityMcp(servers: readonly McpServer[]): void {
