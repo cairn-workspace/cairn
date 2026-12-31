@@ -69,6 +69,10 @@ export class OarWorkerInputQueue {
     return new Promise((resolve) => this.waiters.push(resolve));
   }
 
+  hasPending(): boolean {
+    return this.items.length > 0;
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;
@@ -213,6 +217,7 @@ export class OarWorkerSessionDispatcher {
   input(event: MachineOarWorkerInputEvent): void {
     const queue = this.inputQueues.get(event.sessionId)?.get(event.runEpoch);
     if (!queue) return;
+    this.controls.get(event.sessionId)?.get(event.runEpoch)?.noteInputActivity();
     queue.push({
       text: event.text,
       ...(event.clientMessageId !== undefined ? { clientMessageId: event.clientMessageId } : {}),
@@ -507,8 +512,10 @@ export class OarWorkerSessionDispatcher {
     const pending: Promise<void>[] = [];
     let reclaimed = 0;
     for (const [sessionId, epochControls] of this.controls) {
-      for (const control of epochControls.values()) {
+      for (const [runEpoch, control] of epochControls) {
         if (!control.warmIdle) continue;
+        if (control.hasPendingInput) continue;
+        if (this.inputQueues.get(sessionId)?.get(runEpoch)?.hasPending() === true) continue;
         if (!includeProtected && control.warmRetention === 'preserve') continue;
         if (maxIdleMs !== undefined) {
           const idleSince = control.warmIdleSince ?? now;
