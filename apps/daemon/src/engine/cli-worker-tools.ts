@@ -636,7 +636,7 @@ export function createOarHostTools(
       },
     },
     {
-      name: 'get_secret',
+      name: TOOL_NAMES.getSecret,
       alwaysLoad: true,
       annotations: { readOnlyHint: true },
       description: 'Read a granted secret value by name on demand; every access is audited.',
@@ -650,6 +650,7 @@ export function createOarHostTools(
         additionalProperties: false,
       },
       invoke: async (args) => {
+        assertRoleTrustTier(role, 'workspace_exec');
         const name = typeof args.name === 'string' ? args.name.trim() : '';
         if (!name) throw new Error('get_secret requires a non-empty secret name');
         const result = await transport.post<{ name: string; value: string }>(
@@ -676,6 +677,7 @@ export function createOarHostTools(
         additionalProperties: false,
       },
       invoke: async (args) => {
+        assertRoleCapability(role, 'write_workspace');
         const result = await transport.post<Record<string, unknown>>(MACHINE_API_ROUTES.oarApp, {
           ...sessionBinding(),
           app: {
@@ -749,7 +751,7 @@ export function createOarHostTools(
   ];
   const ownerTools = new Set(['ask_user', 'request_approval']);
   const workspaceWriteTools = new Set(['attach_file', 'offer_app']);
-  const workspaceExecTools = new Set(['read_secret']);
+  const workspaceExecTools = new Set<string>([TOOL_NAMES.getSecret]);
   const permittedCoreTools = coreTools.filter((tool) => {
     if (ownerTools.has(tool.name)) {
       return roleHasCapability(role, 'ask_owner') && roleProfile.permissions.canAskOwner;
