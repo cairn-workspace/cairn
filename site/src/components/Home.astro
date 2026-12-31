@@ -7,6 +7,7 @@ import { inkCss } from '../lib/ink.mjs';
 import { manual } from '../lib/manual.mjs';
 import { SHARE_CARD_HEIGHT, SHARE_CARD_WIDTH, shareCardImageUrl } from '../lib/share-card.mjs';
 import homeCss from '../styles/home.css?raw';
+import SiteTheme from './SiteTheme.astro';
 import SiteHeader from './SiteHeader.astro';
 import CloudflareBeacon from './CloudflareBeacon.astro';
 import tokens from '../../../packages/shared/src/ui-tokens/tokens.css?raw';
@@ -113,6 +114,7 @@ const jsonLd = JSON.stringify({
     <meta name="twitter:title" content={meta.title} />
     <meta name="twitter:description" content={meta.description} />
     <meta name="twitter:image" content={shareImage} />
+    <SiteTheme />
     <CloudflareBeacon />
     <style is:inline set:html={tokens}></style>
     <style is:inline set:html={inkCss}></style>
@@ -121,23 +123,6 @@ const jsonLd = JSON.stringify({
     <script is:inline define:vars={{ lang }}>
       (() => {
         const requested = new URLSearchParams(location.search);
-        const queryTheme = requested.get('theme');
-        let storedTheme = null;
-        try {
-          storedTheme = localStorage.getItem('starlight-theme');
-        } catch {}
-        const validStored = storedTheme === 'light' || storedTheme === 'dark' ? storedTheme : null;
-        const theme =
-          queryTheme === 'light' || queryTheme === 'dark'
-            ? queryTheme
-            : (validStored ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
-        if (queryTheme === 'light' || queryTheme === 'dark') {
-          try {
-            localStorage.setItem('starlight-theme', queryTheme);
-          } catch {}
-        }
-        document.documentElement.classList.toggle('light', theme === 'light');
-        document.documentElement.dataset.theme = theme;
         let langPref = null;
         try {
           langPref = localStorage.getItem('cairn-lang');

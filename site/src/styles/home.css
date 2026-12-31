@@ -41,9 +41,9 @@ header{position:sticky;top:0;background:var(--background);z-index:5;display:bloc
 .cta,.steps{display:flex;align-items:center;justify-content:center}
 .cta{gap:16px;font-size:16px}
 :root{
-  --download-fill:#b8dfd4;
-  --download-hover:#a6d6ca;
-  --download-text:#14372f;
+  --download-fill:var(--action-fill);
+  --download-hover:var(--action-hover);
+  --download-text:var(--action-text);
 }
 .cta .get,#packages .package .download,#retry{
   background:var(--download-fill);color:var(--download-text)
@@ -770,17 +770,7 @@ main{display:flow-root}
  #packages.windows-first .intel-link{grid-row:auto}
  #packages.windows-first .win-actions{grid-row:2}
 }
-:root.light {
-  --background:#fafaf7;--foreground:#202927;--card:#fff;--canvas:#eff3ef;
-  --muted-foreground:#565f5b;--border:#daddd7;--desk-paper:#fffdf6;
-  --ink:#2b645e;--wash:#dcebe5;--lamp:#b67836;--rose:#bd626c;
-}
-:root:not(.light) {
-  --background:#171b1c;--foreground:#eeeee9;--card:#222829;--canvas:#1d2424;
-  --muted-foreground:#bac4c1;--border:#374041;--desk-paper:#272d2c;
-  --ink:#a1d7c9;--wash:#253a36;--lamp:#f1c080;--rose:#ea98a1;
-}
-html[lang][data-theme] {--pen:var(--ink);--marker:var(--wash)}
+html[lang][data-theme] {--ink:var(--pen);--wash:var(--marker)}
 header .mark,.colophon .mark,.worktable .pink{color:var(--ink)}
 .hero .word-art,.signature{color:var(--ink)}
 .intro{margin-block:clamp(34px,5vh,74px) 34px}
@@ -797,7 +787,7 @@ header .mark,.colophon .mark,.worktable .pink{color:var(--ink)}
 .owner:is(:hover,:focus-visible,[aria-expanded=true]) .agent{transform:translateY(-2px) rotate(-8deg)}
 .result{margin:14px auto 2px;max-width:490px;padding:14px 20px;text-align:left;line-height:1.6;background:var(--card);border:1px solid var(--border);border-radius:14px;font-size:15px;color:var(--muted-foreground);text-wrap:pretty}
 .result strong{display:block;color:var(--foreground);font-weight:570;margin-bottom:5px}
-.cta .get,#retry{box-shadow:inset 0 0 0 1px #40736329;border-radius:11px}
+.cta .get,#retry{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--pen) 16%,transparent);border-radius:11px}
 #demo .desktop-preview{padding:0 24px 24px;width:min(1136px,100% - 64px);background:var(--wash);border-radius:28px}
 #demo .desktop-preview:not(:fullscreen){
   background-image:radial-gradient(color-mix(in srgb,var(--ink) 13%,transparent) .8px,transparent 1px);
@@ -805,7 +795,7 @@ header .mark,.colophon .mark,.worktable .pink{color:var(--ink)}
 }
 #demo figcaption{margin:0;min-height:56px;padding:0 3px;font-size:14px;color:var(--foreground);font-weight:510;gap:6px}
 #demo #play-demo{color:var(--ink);gap:6px;white-space:nowrap;font-weight:600}
-#demo .product-window{border-radius:14px;box-shadow:0 1px 4px #0f221b19,0 12px 29px -9px #1d3b3528}
+#demo .product-window{border-radius:14px;box-shadow:0 1px 4px #0f221b19,0 12px 29px -9px color-mix(in srgb,var(--pen) 15%,transparent)}
 #demo .desktop-preview:fullscreen{width:100%;max-width:none;border-radius:0}
 .story .scene{background:var(--wash);padding:22px 16px 16px;border-radius:17px;margin-bottom:22px}
 #routine .scene{--pen:var(--lamp);background:color-mix(in srgb,var(--lamp) 12%,var(--background))}
