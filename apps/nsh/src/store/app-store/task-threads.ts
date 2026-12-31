@@ -1,4 +1,5 @@
 import { oarSessionsPath } from "../../../../../packages/shared/src/protocol/client-api/index";
+import { evalReadOnly } from "../../lib/eval-readonly";
 import { isOfflineRetryableError } from "../../lib/offline-outbox";
 import { enqueueOfflineMessage, flushOfflineOutboxForHost, hasPendingOutboxForScope } from "./outbox";
 import { batch, signal, untracked } from "nsh"; import { getLocale, t } from "../../i18n"; import { joinWords } from "../../lib/task-standing";
@@ -314,6 +315,7 @@ function receiveThreadRecords(host: HostConfig, todoId: string, sessionId: strin
 }
 
 export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: boolean }): Promise<void> {
+  if (evalReadOnly()) return;
   const host = hostConfig();
   if (!host) return;
   const todo = allTodos().find((t) => t.id === todoId);
@@ -477,6 +479,7 @@ export function hasEarlierTaskThreadRecords(todoId: string): boolean {
 }
 
 export async function loadEarlierTaskThreadRecords(todoId: string): Promise<boolean> {
+  if (evalReadOnly()) return false;
   const host = hostConfig();
   const cur = threadStore.get(todoId);
   const sid = cur?.sessionId;
@@ -524,6 +527,7 @@ export async function loadEarlierTaskThreadRecords(todoId: string): Promise<bool
 }
 
 export async function inspectTaskThreadHelper(todoId: string, session: ChildSession): Promise<void> {
+  if (evalReadOnly()) return;
   const host = hostConfig();
   const todo = allTodos().find((t) => t.id === todoId);
   if (!host || session.kind !== "helper" || !session.parentSessionId || session.parentSessionId !== todo?.oarSessionId) {
@@ -834,6 +838,7 @@ export async function withdrawQueuedTaskThreadInput(todoId: string, clientMessag
 }
 
 export function refreshOpenTaskThreadChildren(host: HostConfig, todoIds: readonly string[]): void {
+  if (evalReadOnly()) return;
   for (const todoId of todoIds) {
     const sid = threadStore.get(todoId)?.sessionId;
     if (sid) {

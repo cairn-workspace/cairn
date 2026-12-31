@@ -23,6 +23,7 @@ import {
   withOptionalQuote,
 } from "../../lib/composer-shared-behavior";
 import { lastSentConversationText, lastSentOarText } from "../../lib/composer-recall";
+import { evalReadOnly } from "../../lib/eval-readonly";
 import { defaultEffortFor, extractMessageText, isPureSystemNoise, phaseTone } from "../../lib/format";
 import { mentionsAsText } from "../../lib/mentions";
 import { resolveRunningArrival } from "../../lib/running-arrival";
@@ -883,7 +884,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
               </TranscriptList>
 
               <If when={!helper()}>
-                <If when={!archived()}>
+                <If when={!archived() && !evalReadOnly()}>
                 <SelectionCommentOverlay
                   testID="task-thread-selection-comment"
                   source={selectionSource}
@@ -909,7 +910,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                   <If when={archived() ? null : taskQuestion()}>
                     {(session) => (
                       <Reveal open>
-                        <View class="pb-2">
+                        <View class="pb-2" style={evalReadOnly() ? { pointerEvents: "none" } : undefined}>
                           <QuestionPanel
                             session={session()}
                             live={props.active !== false && activeTaskQuestion() !== null && questionBridge.editingQuestion()}
@@ -938,6 +939,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       sendAction.clearError();
                     }}
                   />
+                  <If when={!evalReadOnly()}>
                   <View class="relative">
                     <View style={archived() ? { opacity: 0.42, pointerEvents: "none" } : undefined}>
                       <Each of={[questionBridge.editingQuestion() ? "question" : "chat"]} key={(slot) => slot}>
@@ -1079,6 +1081,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       </View>
                     </If>
                   </View>
+                  </If>
                 </SubDialogComposerDock>
               </If>
               <If when={Boolean(helper())}>

@@ -1,4 +1,5 @@
 import { isKeepAliveTabKind, reconcileKeepAliveTabIds } from "../../lib/right-tab-keepalive";
+import { evalReadOnly } from "../../lib/eval-readonly";
 import { currentPlatformOs } from "../../lib/platform/index";
 import { outputsGridColumns } from "../../lib/window-layout";
 import { MenuButton } from "../../ui/menu-button";
@@ -910,7 +911,7 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
           </EntityHover>
         )}
       </If>
-      <If when={!props.iconOnly}>
+      <If when={!props.iconOnly && !evalReadOnly()}>
         <Button
           testID={`right-close-tab-${props.tab.id}`}
           accessibilityLabel={t("rightPanel.closeNamed", { title: tabTitle() })}
@@ -1133,9 +1134,11 @@ function RightTabTrack(props: { collapsedLeftReserve?: number }) {
           <Icon name="chevron-down" size={16} tone="fg" />
         </MenuButton>
       </If>
-      <View class={dimmedBehind()}>
-        <NewTabMenu />
-      </View>
+      <If when={!evalReadOnly()}>
+        <View class={dimmedBehind()}>
+          <NewTabMenu />
+        </View>
+      </If>
     </View>
   );
 }

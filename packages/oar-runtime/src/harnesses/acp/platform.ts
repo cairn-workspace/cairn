@@ -9,10 +9,7 @@ const WIN_NATIVE_RE = /\.(?:exe|com)$/iu;
 const WIN_NODE_BIN_RE = /(?:^|[\\/])node\.exe$/iu;
 const DEFAULT_PATHEXT = ['.EXE', '.CMD', '.BAT', '.COM'];
 
-export function readEnvInsensitive(
-  env: Readonly<Record<string, string | undefined>>,
-  name: string,
-): string | undefined {
+function readEnvInsensitive(env: NodeJS.ProcessEnv, name: string): string | undefined {
   const direct = env[name];
   if (typeof direct === 'string' && direct.trim() !== '') return direct.trim();
   const target = name.toUpperCase();

@@ -18,6 +18,7 @@ import {
   untracked,
 } from "nsh";
 import { fetchChiefContextBreakdown, fetchOarContextBreakdown } from "../../api/cairn-client";
+import { evalReadOnly } from "../../lib/eval-readonly";
 import { t } from "../../i18n";
 import { type FindBlock } from "../../lib/conversation-find";
 import {
@@ -516,6 +517,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     { equals: (a, b) => a.join("\n") === b.join("\n") },
   );
   const sendSuggested = async (index: number) => {
+    if (evalReadOnly()) return;
     const text = suggestedReplies()[index];
     if (!text || replyAction.pending()) return;
     lastSuggestedIndex = index;
@@ -1221,7 +1223,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
             <If when={cardShown()}>
               {(session) => (
                 <Reveal open={question() !== null} onClosed={() => cardShown.set(null)}>
-                  <View class="pb-2">
+                  <View class="pb-2" style={evalReadOnly() ? { pointerEvents: "none" } : undefined}>
                     <QuestionPanel
                       session={session()}
                       live={activeQuestion() !== null && questionBridge.editingQuestion()}
@@ -1240,6 +1242,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
               )}
             </If>
             <InlineErrorSlot testID="suggested-reply-error" compact class="mb-1.5" message={replyAction.error()} onRetry={() => lastSuggestedIndex !== null && void sendSuggested(lastSuggestedIndex)} onDismiss={replyAction.clearError} />
+            <If when={!evalReadOnly()}>
             <If
               when={isPhone && voice.active() && !talk.active()}
               else={
@@ -1344,6 +1347,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
               }
             >
               <PhoneVoicePanel voice={voice} onSend={() => voice.finishAndSend(() => void sendDraft())} />
+            </If>
             </If>
           </View>
         </View>

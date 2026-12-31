@@ -74,7 +74,7 @@ function walkNshSrc(dirAbs, rootAbs, out = []) {
   return out;
 }
 
-const ENTRIES = ['apps/nsh/App.tsx', 'apps/nsh/SceneApp.tsx'];
+const ENTRIES = ['apps/nsh/App.tsx', 'apps/nsh/SceneApp.tsx', 'apps/nsh/EvalSessionApp.tsx'];
 
 export function collectReachableNshFiles(rootDir, entries = ENTRIES) {
   const rootAbs = path.resolve(rootDir);
