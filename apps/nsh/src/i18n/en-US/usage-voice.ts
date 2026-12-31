@@ -143,6 +143,7 @@ export const enUSUsageVoice: Record<keyof typeof zhCNUsageVoice, string> = {
   "voiceControls.talkStandIn": "Selected voice could not speak; using local voice",
   "voiceControls.talkNoVoice": "No speech voice available; replying in text",
   "voiceControls.talkFailed": "Speech playback failed; replying in text",
+  "voiceControls.talkQuotaUsed": "Cloud voice quota reached; showing text reply",
   "voicePrefs.talkMode.open": "Send when done speaking",
   "voicePrefs.talkMode.hold": "Hold to speak",
 

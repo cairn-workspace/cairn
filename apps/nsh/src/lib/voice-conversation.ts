@@ -44,14 +44,16 @@ export type ConversationVoice = {
   finishAndSend: VoiceInput["finishAndSend"];
 };
 
-export type UnspokenReason = "no-voice" | "failed" | "stand-in";
+export type UnspokenReason = "no-voice" | "failed" | "used-up" | "stand-in";
 
 export function unspokenMessageKey(why: UnspokenReason) {
   return why === "stand-in"
     ? "voiceControls.talkStandIn"
     : why === "no-voice"
       ? "voiceControls.talkNoVoice"
-      : "voiceControls.talkFailed";
+      : why === "used-up"
+        ? "voiceControls.talkQuotaUsed"
+        : "voiceControls.talkFailed";
 }
 
 export function latestSpokenReplyFromTranscript<TContent>(input: {
@@ -103,7 +105,7 @@ export function createVoiceConversation(input: {
   reply: () => SpokenReply | null;
   writing: () => string;
   host: () => { host: HostConfig; teamId: string } | null;
-  onUnspoken: (why: "no-voice" | "failed" | "stand-in") => void;
+  onUnspoken: (why: UnspokenReason) => void;
 }) {
   const { voice } = input;
   const phase = signal<ConversationPhase>("off");
@@ -204,7 +206,9 @@ export function createVoiceConversation(input: {
     if (trying) stopTrying();
     if (outcome !== "spoken" && !toldUnspoken) {
       toldUnspoken = true;
-      input.onUnspoken(outcome === "unspoken" ? "no-voice" : "failed");
+      input.onUnspoken(
+        outcome === "unspoken" ? "no-voice" : outcome === "used-up" ? "used-up" : "failed",
+      );
     }
     said = extractSpokenSummary(text).spokenText;
     if (untracked(input.running)) phase.set("thinking");

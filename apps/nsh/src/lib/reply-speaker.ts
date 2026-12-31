@@ -201,7 +201,8 @@ export function createReplySpeaker(input: {
       const canSystemFallback =
         only === undefined &&
         !control.signal.aborted &&
-        (outcome === "no-voice" || (speaker === "auto" && outcome === "failed"));
+        (outcome === "no-voice" ||
+          (speaker === "auto" && (outcome === "failed" || outcome === "used-up")));
       if (canSystemFallback) {
         await readBySystem(trimmed, control.signal, onPiece);
       } else if (outcome !== "read") {
