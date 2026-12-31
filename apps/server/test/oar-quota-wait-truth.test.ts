@@ -119,7 +119,7 @@ describe('s30 quota wait truth', () => {
       .from(notification)
       .where(eq(notification.entityId, todoId))
       .all();
-    expect(notifications.map((n) => n.type)).toEqual(['quota_wait']);
+    expect(notifications).toEqual([]);
 
     const wakes = s.db
       .select()
