@@ -671,6 +671,16 @@ fn resolve_launch_generation_or_rollback(install_root: &Path) -> io::Result<Stri
     resolve_launch_generation_or_rollback_with(install_root, read_text_with_retry)
 }
 
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+#[cfg(test)]
+const WS_EX_APPWINDOW: u32 = 0x0004_0000;
+
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn outer_window_ex_style() -> u32 {
+    WS_EX_TOOLWINDOW
+}
+
 #[cfg(windows)]
 mod win {
     use super::*;
@@ -852,7 +862,7 @@ mod win {
             wc.lpsz_class_name = class_name.as_ptr();
             RegisterClassW(&wc);
             let hwnd = CreateWindowExW(
-                0,
+                outer_window_ex_style(),
                 class_name.as_ptr(),
                 wide("Cairn").as_ptr(),
                 WS_OVERLAPPEDWINDOW,
@@ -1603,5 +1613,12 @@ mod tests {
         assert_eq!(swept, 1);
         assert_eq!(fs::read_dir(root.join("retired")).unwrap().count(), 0);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn outer_window_ex_style_uses_toolwindow_to_stay_off_taskbar() {
+        let ex_style = outer_window_ex_style();
+        assert_ne!(ex_style & WS_EX_TOOLWINDOW, 0);
+        assert_eq!(ex_style & WS_EX_APPWINDOW, 0);
     }
 }
