@@ -75,14 +75,61 @@ test('advisory mode exits 0 without a baseline file; --strict and --diff catch a
 
     // Adding a fixedWait: advisory still exits 0, --strict and --diff fail with exit 1.
     writeFileSync(sampleFile, 'export const ok = true;\nawait page.waitForTimeout(250);\n');
-    assert.match(runGate(), /fixedWait=1 \(advisory\)/);
+    assert.match(runGate(), /fixedWait=1 reentrantMockWait=0 \(advisory\)/);
     assert.throws(() => runGate(['--strict']), 'expected --strict to fail on fixedWait');
     assert.throws(() => runGate(['--diff', 'HEAD']), 'expected --diff to fail on added fixedWait');
 
     // Removing the fixedWait restores green.
     writeFileSync(sampleFile, 'export const ok = true;\n');
-    assert.match(runGate(['--strict']), /fixedWait=0 \(strict\)/);
+    assert.match(runGate(['--strict']), /fixedWait=0 reentrantMockWait=0 \(strict\)/);
     assert.match(runGate(['--diff', 'HEAD']), /addedFixedWait=0/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('reentrant waitFor/waitUntil inside openApp modules mocks is flagged while test-body waits pass', () => {
+  assert.deepEqual(
+    habits(`
+      const app = await openApp('../../App.tsx', {
+        modules: {
+          'nsh/updater': { downloadUpdate: async () => { await app.waitFor('sidebar-update-downloading'); } },
+          'cairn/native': wrap({ launch: async () => { await app.waitUntil(() => true); } }),
+        },
+      });
+      await app.waitFor('sidebar-update-btn');
+      await app.waitUntil(() => app.shows('sidebar'));
+    `),
+    ['reentrantMockWait', 'reentrantMockWait'],
+  );
+});
+
+test('reentrantMockWait fails default scan immediately and clears once replaced with deferred Promise', () => {
+  const gateScript = resolve(import.meta.dirname, 'test-habits-ratchet.mjs');
+  const root = mkdtempSync(join(tmpdir(), 'cairn-habits-reentrant-'));
+  try {
+    mkdirSync(join(root, 'apps/nsh/test/connectivity'), { recursive: true });
+    const sampleFile = join(root, 'apps/nsh/test/connectivity/Sample.test.tsx');
+    writeFileSync(
+      sampleFile,
+      "const app = await openApp('../../App.tsx', { modules: { 'nsh/updater': { downloadUpdate: async () => { await app.waitFor('x'); } } } });\n",
+    );
+    execFileSync('git', ['init'], { cwd: root, stdio: 'pipe' });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: root, stdio: 'pipe' });
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: root, stdio: 'pipe' });
+    execFileSync('git', ['add', '.'], { cwd: root, stdio: 'pipe' });
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: root, stdio: 'pipe' });
+    const runGate = () =>
+      execFileSync(process.execPath, [gateScript, '--root', root, '--min-files', '1'], {
+        stdio: 'pipe',
+        encoding: 'utf8',
+      });
+    assert.throws(() => runGate(), /reentrantMockWait/);
+    writeFileSync(
+      sampleFile,
+      "let release!: () => void;\nconst gate = new Promise<void>((r) => { release = r; });\nconst app = await openApp('../../App.tsx', { modules: { 'nsh/updater': { downloadUpdate: async () => { await gate; } } } });\nawait app.waitFor('x');\nrelease();\n",
+    );
+    assert.match(runGate(), /reentrantMockWait=0/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

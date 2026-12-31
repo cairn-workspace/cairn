@@ -43,7 +43,6 @@ import {
   type OarSessionHandoffDeps,
   type WorkerForkSummarize,
   type WorkerForkSummarizeInput,
-  type WorkerForkSummarizeResult,
 } from './oar-session-handoff.js';
 import { isSupersededWorkerSession } from './superseded-session.js';
 import { hasPendingQuestionFollowup } from './worker-dispatch-followup-store.js';
@@ -56,7 +55,7 @@ interface WorkerPreparedBrief {
   readonly summaryKind: 'native' | 'deterministic';
 }
 
-export type { WorkerForkSummarize, WorkerForkSummarizeInput, WorkerForkSummarizeResult };
+export type { WorkerForkSummarize };
 
 export interface WorkerForkTarget {
   readonly client: OarRuntimeClient;

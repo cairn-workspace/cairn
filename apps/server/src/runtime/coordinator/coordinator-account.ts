@@ -16,6 +16,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { machine } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import { collectSharedInFlightByAccountId } from '../../machines/account-pool-routing.js';
 import {
   type AccountQuotaScope,
   chooseRunnerVendorAccount,
@@ -134,7 +135,13 @@ function isCoordinatorLaunchable(
 }
 
 export function selectCoordinatorAccount(
-  deps: { readonly db: Db; readonly homeDir: string | undefined },
+  deps: {
+    readonly db: Db;
+    readonly homeDir: string | undefined;
+    readonly store?: {
+      readSessionMetadata(sessionId: string): { accountId?: string | null } | null;
+    };
+  },
   input: {
     readonly teamId: string;
     readonly runtime: HarnessRuntime;
@@ -153,6 +160,13 @@ export function selectCoordinatorAccount(
   const now = input.now ?? nowMs();
   const scope: AccountQuotaScope = { vendor, model: input.model };
   const active = pool.accounts.find((entry) => entry.id === pool.activeAccountId);
+  const inFlightByAccountId = collectSharedInFlightByAccountId(deps.db, deps.store, {
+    teamId: input.teamId,
+    machineId: row.id,
+    runtime: input.runtime,
+    vendor,
+    now,
+  });
   const account = chooseRunnerVendorAccount(pool, {
     boundAccountId: input.boundAccountId,
     now,
@@ -160,6 +174,7 @@ export function selectCoordinatorAccount(
     isUsable: isCoordinatorLaunchable,
     role: 'coordinator',
     machineId: row.id,
+    inFlightByAccountId,
   });
   if (account === null) {
     if (!pool.accounts.some((entry) => isRunnerVendorAccountQuotaBlocked(entry, now, scope))) {

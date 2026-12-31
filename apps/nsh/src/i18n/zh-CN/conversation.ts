@@ -52,6 +52,10 @@ export const zhCNConversation = {
   "connectionNotice.reconnecting": "{reason}，正在重连",
   "connectionNotice.relogin": "重新登录",
   "connectionNotice.retry": "重试",
+  "backendUpdateNotice.pending": "新版本后端已就绪 — 当前任务完成后自动切换",
+  "backendUpdateNotice.switchNow": "立即切换",
+  "backendUpdateNotice.switching": "切换中…",
+  "backendUpdateNotice.switchFailed": "切换后端失败：{message}",
 
   "btw.title": "侧边对话",
   "btw.placeholder": "继续追问，不写入主对话…",

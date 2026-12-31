@@ -62,4 +62,99 @@ describe('shared mdns-browse helper', () => {
     }
     expect(await probeLanHostReachable({ address: '127.0.0.1', port: livePort }, 300)).toBe(false);
   });
+
+  it('filters unreachable hosts via probeReachable, treats probe rejections as unreachable, and skips probing when no hosts remain', async () => {
+    const probeReachable = vi.fn(async (host: { instanceId: string }) => {
+      if (host.instanceId === 'peer-throw') throw new Error('probe boom');
+      return host.instanceId === 'peer-ok';
+    });
+    const customStop = vi.fn();
+    const customDestroy = vi.fn();
+    const defaultCreateBonjour = vi.fn();
+    const hosts = await browseLanHostsWithBonjour({
+      defaultTimeoutMs: 100,
+      timeoutMs: 100,
+      env: {},
+      defaultCreateBonjour,
+      createBonjour: () => ({
+        find: (_opts, onUp) => {
+          onUp?.({
+            name: 'Cairn (ok)',
+            host: 'ok.local.',
+            port: 8787,
+            addresses: ['192.168.1.21'],
+            txt: { instanceId: 'peer-ok', hostName: 'ok', port: '8787' },
+          });
+          onUp?.({
+            name: 'Cairn (down)',
+            host: 'down.local.',
+            port: 8787,
+            addresses: ['192.168.1.22'],
+            txt: { instanceId: 'peer-down', hostName: 'down', port: '8787' },
+          });
+          onUp?.({
+            name: 'Cairn (throw)',
+            host: 'throw.local.',
+            port: 8787,
+            addresses: ['192.168.1.23'],
+            txt: { instanceId: 'peer-throw', hostName: 'throw', port: '8787' },
+          });
+          return { stop: customStop };
+        },
+        destroy: customDestroy,
+      }),
+      probeReachable,
+    });
+    expect(defaultCreateBonjour).not.toHaveBeenCalled();
+    expect(hosts.map((h) => h.instanceId)).toEqual(['peer-ok']);
+    expect(probeReachable).toHaveBeenCalledTimes(3);
+    expect(customStop).toHaveBeenCalledTimes(1);
+    expect(customDestroy).toHaveBeenCalledTimes(1);
+
+    probeReachable.mockClear();
+    const emptyHosts = await browseLanHostsWithBonjour({
+      defaultTimeoutMs: 100,
+      timeoutMs: 100,
+      env: {},
+      defaultCreateBonjour: () => ({
+        find: () => ({ stop: vi.fn() }),
+        destroy: vi.fn(),
+      }),
+      probeReachable,
+    });
+    expect(emptyHosts).toEqual([]);
+    expect(probeReachable).not.toHaveBeenCalled();
+  });
+
+  it('probes discovered hosts by default when defaultCreateBonjour is used without probeReachable', async () => {
+    const srv = createServer();
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve));
+    const addr = srv.address();
+    const livePort = typeof addr === 'object' && addr ? addr.port : 0;
+    try {
+      const hosts = await browseLanHostsWithBonjour({
+        defaultTimeoutMs: 100,
+        timeoutMs: 100,
+        probeTimeoutMs: 200,
+        env: {},
+        defaultCreateBonjour: () => ({
+          find: (_opts, onUp) => {
+            onUp?.({
+              name: 'Cairn (closed)',
+              host: 'closed.local.',
+              port: 1,
+              addresses: ['192.168.1.99'],
+              txt: { instanceId: 'peer-closed', hostName: 'closed', port: '1' },
+            });
+            return { stop: vi.fn() };
+          },
+          destroy: vi.fn(),
+        }),
+      });
+      expect(hosts).toEqual([]);
+      expect(livePort).toBeGreaterThan(0);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
 });

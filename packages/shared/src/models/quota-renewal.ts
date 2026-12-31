@@ -30,6 +30,8 @@ export function antigravityQuotaGroupOfWindow(
 }
 
 const RESET_MATCH_MS = 10 * 60_000;
+const STALE_HOLD_MIN_PROBE_AGE_MS = 60_000;
+const FRESH_PROBE_RECOVERY_MAX_USED_PERCENT = 95;
 
 function windowStartedAt(window: QuotaWindow, readAt: number): number | undefined {
   if (window.resetsAt === undefined) return window.usedPercent === 0 ? readAt : undefined;
@@ -51,15 +53,32 @@ export function quotaRenewedSinceHold(
     (window) => group === null || antigravityQuotaGroupOfWindow(window) === group,
   );
   let renewed = false;
+  let allActiveHealthy = windows.length > 0;
+  let hasCoveringWindow = false;
   for (const window of windows) {
     const resetsAt = window.resetsAt === undefined ? Number.NaN : Date.parse(window.resetsAt);
-    if (window.usedPercent >= 100 && !(resetsAt <= now)) return false;
+    const active = !Number.isFinite(resetsAt) || resetsAt > now;
+    if (window.usedPercent >= 100 && active) return false;
+    if (active && window.usedPercent > FRESH_PROBE_RECOVERY_MAX_USED_PERCENT) {
+      allActiveHealthy = false;
+    }
+    if (active && (window.durationMs ?? 0) >= until - heldAt) {
+      hasCoveringWindow = true;
+    }
     const startedAt = windowStartedAt(window, usage.updatedAt);
     if (startedAt !== undefined && startedAt > heldAt) {
       if ((window.durationMs ?? 0) >= until - heldAt) renewed = true;
     } else if (Math.abs(resetsAt - until) <= RESET_MATCH_MS) {
-      return false;
+      if (!active || window.usedPercent > FRESH_PROBE_RECOVERY_MAX_USED_PERCENT) {
+        return false;
+      }
     }
   }
-  return renewed;
+  if (renewed) return true;
+  return (
+    group !== null &&
+    hasCoveringWindow &&
+    allActiveHealthy &&
+    usage.updatedAt - heldAt >= STALE_HOLD_MIN_PROBE_AGE_MS
+  );
 }

@@ -55,12 +55,11 @@ import {
   journal,
   type ProposalRow,
   type ProposalStatus,
-  type ProposeInput,
   proposalCardId,
 } from './proposal-store.js';
 import { runTodoDeleteProposal } from './todo-delete-proposal.js';
 
-export { type Decision, type ProposalStatus, type ProposeInput, proposalCardId };
+export { type Decision, type ProposalStatus, proposalCardId };
 
 export interface AnswerInput {
   proposalId: string;

@@ -46,6 +46,12 @@ export interface DesktopPresenceState {
   systemIdleSec: number;
 }
 
+export interface HostLifecycleState {
+  hostState: "running" | "parent_exited_draining" | "stopped";
+  inFlightCount: number;
+  restartPendingOnIdle: boolean;
+}
+
 export interface HostTrayState {
   runner: LocalRunnerState;
   keepAwake: string;
@@ -174,6 +180,9 @@ export const pushHostPresence = (input: {
 }): Promise<{ ok: boolean; status: number }> => requestBridge<{ ok: boolean; status: number }>("POST", "/host/presence/push", input);
 
 export const fetchHostTrayState = (): Promise<HostTrayState> => requestBridge<HostTrayState>("GET", "/host/tray");
+
+export const fetchHostLifecycleState = (): Promise<HostLifecycleState> =>
+  requestBridge<HostLifecycleState>("GET", "/health");
 
 export const setHostRunnerEnabled = (enabled?: boolean): Promise<{ enabled: boolean; tray: HostTrayState }> =>
   requestBridge<{ enabled: boolean; tray: HostTrayState }>("POST", "/host/runner", enabled === undefined ? {} : { enabled });

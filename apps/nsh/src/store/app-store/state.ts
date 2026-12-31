@@ -498,7 +498,7 @@ export const sessionBridge: {
   connect: (chosen?: SavedHostEntry) => Promise<void>;
   signInTo: (signIn: SignIn) => Promise<boolean>;
   loadCurrentMessages: () => Promise<void>;
-  reattachLocalHost?: (staleHost?: HostConfig) => Promise<HostConfig | null>;
+  reattachLocalHost?: (staleHost?: HostConfig, options?: { force?: boolean }) => Promise<HostConfig | null>;
 } = {
   refreshBootstrapQuiet: async () => {},
   connectAndBootstrap: async () => {},

@@ -285,4 +285,45 @@ describe('desktop-host HTTP lifecycle endpoints', () => {
 
     expect(existsSync(paths.runtimeFile)).toBe(false);
   });
+
+  it('auto-drains and shuts down as soon as inFlight hits 0 while restartPendingOnIdle is active', async () => {
+    let inFlight = 2;
+    let shutdownCalls = 0;
+    const lifecycle = createDesktopHostLifecycle({
+      pid: 7777,
+      appDataDir: '/tmp/cairn-drain-pending',
+      runtimeVersion: '0.2.3',
+      entryPath: '/app/old/cli.mjs',
+      initialParentPid: 5001,
+      drainPollMs: 15,
+      readLocalServerInFlight: async () => inFlight,
+      readRunnerInFlight: () => 0,
+      isServerRunning: () => true,
+      isRunnerRunning: () => true,
+      onShutdown: () => {
+        shutdownCalls += 1;
+      },
+      watchParent: () => () => {},
+    });
+
+    try {
+      const attach = await lifecycle.attach({
+        parentPid: 5002,
+        clientVersion: '0.2.4',
+        entryPath: '/app/new/cli.mjs',
+      });
+      expect(attach.restartPendingOnIdle).toBe(true);
+      expect(shutdownCalls).toBe(0);
+
+      expect(await lifecycle.pollDrainOnce()).toBe(false);
+      expect(shutdownCalls).toBe(0);
+
+      inFlight = 0;
+      expect(await lifecycle.pollDrainOnce()).toBe(true);
+      expect(shutdownCalls).toBe(1);
+      expect(lifecycle.state()).toBe('stopped');
+    } finally {
+      lifecycle.dispose();
+    }
+  });
 });

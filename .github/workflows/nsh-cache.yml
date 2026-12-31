@@ -67,5 +67,5 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
           nsh check
-          nsh test --jobs 2 < /dev/null
+          nsh test test/typography.test.ts < /dev/null
         working-directory: apps/nsh

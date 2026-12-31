@@ -11,10 +11,8 @@ export {
   settleOarWorkerTodoStopped,
 } from './worker-todo-sync-prompts.js';
 export {
-  type OarWorkerTerminalStatus,
   type OarWorkerTodoSyncDeps,
   reconcileLandedWaitingMergeTodos,
-  type SurfacedSessionAttachments,
   todoPhaseForWorkerSessionStatus,
   wakeThreadOf,
   workerTurnNeedsOwner,

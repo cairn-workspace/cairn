@@ -1035,7 +1035,7 @@ impl VersionUpdater {
             let root = resolve_root_or_current(&install_root).map_err(|e| e.to_string())?;
             let bridge = crate::platform::current_bridge();
             if bridge.uses_windows_update_handoff() {
-                crate::local_host::stop_for_update();
+                let _ = crate::local_host::stop_for_update();
                 let spawn_result = if is_versioned_outer_installed(&root) {
                     let outer_exe = root.join("Cairn.exe");
                     retry_on_windows_lock(|| Command::new(&outer_exe).current_dir(&root).spawn())
@@ -1073,11 +1073,12 @@ impl VersionUpdater {
             let dir_root = bridge.update_install_root(&exe, &root);
             let exe_for_inst = bridge.update_install_exe(&exe, &dir_root);
             let _ = generation;
-            crate::local_host::stop_for_update();
+            let active_sidecar_exes: Vec<String> =
+                crate::local_host::stop_for_update().into_iter().collect();
             if bridge.uses_macos_app_bundle_relaunch() && is_macos_app_bundle(&dir_root) {
                 install_macos_app_bundle_preserving_inode(&dir_root, &archive)
                     .map_err(|e| format!("install failed: {e}"))?;
-                let _ = cleanup_unreferenced_updater_backups(&dir_root, &[]);
+                let _ = cleanup_unreferenced_updater_backups(&dir_root, &active_sidecar_exes);
                 refresh_macos_launch_services(&dir_root);
                 spawn_macos_bundle_relaunch(std::process::id(), &dir_root)
                     .map_err(|e| format!("relaunch failed: {e}"))?;
@@ -1087,7 +1088,7 @@ impl VersionUpdater {
                     &exe_for_inst,
                     &archive,
                 )?;
-                let _ = cleanup_unreferenced_updater_backups(&dir_root, &[]);
+                let _ = cleanup_unreferenced_updater_backups(&dir_root, &active_sidecar_exes);
                 Command::new(&new_exe)
                     .spawn()
                     .map_err(|e| format!("relaunch failed: {e}"))?;

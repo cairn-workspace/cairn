@@ -51,4 +51,46 @@ describe('builtinMcpConflictKind and classifyBrowserConnectorRole', () => {
     ).toBeNull();
     expect(classifyBrowserConnectorRole({ slug: 'github', command: 'npx', args: [] })).toBeNull();
   });
+
+  test('detects conflicts via isolated command path, name, and versioned/unversioned args without slug hints', () => {
+    expect(builtinMcpConflictKind({ command: '/Users/me/.local/bin/cua-driver' })).toBe(
+      'desktop_cua',
+    );
+    expect(builtinMcpConflictKind({ name: 'cua-driver', command: 'node', args: [] })).toBe(
+      'desktop_cua',
+    );
+    expect(builtinMcpConflictKind({ command: 'C:\\tools\\playwright-mcp.exe' })).toBe(
+      'managed_browser',
+    );
+    expect(
+      builtinMcpConflictKind({
+        slug: 'custom-browser',
+        command: 'npx',
+        args: ['-y', '@playwright/mcp@latest'],
+      }),
+    ).toBe('managed_browser');
+    expect(
+      builtinMcpConflictKind({
+        slug: 'custom-browser-unscoped',
+        command: 'npx',
+        args: ['-y', 'playwright-mcp@1.2.3'],
+      }),
+    ).toBe('managed_browser');
+    expect(
+      classifyBrowserConnectorRole({
+        slug: 'custom-chrome',
+        command: 'npx',
+        args: ['-y', '@browsermcp/mcp@latest'],
+      }),
+    ).toBe('user_chrome');
+    expect(
+      classifyBrowserConnectorRole({
+        slug: 'custom-chrome-unscoped',
+        command: 'npx',
+        args: ['-y', 'browsermcp'],
+      }),
+    ).toBe('user_chrome');
+    expect(builtinMcpConflictKind({ slug: 'github' })).toBeNull();
+    expect(classifyBrowserConnectorRole({ slug: 'github', command: '   ' })).toBeNull();
+  });
 });

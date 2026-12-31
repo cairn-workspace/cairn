@@ -24,7 +24,10 @@ import type { Db } from '../../db/client.js';
 import { machine, project, providerCredentialState, session, team } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
-import { WORKER_RESERVE_THRESHOLD_PERCENT } from '../../machines/account-pool-routing.js';
+import {
+  collectSharedInFlightByAccountId,
+  WORKER_RESERVE_THRESHOLD_PERCENT,
+} from '../../machines/account-pool-routing.js';
 import { machineRowDisplayName } from '../../machines/machine-display.js';
 import {
   chooseRunnerVendorAccount,
@@ -299,37 +302,30 @@ export function workerAccountOnRunner(
   runtime: HarnessRuntime,
   model: string | undefined,
 ): string | undefined {
-  const inFlightByAccountId = new Map<string, number>();
-  if (deps.store !== undefined) {
-    const activeRows = deps.db
-      .select({ id: session.id })
-      .from(session)
-      .where(
-        and(
-          eq(session.teamId, deps.teamId),
-          eq(session.machineId, runner.id),
-          eq(session.kind, 'worker'),
-          eq(session.runtime, runtime),
-          inArray(session.status, ['opening', 'active']),
-        ),
-      )
-      .all();
-    for (const activeRow of activeRows) {
-      const acctId = deps.store.readSessionMetadata(activeRow.id)?.accountId?.trim();
-      if (acctId) inFlightByAccountId.set(acctId, (inFlightByAccountId.get(acctId) ?? 0) + 1);
-    }
-  }
+  const now = nowMs();
+  const vendor = accountVendorOfHarnessRuntime(runtime);
+  const inFlightByAccountId =
+    vendor !== null
+      ? collectSharedInFlightByAccountId(deps.db, deps.store, {
+          teamId: deps.teamId,
+          machineId: runner.id,
+          runtime,
+          vendor,
+          now,
+        })
+      : undefined;
   const account = runnerAccountEligibility(
     runner,
     runtime,
     isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId),
     undefined,
     model,
-    nowMs(),
+    now,
     inFlightByAccountId,
   );
-  if (account.kind === 'eligible' && account.accountId !== undefined) return account.accountId;
-  const vendor = accountVendorOfHarnessRuntime(runtime);
+  if (account.kind === 'eligible' && account.accountId !== undefined) {
+    return account.accountId;
+  }
   return vendor === null
     ? undefined
     : (runner.capabilities?.accounts?.[vendor]?.activeAccountId ?? undefined);

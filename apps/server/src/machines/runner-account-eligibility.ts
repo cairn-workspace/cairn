@@ -9,6 +9,7 @@ import {
   MODEL_FAMILY_QUOTA_GROUPS,
   normalizeAccountRoutingMode,
   quotaGroupOfModel,
+  quotaRenewedSinceHold,
   quotaWindowMetersModel,
 } from '@cairn/shared';
 import { isAccountModelIneligible } from './account-model-ineligibility.js';
@@ -123,6 +124,25 @@ function hasQuotaToSpare(
   return hasHeadroomForRole(entry, now, scope, role);
 }
 
+function effectiveQuotaHoldUntil(
+  entry: MachineAccountEntry,
+  kind: 'cooldownUntil' | 'limitedUntil',
+  group: ReturnType<typeof quotaGroupOfModel>,
+  now: number,
+): number | undefined {
+  const raw = activeQuotaHoldUntil(entry, kind, group, now);
+  if (raw === undefined) return undefined;
+  if (group !== null) {
+    const hold = entry.groupHolds?.[group];
+    const wide = entry[kind];
+    const wideActive = typeof wide === 'number' && wide > now;
+    if (!wideActive && hold !== undefined && quotaRenewedSinceHold(hold, entry.usage, group, now)) {
+      return undefined;
+    }
+  }
+  return raw;
+}
+
 function limitedByAnotherQuotaGroup(
   entry: MachineAccountEntry,
   scope: AccountQuotaScope | undefined,
@@ -131,8 +151,8 @@ function limitedByAnotherQuotaGroup(
 ): boolean {
   if (entry.state !== 'limited' || scope === undefined || group === null) return false;
   if (hasExhaustedQuotaWindowFor(entry, scope, now)) return false;
-  if (activeQuotaHoldUntil(entry, 'cooldownUntil', group, now) !== undefined) return false;
-  if (activeQuotaHoldUntil(entry, 'limitedUntil', group, now) !== undefined) return false;
+  if (effectiveQuotaHoldUntil(entry, 'cooldownUntil', group, now) !== undefined) return false;
+  if (effectiveQuotaHoldUntil(entry, 'limitedUntil', group, now) !== undefined) return false;
   const windows = entry.usage?.windows ?? [];
   const otherWindowExhausted = windows.some((w) => {
     if (w.usedPercent < 100) return false;
@@ -168,8 +188,8 @@ export function isRunnerVendorAccountQuotaBlocked(
   const elapsed = limitedStateElapsed(entry, scope, now);
   const isolatedFromOtherGroup = limitedByAnotherQuotaGroup(entry, scope, group, now);
   return (
-    activeQuotaHoldUntil(entry, 'cooldownUntil', group, now) !== undefined ||
-    activeQuotaHoldUntil(entry, 'limitedUntil', group, now) !== undefined ||
+    effectiveQuotaHoldUntil(entry, 'cooldownUntil', group, now) !== undefined ||
+    effectiveQuotaHoldUntil(entry, 'limitedUntil', group, now) !== undefined ||
     hasExhausted ||
     (entry.state === 'limited' && !elapsed && !isolatedFromOtherGroup)
   );

@@ -340,3 +340,55 @@ test("local computer migration wizard embeds target-server discovery inside Conn
   await app.press("server-pick-0");
   expect(app.value("pairing-url-input")).toBe(LAN_MINI);
 });
+
+test("shows non-blocking backend update banner when busy sidecar defers restart and switches immediately on Switch now", async () => {
+  const OLD_LOCAL = "http://127.0.0.1:5001";
+  const NEW_LOCAL = "http://127.0.0.1:5002";
+  let currentOrigin = OLD_LOCAL;
+  let pending = true;
+  let stops = 0;
+  let starts = 0;
+
+  const app = await open("../../App.tsx", {
+    platform: "macos",
+    width: 1106,
+    height: 760,
+    storage: { ...SAVED, ...DONE },
+    modules: {
+      os: { homedir: () => "/nobody" },
+      "cairn/native": {
+        "LocalHost.available": true,
+        "LocalHost.start": async () => {
+          starts += 1;
+          return { url: BRIDGE, token: "key" };
+        },
+        "LocalHost.stop": async () => {
+          stops += 1;
+          currentOrigin = NEW_LOCAL;
+          pending = false;
+        },
+      },
+    },
+    network: {
+      [`GET ${BRIDGE}/host/boot`]: () => ({
+        status: 200,
+        body: { origin: currentOrigin, serverRunning: true, lastBootError: null },
+      }),
+      [`GET ${BRIDGE}/health`]: () => ({
+        status: 200,
+        body: { hostState: "running", inFlightCount: pending ? 2 : 0, restartPendingOnIdle: pending },
+      }),
+      "GET *api/bootstrap*": { status: 200, body: BOOTSTRAP },
+      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
+      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+    },
+  });
+
+  await app.waitFor("backend-update-notice");
+  await app.waitFor("backend-update-switch-now");
+  const startsBefore = starts;
+  await app.press("backend-update-switch-now");
+  await app.waitUntil(() => !app.shows("backend-update-notice"));
+  expect(stops).toBe(1);
+  expect(starts).toBeGreaterThan(startsBefore);
+});

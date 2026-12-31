@@ -102,7 +102,7 @@ export function effectivePacedRemainingCapacity(params: {
     return weeklyCap;
   }
   const shortRemainingFraction = Math.max(0, Math.min(1, (100 - params.shortUsedPercent) / 100));
-  return weeklyCap * (0.5 + 0.5 * shortRemainingFraction);
+  return weeklyCap * shortRemainingFraction ** 0.8;
 }
 
 export function effectiveCapacityScore(

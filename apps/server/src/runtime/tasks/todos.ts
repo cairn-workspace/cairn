@@ -84,23 +84,9 @@ import {
   applyTodoArchiveCleanupInTx,
   cancelPendingOarFollowupsForTodo,
 } from './todo-archive-cleanup.js';
-import {
-  deleteTodosByIds,
-  type TransitionTodoPhaseParams,
-  transitionTodoPhase,
-  type WriteTodoPhaseParams,
-  type WriteTodoPhaseTarget,
-  writeTodoPhase,
-} from './todo-writers.js';
+import { deleteTodosByIds, transitionTodoPhase, writeTodoPhase } from './todo-writers.js';
 
-export {
-  deleteTodosByIds,
-  type TransitionTodoPhaseParams,
-  transitionTodoPhase,
-  type WriteTodoPhaseParams,
-  type WriteTodoPhaseTarget,
-  writeTodoPhase,
-};
+export { deleteTodosByIds, transitionTodoPhase, writeTodoPhase };
 
 import {
   abandonsQuestions,
@@ -108,20 +94,11 @@ import {
   getTodoRow as getRow,
   getTodo,
   type TodoDeps,
-  type TodoRecordOptions,
   type TodoRow,
   toTodoRecords,
 } from './todo-read.js';
 
-export {
-  abandonsQuestions,
-  childrenOfTodo,
-  getTodo,
-  type TodoDeps,
-  type TodoRecordOptions,
-  type TodoRow,
-  toTodoRecords,
-};
+export { abandonsQuestions, childrenOfTodo, getTodo, type TodoDeps, type TodoRow, toTodoRecords };
 
 function notifyPhaseEntry(
   deps: TodoDeps,
