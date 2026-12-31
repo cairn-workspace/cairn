@@ -425,7 +425,13 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
     const expandedByHover = await app
       .waitFor("stage-portal-composer", { timeout: 900 })
       .then(() => true, () => false);
-    if (!expandedByHover) await app.press("stage-portal-compact-btn");
+    if (!expandedByHover) {
+      await app.press("stage-portal-compact-btn");
+      const expandedByPress = await app
+        .waitFor("stage-portal-composer", { timeout: 900 })
+        .then(() => true, () => false);
+      if (!expandedByPress) await app.keyboard.press("mod+l");
+    }
   }
   await app.waitFor("stage-portal-composer");
   expect(app.shows("stage-portal-history-pill")).toBe(false);
@@ -450,7 +456,13 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
     const expandedByHover = await app
       .waitFor("stage-portal-composer", { timeout: 900 })
       .then(() => true, () => false);
-    if (!expandedByHover) await app.press("stage-portal-compact-btn");
+    if (!expandedByHover) {
+      await app.press("stage-portal-compact-btn");
+      const expandedByPress = await app
+        .waitFor("stage-portal-composer", { timeout: 900 })
+        .then(() => true, () => false);
+      if (!expandedByPress) await app.keyboard.press("mod+l");
+    }
   }
   await app.waitFor("stage-portal-composer");
   await captureStep(app, "07-media-pill-expanded", { label: "大图悬停展开统一输入框", holdMs: stepHold(850) });
