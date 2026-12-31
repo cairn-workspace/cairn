@@ -41,6 +41,7 @@ test("an empty conversation has its composer in the middle, and the first messag
   await app.type("composer-input", "看看登录为什么跳回首页");
   await app.press("composer-send-btn");
   await app.waitFor("text:看看登录为什么跳回首页");
+  await app.waitUntil(() => app.count("start-page") === 0);
   expect(app.count("start-page")).toBe(0);
   const docked = app.layout("composer-bar")!;
   expect(HEIGHT - (docked.y + docked.height)).toBeLessThan(20);
