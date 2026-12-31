@@ -142,6 +142,17 @@ function favoriteThinkingLevelForModel(
   return matched?.thinkingLevel ?? null;
 }
 
+function coversAllNonAttachmentLines(segText: string, quotes: readonly string[]): boolean {
+  const attachmentLines = new Set(parseAttachmentTokenLines(segText).map((ref) => ref.line.trim()));
+  const nonAttachmentLines = segText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !attachmentLines.has(line));
+  if (nonAttachmentLines.length === 0) return true;
+  const quotedText = quotes.join('\n');
+  return nonAttachmentLines.every((line) => quotedText.includes(line));
+}
+
 function mergeExplicitOwnerOrigin(
   base: DispatchOrigin,
   explicitSegments: readonly TaskSegment[],
@@ -700,9 +711,11 @@ async function dispatchTask(
         (a, b) => seg.text.indexOf(a) - seg.text.indexOf(b),
       );
       const hasExplicitAttachment = quotes.some((q) => parseAttachmentTokenLines(q).length > 0);
-      const segAttachments = hasExplicitAttachment
-        ? []
-        : parseAttachmentTokenLines(seg.text).map((ref) => ref.line.trim());
+      const shouldInheritSegmentAttachments =
+        !hasExplicitAttachment && coversAllNonAttachmentLines(seg.text, quotes);
+      const segAttachments = shouldInheritSegmentAttachments
+        ? parseAttachmentTokenLines(seg.text).map((ref) => ref.line.trim())
+        : [];
       const combinedLines = [...quotes];
       for (const tok of segAttachments) {
         if (!combinedLines.some((line) => line.includes(tok))) combinedLines.push(tok);

@@ -12,6 +12,7 @@ import {
 import { and, asc, desc, eq, inArray, lt, notInArray, sql } from 'drizzle-orm';
 import { chiefMessage, chiefThread, coordinatorInput } from '../../../db/schema.js';
 import { HttpError } from '../../../lib/errors.js';
+import { newRecordId } from '../../../lib/ids.js';
 import { wakeCoordinator } from '../coordinator-context.js';
 import {
   consumeCoordinatorInput,
@@ -253,10 +254,8 @@ export async function deliverPendingSteers(
       const batchContents = pendingRows.map((row) => row.content);
       const shouldCutIn = pendingRows.some((row) => cutsIn(state, row.ownerMessageIds ?? []));
       const priorUnanswered = managed.inFlight?.unansweredUserPrompts?.() ?? [];
-      const isPreOutputCoalesce =
-        shouldCutIn &&
-        !(managed.inFlight?.hasVisibleOutput?.() ?? false) &&
-        priorUnanswered.length > 0;
+      const hadVisibleOutput = managed.inFlight?.hasVisibleOutput?.() ?? false;
+      const isPreOutputCoalesce = shouldCutIn && !hadVisibleOutput && priorUnanswered.length > 0;
       const coalescedPrompts = isPreOutputCoalesce
         ? [...priorUnanswered, ...batchContents]
         : [...batchContents];
@@ -299,9 +298,14 @@ export async function deliverPendingSteers(
         if (!stillRunning()) break;
         if (batchOwnerIds.length > 0) {
           managed.inFlight?.unsuppressStream?.();
-          const merged = new Set(managed.turnOwnerMessageIdsRef.current);
-          for (const id of batchOwnerIds) merged.add(id);
-          managed.turnOwnerMessageIdsRef.current = [...merged];
+          if (hadVisibleOutput) {
+            managed.turnOwnerMessageIdsRef.current = [...batchOwnerIds];
+            managed.turnIdRef.current = `${managed.threadId}-${newRecordId()}`;
+          } else {
+            const merged = new Set(managed.turnOwnerMessageIdsRef.current);
+            for (const id of batchOwnerIds) merged.add(id);
+            managed.turnOwnerMessageIdsRef.current = [...merged];
+          }
         }
         if (!isPreOutputCoalesce) {
           const earliestOwner =
