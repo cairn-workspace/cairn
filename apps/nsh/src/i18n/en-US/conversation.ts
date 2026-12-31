@@ -56,6 +56,9 @@ export const enUSConversation: Record<keyof typeof zhCNConversation, string> = {
   "computerLive.navFailed": "Browser action failed: {error}",
   "computerLive.blankTitle": "Enter a URL to start browsing",
   "computerLive.blankDetail": "Type a website above, or ask Cairn to open a page for you",
+  "computerLive.newTab": "New tab",
+  "computerLive.closeTab": "Close tab",
+  "computerLive.untitledTab": "New tab",
 
   "connectionNotice.defaultReason": "Cannot reach server",
   "connectionNotice.loginExpired": "Sign-in expired",

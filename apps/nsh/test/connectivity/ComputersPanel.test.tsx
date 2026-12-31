@@ -365,6 +365,22 @@ test("browser toolbar shows blank-page hint on fresh browser, validates URLs, an
     { action: "forward" },
     { action: "reload" },
   ]);
+
+  await auto.app.waitFor("browser-tab-bar");
+  await auto.app.press("browser-tab-new");
+  await auto.app.waitUntil(() => auto.browserActions().length === 5);
+  expect(auto.browserActions()[4]).toEqual({ action: "tab_new" });
+  await auto.app.waitFor("browser-tab-t2");
+  await auto.app.waitFor("browser-blank-overlay");
+
+  await auto.app.press("browser-tab-t1");
+  await auto.app.waitUntil(() => auto.browserActions().length === 6);
+  expect(auto.browserActions()[5]).toEqual({ action: "tab_select", target: "t1" });
+
+  await auto.app.press("browser-tab-close-t2");
+  await auto.app.waitUntil(() => auto.browserActions().length === 7);
+  expect(auto.browserActions()[6]).toEqual({ action: "tab_close", target: "t2" });
+  await auto.app.waitUntil(() => !auto.app.shows("browser-tab-t2"));
 });
 
 test("handing control back does not emit a closed-screen error and stale 409 lease auto-recovers", async () => {

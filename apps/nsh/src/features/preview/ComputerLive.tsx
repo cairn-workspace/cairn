@@ -17,7 +17,13 @@ import { Button, Input } from "nsh/base";
 import { sendBrowserAction } from "../../api/cairn-client";
 import { t } from "../../i18n";
 import { actLasts, flightLasts, paintPointer, POINTER_ACTS, type PointerAct } from "../../lib/cairn-pointer";
-import { isBlankBrowserUrl, normalizeBrowserUrl } from "../../lib/computer-control";
+import {
+  browserTabTitle,
+  type BrowserTabItem,
+  isBlankBrowserUrl,
+  normalizeBrowserTabs,
+  normalizeBrowserUrl,
+} from "../../lib/computer-control";
 import { buildComputerViewerHtml } from "../../lib/computer-viewer-html";
 import { clamp, mix } from "../../lib/curves";
 import { takeoverClock } from "../../lib/takeover-clock";
@@ -57,7 +63,7 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
   const session = () => computerScreenSessions()[props.computerId];
   const asked = signal<boolean | null>(null);
   const controlAction = useFallibleAction<"control">({ resetOn: () => props.computerId });
-  const navAction = useFallibleAction<"back" | "forward" | "reload" | "open">({ resetOn: () => props.computerId });
+  const navAction = useFallibleAction<"back" | "forward" | "reload" | "open" | "tab_new" | "tab_select" | "tab_close">({ resetOn: () => props.computerId });
   const lastControlTarget = signal<boolean | null>(null);
   const controlling = computed(() => asked() ?? Boolean(session()?.leaseId));
   const failure = signal<string | null>(null);
@@ -68,6 +74,15 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
   const browserUrl = signal(initialUrl);
   const urlDraft = signal(initialUrl);
   const urlFocused = signal(false);
+  const browserTabs = signal<BrowserTabItem[]>([
+    {
+      id: "t1",
+      url: initialUrl,
+      title: browserTabTitle({ url: initialUrl }, t("computerLive.untitledTab")),
+      active: true,
+    },
+  ]);
+  let tabCounter = 1;
 
   const prepareSwap = () => {
     page?.injectJavaScript("window.cairnPrepareSwap && window.cairnPrepareSwap()");
@@ -137,18 +152,53 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
     }
   };
   const onViewerMessage = (data: unknown) => {
-    const message = JSON.parse(String(data)) as { type: string; width?: number; height?: number; act?: string; x?: number; y?: number; url?: string };
+    const message = JSON.parse(String(data)) as {
+      type: string;
+      width?: number;
+      height?: number;
+      act?: string;
+      x?: number;
+      y?: number;
+      url?: string;
+      title?: string;
+      tabs?: unknown;
+    };
     if (message.type === "reconnect") void reconnect();
     if (message.type === "size" && message.width && message.height) ratio.set(message.width / message.height);
+    if (message.type === "tabs") {
+      const nextTabs = normalizeBrowserTabs(message.tabs, t("computerLive.untitledTab"));
+      if (nextTabs.length > 0) {
+        browserTabs.set(nextTabs);
+        const activeTab = nextTabs.find((tab) => tab.active) ?? nextTabs[0]!;
+        if (activeTab.url) {
+          browserUrl.set(activeTab.url);
+          if (!untracked(urlFocused)) urlDraft.set(isBlankBrowserUrl(activeTab.url) ? "" : activeTab.url);
+        }
+      }
+    }
     if (message.type === "url" && typeof message.url === "string") {
       browserUrl.set(message.url);
       if (!untracked(urlFocused)) urlDraft.set(isBlankBrowserUrl(message.url) ? "" : message.url);
+      browserTabs.update((tabs) => {
+        if (tabs.length === 0) {
+          return [{ id: "t1", url: message.url!, title: browserTabTitle({ title: message.title, url: message.url }, t("computerLive.untitledTab")), active: true }];
+        }
+        return tabs.map((tab) =>
+          tab.active
+            ? { ...tab, url: message.url!, title: browserTabTitle({ title: message.title, url: message.url }, t("computerLive.untitledTab")) }
+            : tab,
+        );
+      });
     }
     const act = POINTER_ACTS.find((known) => known === message.act);
     if (message.type === "act" && act) follow(act, message.x === undefined || message.y === undefined ? null : { x: clamp(message.x), y: clamp(message.y) });
   };
 
-  const runNav = (action: "back" | "forward" | "reload" | "open", rawUrl?: string) => {
+  const runNav = (
+    action: "back" | "forward" | "reload" | "open" | "tab_new" | "tab_select" | "tab_close",
+    rawUrl?: string,
+    target?: string,
+  ) => {
     const host = hostConfig();
     const teamId = bootstrapData()?.teamId;
     if (!host || !teamId) return;
@@ -166,10 +216,57 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
     }
     void navAction.run(
       async () => {
-        await sendBrowserAction(host, teamId, props.computerId, url ? { action, url } : { action });
-        if (url) {
+        const body: { action: typeof action; url?: string; target?: string } = { action };
+        if (url) body.url = url;
+        if (target) body.target = target;
+        await sendBrowserAction(host, teamId, props.computerId, body);
+        if (action === "open" && url) {
           browserUrl.set(url);
           urlDraft.set(url);
+          browserTabs.update((tabs) =>
+            tabs.map((tab) =>
+              tab.active
+                ? { ...tab, url, title: browserTabTitle({ url }, t("computerLive.untitledTab")) }
+                : tab,
+            ),
+          );
+        } else if (action === "tab_new") {
+          const nextId = `t${++tabCounter}`;
+          browserUrl.set("");
+          urlDraft.set("");
+          browserTabs.update((tabs) => [
+            ...tabs.map((tab) => ({ ...tab, active: false })),
+            {
+              id: nextId,
+              url: "",
+              title: t("computerLive.untitledTab"),
+              active: true,
+            },
+          ]);
+        } else if (action === "tab_select" && target) {
+          const picked = untracked(browserTabs).find((tab) => tab.id === target);
+          browserTabs.update((tabs) => tabs.map((tab) => ({ ...tab, active: tab.id === target })));
+          if (picked) {
+            browserUrl.set(picked.url);
+            urlDraft.set(isBlankBrowserUrl(picked.url) ? "" : picked.url);
+          }
+        } else if (action === "tab_close" && target) {
+          const prev = untracked(browserTabs);
+          if (prev.length > 1) {
+            const idx = prev.findIndex((tab) => tab.id === target);
+            const remaining = prev.filter((tab) => tab.id !== target);
+            const closedWasActive = idx >= 0 && prev[idx]!.active;
+            const nextActiveId = closedWasActive
+              ? remaining[Math.max(0, Math.min(idx, remaining.length - 1))]!.id
+              : (remaining.find((tab) => tab.active)?.id ?? remaining[0]!.id);
+            const nextTabs = remaining.map((tab) => ({ ...tab, active: tab.id === nextActiveId }));
+            browserTabs.set(nextTabs);
+            const nextActive = nextTabs.find((tab) => tab.active);
+            if (nextActive) {
+              browserUrl.set(nextActive.url);
+              urlDraft.set(isBlankBrowserUrl(nextActive.url) ? "" : nextActive.url);
+            }
+          }
         }
         return { ok: true };
       },
@@ -245,34 +342,100 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
   return (
     <View class="flex-1">
     <If when={isBrowser()}>
-      <View testID="browser-toolbar" class="h-10 shrink-0 flex-row items-center gap-1.5 border-b-[0.5px] border-border bg-panel px-2.5">
+      <View
+        testID="browser-tab-bar"
+        class="h-9 shrink-0 flex-row items-center gap-1 border-b-[0.5px] border-border bg-panel px-2"
+      >
+        <View class="min-w-0 flex-1 flex-row items-center gap-1">
+          <Each of={browserTabs()} key={(tab) => tab.id}>
+            {(tab) => (
+              <View
+                testID={`browser-tab-wrap-${tab().id}`}
+                style={{ borderCurve: "continuous", maxWidth: 200 }}
+                class={`h-7 min-w-[84px] flex-1 flex-row items-center gap-1 rounded-[8px] border-[0.5px] pl-2 pr-1 ${
+                  tab().active
+                    ? "border-border bg-background"
+                    : "border-transparent bg-foreground/[0.04]"
+                }`}
+              >
+                <Button
+                  testID={`browser-tab-${tab().id}`}
+                  accessibilityLabel={tab().title}
+                  disabled={navAction.pending()}
+                  onPress={() => {
+                    if (!tab().active) runNav("tab_select", undefined, tab().id);
+                  }}
+                  class="min-w-0 flex-1 flex-row items-center gap-1.5"
+                >
+                  <Icon name="globe" size={12} tone={tab().active ? "fg" : "muted"} />
+                  <Text
+                    class={`min-w-0 flex-1 text-[12px] ${
+                      tab().active ? "font-medium text-foreground" : "text-muted-foreground"
+                    }`}
+                    style={{ numberOfLines: 1 }}
+                  >
+                    {tab().title}
+                  </Text>
+                </Button>
+                <If when={browserTabs().length > 1}>
+                  <Button
+                    testID={`browser-tab-close-${tab().id}`}
+                    accessibilityLabel={t("computerLive.closeTab")}
+                    disabled={navAction.pending()}
+                    onPress={() => runNav("tab_close", undefined, tab().id)}
+                    class={`h-5 w-5 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
+                  >
+                    <Icon name="close" size={12} tone="muted" />
+                  </Button>
+                </If>
+              </View>
+            )}
+          </Each>
+        </View>
         <Button
-          testID="browser-nav-back"
-          accessibilityLabel={t("computerLive.back")}
+          testID="browser-tab-new"
+          accessibilityLabel={t("computerLive.newTab")}
           disabled={navAction.pending()}
-          onPress={() => runNav("back")}
-          class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
+          onPress={() => runNav("tab_new")}
+          class={`h-7 w-7 shrink-0 items-center justify-center rounded-full border-[0.5px] border-border bg-foreground/[0.04] ${FILL.idle}`}
         >
-          <Icon name="chevron-left" size={16} tone="fg" />
+          <Icon name="plus" size={16} tone="fg" />
         </Button>
-        <Button
-          testID="browser-nav-forward"
-          accessibilityLabel={t("computerLive.forward")}
-          disabled={navAction.pending()}
-          onPress={() => runNav("forward")}
-          class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
+      </View>
+      <View testID="browser-toolbar" class="h-11 shrink-0 flex-row items-center gap-2 border-b-[0.5px] border-border bg-panel px-3">
+        <View
+          testID="browser-nav-pill"
+          class="h-8 shrink-0 flex-row items-center rounded-full border-[0.5px] border-border bg-foreground/[0.04] px-0.5"
         >
-          <Icon name="chevron-right" size={16} tone="fg" />
-        </Button>
+          <Button
+            testID="browser-nav-back"
+            accessibilityLabel={t("computerLive.back")}
+            disabled={navAction.pending()}
+            onPress={() => runNav("back")}
+            class={`h-8 w-9 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
+          >
+            <Icon name="back" size={20} tone="fg" />
+          </Button>
+          <View class="h-4 w-[0.5px] bg-foreground/[0.12]" />
+          <Button
+            testID="browser-nav-forward"
+            accessibilityLabel={t("computerLive.forward")}
+            disabled={navAction.pending()}
+            onPress={() => runNav("forward")}
+            class={`h-8 w-9 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
+          >
+            <Icon name="forward" size={20} tone="fg" />
+          </Button>
+        </View>
         <Button
           testID="browser-nav-reload"
           accessibilityLabel={t("computerLive.reload")}
           disabled={navAction.pending()}
           onPress={() => runNav("reload")}
-          class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
+          class={`h-8 w-8 shrink-0 items-center justify-center rounded-full border-[0.5px] border-border bg-foreground/[0.04] ${FILL.idle}`}
         >
-          <If when={navAction.pendingKey() === "reload"} else={<Icon name="refresh" size={16} tone="fg" />}>
-            <Spinner size={12} />
+          <If when={navAction.pendingKey() === "reload"} else={<Icon name="refresh" size={18} tone="fg" />}>
+            <Spinner size={14} />
           </If>
         </Button>
         <Input
@@ -283,7 +446,7 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
           onBlur={() => urlFocused.set(false)}
           onSubmit={() => runNav("open", urlDraft())}
           placeholder={t("computerLive.urlPlaceholder")}
-          class="h-7 min-w-0 flex-1 rounded-full bg-foreground/[0.06] px-3 text-[12px] text-foreground placeholder:text-muted-foreground"
+          class="h-8 min-w-0 flex-1 rounded-full border-[0.5px] border-border bg-foreground/[0.05] px-3.5 text-[13px] text-foreground placeholder:text-muted-foreground"
         />
       </View>
       <View class="shrink-0 px-2.5">

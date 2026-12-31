@@ -41,7 +41,7 @@ const BASE_RIGHT_MAX = 760;
 const PANEL_DIVIDER_TOTAL = 4;
 
 export const OUTPUTS_SINGLE_COL_BELOW_PX = 280;
-export const SETTINGS_CONTENT_MAX_WIDTH = 1360;
+export const SETTINGS_CONTENT_MAX_WIDTH = 1600;
 
 export function zoomSurfaceStyle(zoom: number): ZoomSurfaceStyle | undefined {
   if (!Number.isFinite(zoom) || zoom <= 0 || zoom === 1) return undefined;
@@ -140,7 +140,7 @@ export function settingsLayoutMetrics(containerWidth: number): SettingsLayoutMet
     return {
       sidebarWidth: 212,
       compact: false,
-      contentPaddingClass: "px-6 pb-8 pt-2 gap-4 max-w-[1360px] w-full self-center",
+      contentPaddingClass: "px-6 pb-8 pt-2 gap-4 max-w-[1600px] w-full self-center",
       toastRoom: 440,
     };
   }
@@ -148,7 +148,7 @@ export function settingsLayoutMetrics(containerWidth: number): SettingsLayoutMet
     return {
       sidebarWidth: 228,
       compact: false,
-      contentPaddingClass: "px-8 pb-8 pt-2 gap-4 max-w-[1360px] w-full self-center",
+      contentPaddingClass: "px-8 pb-8 pt-2 gap-4 max-w-[1600px] w-full self-center",
       toastRoom: 440,
     };
   }
@@ -156,7 +156,7 @@ export function settingsLayoutMetrics(containerWidth: number): SettingsLayoutMet
     return {
       sidebarWidth: 212,
       compact: false,
-      contentPaddingClass: "px-6 pb-8 pt-2 gap-4 max-w-[1360px] w-full self-center",
+      contentPaddingClass: "px-6 pb-8 pt-2 gap-4 max-w-[1600px] w-full self-center",
       toastRoom: 440,
     };
   }
@@ -164,8 +164,8 @@ export function settingsLayoutMetrics(containerWidth: number): SettingsLayoutMet
   const minSidebar = compact ? 148 : 168;
   const sidebarWidth = Math.max(minSidebar, Math.min(212, Math.round(containerWidth * 0.28)));
   const contentPaddingClass = compact
-    ? "px-3.5 pb-6 pt-2 gap-3.5 max-w-[1360px] w-full self-center"
-    : "px-5 pb-7 pt-2 gap-4 max-w-[1360px] w-full self-center";
+    ? "px-3.5 pb-6 pt-2 gap-3.5 max-w-[1600px] w-full self-center"
+    : "px-5 pb-7 pt-2 gap-4 max-w-[1600px] w-full self-center";
   const toastRoom = Math.max(220, Math.min(440, Math.round(containerWidth - sidebarWidth - 36)));
   return { sidebarWidth, compact, contentPaddingClass, toastRoom };
 }
@@ -176,6 +176,13 @@ export function modelsSplitLayout(containerWidth: number, isPhone: boolean): Mod
     return { stacked: false, providerListWidth: 188, quotaBarWidth: 72 };
   }
   if (containerWidth < 460) return { stacked: true, providerListWidth: 188, quotaBarWidth: 72 };
+  if (containerWidth >= 1080) {
+    return {
+      stacked: false,
+      providerListWidth: Math.min(248, Math.round(containerWidth * 0.22)),
+      quotaBarWidth: 132,
+    };
+  }
   if (containerWidth >= 860) {
     return {
       stacked: false,
@@ -190,12 +197,24 @@ export function modelsSplitLayout(containerWidth: number, isPhone: boolean): Mod
 
 export function modelsSplitCardHeight(
   viewportHeight: number,
-  opts?: { readonly stacked?: boolean; readonly hasProjectOverrides?: boolean },
+  opts?: {
+    readonly stacked?: boolean;
+    readonly hasProjectOverrides?: boolean;
+    readonly measuredTopOffset?: number;
+  },
 ): number | undefined {
   if (opts?.stacked) return undefined;
   if (!Number.isFinite(viewportHeight) || viewportHeight <= 0) return 460;
-  const reserve = 252 + (opts?.hasProjectOverrides ? 116 : 0);
-  return Math.max(460, Math.round(viewportHeight - reserve));
+  const bottomMargin = 16;
+  if (
+    opts?.measuredTopOffset !== undefined &&
+    Number.isFinite(opts.measuredTopOffset) &&
+    opts.measuredTopOffset > 0
+  ) {
+    return Math.max(320, Math.round(viewportHeight - opts.measuredTopOffset - bottomMargin));
+  }
+  const reserve = 208 + (opts?.hasProjectOverrides ? 116 : 0);
+  return Math.max(320, Math.round(viewportHeight - reserve));
 }
 
 export function effectiveZoomedSize(

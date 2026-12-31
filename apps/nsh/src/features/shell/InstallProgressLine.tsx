@@ -2,20 +2,12 @@ import { Text, View } from "nsh";
 import type { InstallProgress } from "../../api/types";
 import { t } from "../../i18n";
 import { formatBytes } from "../../lib/format";
+import { runtimeInstallShare } from "../../lib/runtime-updates";
 import { NativeTooltip } from "../../ui/native-tooltip";
 
 const BAR_PX = 88;
 
-export function installShare(progress: InstallProgress): number {
-  const within =
-    progress.unit === "percent"
-      ? (progress.completed ?? 0) / 100
-      : progress.total
-        ? (progress.completed ?? 0) / progress.total
-        : 0;
-  const stage = progress.phase === "completed" ? 1 : Math.min(1, Math.max(0, within));
-  return Math.min(1, (progress.stageIndex + stage) / Math.max(1, progress.totalStages));
-}
+export const installShare = runtimeInstallShare;
 
 function amount(progress: InstallProgress): string {
   const { completed, total, unit } = progress;

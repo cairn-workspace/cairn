@@ -133,13 +133,13 @@ const HTML_V2 = makeVersionHtml({
 const HTML_V3 = makeVersionHtml({
   badge: "v3 · 最新定稿",
   title: "发布评审仪表盘（响应式定稿）",
-  subtitle: "支持 390px 手机快切、左右旧版对比、一键还原历史版本与平滑面板过渡。",
+  subtitle: "支持随面板宽度自适应、左右旧版对比、一键还原历史版本与平滑面板过渡。",
   heroGrad: "linear-gradient(135deg, #0f172a 0%, #1d4ed8 100%)",
   accent: "#2563eb",
   kpi1: "1,482",
   kpi2: "74%",
   kpi3: "93%",
-  note: "v3 定稿：切换任务、Markdown、手机视图、放大舞台和左右对比时均使用平滑过渡。",
+  note: "v3 定稿：切换任务、Markdown、自适应宽度缩放、放大舞台和左右对比时均使用平滑过渡。",
 });
 
 const HTML_BY_ATTACHMENT: Record<string, string> = {

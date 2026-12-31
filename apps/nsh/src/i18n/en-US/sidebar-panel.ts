@@ -98,6 +98,8 @@ export const enUSSidebarPanel: Record<keyof typeof zhCNSidebarPanel, string> = {
   "sidebar.accountMenuLabel": "Account & settings menu",
   "sidebar.settings": "Settings…",
   "sidebar.docs": "Documentation",
+  "sidebar.runtimeUpdatesReady": "{count} runtime update(s) available",
+  "sidebar.runtimeUpdatesRunning": "Updating {count} runtime(s)…",
   "sidebar.onboarding": "Onboarding",
   "sidebar.changelog": "Changelog",
   "sidebar.usage": "Usage",

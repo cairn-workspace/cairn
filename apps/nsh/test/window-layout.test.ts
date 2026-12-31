@@ -67,12 +67,12 @@ describe("window responsive layout and zoom scaling", () => {
   });
 
   test("settingsLayoutMetrics scales sidebar, padding, and max-width smoothly across viewports", () => {
-    expect(SETTINGS_CONTENT_MAX_WIDTH).toBe(1360);
+    expect(SETTINGS_CONTENT_MAX_WIDTH).toBe(1600);
 
     const standard = settingsLayoutMetrics(960);
     expect(standard.sidebarWidth).toBe(212);
     expect(standard.compact).toBe(false);
-    expect(standard.contentPaddingClass).toContain("max-w-[1360px]");
+    expect(standard.contentPaddingClass).toContain("max-w-[1600px]");
 
     const wide = settingsLayoutMetrics(1440);
     expect(wide.sidebarWidth).toBe(228);
@@ -92,8 +92,10 @@ describe("window responsive layout and zoom scaling", () => {
 
   test("modelsSplitLayout scales provider column and quota bars on wide windows and stacks when narrow", () => {
     expect(modelsSplitLayout(640, false)).toEqual({ stacked: false, providerListWidth: 188, quotaBarWidth: 72 });
-    const wide = modelsSplitLayout(1100, false);
-    expect(wide).toEqual({ stacked: false, providerListWidth: 232, quotaBarWidth: 108 });
+    const wide = modelsSplitLayout(960, false);
+    expect(wide).toEqual({ stacked: false, providerListWidth: 230, quotaBarWidth: 108 });
+    const ultraWide = modelsSplitLayout(1280, false);
+    expect(ultraWide).toEqual({ stacked: false, providerListWidth: 248, quotaBarWidth: 132 });
     const medium = modelsSplitLayout(500, false);
     expect(medium.stacked).toBe(false);
     expect(medium.providerListWidth).toBeLessThan(188);
@@ -103,13 +105,15 @@ describe("window responsive layout and zoom scaling", () => {
     expect(modelsSplitLayout(800, true).stacked).toBe(true);
   });
 
-  test("modelsSplitCardHeight grows with window height and leaves stacked layouts natural", () => {
+  test("modelsSplitCardHeight fills right down to the bottom margin across min, default, and max heights", () => {
     expect(modelsSplitCardHeight(720, { stacked: true })).toBeUndefined();
     expect(modelsSplitCardHeight(0)).toBe(460);
-    expect(modelsSplitCardHeight(600)).toBe(460);
-    expect(modelsSplitCardHeight(720)).toBe(468);
-    expect(modelsSplitCardHeight(960)).toBe(708);
-    expect(modelsSplitCardHeight(960, { hasProjectOverrides: true })).toBe(592);
+    expect(modelsSplitCardHeight(400)).toBe(320);
+    expect(modelsSplitCardHeight(720)).toBe(512);
+    expect(modelsSplitCardHeight(960)).toBe(752);
+    expect(modelsSplitCardHeight(960, { hasProjectOverrides: true })).toBe(636);
+    expect(modelsSplitCardHeight(720, { measuredTopOffset: 174 })).toBe(530);
+    expect(modelsSplitCardHeight(900, { measuredTopOffset: 174 })).toBe(710);
   });
 
   test("frame-0 seeding avoids wide defaults on narrow or zoomed viewports", () => {
@@ -131,7 +135,7 @@ describe("window responsive layout and zoom scaling", () => {
     expect(settingsLayoutMetrics(standardSettingsWidth).sidebarWidth).toBe(212);
     expect(modelsSplitLayout(estimateModelsSplitWidth(standardSettingsWidth), false).stacked).toBe(false);
 
-    expect(estimateModelsSplitWidth(2000)).toBe(1360 - 64);
+    expect(estimateModelsSplitWidth(2000)).toBe(1600 - 64);
   });
 
   test("settingsTopBarRightInset tracks compact, medium, standard, wide, and centered ultrawide topbars", () => {
@@ -139,6 +143,6 @@ describe("window responsive layout and zoom scaling", () => {
     expect(settingsTopBarRightInset(700)).toBe(20);
     expect(settingsTopBarRightInset(960)).toBe(24);
     expect(settingsTopBarRightInset(1440)).toBe(32);
-    expect(settingsTopBarRightInset(1788)).toBe(132);
+    expect(settingsTopBarRightInset(2028)).toBe(132);
   });
 });

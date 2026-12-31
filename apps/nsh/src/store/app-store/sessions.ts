@@ -18,16 +18,16 @@ import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { extractMessageText } from "../../lib/format";
 import { applyIncomingStreamMessage, shouldClearActiveRunOnSettledMessage } from "../../lib/thread-ledger";
 import { resolveDefaultMachineId } from "./machines";
-import { hostConfig, bootstrapData, selectedMachineId, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, activeTodos, allTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, selectedMachineId, settingsMachineId, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, activeTodos, allTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
 import { currentPresenceClientId } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
 import { handleTopModelsOrganizeEvent } from "./top-models";
-import { loadServerAccounts, openMachineEnrollmentFromDeepLink, refreshPendingMachineEnrollments } from "./machines";
+import { loadServerAccounts, maybeNotifyRuntimeUpdates, openMachineEnrollmentFromDeepLink, refreshPendingMachineEnrollments } from "./machines";
 import { activeTaskTodo, openTaskTab, openTaskTabIds, outputs, pruneVisitedRightTabs } from "./panels";
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
-import { loadArtifactsForActiveView, loadSettingsSection, bumpArtifactRequest, clearPendingAppOAuth } from "./settings";
+import { loadArtifactsForActiveView, loadSettingsSection, openSettings, bumpArtifactRequest, clearPendingAppOAuth } from "./settings";
 import { persistBootstrapCache } from "./offline-cache";
 import { runQuietWorkspaceUpdate, showWorkspace } from "./workspace-moves";
 import { draftScopeForView } from "../../lib/composer-drafts";
@@ -75,6 +75,10 @@ export function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: 
   if (nextData) {
     const resolvedMachine = resolveDefaultMachineId(nextData, selectedMachineId());
     if (resolvedMachine !== selectedMachineId()) selectedMachineId.set(resolvedMachine);
+    maybeNotifyRuntimeUpdates(nextData, (machineId) => {
+      if (machineId) settingsMachineId.set(machineId);
+      openSettings("machines");
+    });
   }
   if (!data || activeView().kind === "coordinator" || !selectedModelChoice()) syncModelChoiceFromBootstrap(data, activeView());
   if (data) syncOpenTaskThreads(openTaskTabIds());

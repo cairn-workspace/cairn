@@ -1,8 +1,10 @@
 import { describe, expect, test } from "nsh/test";
 import {
+  browserTabTitle,
   createComputerControlCoordinator,
   isBlankBrowserUrl,
   isLeaseRequiredError,
+  normalizeBrowserTabs,
   normalizeBrowserUrl,
 } from "../src/lib/computer-control";
 import { RequestError } from "../src/lib/request-error";
@@ -49,6 +51,37 @@ describe("computer-control helpers", () => {
     expect(isBlankBrowserUrl("chrome://newtab")).toBe(true);
     expect(isBlankBrowserUrl("chrome://new-tab-page/")).toBe(true);
     expect(isBlankBrowserUrl("https://example.com")).toBe(false);
+  });
+
+  test("normalizeBrowserTabs normalizes agent-browser tab entries, titles, and single active tab", () => {
+    expect(browserTabTitle({ title: "", url: "https://mac-mini.tail-demo.example.com/status" }, "新标签页")).toBe(
+      "mac-mini.tail-demo.example.com",
+    );
+    expect(browserTabTitle({ title: "", url: "about:blank" }, "新标签页")).toBe("新标签页");
+    expect(
+      normalizeBrowserTabs(
+        [
+          { tabId: "t1", url: "https://example.com", title: "Example", active: true },
+          { tabId: "t2", url: "https://www.iana.org/domains/reserved", title: "", active: true },
+          { tabId: "t1", url: "https://dup.example.com", title: "Duplicate" },
+        ],
+        "新标签页",
+      ),
+    ).toEqual([
+      { id: "t1", url: "https://example.com", title: "Example", active: true },
+      { id: "t2", url: "https://www.iana.org/domains/reserved", title: "www.iana.org", active: false },
+    ]);
+    const fallbackActive = normalizeBrowserTabs(
+      [
+        { id: "a", url: "about:blank" },
+        { targetId: "b", url: "https://example.org", label: "docs" },
+      ],
+      "新标签页",
+    );
+    expect(fallbackActive).toEqual([
+      { id: "a", url: "about:blank", title: "新标签页", active: true },
+      { id: "b", url: "https://example.org", title: "docs", active: false },
+    ]);
   });
 });
 

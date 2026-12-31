@@ -815,23 +815,49 @@ export function ModelsSection(props: { viewportHeight?: number } = {}) {
   const hasSplitContent = () => sources().length > 0 || favorites().length > 0;
   const canReorderProviders = () => !filter() && sources().length > 1;
   const measuredSplitWidth = signal(0);
+  const headerBlockHeight = signal(0);
+  const titleRowHeight = signal(0);
   const splitWidth = () =>
     measuredSplitWidth() > 0
       ? measuredSplitWidth()
       : estimateModelsSplitWidth(seedSettingsWidth(windowSize().width, appZoom()));
   const splitLayout = () => modelsSplitLayout(splitWidth(), isPhone);
+  const measuredTopOffset = () => {
+    const h = headerBlockHeight();
+    const t = titleRowHeight();
+    if (h <= 0 && t <= 0) return undefined;
+    // TopBar (52) + content pt-2 (8) + header + gap-5 (20) + section title + gap-1.5 (6)
+    return 52 + 8 + h + 20 + t + 6;
+  };
   const cardHeight = () =>
     modelsSplitCardHeight(props.viewportHeight ?? 0, {
       stacked: splitLayout().stacked,
       hasProjectOverrides: projectsWithModelOverride(bootstrapData()?.projects ?? []).length > 0,
+      measuredTopOffset: measuredTopOffset(),
     });
 
   return (
     <View class="gap-5">
-      <DefaultModel onAddProvider={() => adding.set(true)} />
-      <ProjectModelOverrides />
+      <View
+        class="gap-5"
+        onLayout={(e) => {
+          const next = Math.round(e.bounds.size.height);
+          if (next > 0 && Math.abs(next - untracked(headerBlockHeight)) >= 1) headerBlockHeight.set(next);
+        }}
+      >
+        <DefaultModel onAddProvider={() => adding.set(true)} />
+        <ProjectModelOverrides />
+      </View>
       <View class="gap-1.5">
-        <Text class="px-3.5 text-[13px] font-medium text-foreground">{t("models.title")}</Text>
+        <Text
+          class="px-3.5 text-[13px] font-medium text-foreground"
+          onLayout={(e) => {
+            const next = Math.round(e.bounds.size.height);
+            if (next > 0 && Math.abs(next - untracked(titleRowHeight)) >= 1) titleRowHeight.set(next);
+          }}
+        >
+          {t("models.title")}
+        </Text>
         <View
           testID="models-split-card"
           onLayout={(e) => measuredSplitWidth.set(e.bounds.size.width)}

@@ -18,6 +18,11 @@ import { deviceName, machineActivity, providerName } from "../../lib/format";
 import { accountQuotaBodyHeightPx, accountQuotaSlotCount, accountQuotaStatusTagKey } from "../../lib/accounts";
 import { partitionMachineVendors } from "../../lib/machine-popover";
 import {
+  collectActiveRuntimeUpdates,
+  collectPendingRuntimeUpdates,
+  runtimeUpdateSummaryProgress,
+} from "../../lib/runtime-updates";
+import {
   appZoom,
   activeView,
   bootstrapData,
@@ -40,6 +45,7 @@ import {
   selectedMachineId,
   setDefaultMachine,
   settingDefaultMachineId,
+  settingsMachineId,
   selectView,
   refreshBootstrapQuiet,
   switchMachineAccount,
@@ -838,6 +844,56 @@ export function Sidebar() {
           <AccountMenu />
         </View>
         <UpdateButton />
+        <If when={collectPendingRuntimeUpdates(bootstrapData()).length > 0 || collectActiveRuntimeUpdates(bootstrapData()?.machines).length > 0}>
+          <NativeTooltip
+            text={
+              collectActiveRuntimeUpdates(bootstrapData()?.machines).length > 0
+                ? t("sidebar.runtimeUpdatesRunning", {
+                    count: collectActiveRuntimeUpdates(bootstrapData()?.machines).length,
+                  })
+                : t("sidebar.runtimeUpdatesReady", {
+                    count: collectPendingRuntimeUpdates(bootstrapData()).length,
+                  })
+            }
+            placement="top"
+            testID="tooltip-runtime-update"
+          >
+            <NativePressButton
+              testID="sidebar-runtime-update-btn"
+              accessibilityLabel={
+                collectActiveRuntimeUpdates(bootstrapData()?.machines).length > 0
+                  ? t("sidebar.runtimeUpdatesRunning", {
+                      count: collectActiveRuntimeUpdates(bootstrapData()?.machines).length,
+                    })
+                  : t("sidebar.runtimeUpdatesReady", {
+                      count: collectPendingRuntimeUpdates(bootstrapData()).length,
+                    })
+              }
+              onPress={() => {
+                const pending = collectPendingRuntimeUpdates(bootstrapData());
+                const active = collectActiveRuntimeUpdates(bootstrapData()?.machines);
+                const ids = new Set([...pending, ...active].map((item) => item.machineId));
+                if (ids.size === 1) settingsMachineId.set([...ids][0]!);
+                openSettings("machines");
+              }}
+              class="h-8 w-8 shrink-0 rounded-full items-center justify-center"
+            >
+              <If
+                when={collectActiveRuntimeUpdates(bootstrapData()?.machines).length > 0}
+                else={
+                  <View class="h-[16px] w-[16px] items-center justify-center rounded-full bg-update-accent">
+                    <Icon name="arrow-up" size={12} tone="viewer" />
+                  </View>
+                }
+              >
+                <UpdateProgressRing
+                  progress={runtimeUpdateSummaryProgress(collectActiveRuntimeUpdates(bootstrapData()?.machines)) ?? 0}
+                  size={16}
+                />
+              </If>
+            </NativePressButton>
+          </NativeTooltip>
+        </If>
         <UsageButton />
       </View>
     </View>

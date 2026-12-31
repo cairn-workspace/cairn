@@ -1,4 +1,9 @@
 import { InstallProgressLine } from "../shell/InstallProgressLine";
+import {
+  collectActiveRuntimeUpdates,
+  collectPendingRuntimeUpdates,
+  runtimeUpdateSummaryProgress,
+} from "../../lib/runtime-updates";
 import { openCairnDocs } from "../../lib/docs-links";
 import { fieldWidth } from "../../lib/phone";
 import { t } from "../../i18n";
@@ -59,6 +64,7 @@ import {
   traceLocale,
   updateAllMachineRuntimes,
   updateMachineRuntime,
+  updatePendingRuntimeUpdates,
 } from "../../store/app-store";
 import { removeAppResult } from "../../store/app-store/settings";
 import { ClippedText } from "../../ui/clipped-text";
@@ -350,6 +356,20 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
     }
   };
 
+  const runUpdatePending = async (items: readonly { machineId: string; updateTarget: string }[]) => {
+    if (items.length === 0) return;
+    updatingAll.set(true);
+    try {
+      await updatePendingRuntimeUpdates(items);
+    } finally {
+      updatingAll.set(false);
+    }
+  };
+
+  const allPendingUpdates = () => collectPendingRuntimeUpdates(bootstrapData());
+  const allActiveUpdates = () => collectActiveRuntimeUpdates(list());
+  const allUpdateShare = () => runtimeUpdateSummaryProgress(allActiveUpdates());
+
   const submitRename = async () => {
     const target = renameAcc();
     if (!target) return;
@@ -371,6 +391,71 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   return (
     <View testID="settings-machines-section" class="gap-4">
       <If when={!selected()}>
+        <If when={allPendingUpdates().length > 0 || allActiveUpdates().length > 0}>
+          <View
+            testID="runtime-updates-banner"
+            class="gap-2.5 rounded-[14px] border-[0.5px] border-border bg-card px-4 py-3"
+            style={{ borderCurve: "continuous" }}
+          >
+            <View class="flex-row items-center justify-between gap-3">
+              <View class="min-w-0 flex-1 gap-0.5">
+                <Text class="text-[13px] font-medium text-foreground">
+                  {allActiveUpdates().length > 0
+                    ? t("machinesSec.updatingProgressTitle", { count: allActiveUpdates().length })
+                    : allPendingUpdates().length === 1
+                      ? t("machinesSec.updatesAvailableOne", {
+                          name: allPendingUpdates()[0]!.label,
+                          version: allPendingUpdates()[0]!.availableVersion,
+                        })
+                      : t("machinesSec.updatesAvailableTitle", { count: allPendingUpdates().length })}
+                </Text>
+                <If when={allPendingUpdates().length > 0}>
+                  <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 2 }}>
+                    {allPendingUpdates()
+                      .map((u) =>
+                        u.installedVersion
+                          ? `${u.machineName} · ${u.label} ${t("machinesSec.runtimeUpdateVersion", { from: u.installedVersion, to: u.availableVersion })}`
+                          : `${u.machineName} · ${u.label} ${t("machinesSec.runtimeUpdateNew", { to: u.availableVersion })}`,
+                      )
+                      .join("  ·  ")}
+                  </Text>
+                </If>
+              </View>
+              <View class="shrink-0 flex-row items-center gap-2">
+                <If when={new Set(allPendingUpdates().map((u) => u.machineId)).size === 1}>
+                  <MacButton
+                    testID="runtime-banner-view-device"
+                    label={t("machinesSec.viewDevice")}
+                    onPress={() => settingsMachineId.set(allPendingUpdates()[0]!.machineId)}
+                  />
+                </If>
+                <If when={allPendingUpdates().length > 0}>
+                  <MacButton
+                    testID={allPendingUpdates().length === 1 ? "runtime-banner-update-one" : "runtime-banner-update-all"}
+                    variant="primary"
+                    label={allPendingUpdates().length === 1 ? t("machinesSec.updateNow") : t("machinesSec.updateAll")}
+                    busy={updatingAll()}
+                    disabled={updatingAll() || checkingUpdates() || Boolean(updatingRuntime())}
+                    onPress={() => void runUpdatePending(allPendingUpdates())}
+                  />
+                </If>
+              </View>
+            </View>
+            <If when={allActiveUpdates().length > 0}>
+              <View testID="runtime-banner-progress" class="flex-row items-center gap-2.5">
+                <View class="h-1.5 flex-1 overflow-hidden rounded-full bg-foreground/[0.10]">
+                  <View
+                    class="h-full rounded-full bg-primary"
+                    style={{ width: `${Math.round((allUpdateShare() ?? 0) * 100)}%` }}
+                  />
+                </View>
+                <Text class="w-10 text-right text-[12px] text-muted-foreground" style={TABULAR_STYLE}>
+                  {`${Math.round((allUpdateShare() ?? 0) * 100)}%`}
+                </Text>
+              </View>
+            </If>
+          </View>
+        </If>
         <MachinesEmptyOrLoading state={machineCollectionState(list().length)} onAdd={() => addOpen.set(true)} />
 
         <If when={list().length > 0}>
@@ -537,6 +622,9 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         {(machine) => {
           const installed = () => (machine().capabilities?.runtimes ?? []).filter((r) => r.installState === "available" || r.progress);
           const updatable = () => installed().filter((r) => canUpdateRuntime(r.runtime));
+          const machinePending = () => allPendingUpdates().filter((u) => u.machineId === machine().id);
+          const machineActive = () => allActiveUpdates().filter((u) => u.machineId === machine().id);
+          const machineUpdateShare = () => runtimeUpdateSummaryProgress(machineActive());
           const accounts = () =>
             Object.entries(machine().capabilities?.accounts ?? {}).flatMap(([vendor, slot]) =>
               (slot?.accounts ?? []).map((a) => ({ vendor, account: a })),
@@ -624,7 +712,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                     {installed().length > 0 ? t("machinesSec.runtimesDetected", { count: installed().length }) : t("machinesSec.runtimesEmpty")}
                   </Text>
                   <View class="flex-row items-center gap-2">
-                    <If when={updatable().length > 0}>
+                    <If when={updatable().length > 0 && machinePending().length === 0 && machineActive().length === 0}>
                       <MacButton
                         testID={`machine-update-all-${machine().id}`}
                         label={t("machinesSec.updateAll")}
@@ -642,10 +730,51 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                     />
                   </View>
                 </View>
+                <If when={machinePending().length > 0 || machineActive().length > 0}>
+                  <View testID="runtime-updates-banner" class="gap-2 border-b-[0.5px] border-hairline py-2.5">
+                    <View class="flex-row items-center justify-between gap-2">
+                      <Text class="min-w-0 flex-1 text-[12px] font-medium text-foreground">
+                        {machineActive().length > 0
+                          ? t("machinesSec.updatingProgressTitle", { count: machineActive().length })
+                          : machinePending().length === 1
+                            ? t("machinesSec.updatesAvailableOne", {
+                                name: machinePending()[0]!.label,
+                                version: machinePending()[0]!.availableVersion,
+                              })
+                            : t("machinesSec.updatesAvailableTitle", { count: machinePending().length })}
+                      </Text>
+                      <If when={machinePending().some((u) => !machineActive().some((a) => a.key === u.key))}>
+                        <MacButton
+                          testID={machinePending().length === 1 ? "runtime-banner-update-one" : "runtime-banner-update-all"}
+                          variant="primary"
+                          label={machinePending().length === 1 ? t("machinesSec.updateNow") : t("machinesSec.updateAll")}
+                          busy={updatingAll()}
+                          disabled={!machine().online || updatingAll() || checkingUpdates() || Boolean(updatingRuntime())}
+                          onPress={() => void runUpdatePending(machinePending())}
+                        />
+                      </If>
+                    </View>
+                    <If when={machineActive().length > 0}>
+                      <View testID="runtime-banner-progress" class="flex-row items-center gap-2.5">
+                        <View class="h-1.5 flex-1 overflow-hidden rounded-full bg-foreground/[0.10]">
+                          <View
+                            class="h-full rounded-full bg-primary"
+                            style={{ width: `${Math.round((machineUpdateShare() ?? 0) * 100)}%` }}
+                          />
+                        </View>
+                        <Text class="w-10 text-right text-[12px] text-muted-foreground" style={TABULAR_STYLE}>
+                          {`${Math.round((machineUpdateShare() ?? 0) * 100)}%`}
+                        </Text>
+                      </View>
+                    </If>
+                  </View>
+                </If>
                 <Each of={installed()} key={(r) => r.runtime}>
                   {(r) => {
                     const installing = () => Boolean(r().progress && !["completed", "failed"].includes(r().progress!.phase));
                     const busy = () => installing() || updatingRuntime() === `${machine().id}:${r().runtime}`;
+                    const pendingForRow = () =>
+                      machinePending().find((u) => u.runtime === (r().runtime === "claude-code" ? "claude" : r().runtime)) ?? null;
                     return (
                       <View testID={`machine-runtime-${r().runtime}`} class="min-h-[42px] flex-row items-center gap-2.5 border-b-[0.5px] border-hairline/70 last:border-b-0">
                         <SourceMark provider={r().runtime} size={15} />
@@ -654,7 +783,27 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                           when={r().progress?.phase === "completed" ? null : r().progress}
                           else={
                             <>
-                              <Text class="text-[11px] text-muted-foreground font-mono" style={TABULAR_STYLE}>{versionNumber(r().version)}</Text>
+                              <If
+                                when={pendingForRow()}
+                                else={
+                                  <Text class="text-[11px] text-muted-foreground font-mono" style={TABULAR_STYLE}>{versionNumber(r().version)}</Text>
+                                }
+                              >
+                                {(upd) => (
+                                  <Text
+                                    testID={`machine-runtime-update-badge-${r().runtime}`}
+                                    class="rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] font-mono text-[11px] font-medium text-foreground"
+                                    style={TABULAR_STYLE}
+                                  >
+                                    {upd().installedVersion
+                                      ? t("machinesSec.runtimeUpdateVersion", {
+                                          from: upd().installedVersion!,
+                                          to: upd().availableVersion,
+                                        })
+                                      : t("machinesSec.runtimeUpdateNew", { to: upd().availableVersion })}
+                                  </Text>
+                                )}
+                              </If>
                               <Text class="w-14 text-right text-[12px] text-muted-foreground" style={TABULAR_STYLE}>
                                 {r().authState === "logged_in"
                                   ? t("machinesSec.signedIn")

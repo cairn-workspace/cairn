@@ -3,6 +3,7 @@ import { homedir } from "os";
 import { run as runProcess } from "process";
 import { getLocale, t } from "../../i18n";
 import { resolveLocalMachineId } from "../../lib/local-machine-id";
+import { collectPendingRuntimeUpdates, pendingUpdatesFingerprint } from "../../lib/runtime-updates";
 import { accountDisplay, pruneAccountFromMap, pruneMachineAccountFromBootstrap } from "../../lib/accounts";
 import { joinWords } from "../../lib/task-standing";
 import { showToast } from "../../lib/toast";
@@ -104,6 +105,73 @@ export async function updateAllMachineRuntimes(machineId: string, runtimes: read
       showToast(t("storeMachines.updateAllPartial", { ok, fail }));
     }
     await sessionBridge.refreshBootstrapQuiet();
+  });
+}
+
+export async function updatePendingRuntimeUpdates(
+  items: readonly { machineId: string; updateTarget: string }[],
+): Promise<boolean> {
+  if (items.length === 0) return false;
+  return withHost(t("storeMachines.updateAllFailed"), async (host, teamId) => {
+    const results = await Promise.allSettled(
+      items.map((item) => triggerRuntimeUpdate(host, teamId, item.updateTarget, item.machineId)),
+    );
+    const ok = results.filter((r) => r.status === "fulfilled").length;
+    const fail = results.length - ok;
+    if (fail === 0) {
+      showToast(t("storeMachines.updateAllSent", { count: ok }));
+    } else if (ok === 0) {
+      throw new Error(t("storeMachines.updateAllNone", { count: fail }));
+    } else {
+      showToast(t("storeMachines.updateAllPartial", { ok, fail }));
+    }
+    await sessionBridge.refreshBootstrapQuiet();
+  });
+}
+
+let lastNotifiedRuntimeUpdateFingerprint = "";
+
+export function maybeNotifyRuntimeUpdates(
+  boot: ReturnType<typeof bootstrapData>,
+  onOpenDevices: (machineId?: string) => void,
+): void {
+  const pending = collectPendingRuntimeUpdates(boot);
+  const fp = pendingUpdatesFingerprint(pending);
+  if (!fp) {
+    lastNotifiedRuntimeUpdateFingerprint = "";
+    return;
+  }
+  if (fp === lastNotifiedRuntimeUpdateFingerprint) return;
+  lastNotifiedRuntimeUpdateFingerprint = fp;
+  if (pending.length === 1) {
+    const item = pending[0]!;
+    showToast(
+      t("machinesSec.updatesAvailableOne", { name: item.label, version: item.availableVersion }),
+      {
+        tone: "info",
+        action: {
+          label: t("machinesSec.updateNow"),
+          testID: "toast-runtime-update-btn",
+          onPress: () => {
+            onOpenDevices(item.machineId);
+            void updatePendingRuntimeUpdates([item]);
+          },
+        },
+      },
+    );
+    return;
+  }
+  const uniqueMachineIds = new Set(pending.map((item) => item.machineId));
+  showToast(t("machinesSec.updatesAvailableTitle", { count: pending.length }), {
+    tone: "info",
+    action: {
+      label: t("machinesSec.updateAll"),
+      testID: "toast-runtime-update-all-btn",
+      onPress: () => {
+        onOpenDevices(uniqueMachineIds.size === 1 ? pending[0]!.machineId : undefined);
+        void updatePendingRuntimeUpdates(pending);
+      },
+    },
   });
 }
 

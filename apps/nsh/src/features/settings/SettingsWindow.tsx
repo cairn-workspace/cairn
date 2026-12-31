@@ -401,7 +401,7 @@ export function SettingsWindow() {
               <View class="h-full w-full items-center">
                 <View
                   testID="settings-topbar-content"
-                  class={`flex-1 flex-row items-center gap-3 max-w-[1360px] w-full self-center ${layout().compact ? "px-3.5" : settingsWidth() < 760 ? "px-5" : settingsWidth() < 1200 ? "px-6" : "px-8"}`}
+                  class={`flex-1 flex-row items-center gap-3 max-w-[1600px] w-full self-center ${layout().compact ? "px-3.5" : settingsWidth() < 760 ? "px-5" : settingsWidth() < 1200 ? "px-6" : "px-8"}`}
                 >
                   <NavHistoryPill
                     canBack={histIdx() > 0}
@@ -438,7 +438,11 @@ export function SettingsWindow() {
               ref={(ref) => {
                 scroll = ref;
               }}
-              contentClass={layout().contentPaddingClass}
+              contentClass={
+                activeId() === "models"
+                  ? layout().contentPaddingClass.replace(/\bpb-(?:6|7|8)\b/, "pb-4")
+                  : layout().contentPaddingClass
+              }
             >
               <If when={activeId() === "models"}>
                 <InlineErrorSlot

@@ -140,6 +140,7 @@ ${DESKTOP_SCREEN_SCRIPT}
     live,
     acted: (what) => tell({ type: "act", ...what }),
     url: (url, title) => tell({ type: "url", url, title }),
+    tabs: (tabs) => tell({ type: "tabs", tabs }),
     ended: (message) => {
       ended = true;
       canvas.classList.remove("live");

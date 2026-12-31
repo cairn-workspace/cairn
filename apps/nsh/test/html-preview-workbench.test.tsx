@@ -119,19 +119,19 @@ const HTML_V2 = makeVersionHtml({
   kpi1: "980",
   kpi2: "38%",
   kpi3: "76%",
-  note: "v2 迭代：桌面端已成型，正在补充 390px 手机端单列自适应布局。",
+  note: "v2 迭代：桌面端已成型，正在补充自适应宽度单列与多列流式布局。",
 });
 
 const HTML_V3 = makeVersionHtml({
   badge: "v3 · 最新定稿",
   title: "发布评审仪表盘（响应式定稿）",
-  subtitle: "支持 390px 手机快速切换、左右旧版对比、一键还原历史版本与水滴批注。",
+  subtitle: "支持随预览面板自由缩放、左右旧版对比、一键还原历史版本与水滴批注。",
   heroGrad: "linear-gradient(135deg, #0f172a 0%, #1d4ed8 100%)",
   accent: "#2563eb",
   kpi1: "1,482",
   kpi2: "74%",
   kpi3: "93%",
-  note: "v3 定稿：在 390px 手机视图下三张 KPI 卡片自动切换为紧凑单列行布局，触控板双指捏合缩放保持清晰。",
+  note: "v3 定稿：在窄分栏宽度下三张 KPI 卡片自动切换为紧凑单列行布局，触控板双指捏合缩放保持清晰。",
 });
 
 const HTML_BY_ATTACHMENT: Record<string, string> = {
@@ -260,13 +260,13 @@ test("HTML preview workbench covers desktop/mobile toggle, version compare, rest
           {
             id: "u1",
             role: "user",
-            content: "帮我迭代评审页并补上多版本对比和手机视图。",
+            content: "帮我迭代评审页并补上多版本对比与自适应宽度。",
             createdAt: NOW,
           },
           {
             id: "a1",
             role: "assistant",
-            content: "已更新到 v3，点开卡片即可在右侧预览、对比旧版、切 390px 手机视图与批注：\n\n![release-review.html](attachment:t/att-v3.html)",
+            content: "已更新到 v3，点开卡片即可在右侧预览、对比旧版、随面板宽度自适应与批注：\n\n![release-review.html](attachment:t/att-v3.html)",
             createdAt: NOW + 10_000,
           },
         ],

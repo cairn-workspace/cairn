@@ -289,6 +289,7 @@ export {
   checkMachineRuntimeUpdates,
   updateMachineRuntime,
   updateAllMachineRuntimes,
+  updatePendingRuntimeUpdates,
   dropMachineAccount,
   useLimitReset,
   useLimitResetResult,

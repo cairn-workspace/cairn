@@ -290,6 +290,9 @@ function summarizeMachineCapabilities(
     ...(capabilities.desktop !== undefined ? { desktop: capabilities.desktop } : {}),
     ...(capabilities.transcribe !== undefined ? { transcribe: capabilities.transcribe } : {}),
     ...(capabilities.tts !== undefined ? { tts: capabilities.tts } : {}),
+    ...(capabilities.devin !== undefined
+      ? { devin: (({ models: _models, ...rest }) => rest)(capabilities.devin) }
+      : {}),
     ...(capabilities.runtimes !== undefined
       ? {
           runtimes: capabilities.runtimes.map(({ models: _models, ...rest }) => rest),

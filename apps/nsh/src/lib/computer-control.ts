@@ -58,6 +58,75 @@ export function isBlankBrowserUrl(url: string | null | undefined): boolean {
   );
 }
 
+export interface BrowserTabItem {
+  readonly id: string;
+  readonly url: string;
+  readonly title: string;
+  readonly active: boolean;
+}
+
+export function browserTabTitle(
+  input: { readonly title?: string | null; readonly label?: string | null; readonly url?: string | null },
+  fallback: string,
+): string {
+  const title = (input.title ?? "").trim();
+  if (title) return title;
+  const label = (input.label ?? "").trim();
+  if (label) return label;
+  const url = (input.url ?? "").trim();
+  if (url && !isBlankBrowserUrl(url)) {
+    try {
+      const parsed = new URL(url);
+      if (parsed.hostname) return parsed.hostname;
+    } catch {
+      return url;
+    }
+  }
+  return fallback;
+}
+
+export function normalizeBrowserTabs(raw: unknown, untitledFallback: string): BrowserTabItem[] {
+  if (!Array.isArray(raw)) return [];
+  const items: BrowserTabItem[] = [];
+  const seen = new Set<string>();
+  let hasActive = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const entry = raw[i];
+    if (!entry || typeof entry !== "object") continue;
+    const obj = entry as Record<string, unknown>;
+    const rawId =
+      typeof obj.tabId === "string" && obj.tabId.trim()
+        ? obj.tabId.trim()
+        : typeof obj.id === "string" && obj.id.trim()
+          ? obj.id.trim()
+          : typeof obj.targetId === "string" && obj.targetId.trim()
+            ? obj.targetId.trim()
+            : `t${i + 1}`;
+    if (seen.has(rawId)) continue;
+    seen.add(rawId);
+    const url = typeof obj.url === "string" ? obj.url.trim() : "";
+    const active = obj.active === true && !hasActive;
+    if (active) hasActive = true;
+    items.push({
+      id: rawId,
+      url,
+      title: browserTabTitle(
+        {
+          title: typeof obj.title === "string" ? obj.title : null,
+          label: typeof obj.label === "string" ? obj.label : null,
+          url,
+        },
+        untitledFallback,
+      ),
+      active,
+    });
+  }
+  if (items.length > 0 && !hasActive) {
+    items[0] = { ...items[0]!, active: true };
+  }
+  return items;
+}
+
 /**
  * Pure coordination rules shared by `connectComputer` and deterministic interleaving tests.
  * Prevents background reconnects from preempting deliberate user hand-back or takeover calls,

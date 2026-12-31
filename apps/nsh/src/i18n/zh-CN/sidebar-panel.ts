@@ -98,6 +98,8 @@ export const zhCNSidebarPanel = {
   "sidebar.docs": "使用文档",
   "sidebar.onboarding": "引导流程",
   "sidebar.changelog": "更新日志",
+  "sidebar.runtimeUpdatesReady": "{count} 个运行环境有可用更新",
+  "sidebar.runtimeUpdatesRunning": "正在更新 {count} 个运行环境…",
   "sidebar.usage": "用量",
 
   "taskAccount.replaceTitle": "替换 {vendor} 账号？",

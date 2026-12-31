@@ -381,6 +381,7 @@ export const oarRuntimeInventoryEntrySchema = z.object({
   installState: oarRuntimeInstallStateSchema,
   version: z.string().min(1).max(64).optional(),
   verifiedVersion: z.string().min(1).max(64).optional(),
+  availableVersion: z.string().min(1).max(64).nullable().optional(),
   binSha256: z
     .string()
     .regex(/^[a-fA-F0-9]{64}$/)

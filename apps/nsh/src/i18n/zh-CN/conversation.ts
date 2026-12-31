@@ -54,6 +54,9 @@ export const zhCNConversation = {
   "computerLive.navFailed": "浏览器操作失败：{error}",
   "computerLive.blankTitle": "输入网址开始浏览",
   "computerLive.blankDetail": "在上方地址栏输入网址，或让 Cairn 为你打开网页",
+  "computerLive.newTab": "新建标签页",
+  "computerLive.closeTab": "关闭标签页",
+  "computerLive.untitledTab": "新标签页",
 
   "connectionNotice.defaultReason": "连不上服务器",
   "connectionNotice.loginExpired": "登录已失效",
