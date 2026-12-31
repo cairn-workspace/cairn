@@ -1,6 +1,7 @@
 import {
   ACCOUNT_CHANGE_ERRORS,
   ACCOUNT_CHANGE_REPLY_MIN_RUNNER_PROTOCOL,
+  ACCOUNT_SWITCH_EVENT,
   type AccountRoutingMode,
   type AccountSwitchRunningSessionsMode,
   type AccountVendor,
@@ -11,6 +12,7 @@ import {
   parseStoredCapabilities,
   runnerProtocolOf,
   SSE_EVENT_TYPES,
+  SYSTEM_INPUT,
 } from '@cairn/shared';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { cleanupRemovedAccountRoutingState } from '../accounts/providers/account-circuit-breaker.js';
@@ -20,6 +22,7 @@ import {
   noteManualAccountSelection,
   withOarSessionAccount,
 } from '../accounts/providers/automatic-account-switch.js';
+import { appendAccountSwitchStreamRecord } from '../accounts/providers/automatic-account-switch-records.js';
 import { machine, session, team, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
@@ -44,6 +47,7 @@ import {
   resumeQuotaWaitSessionsOnAccountSwitch,
   sessionHasActiveQuotaWait,
 } from './account-switch-quota-resume.js';
+import { machineRowDisplayName } from './machine-display.js';
 import {
   type RunnerAccountChangeEvent,
   requestRunnerAccountChange,
@@ -403,14 +407,36 @@ export async function moveMachineVendorSessions(
 
     const nextEpoch = s.runEpoch + 1;
     const priorMeta = dispatchDeps.store.readSessionMetadata(s.id);
-    const activeAccountId = parseStoredCapabilities(row.capabilities)?.accounts?.[input.vendor]
-      ?.activeAccountId;
+    const vendorAccounts = parseStoredCapabilities(row.capabilities)?.accounts?.[input.vendor];
+    const activeAccountId = vendorAccounts?.activeAccountId;
+    const fromAccountId = priorMeta?.accountId?.trim() || activeAccountId || '';
     const linkedTodo = ctx.db
       .select({ projectId: todo.projectId })
       .from(todo)
       .where(eq(todo.latestBuildId, s.id))
       .get();
     const projectId = priorMeta?.projectId ?? linkedTodo?.projectId ?? null;
+    if (fromAccountId && typeof activeAccountId === 'string' && activeAccountId !== '') {
+      const fromLabel =
+        vendorAccounts?.accounts.find((a) => a.id === fromAccountId)?.label || fromAccountId;
+      const toLabel =
+        vendorAccounts?.accounts.find((a) => a.id === activeAccountId)?.label || activeAccountId;
+      try {
+        await appendAccountSwitchStreamRecord(dispatchDeps.store, s.id, s.runEpoch, {
+          event: ACCOUNT_SWITCH_EVENT,
+          state: 'switched',
+          vendor: input.vendor,
+          fromAccountId,
+          toAccountId: activeAccountId,
+          fromLabel,
+          toLabel,
+          machineName: machineRowDisplayName(row),
+          automatic: false,
+        });
+      } catch (err) {
+        ctx.logger?.warn({ err, sessionId: s.id }, 'failed to append account_switch stream record');
+      }
+    }
     const committed = ctx.db.transaction(
       () => {
         const claimed = writeSessionStatus(ctx.db, {
@@ -431,6 +457,7 @@ export async function moveMachineVendorSessions(
           sessionId: s.id,
           runtime: s.runtime,
           prompt: epochRestart?.prompt ?? 'Continue on the newly selected account.',
+          ...(epochRestart === undefined ? { promptOrigin: SYSTEM_INPUT.quotaSwitched } : {}),
           runEpoch: nextEpoch,
           clientMessageId: epochRestart?.clientMessageId ?? newRecordId(),
           projectId,
@@ -568,6 +595,29 @@ export async function switchOarSessionAccount(
     .get();
   const projectId = priorMeta?.projectId ?? linkedTodo?.projectId ?? null;
   const runner = runnerRef(ctx.db, row.machineId);
+  if (fromAccountId) {
+    const machineRow = ctx.db.select().from(machine).where(eq(machine.id, row.machineId)).get();
+    const vendorAccounts = parseStoredCapabilities(machineRow?.capabilities)?.accounts?.[vendor];
+    const fromLabel =
+      vendorAccounts?.accounts.find((a) => a.id === fromAccountId)?.label || fromAccountId;
+    const toLabel =
+      vendorAccounts?.accounts.find((a) => a.id === targetAccountId)?.label || targetAccountId;
+    try {
+      await appendAccountSwitchStreamRecord(dispatchDeps.store, row.id, row.runEpoch, {
+        event: ACCOUNT_SWITCH_EVENT,
+        state: 'switched',
+        vendor,
+        fromAccountId,
+        toAccountId: targetAccountId,
+        fromLabel,
+        toLabel,
+        machineName: runner.name,
+        automatic: false,
+      });
+    } catch (err) {
+      ctx.logger?.warn({ err, sessionId: row.id }, 'failed to append account_switch stream record');
+    }
+  }
   const committed = ctx.db.transaction(
     () => {
       const claimed = writeSessionStatus(ctx.db, {
@@ -588,6 +638,7 @@ export async function switchOarSessionAccount(
         sessionId: row.id,
         runtime: row.runtime,
         prompt: epochRestart?.prompt ?? 'Continue on the newly selected account.',
+        ...(epochRestart === undefined ? { promptOrigin: SYSTEM_INPUT.quotaSwitched } : {}),
         runEpoch: nextEpoch,
         clientMessageId: epochRestart?.clientMessageId ?? newRecordId(),
         projectId,

@@ -601,12 +601,33 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       primarySummary = handoff.brief;
     const nextEpoch = settledEpoch + 1;
 
+    const fromLabel =
+      priorPendingNotice?.fromLabel ??
+      vendorAccounts?.accounts.find((a) => a.id === fromAccountId)?.label ??
+      fromAccountId;
+    const toLabel = nextAccount.label || nextAccount.id;
+    const machineName = machineRowDisplayName(machineRow);
+    const limitReason =
+      typeof pending.errorPayload.reason === 'string' && pending.errorPayload.reason.trim() !== ''
+        ? pending.errorPayload.reason.trim().slice(0, 300)
+        : typeof pending.errorPayload.message === 'string' &&
+            pending.errorPayload.message.trim() !== ''
+          ? pending.errorPayload.message.trim().slice(0, 300)
+          : undefined;
+    const summaryText = handoff.brief.trim().slice(0, 8000);
+
     await appendAccountSwitchStreamRecord(input.store, targetRow.id, settledEpoch, {
       event: ACCOUNT_SWITCH_EVENT,
       state: 'switched',
       vendor,
       fromAccountId,
       toAccountId: nextAccount.id,
+      ...(fromLabel ? { fromLabel } : {}),
+      ...(toLabel ? { toLabel } : {}),
+      ...(machineName ? { machineName } : {}),
+      ...(summaryText ? { summary: summaryText } : {}),
+      ...(quotaScope.model !== undefined ? { limitedModel: quotaScope.model } : {}),
+      ...(limitReason !== undefined ? { limitReason } : {}),
       automatic: true,
     });
 

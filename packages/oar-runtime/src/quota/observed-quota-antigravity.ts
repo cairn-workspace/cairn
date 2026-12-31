@@ -1,4 +1,8 @@
-import { antigravityQuotaGroupOfModel, type MachineAccountUsageWindow } from '@cairn/shared';
+import {
+  ANTIGRAVITY_QUOTA_NOTICE_RE,
+  antigravityQuotaGroupOfModel,
+  type MachineAccountUsageWindow,
+} from '@cairn/shared';
 
 interface AntigravityObservedQuota {
   readonly vendor: 'antigravity';
@@ -12,8 +16,7 @@ const DAY_MS = 24 * HOUR_MS;
 const WEEK_MS = 7 * DAY_MS;
 const GEMINI_GROUP = 'Gemini Models';
 const THIRD_PARTY_GROUP = 'Claude and GPT models';
-const NOTICE_RE =
-  /(Individual|Third-party) quota reached\. Please(?: switch to Gemini models or)? upgrade your subscription to increase your limits\. Resets in (?=\d)(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?\./u;
+const NOTICE_RE = ANTIGRAVITY_QUOTA_NOTICE_RE;
 
 const asRecord = (v: unknown): Record<string, unknown> | null =>
   v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;

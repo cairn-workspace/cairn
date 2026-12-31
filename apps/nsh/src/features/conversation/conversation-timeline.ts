@@ -90,6 +90,24 @@ export function buildConversationFindBlocks(input: {
           ...(item.briefing ? [userFindBlock(`${item.key}:briefing`, item.briefing)] : []),
         ];
       }
+      if (item.kind === "account_switch" && item.accountSwitch) {
+        return replyFindBlocks(
+          item.key,
+          accountSwitchedHeadline({
+            kind: "account_switched",
+            machineId: "",
+            machineName: item.accountSwitch.machineName ?? "",
+            vendor: item.accountSwitch.vendor,
+            fromLabel: item.accountSwitch.fromLabel ?? item.accountSwitch.fromAccountId,
+            toLabel: item.accountSwitch.toLabel ?? item.accountSwitch.toAccountId ?? "",
+            automatic: item.accountSwitch.automatic,
+            moved: 0,
+          }),
+        );
+      }
+      if (item.kind === "compaction") {
+        return replyFindBlocks(item.key, compactionHeadline(item.compaction));
+      }
       return item.kind === "assistant" ? replyFindBlocks(item.key, item.text) : [];
     });
   }
@@ -124,6 +142,26 @@ export function buildConversationReadLines(input: {
       if (item.kind === "user") {
         const body = mentionsAsText(item.text);
         return [{ from: "owner", text: item.briefing ? `${body}\n\n${item.briefing}`.trim() : body }];
+      }
+      if (item.kind === "account_switch" && item.accountSwitch) {
+        return [
+          {
+            from: "agent",
+            text: accountSwitchedHeadline({
+              kind: "account_switched",
+              machineId: "",
+              machineName: item.accountSwitch.machineName ?? "",
+              vendor: item.accountSwitch.vendor,
+              fromLabel: item.accountSwitch.fromLabel ?? item.accountSwitch.fromAccountId,
+              toLabel: item.accountSwitch.toLabel ?? item.accountSwitch.toAccountId ?? "",
+              automatic: item.accountSwitch.automatic,
+              moved: 0,
+            }),
+          },
+        ];
+      }
+      if (item.kind === "compaction") {
+        return [{ from: "agent", text: compactionHeadline(item.compaction) }];
       }
       return item.kind === "assistant" ? [{ from: "agent", text: readableReply(item.text) }] : [];
     });

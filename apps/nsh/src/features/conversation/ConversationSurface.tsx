@@ -281,7 +281,12 @@ function OarTranscript(props: OarTranscriptProps) {
         if (names.size > 0) nextInlineImgs = names;
       }
       const prevWork = prev?.kind === "work" ? prev : undefined;
-      const settledAssistant = entry.kind === "assistant" && !entry.streaming && entry.state !== "stopped";
+      const settledAssistant =
+        entry.kind === "assistant" &&
+        !entry.streaming &&
+        entry.state !== "stopped" &&
+        next?.kind !== "error" &&
+        next?.kind !== "account_switch";
       map.set(entry.key, {
         idx: i,
         nextInlineImgs,
@@ -359,6 +364,8 @@ function OarTranscript(props: OarTranscriptProps) {
                       drawnPages={props.drawnPages?.()}
                       groupState={group()}
                       coordinatorOrigin={props.taskOrigin()}
+                      runtime={props.todo()?.execution?.runtime ?? props.taskAccount().vendor}
+                      machineId={props.taskAccount().hostId}
                     />
                     <If when={prevChangedFiles().length > 0}>
                       <FilesChangedCard files={prevChangedFiles()} fresh={mounted} />

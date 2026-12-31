@@ -1,5 +1,6 @@
 import { isWorkspaceTaskRole } from '@cairn/oar-runtime';
 import {
+  ACCOUNT_SWITCH_EVENT,
   accountVendorOfHarnessRuntime,
   type HarnessRuntime,
   type InputOrigin,
@@ -14,10 +15,15 @@ import {
   type TopModel,
   topModelSchema,
   type UserRecord,
+  WORKER_COMPACTION_EVENT,
 } from '@cairn/shared';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { z } from 'zod';
+import {
+  appendAccountSwitchStreamRecord,
+  appendWorkerCompactionStreamRecord,
+} from '../../accounts/providers/automatic-account-switch-records.js';
 import { releaseOarQuotaWaitForHandoff } from '../../accounts/providers/quota-wait.js';
 import type { Db } from '../../db/client.js';
 import { machine, session, team, todo } from '../../db/schema.js';
@@ -547,6 +553,46 @@ export async function handoffOarSession(
   });
 
   const nextEpoch = row.runEpoch + 1;
+  const vendor = accountVendorOfHarnessRuntime(route.runtime);
+  const summaryText = brief.trim().slice(0, 8000);
+  try {
+    if (
+      vendor !== null &&
+      targetAccountId !== undefined &&
+      metadata?.accountId !== undefined &&
+      targetAccountId !== metadata.accountId
+    ) {
+      const fromRow = runner.capabilities?.accounts?.[vendor]?.accounts?.find(
+        (entry) => entry.id === metadata.accountId,
+      );
+      const toRow = runner.capabilities?.accounts?.[vendor]?.accounts?.find(
+        (entry) => entry.id === targetAccountId,
+      );
+      await appendAccountSwitchStreamRecord(deps.store, input.sessionId, row.runEpoch, {
+        event: ACCOUNT_SWITCH_EVENT,
+        state: 'switched',
+        vendor,
+        fromAccountId: metadata.accountId,
+        toAccountId: targetAccountId,
+        ...(fromRow?.label ? { fromLabel: fromRow.label } : {}),
+        ...(toRow?.label ? { toLabel: toRow.label } : {}),
+        machineName: machineRowDisplayName(runner),
+        ...(summaryText ? { summary: summaryText } : {}),
+        automatic: false,
+      });
+    } else {
+      await appendWorkerCompactionStreamRecord(deps.store, input.sessionId, row.runEpoch, {
+        event: WORKER_COMPACTION_EVENT,
+        trigger: 'handoff',
+        ...(summaryText ? { summary: summaryText } : {}),
+      });
+    }
+  } catch (err) {
+    deps.logger?.warn(
+      { err, sessionId: input.sessionId },
+      'failed to append handoff stream record',
+    );
+  }
   const committed = deps.db.transaction(
     () => {
       const claimed = {
@@ -697,6 +743,19 @@ export async function applyWorkerShadowHandoff(
   const healthyAccountId = workerAccountOnRunner(deps, runnerRow, row.runtime, wireModel);
   const targetAccountId = currentStillUsable ? currentId : (healthyAccountId ?? currentId);
   const nextEpoch = row.runEpoch + 1;
+  const shadowSummary = input.brief.trim().slice(0, 8000);
+  try {
+    await appendWorkerCompactionStreamRecord(deps.store, input.sessionId, row.runEpoch, {
+      event: WORKER_COMPACTION_EVENT,
+      trigger: input.trigger,
+      ...(shadowSummary ? { summary: shadowSummary } : {}),
+    });
+  } catch (err) {
+    deps.logger?.warn(
+      { err, sessionId: input.sessionId },
+      'failed to append worker compaction stream record',
+    );
+  }
 
   const committed = deps.db.transaction(
     () => {
