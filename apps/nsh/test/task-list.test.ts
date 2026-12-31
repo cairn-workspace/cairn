@@ -136,7 +136,7 @@ test("retired queued ship state is ignored while shipping and failed remain acti
   expect(mergeState(legacyQueued)).toBe(null);
   expect(taskTone(legacyQueued)).toBe("waiting");
   expect(taskStanding(legacyQueued)).toBe("待合并");
-  expect(signOf(legacyQueued)).toEqual({ state: "help", tone: "waiting" });
+  expect(signOf(legacyQueued)).toEqual({ state: "git-merge", tone: "waiting" });
 
   const shipping = todo({
     phase: "waiting_merge",
