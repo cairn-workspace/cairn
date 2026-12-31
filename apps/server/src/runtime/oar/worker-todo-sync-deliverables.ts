@@ -1,4 +1,9 @@
-import { formatAttachmentToken, oarSessionCreator, type TodoRecord } from '@cairn/shared';
+import {
+  formatAttachmentToken,
+  oarSessionCreator,
+  redactSecrets,
+  type TodoRecord,
+} from '@cairn/shared';
 import { and, asc, eq, inArray, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { runAfterCommit } from '../../db/commit-effects.js';
@@ -101,7 +106,9 @@ export function surfaceWorkerSessionAttachments(
   const freshRows = rows.filter((att) => !existingMessageIds.has(`worker-attach-${att.id}`));
   for (const att of freshRows) {
     const createdAt = nowMs();
-    const safeName = att.fileName.replace(/[[\]\r\n]/g, ' ');
+    const safeName = String(redactSecrets(att.fileName).value)
+      .replace(/\[REDACTED\]/g, 'REDACTED')
+      .replace(/[[\]\r\n]/g, ' ');
     const stored = upsertChiefMessage(deps.db, {
       id: `worker-attach-${att.id}`,
       threadId,

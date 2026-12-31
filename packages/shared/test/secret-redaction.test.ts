@@ -49,6 +49,30 @@ test('preserves ordinary text and has no regex state between calls', () => {
 });
 
 test.each([
+  'task-hover-redesign-preview.html',
+  '![task-hover-redesign-preview.html](attachment:team-1/file-1.html)',
+  'disk-usage-summary-report.html',
+  'mask-overlay-v2-preview.png',
+  'ask-user-question-card-preview.html',
+  'flask-api-redesign-demo.html',
+])('preserves kebab-case filename containing sk-: %s', (text) => {
+  expect(redactSecrets(text)).toEqual({
+    value: text,
+    count: 0,
+  });
+});
+
+test.each([`sk-proj-${'a'.repeat(32)}`, `sk-ant-api03-${'A'.repeat(32)}`])(
+  'still redacts real hyphenated sk- secret %s',
+  (secret) => {
+    expect(redactSecrets(`key=${secret}`)).toEqual({
+      value: 'key=[REDACTED]',
+      count: 1,
+    });
+  },
+);
+
+test.each([
   [`chief-${'x'.repeat(19)}sk-${'A'.repeat(21)}`, `chief-${'x'.repeat(19)}[REDACTED]`],
   [`chief-${'x'.repeat(19)}SK-${'A'.repeat(21)}`, `chief-${'x'.repeat(19)}[REDACTED]`],
   [`chief-sk-${'A'.repeat(18)}-${'B'.repeat(21)}`, 'chief-[REDACTED]'],

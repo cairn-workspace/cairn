@@ -575,6 +575,89 @@ ${handBackText}`,
     expect(wakes.at(-1)).toContain('prototype.html');
   });
 
+  test('preserves kebab-case deliverable names and avoids nested brackets when redacting secret-shaped filenames', async () => {
+    const s = bootServer({ authToken: 'owner-token-worker-todo-sync' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-redact-attach' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+    const store = makeStore(s);
+    const now = Date.now();
+    const workerSession = createOarSessionRow(s.db, {
+      teamId: s.team.id,
+      machineId,
+      kind: 'worker',
+      parentChiefThreadId: THREAD_ID,
+      title: 'Redact attach test',
+      state: 'completed',
+      prompt: 'Make HTML previews',
+      createdAt: now,
+    });
+    s.db
+      .insert(todo)
+      .values({
+        id: 'todo-deliverable-redact',
+        teamId: s.team.id,
+        title: 'Redact attach test',
+        spec: 'Make HTML previews',
+        phase: 'building',
+        phaseAt: now,
+        seqNum: 2,
+        latestBuildId: workerSession.id,
+      })
+      .run();
+    const kebab = attachOarWorkerFile(
+      { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
+      {
+        sessionId: workerSession.id,
+        requestId: 'deliverable-kebab',
+        todoId: 'todo-deliverable-redact',
+        fileName: 'task-hover-redesign-preview.html',
+        contentBase64: Buffer.from('<html>ok</html>', 'utf8').toString('base64'),
+      },
+    );
+    const secretName = attachOarWorkerFile(
+      { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
+      {
+        sessionId: workerSession.id,
+        requestId: 'deliverable-secret',
+        todoId: 'todo-deliverable-redact',
+        fileName: `sk-${'A'.repeat(28)}.html`,
+        contentBase64: Buffer.from('<html>ok</html>', 'utf8').toString('base64'),
+      },
+    );
+    await store.append({
+      sessionId: workerSession.id,
+      runEpoch: 1,
+      records: [{ oarSeq: 0, at: now + 1, kind: 'assistant', payload: { text: 'Done.' } }],
+    });
+    await syncOarWorkerTodoStatus(
+      { db: s.db, hub: s.hub, convHub: s.convHub, user: s.user, store },
+      {
+        id: workerSession.id,
+        teamId: s.team.id,
+        kind: 'worker',
+        parentChiefThreadId: THREAD_ID,
+      },
+      'completed',
+    );
+    expect(token).toBeTruthy();
+    const kebabMsg = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `worker-attach-${kebab.id}`))
+      .get();
+    const secretMsg = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `worker-attach-${secretName.id}`))
+      .get();
+    expect(kebabMsg?.content).toBe(`![task-hover-redesign-preview.html](attachment:${kebab.key})`);
+    expect(secretMsg?.content).toBe(`![REDACTED.html](attachment:${secretName.key})`);
+  });
+
   test('preserves final turn segment, delivers 6k table intact, and keeps head+tail when >12k', async () => {
     const s = bootServer({ authToken: 'owner-token-worker-todo-sync' });
     disposables.push(() => s.dispose());
