@@ -110,6 +110,19 @@ const homeArchitectureSections = [
   },
 ];
 
+export function alternatePage(pathname) {
+  const zh = pathname.startsWith('/zh-cn/');
+  const base = zh ? '/' : '/zh-cn/';
+  const route = pathname.slice(zh ? '/zh-cn/'.length : 1);
+  if (!route.startsWith('guides/')) return base + route;
+  for (const { links } of sections) {
+    for (const [, , en, cn = en] of links) {
+      if (route === (zh ? cn : en) + '/') return base + (zh ? en : cn) + '/';
+    }
+  }
+  return base + 'guides/';
+}
+
 export function manual(lang) {
   const zh = lang === 'zh';
   const locale = zh ? 1 : 0;

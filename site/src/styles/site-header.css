@@ -1,6 +1,6 @@
 .site-bar {
   --paper: var(--sheet, var(--background));
-  --text: var(--ink, var(--foreground));
+  --text: var(--foreground);
   --muted: var(--ink-3, var(--muted-foreground));
   display:flex;
   align-items:center;
@@ -33,7 +33,7 @@ header.compact .site-bar {--bar-height:58px}
   font-size:23px;
   font-weight:590;
   letter-spacing:-.054em;
-  color:var(--text);
+  color:var(--pen);
 }
 .site-bar .brand .mark svg {display:block;width:31px;height:31px}
 .site-bar[data-home=yes] .word {transform:translateX(calc(-37px * var(--word-shift,1)))}
@@ -321,10 +321,19 @@ header:not(.has-download) .site-bar[data-home=yes] .nav-download {display:none}
 }
 
 @media (prefers-reduced-motion:no-preference) {
+  :root:not(.paused) #nav {view-transition-name:cairn-nav}
+  @media(min-width:50em) {
+    :root[data-has-sidebar] #starlight__sidebar {view-transition-name:cairn-sidebar}
+  }
+  ::view-transition-group(root),::view-transition-group(cairn-nav),
+  ::view-transition-group(cairn-sidebar) {
+    animation-duration:160ms;
+    animation-timing-function:ease-out;
+  }
   :root:not(.paused) .site-bar .word {view-transition-name:cairn-word}
   :root:not(.paused) .site-bar .mark {view-transition-name:cairn-mark}
   ::view-transition-group(cairn-word),::view-transition-group(cairn-mark) {
-    animation-duration:360ms;
+    animation-duration:200ms;
     animation-timing-function:cubic-bezier(.22,.78,.18,1);
   }
   ::view-transition-new(cairn-mark):only-child {animation:land-mark .34s ease-out both}
