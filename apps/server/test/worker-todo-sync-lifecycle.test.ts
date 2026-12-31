@@ -17,6 +17,7 @@ import {
   hasUnmergedRepoChanges,
   reconcileLandedWaitingMergeTodos,
 } from '../src/runtime/oar/worker-todo-sync-state.js';
+import { sectionOf } from '../src/system/owner-state.js';
 import { bootServer, seedResearchProject, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];
@@ -448,5 +449,115 @@ describe('worker-todo-sync-lifecycle', () => {
         'waiting_merge',
       );
     }
+  });
+
+  test('lookup worker settles cleanly to done on zero-diff completion and idle disposal never flips completed tasks to stopped (#8959)', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.dataDir, 'oar-streams') });
+    const threadId = 'thread-lookup-8959';
+    seedThread(s, threadId);
+    const deps = {
+      db: s.db,
+      store,
+      hub: s.hub,
+      user: s.user,
+      machineHub: s.machineHub,
+      convHub: s.convHub,
+    };
+    const now = Date.now();
+    const project = seedResearchProject(s.db, s.team.id);
+
+    s.db
+      .insert(session)
+      .values({
+        id: 'sess-lookup-1',
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'codex',
+        status: 'completed',
+        parentChiefThreadId: threadId,
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    s.db
+      .insert(todoTable)
+      .values({
+        id: 'todo-lookup-1',
+        teamId: s.team.id,
+        projectId: project.id,
+        title: 'Read-only lookup task',
+        spec: 'Inspect state',
+        mode: 'lookup',
+        phase: 'building',
+        phaseAt: now,
+        seqNum: 1,
+        hasChanges: false,
+        latestBuildId: 'sess-lookup-1',
+      })
+      .run();
+
+    const doneRec = await syncOarWorkerTodoStatus(
+      deps,
+      { id: 'sess-lookup-1', teamId: s.team.id, kind: 'worker', parentChiefThreadId: threadId },
+      'completed',
+      { fromStatus: 'active' },
+    );
+    expect(doneRec?.phase).toBe('done');
+
+    const afterDispose = await syncOarWorkerTodoStatus(
+      deps,
+      { id: 'sess-lookup-1', teamId: s.team.id, kind: 'worker', parentChiefThreadId: threadId },
+      'disposed',
+      { fromStatus: 'warm_idle' },
+    );
+    expect(afterDispose?.phase).toBe('done');
+
+    s.db
+      .insert(session)
+      .values({
+        id: 'sess-exec-idle',
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'codex',
+        status: 'disposed',
+        parentChiefThreadId: threadId,
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    s.db
+      .insert(todoTable)
+      .values({
+        id: 'todo-exec-idle',
+        teamId: s.team.id,
+        projectId: project.id,
+        title: 'Completed execute waiting wake',
+        spec: '',
+        mode: 'execute',
+        phase: 'building',
+        phaseAt: now,
+        seqNum: 2,
+        hasChanges: false,
+        latestBuildId: 'sess-exec-idle',
+      })
+      .run();
+
+    const afterWarmDispose = await syncOarWorkerTodoStatus(
+      deps,
+      { id: 'sess-exec-idle', teamId: s.team.id, kind: 'worker', parentChiefThreadId: threadId },
+      'disposed',
+      { fromStatus: 'warm_idle' },
+    );
+    expect(afterWarmDispose?.phase).toBe('building');
+    expect(sectionOf({ phase: 'stopped', phaseAt: now, archivedAt: null }, null, now)).toBe(
+      'stopped',
+    );
+    expect(sectionOf({ phase: 'done', phaseAt: now, archivedAt: null }, null, now)).toBe(
+      'resolved',
+    );
   });
 });

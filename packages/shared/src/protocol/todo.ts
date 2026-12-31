@@ -92,6 +92,7 @@ export const todoSectionSchema = z.enum([
   'up_next',
   'working',
   'resolved',
+  'stopped',
 ]);
 export type TodoSection = z.infer<typeof todoSectionSchema>;
 

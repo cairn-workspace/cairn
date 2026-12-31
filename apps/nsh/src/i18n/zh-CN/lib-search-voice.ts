@@ -99,6 +99,7 @@ export const zhCNLibSearchVoice = {
   "standing.waitingPrereq": "等前置任务完成",
   "standing.readyToStart": "准备开工",
   "standing.withChanges": "{phase} · 有改动",
+  "standing.changesOnly": "有改动",
   "threadSteps.owner": "我",
 
   "tray.nothingWaiting": "没有等你的事",

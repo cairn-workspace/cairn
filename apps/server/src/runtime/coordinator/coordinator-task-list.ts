@@ -22,6 +22,7 @@ export const TASK_LIST_SECTIONS = [
   'failed',
   'up_next',
   'resolved',
+  'stopped',
 ] as const satisfies readonly TodoContractSection[];
 
 export const TASK_LIST_DEFAULT_LIMIT = 10;

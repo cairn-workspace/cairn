@@ -63,6 +63,7 @@ export const zhCNSidebarPanel = {
   "sidebar.expand": "展开侧边栏",
   "sidebar.openCoordinator": "打开 Coordinator 对话",
   "rightPanel.completedCount": "已完成 · {count}",
+  "rightPanel.stoppedCount": "已停止 · {count}",
   "rightPanel.archivedCount": "已归档 · {count}",
   "sidebar.upNextCount": "待开始 · {count}",
   "sidebar.viewRunners": "查看执行机与账号",

@@ -206,10 +206,14 @@ async function syncOarWorkerTodoStatusInner(
     status === 'interrupted' ||
     status === 'failed' ||
     status === 'rate_limited';
+  const completedIdleDisposal =
+    status === 'disposed' &&
+    (options.fromStatus === 'warm_idle' || options.fromStatus === 'completed');
   const isSettledTodoPhase = (phase: string) =>
     isSharedSettledTodoPhase(phase) ||
     (phase === 'needs_input' &&
       (warmIdleDisposal || hasPendingParkedOarQuestion(deps.db, sessionRow.id))) ||
+    (phase === 'building' && completedIdleDisposal) ||
     (isProcessColdStatus && isOwnerWaitingTodoPhase(phase));
   const disposalAfterSettled = isProcessColdStatus && isSettledTodoPhase(record.phase);
   const duplicateCompleted =
@@ -369,7 +373,8 @@ async function syncOarWorkerTodoStatusInner(
           : settledShip?.state === 'shipped' ||
               currentRecord.hasChanges ||
               landedOnBase ||
-              currentRecord.phase === 'waiting_merge'
+              currentRecord.phase === 'waiting_merge' ||
+              currentRecord.mode === 'lookup'
             ? 'done'
             : currentRecord.mode === 'plan' ||
                 deps.quietWakes === true ||

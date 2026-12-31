@@ -156,6 +156,8 @@ export const zhCNCore = {
   "hover.coordinator.idle": "目前没有运行中的任务",
   "hover.tasks.working": "{count} 个在做",
   "hover.tasks.waiting": "{count} 个等你回答",
+  "hover.tasks.failed": "{count} 个失败",
+  "hover.tasks.upNext": "{count} 个待开始",
   "hover.model.fast": "支持 Fast",
   "hover.model.inUse": "当前选用",
   "hover.model.favorite": "常用",

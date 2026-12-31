@@ -138,6 +138,7 @@ test("task hover card uses compact two-zone layout and unified model/plan tags (
   await app.waitUntil(
     () =>
       app.shows("hover-todo") &&
+      app.shows("hover-todo-status") &&
       app.shows("hover-todo-model-tag") &&
       app.shows("hover-todo-context-row") &&
       app.shows("hover-todo-account-row") &&
@@ -157,6 +158,12 @@ test("task hover card uses compact two-zone layout and unified model/plan tags (
   expect(proTexts.some((line) => line.includes("alice@example.com"))).toBe(true);
   expect(proTexts.some((line) => line === "AI Pro")).toBe(true);
   expect(proTexts.some((line) => line.includes("alice@example.com · Google AI Pro"))).toBe(false);
+
+  const statusLayout = app.layout("hover-todo-status")!;
+  const modelTagLayout = app.layout("hover-todo-model-tag")!;
+  expect(statusLayout.width).toBeGreaterThanOrEqual(48);
+  expect(statusLayout.x + statusLayout.width).toBeLessThanOrEqual(modelTagLayout.x + 1);
+  expect(proTexts.some((line) => line === "运行中")).toBe(true);
 
   const proj = app.layout("hover-todo-project")!;
   const mach = app.layout("hover-todo-machine")!;
