@@ -12,6 +12,7 @@ import {
   activeProjects,
   activeTaskTodo,
   activeTodos,
+  allTodos,
   activeView,
   artifacts,
   currentConversationId,
@@ -222,7 +223,7 @@ export function createReplyUiActions(draft: (text: string) => void, opts?: { msg
         showToast(t("replyUi.taskUnavailable"), { tone: "error" });
         return;
       }
-      const found = activeTodos().find((todo) => todo.id === id);
+      const found = allTodos().find((todo) => todo.id === id);
       if (!found) {
         showToast(t("replyUi.taskUnavailable"), { tone: "error" });
         return;

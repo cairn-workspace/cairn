@@ -24,7 +24,7 @@ import { cairnFetch, batchImportCairnProviders, createCairnProvider, updateCairn
 import { batch, computed, signal } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, OptionDetail, ProviderModelGroup } from "../../api/types";
 import { fastTierInCatalog, mergeCatalogItem, tierPayloadForCatalog } from "./service-tiers";
-import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, onboardingOpen, type HostActionResult, withHost, sessionBridge, errorText, serverAccounts, activeTodos } from "./state";
+import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, onboardingOpen, type HostActionResult, withHost, sessionBridge, errorText, serverAccounts, allTodos } from "./state";
 import { activeOrganizeJobId, handleTopModelsOrganizeEvent, notifyNewModelSourceAdded, organizingTopModels, stopOrganizePolling } from "./top-models";
 
 export async function saveProviderFromOnboarding(input: CreateProviderInput, existingId?: string): Promise<boolean> {
@@ -564,7 +564,7 @@ export function syncModelChoiceFromBootstrap(data: CairnBootstrap | null, v: Act
 
 function todoExecutionModelFallback(
   data: CairnBootstrap,
-  todo: ReturnType<typeof activeTodos>[number] | null | undefined,
+  todo: ReturnType<typeof allTodos>[number] | null | undefined,
 ): ModelChoiceView | null {
   const exec = todo?.execution;
   const modelId = exec?.modelId?.trim();
@@ -600,7 +600,7 @@ export function taskModelChoiceOf(todoId: string): ModelChoiceView | null {
   if (uncommitted) return uncommitted;
   const known = viewFacts()[key]?.model;
   if (known) return known;
-  const todo = activeTodos().find((item) => item.id === todoId) ?? null;
+  const todo = allTodos().find((item) => item.id === todoId) ?? null;
   const execFallback = todoExecutionModelFallback(data, todo);
   if (execFallback) return execFallback;
   const fallback = data.coordinatorChief?.chief?.conversationModel?.projectDefault ?? null;
@@ -611,7 +611,7 @@ export async function loadTaskModel(todoId: string): Promise<void> {
   const host = hostConfig();
   const data = bootstrapData();
   if (!host || !data) return;
-  const todo = activeTodos().find((item) => item.id === todoId);
+  const todo = allTodos().find((item) => item.id === todoId);
   const session = todo?.oarSessionId;
   if (!session) return;
   const key = `w:${todoId}`;
@@ -804,7 +804,7 @@ async function flushViewModelSwitches(viewKey: string): Promise<void> {
           markModelSwitch(chosen.provider, chosen.modelId, chosen.label, anchorMessageId, task.viewKey);
         }
         const phase = view.kind === "worker"
-          ? activeTodos().find((item) => item.id === view.todoId)?.phase
+          ? allTodos().find((item) => item.id === view.todoId)?.phase
           : currentTodo()?.phase;
         if (phaseTone(phase) === "running" && applied) {
           showToast(t(applied === "now" ? "task.model.now" : "task.model.nextTurn", { name: chosen.label }));
@@ -873,7 +873,7 @@ function enqueueViewModelSwitch(
   }
   if (!host || !teamId) return Promise.resolve();
   const sessionId =
-    v.kind === "worker" ? (activeTodos().find((item) => item.id === v.todoId)?.oarSessionId ?? null) : null;
+    v.kind === "worker" ? (allTodos().find((item) => item.id === v.todoId)?.oarSessionId ?? null) : null;
   const threadId = v.kind !== "worker" ? (currentConversationId() ?? null) : null;
   if ((v.kind === "worker" && !sessionId) || (v.kind !== "worker" && !threadId)) {
     uncommittedModelChoices.set(viewKey, chosen);
@@ -937,7 +937,7 @@ export function chooseTaskModel(
   thinkingLevel?: string | null,
   serviceTier: string | null = null,
 ): Promise<void> {
-  const todo = activeTodos().find((item) => item.id === todoId);
+  const todo = allTodos().find((item) => item.id === todoId);
   return enqueueViewModelSwitch(
     { kind: "worker", todoId, projectId: todo?.projectId ?? null },
     provider,

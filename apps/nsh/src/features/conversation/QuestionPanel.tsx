@@ -22,7 +22,7 @@ import {
   splitTaskHeading,
 } from "../../lib/pending-question";
 import {
-  activeTodos,
+  allTodos,
   answerQuestion,
   dismissQuestion,
   mediaViewer,
@@ -391,7 +391,7 @@ export function QuestionPanel(props: {
     if (approval()) return t("approval.placeholder");
     return prompt().options.length > 0 ? t("convPane.placeholderQuestionOptions") : t("convPane.placeholderQuestion");
   };
-  const linkedTodo = () => linkedTodoOfCard(card(), activeTodos());
+  const linkedTodo = () => linkedTodoOfCard(card(), allTodos());
   const originWorker = () => {
     const origin = card().origin;
     if (origin?.kind === "worker") return { todoId: origin.todoId, title: origin.title, todo: linkedTodo() };
@@ -453,7 +453,7 @@ export function QuestionPanel(props: {
                     testID="question-open-task"
                     maxWidth={180}
                     mention={{ kind: "todo", id: worker().todoId, label: worker().title }}
-                    todos={activeTodos()}
+                    todos={allTodos()}
                   />
                   <Text
                     testID="question-heading"
@@ -479,7 +479,7 @@ export function QuestionPanel(props: {
                     testID="question-open-task"
                     maxWidth={280}
                     mention={{ kind: "todo", id: worker().todoId, label: worker().title }}
-                    todos={activeTodos()}
+                    todos={allTodos()}
                   />
                 </View>
                 <If when={headingParts().suffix.length > 0}>
