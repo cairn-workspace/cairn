@@ -106,6 +106,11 @@ const WORKER_QA_TEXT = [
   "Use that answer and resume the work; ask again only if the answer is genuinely insufficient.",
 ].join("\n");
 
+const WORKER_LONG_REPLY = Array.from(
+  { length: 18 },
+  (_, i) => `第 ${i + 1} 项核验记录：已完成 Worker 线程回到底部按钮与三栏中性分割线联动验证，确保激活与失焦下都保持一致质感。`,
+).join("\n\n");
+
 const BRIEFING_TEXT = [
   "已定位到 TurnSummaryCards.tsx 第 82–97 行存在冗余内部文件名栏。",
   "同时确认 QuestionPanel.tsx 的 goTo() 未保存切换前草稿。",
@@ -326,7 +331,7 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
             rec("oar-t1", 5, "assistant", { text: "已完成 `TurnSummaryCards.tsx` 融合样式改造。" }),
             rec("oar-t1", 6, "lifecycle", { event: "turn_ended" }),
             rec("oar-t1", 7, "user", { text: WORKER_QA_TEXT }),
-            rec("oar-t1", 8, "assistant", { text: "已按你的回复完成全部调整。" }),
+            rec("oar-t1", 8, "assistant", { text: `已按你的回复完成全部调整。\n\n${WORKER_LONG_REPLY}` }),
             rec("oar-t1", 9, "lifecycle", { event: "turn_ended" }),
           ],
           summary: {},
@@ -467,6 +472,13 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await app.waitFor("files-changed-diff-TurnSummaryCards.tsx");
   await captureStep(app, "11-files-changed-fused", { label: "FilesChangedCard 融合 Diff 与行头复制", holdMs: 800 });
   record("Worker 对话", "展开融合 Diff 卡片", "files-changed-row-TurnSummaryCards.tsx", "press", "PASS · 无冗余内部文件名栏，复制按钮在行头右侧");
+
+  await app.scroll("task-thread-scroll-t1", -420);
+  await app.waitFor("id:task-thread-tab-t1 >> scroll-to-latest");
+  await captureStep(app, "14-worker-scroll-to-latest", { label: "Worker 线程回到底部按钮与三栏中性分割线", holdMs: 800 });
+  record("Worker 对话", "上滑显示回到底部按钮并一键直达最底", "scroll-to-latest", "press", "PASS · 复用总管 LatestButton，滚回底部后自动隐藏");
+  await app.press("id:task-thread-tab-t1 >> scroll-to-latest");
+  await app.waitUntil(() => !app.shows("id:task-thread-tab-t1 >> scroll-to-latest"));
 
   // 6. Settings -> Skills Level 1 list & Level 2 native drill-down detail page
   await app.keyboard.press("mod+,");

@@ -7,6 +7,7 @@ import {
   resolveNextEarlierCursor,
 } from "../../src/lib/record-stream";
 import { createTranscriptScrollState, shouldAutoLoadEarlier } from "../../src/lib/transcript-follow";
+import { createTranscriptScroller, isFarFromLatestScroll } from "../../src/lib/transcript-pane";
 import { extractChangedFiles, mergeChangedFilesWithPaths } from "../../src/lib/turn-summary";
 import { describeTool, groupOarRecords, taskReceiptChangedFiles } from "../../src/lib/work-trace";
 import {
@@ -559,4 +560,102 @@ test("Round 2: AskUser keeps prev/next replies & shared HTML attachment, hides W
   const diffBox = app.layout("files-changed-diff-TurnSummaryCards.tsx")!;
   expect(Math.abs(copyBox.y - rowBox.y)).toBeLessThanOrEqual(10);
   expect(copyBox.y + copyBox.height).toBeLessThanOrEqual(diffBox.y + 4);
+});
+
+test("isFarFromLatestScroll uses compact threshold and updates farFromLatest when unpinned content grows", () => {
+  expect(isFarFromLatestScroll({ offset: 2000, viewport: 800, content: 2800 })).toBe(false);
+  expect(isFarFromLatestScroll({ offset: 1952, viewport: 800, content: 2800 })).toBe(false);
+  expect(isFarFromLatestScroll({ offset: 1900, viewport: 800, content: 2800 })).toBe(false);
+  expect(isFarFromLatestScroll({ offset: 1740, viewport: 800, content: 2800 })).toBe(true);
+
+  let far = false;
+  const ctrl = createTranscriptScrollState("bottom");
+  const scroller = createTranscriptScroller({
+    ctrl,
+    farFromLatest: { set: (v) => { far = v; } },
+    getScrollRef: () => undefined,
+    getReplyView: () => undefined,
+    getViewportHeight: () => 800,
+    scrollMeta: () => ({ hasEarlier: false, earlierLoading: false, earlierError: false, running: true }),
+  });
+
+  scroller.onScroll({
+    offset: { x: 0, y: 1200 },
+    size: { width: 420, height: 800 },
+    contentSize: { width: 420, height: 2000 },
+  } as never);
+  expect(far).toBe(false);
+
+  ctrl.onTraceHold();
+  scroller.onSpacerLayout(2260);
+  expect(far).toBe(true);
+});
+
+test("Worker TaskThreadTab shows shared scroll-to-latest button after scrolling up less than one viewport", async () => {
+  const longText = Array.from(
+    { length: 22 },
+    (_, i) => `Worker 长回复段落 ${i + 1}：验证不足一整屏上滑也会出现与总管一致的直达最底部按钮。`,
+  ).join("\n\n");
+
+  const app = await open("../../App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
+    network: {
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen", locale: "zh" },
+          projects: [],
+          todos: [
+            {
+              id: "t-scroll",
+              title: "Worker 回到底部验收",
+              projectId: null,
+              section: "working",
+              phase: "done",
+              seqNum: 12,
+              oarSessionId: "oar-scroll",
+            },
+          ],
+          machines: [],
+          chiefThreads: [{ id: "c1", projectId: null, title: "Coordinator" }],
+          coordinatorChief: { threadId: "c1" },
+        },
+      },
+      "GET *api/conversations/c1/messages*": { status: 200, body: { messages: [] } },
+      "GET *api/todos/t-scroll": {
+        status: 200,
+        body: { id: "t-scroll", title: "Worker 回到底部验收", spec: "验收", oarSessionId: "oar-scroll" },
+      },
+      "GET *api/oar/sessions/oar-scroll/records*": {
+        status: 200,
+        body: {
+          records: [
+            rec("oar-scroll", 1, "user", { text: "请输出长回复用于验证回到底部按钮。" }),
+            rec("oar-scroll", 2, "assistant", { text: longText }),
+            rec("oar-scroll", 3, "lifecycle", { event: "turn_ended" }),
+          ],
+          summary: {},
+          latestGlobalSeq: 3,
+          nextBeforeSeq: null,
+        },
+      },
+      "GET *api/oar/sessions/oar-scroll/events*": sse(),
+    },
+  });
+
+  await app.waitFor("worker-row-t-scroll");
+  await app.press("worker-row-t-scroll");
+  await app.waitFor("task-thread-scroll-t-scroll");
+  await app.waitFor("text:Worker 长回复段落 22：验证不足一整屏上滑也会出现与总管一致的直达最底部按钮。");
+  await app.wait(320);
+  expect(app.shows("scroll-to-latest")).toBe(false);
+
+  await app.scroll("task-thread-scroll-t-scroll", -350);
+  await app.waitFor("scroll-to-latest");
+  await app.press("scroll-to-latest");
+  await app.waitUntil(() => !app.shows("scroll-to-latest"));
 });

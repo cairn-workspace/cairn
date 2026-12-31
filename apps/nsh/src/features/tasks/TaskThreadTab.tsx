@@ -118,6 +118,7 @@ import {
   SelectionCommentOverlay,
   TaskModelPicker,
 } from "../conversation/ConversationComposer";
+import { LatestButton } from "../conversation/ConversationFind";
 import { ConversationSurface } from "../conversation/ConversationSurface";
 import { SubDialogComposerDock } from "../conversation/TranscriptOverlays";
 import { createQuestionSession, QuestionPanel, type QuestionSession } from "../conversation/QuestionPanel";
@@ -553,6 +554,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     farFromLatest,
     getScrollRef: () => scrollRef,
     getReplyView: (key) => assistantViews.get(key),
+    getViewportHeight: () => paneHeight(),
     scrollMeta: () => ({
       hasEarlier: isOar() && !helper() && hasEarlier(),
       earlierLoading: thread().earlierLoading,
@@ -560,6 +562,9 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       running: running(),
     }),
     onAutoLoad: () => triggerEarlierLoad(false),
+    onCancelFollow: () => {
+      if (!untracked(initialBottomSettled)) initialBottomSettled.set(true);
+    },
   });
 
   effect(() => {
@@ -849,7 +854,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                 />
                 </If>
                 <SubDialogComposerDock
-                  farFromLatest={() => (initialBottomSettled() || scrollCtrl.snapshot().held) && farFromLatest()}
+                  farFromLatest={() => initialBottomSettled() && farFromLatest()}
                   composerHeight={composerHeight}
                   composerWidth={composerWidth}
                   onJumpToLatest={scroller.jumpToLatest}
@@ -986,6 +991,9 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     </If>
                   </View>
                 </SubDialogComposerDock>
+              </If>
+              <If when={Boolean(helper())}>
+                <LatestButton shown={farFromLatest()} bottom={20} onPress={scroller.jumpToLatest} />
               </If>
             </>
           )}

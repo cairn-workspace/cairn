@@ -396,7 +396,12 @@ export function StageCoordinatorPortal() {
     }
   };
 
+  let hoverLeaveTimer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(hoverLeaveTimer));
+
   const expandAndFocus = () => {
+    clearTimeout(hoverLeaveTimer);
+    hoverLeaveTimer = undefined;
     dispatch({ type: "expand-and-focus" });
     inputFocused.set(true);
     markActiveShortcutTarget("stage-portal");
@@ -409,6 +414,8 @@ export function StageCoordinatorPortal() {
   };
 
   const handleDockEnter = () => {
+    clearTimeout(hoverLeaveTimer);
+    hoverLeaveTimer = undefined;
     if (!untracked(surface) || untracked(isAnnotatingCurrent)) return;
     hoveringDock.set(true);
     if (untracked(portalState).dock === "compact" && activeOrWarmSurface().expandOnHover) {
@@ -418,13 +425,18 @@ export function StageCoordinatorPortal() {
 
   const handleDockLeave = () => {
     if (!untracked(surface)) return;
-    hoveringDock.set(false);
-    if (activeOrWarmSurface().expandOnHover) {
-      dispatch(
-        { type: "hover-leave" },
-        { ...untracked(pinGuards), hoveringDock: false },
-      );
-    }
+    clearTimeout(hoverLeaveTimer);
+    hoverLeaveTimer = setTimeout(() => {
+      hoverLeaveTimer = undefined;
+      if (!untracked(surface)) return;
+      hoveringDock.set(false);
+      if (activeOrWarmSurface().expandOnHover) {
+        dispatch(
+          { type: "hover-leave" },
+          { ...untracked(pinGuards), hoveringDock: false },
+        );
+      }
+    }, 180);
   };
 
   const toggleTail = () => {

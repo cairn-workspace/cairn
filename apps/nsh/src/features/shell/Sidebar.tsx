@@ -738,7 +738,7 @@ export function Sidebar() {
       macos={{
         backdrop: { material: "sidebar", blending: "behindWindow", state: "followsWindowActiveState" },
       }}
-      class={`flex-1 border-r-[0.5px] border-sidebar-border ${SIDEBAR_GROUND}`}
+      class={`flex-1 border-r-[0.5px] border-border ${SIDEBAR_GROUND}`}
     >
       <TopBar />
 

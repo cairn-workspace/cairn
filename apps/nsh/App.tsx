@@ -394,11 +394,11 @@ function Workspace() {
         <View class={`flex-1 ${sidebarSlide.arriving() || rightSlide.arriving() ? "bg-background" : ""}`}>
           <ResizablePanelGroup
             axis="horizontal"
-            handleClass="w-[2px] bg-transparent"
+            handleClass="w-[2px] bg-background"
             handleAccessibilityLabel={t("menubar.resizePanels")}
             renderHandle={(ctx) => {
               syncHandleState(ctx.index, ctx.state);
-              return <View class="w-[2px] flex-1 bg-transparent" />;
+              return <View class="w-[2px] flex-1 bg-background" />;
             }}
 
             class="flex-1"
