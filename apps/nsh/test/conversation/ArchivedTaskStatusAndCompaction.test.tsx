@@ -21,7 +21,7 @@ async function openReproApp() {
         body: {
           teamId: "team-demo",
           teams: [{ id: "team-demo", name: "Demo", automaticAccountSwitching: true }],
-          user: { id: "u1", name: "Xmon Dai", locale: "zh" },
+          user: { id: "u1", name: "Alex Chen", locale: "zh" },
           projects: [{ id: "p1", name: "cairn", icon: "cloud", color: "rose", group: "项目", baseBranch: "main" }],
           todos: [
             {
@@ -257,6 +257,10 @@ test("archived task status stays consistent across reported group, inline mentio
   expect(app.count("task-minus-circle")).toBe(3);
 
   await app.screenshot("dist/nsh-screenshots/01-archived-status-consistent.png").catch(() => undefined);
+
+  await app.hover(`id:compaction-toggle-${COMPACTION_ID}`);
+  await app.wait(120);
+  await app.screenshot("dist/nsh-screenshots/01b-compaction-hover.png").catch(() => undefined);
 
   await app.hover("reported-task-t-arch");
   await app.waitFor("hover-todo");
