@@ -329,7 +329,7 @@ export async function connectOarMachineRunner(
         ctx.onRawEvent?.(record);
         if (observedVendor === null || event.runtime === undefined) return;
         const targetAccountId = event.accountId ?? accounts.activeAccountId(observedVendor);
-        const observed = extractObservedAccountQuota(event.runtime, record);
+        const observed = extractObservedAccountQuota(event.runtime, record, { model: event.model });
         if (observed !== null) {
           accounts.observeUsage(observedVendor, targetAccountId, observed);
           return;

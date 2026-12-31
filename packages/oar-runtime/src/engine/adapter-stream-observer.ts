@@ -9,6 +9,7 @@ import {
   type Session,
   type VoyageRecorder,
 } from '../harnesses/runtimes.js';
+import { createNativeOarQuotaTurnNormalizer } from '../quota/quota-signal-normalizer.js';
 import type { OarRuntimeSession } from './adapter-control.js';
 import {
   DEFAULT_OAR_STALL_AFTER_MS,
@@ -173,6 +174,10 @@ export function attachSessionStreamObserver(params: {
     }
   }
 
+  const quotaNormalizer = createNativeOarQuotaTurnNormalizer({
+    vendor: runtime,
+    model: input.model,
+  });
   const unsubscribeRaw = session.rawEvents(
     (record) => {
       try {
@@ -184,9 +189,11 @@ export function attachSessionStreamObserver(params: {
         for (const observer of fanOutObservers) {
           observer(record);
         }
-        const mapped = mapOarRawEvent(record);
+        const normalized = quotaNormalizer.processRawEvent(record);
+        if (normalized === null) return;
+        const mapped = mapOarRawEvent(normalized);
         enqueueParts(mapped);
-        observeTerminal(record);
+        observeTerminal(normalized);
       } catch (error) {
         onError(error);
       }
