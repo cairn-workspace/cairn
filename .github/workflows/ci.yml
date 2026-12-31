@@ -631,12 +631,23 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           package-manager-cache: false
       - name: Run TLC baseline and Mut checks
-        run: node scripts/gates/tla-tlc-check.mjs --download --jar "$RUNNER_TEMP/tla2tools-v1.7.4.jar" --concurrency 4
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ needs.changes.outputs.base-sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ]; then
+            node scripts/gates/tla-tlc-check.mjs --download --jar "$RUNNER_TEMP/tla2tools-v1.7.4.jar" --concurrency 4 --base-sha "$BASE_SHA"
+          else
+            node scripts/gates/tla-tlc-check.mjs --download --jar "$RUNNER_TEMP/tla2tools-v1.7.4.jar" --concurrency 4 --full
+          fi
 
   cross-os:
     needs: changes

@@ -655,3 +655,14 @@ test('efficiency invariant: custom CodeQL workflow is path-scoped, pinned, and e
   assert.equal(mixed['should-run'], 'true');
   assert.deepEqual(JSON.parse(mixed.languages), ['javascript-typescript', 'rust']);
 });
+
+test('efficiency invariant: tla-tlc runs incremental checks on PRs and always full checks on merge_group', () => {
+  const ci = read('.github/workflows/ci.yml');
+  const tlaBlock = ci.split('\n  tla-tlc:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(tlaBlock, /fetch-depth:\s*0/);
+  assert.match(tlaBlock, /filter:\s*blob:none/);
+  assert.match(tlaBlock, /EVENT_NAME: \$\{\{ github\.event_name \}\}/);
+  assert.match(tlaBlock, /BASE_SHA: \$\{\{ needs\.changes\.outputs\.base-sha \}\}/);
+  assert.match(tlaBlock, /"\$EVENT_NAME" = "pull_request".*--base-sha "\$BASE_SHA"/s);
+  assert.match(tlaBlock, /else[\s\S]*--full/);
+});
