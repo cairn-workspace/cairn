@@ -35,9 +35,9 @@ const BACKEND_SHARED_IGNORED_RE = /^packages\/shared\/src\/(i18n|ui-tokens)\//;
 const TEST_ONLY_INTEGRATION_IGNORED_RE =
   /^(packages\/shared\/test\/|packages\/oar-runtime\/test\/)/;
 const NEEDS_INTEGRATION_RE =
-  /^(apps\/server\/|apps\/daemon\/|integration\/|packages\/shared\/|packages\/oar-runtime\/|scripts\/|\.github\/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)/;
+  /^(apps\/server\/|apps\/daemon\/|integration\/|packages\/shared\/|packages\/oar-runtime\/|scripts\/|site\/|\.github\/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)/;
 const PR_INTEGRATION_RE =
-  /^(packages\/oar-runtime\/|packages\/shared\/|integration\/|apps\/server\/src\/services\/coordinator\/|apps\/daemon\/src\/engine\/oar\/)/;
+  /^(packages\/oar-runtime\/|packages\/shared\/|integration\/|site\/|apps\/server\/src\/services\/coordinator\/|apps\/daemon\/src\/engine\/oar\/)/;
 const OPS_TESTS_CHANGED_RE = /^(\.github\/|package\.json$|pnpm-lock\.yaml$)/;
 const OPS_TESTS_CODE_RE = /^scripts\//;
 const TLA_TLC_RE = /^(docs\/tla\/|scripts\/gates\/tla-tlc-check\.|\.github\/workflows\/ci\.yml$)/;

@@ -196,3 +196,44 @@ test('classify-changes CLI emits GITHUB_OUTPUT compatible key=value lines', () =
   assert.match(stdout, /^vitest-shard-count=4$/m);
   assert.match(stdout, /^native-client=false$/m);
 });
+
+test('classifyChanges runs vitest-integration on pull_request and merge_group for site/ code changes', () => {
+  const siteHomePr = classifyChanges({
+    changedFiles: ['site/src/components/Home.astro'],
+    eventName: 'pull_request',
+    timings: TIMINGS,
+  });
+  assert.equal(siteHomePr['has-code'], 'true');
+  assert.equal(siteHomePr['needs-integration'], 'true');
+  assert.equal(siteHomePr['pr-integration'], 'true');
+  assert.equal(siteHomePr['vitest-light'], 'false');
+  assert.equal(siteHomePr['native-client'], 'false');
+
+  const siteHeaderMg = classifyChanges({
+    changedFiles: ['site/src/components/SiteHeader.astro'],
+    eventName: 'merge_group',
+    timings: TIMINGS,
+  });
+  assert.equal(siteHeaderMg['has-code'], 'true');
+  assert.equal(siteHeaderMg.heavy, 'true');
+  assert.equal(siteHeaderMg['needs-integration'], 'true');
+  assert.equal(siteHeaderMg['pr-integration'], 'true');
+
+  const siteDraftPr = classifyChanges({
+    changedFiles: ['site/src/components/Home.astro'],
+    eventName: 'pull_request',
+    isDraft: true,
+    timings: TIMINGS,
+  });
+  assert.equal(siteDraftPr['pr-integration'], 'false');
+
+  const siteDocsOnly = classifyChanges({
+    changedFiles: ['site/AGENTS.md'],
+    eventName: 'pull_request',
+    timings: TIMINGS,
+  });
+  assert.equal(siteDocsOnly['has-code'], 'false');
+  assert.equal(siteDocsOnly['docs-only'], 'true');
+  assert.equal(siteDocsOnly['needs-integration'], 'false');
+  assert.equal(siteDocsOnly['pr-integration'], 'false');
+});
