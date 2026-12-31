@@ -23,6 +23,7 @@ import {
   emitCoordinatorTurnSpans,
   emitLangfuseScore,
 } from '../../../system/runtime-otel.js';
+import { recordTurnInjection } from '../context-inspection.js';
 import { settleCoordinatorQuotaFailure } from '../coordinator-account-switch.js';
 import {
   consumeCoordinatorInput,
@@ -761,6 +762,12 @@ export async function executeTurn(
     const initial = composeTurnPrompt(state, managed, combinedPromptText, {
       handoff,
       includeMemoryTail: true,
+    });
+    recordTurnInjection(state.deps.streamsDir, managed.sessionId, {
+      rawUserPrompt: input.prompt,
+      composedPrompt: initial.text,
+      trigger: input.kind,
+      turnId: input.messageId,
     });
     let nextPrompt = initial.text;
     const poolAtStart =

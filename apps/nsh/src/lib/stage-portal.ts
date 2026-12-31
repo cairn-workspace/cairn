@@ -1,4 +1,4 @@
-import { signal } from "nsh";
+import { computed, signal, untracked } from "nsh";
 import type { ActiveView, RightPanelTabKind } from "../api/types";
 import type { StageScrollSignal } from "./output-preview";
 
@@ -332,9 +332,33 @@ export function resolveStageEscapeAction(input: {
   return "passthrough";
 }
 
-export const stagePortalActive = signal(false);
-export const stagePortalTailOpen = signal(false);
-export const stagePortalCapturingKeys = signal(false);
+export interface StagePortalRuntime {
+  active: () => boolean;
+  tailOpen: () => boolean;
+  capturingKeys: () => boolean;
+}
+
+let activeRuntime: StagePortalRuntime | null = null;
+const portalRuntime = signal<StagePortalRuntime | null>(null);
+
+export function bindStagePortalRuntime(runtime: StagePortalRuntime): () => void {
+  activeRuntime = runtime;
+  queueMicrotask(() => {
+    if (activeRuntime === runtime) portalRuntime.set(runtime);
+  });
+  return () => {
+    if (activeRuntime === runtime) {
+      activeRuntime = null;
+      queueMicrotask(() => {
+        if (untracked(portalRuntime) === runtime) portalRuntime.set(null);
+      });
+    }
+  };
+}
+
+export const stagePortalActive = computed(() => (portalRuntime() ?? activeRuntime)?.active() ?? false);
+export const stagePortalTailOpen = computed(() => (portalRuntime() ?? activeRuntime)?.tailOpen() ?? false);
+export const stagePortalCapturingKeys = computed(() => (portalRuntime() ?? activeRuntime)?.capturingKeys() ?? false);
 
 type StageEventListener = {
   onScroll?: (event: StageScrollSignal) => void;

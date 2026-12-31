@@ -10,6 +10,7 @@ const SHARED = new Set(['src/ui/surface-tokens.ts', 'src/ui/floating-primitives.
 const HAND_DRAWN = [
   ['shadow', /(?<![\w-])shadow-(?:xs|sm|md|lg|xl|2xl)\b/],
   ['glass', /\bglassEffect\b/],
+  ['backdrop blur', /\bbackdropFilter\b/],
   ['popup window', /kind="popup"/],
   ['press scale', /\bactive:scale-/],
   ['copy button', /<Icon\b[^>]*name="copy"/],
@@ -115,6 +116,19 @@ test('the glass pane is beside a surface that clips, never inside it, and falls 
   assert.match(fill, /Graphics\?\.hasCard/);
   assert.match(fill, /shadersAvailable\(\)/);
   assert.match(fill, /GLASS_PANE\.frosted/);
+});
+
+test('the frosted scrim routes through GLASS_PANE.scrim and degrades explicitly on glassRefused()', () => {
+  const surface = readFileSync(join(APP, 'src/ui/floating-primitives.tsx'), 'utf8');
+  assert.match(
+    surface,
+    /export function FrostedScrim\b[\s\S]*?when=\{glassRefused\(\)\}[\s\S]*?GLASS_PANE\.scrim/,
+  );
+  const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
+  assert.match(tokens, /scrim:\s*\{\s*backdropFilter:\s*"blur\(11px\)"/);
+  const overlay = readFileSync(join(APP, 'src/features/conversation/FileDropOverlay.tsx'), 'utf8');
+  assert.match(overlay, /<FrostedScrim\b/);
+  assert.doesNotMatch(overlay, /\bbackdropFilter\b/);
 });
 
 test('every page scrolls under one shared top bar, whose fade lives in one file', () => {
@@ -748,6 +762,48 @@ test('RightTabTrack lives inside RightPanel instead of RightToolbar and rightPan
 
   const layoutText = readFileSync(join(APP, 'src/lib/window-layout.ts'), 'utf8');
   assert.equal(layoutText.includes('rightPanelTargetGeometry'), false);
+});
+
+function findPanelStoreLayoutAnimationViolations(source) {
+  const hits = [];
+  if (/\banimateLayout\s*\(/.test(source)) hits.push('animateLayout call');
+  if (/\bfrom\s+["'][^"']*animate-layout["']/.test(source)) hits.push('animate-layout import');
+  if (/\bLayoutAnimation\b/.test(source)) hits.push('LayoutAnimation reference');
+  return hits;
+}
+
+test('panel store forbids animateLayout / LayoutAnimation and App follows rightExpandSlide', () => {
+  // Negative control
+  assert.deepEqual(
+    findPanelStoreLayoutAnimationViolations(
+      'import { animateLayout } from "../../lib/animate-layout";\nexport function toggle() { animateLayout("fold"); }',
+    ),
+    ['animateLayout call', 'animate-layout import'],
+  );
+  assert.deepEqual(findPanelStoreLayoutAnimationViolations('LayoutAnimation.configureNext({});'), [
+    'LayoutAnimation reference',
+  ]);
+  assert.deepEqual(
+    findPanelStoreLayoutAnimationViolations(
+      'export function toggle() { rightExpanded.update((x) => !x); }',
+    ),
+    [],
+  );
+
+  const panelsSrc = readFileSync(join(APP, 'src/store/app-store/panels.ts'), 'utf8');
+  assert.deepEqual(
+    findPanelStoreLayoutAnimationViolations(panelsSrc),
+    [],
+    'apps/nsh/src/store/app-store/panels.ts must animate panels only through src/ui/panel-slide.ts, never animateLayout()',
+  );
+
+  const slideSrc = readFileSync(join(APP, 'src/ui/panel-slide.ts'), 'utf8');
+  assert.match(slideSrc, /export const sidebarSlide\b/);
+  assert.match(slideSrc, /export const rightSlide\b/);
+  assert.match(slideSrc, /export const rightExpandSlide\b/);
+
+  const appSrc = readFileSync(join(APP, 'App.tsx'), 'utf8');
+  assert.match(appSrc, /rightExpandSlide\.follow\(\)/);
 });
 
 test('AppSheet routes Escape through JS keymap and macOS SheetAnchor::leaving skips hidden sheets', () => {

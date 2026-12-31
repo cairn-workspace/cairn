@@ -49,8 +49,34 @@ test('preserves ordinary text and has no regex state between calls', () => {
 });
 
 test.each([
-  [`chief-${'x'.repeat(19)}sk-${'A'.repeat(21)}`, `chief-${'x'.repeat(19)}[REDACTED]`],
-  [`chief-${'x'.repeat(19)}SK-${'A'.repeat(21)}`, `chief-${'x'.repeat(19)}[REDACTED]`],
+  'task-hover-redesign-preview.html',
+  '![task-hover-redesign-preview.html](attachment:team-1/file-1.html)',
+  'disk-usage-summary-report.html',
+  'mask-overlay-v2-preview.png',
+  'ask-user-question-card-preview.html',
+  'flask-api-redesign-demo.html',
+  'task-d0dlyKoEIjYi0AHUH5n12.html',
+  'disk-d0dlyKoEIjYi0AHUH5n12.log',
+])('preserves kebab-case filename containing sk-: %s', (text) => {
+  expect(redactSecrets(text)).toEqual({
+    value: text,
+    count: 0,
+  });
+});
+
+test.each([`sk-proj-${'a'.repeat(32)}`, `sk-ant-api03-${'A'.repeat(32)}`])(
+  'still redacts real hyphenated sk- secret %s',
+  (secret) => {
+    expect(redactSecrets(`key=${secret}`)).toEqual({
+      value: 'key=[REDACTED]',
+      count: 1,
+    });
+  },
+);
+
+test.each([
+  [`chief-${'x'.repeat(18)}-sk-${'A'.repeat(21)}`, `chief-${'x'.repeat(18)}-[REDACTED]`],
+  [`chief-${'x'.repeat(18)}_SK-${'A'.repeat(21)}`, `chief-${'x'.repeat(18)}_[REDACTED]`],
   [`chief-sk-${'A'.repeat(18)}-${'B'.repeat(21)}`, 'chief-[REDACTED]'],
 ])('redacts forged chief-shaped credentials even in sourceBuildId: %s', (forged, redacted) => {
   expect(forged).toMatch(/^chief-[A-Za-z0-9][A-Za-z0-9_-]{20}-[A-Za-z0-9][A-Za-z0-9_-]{20}$/);
@@ -310,4 +336,61 @@ test('redacts tok_live_ and tok_test_ secrets while leaving ordinary tok_info_ t
     value: 'label tok_info_12345678',
     count: 0,
   });
+});
+
+test('redacts registered token in URL userinfo while skipping tokens with non-sentence trailing suffixes', () => {
+  const token = 'cairnRegisteredBoundary99';
+  replaceSecretValueGroup('test-s175-boundary', [{ values: [token] }]);
+  try {
+    expect(redactText(`https://${token}@example.com/repo`)).toBe(
+      'https://[REDACTED]@example.com/repo',
+    );
+    expect(redactText(`${token}.example`)).toBe(`${token}.example`);
+  } finally {
+    replaceSecretValueGroup('test-s175-boundary', []);
+  }
+});
+
+test('preserves object and array referential identity in redactPostContent and skips non-frame OAR records', () => {
+  const unchangedArray = ['hello', 'world'];
+  expect(redactPostContent(unchangedArray)).toBe(unchangedArray);
+
+  const unchangedObject = { kind: 'text', text: 'hello world' };
+  expect(redactPostContent(unchangedObject)).toBe(unchangedObject);
+
+  const nullBodyFrame = { kind: 'frame', body: null };
+  expect(redactPostContent(nullBodyFrame)).toBe(nullBodyFrame);
+
+  const nonFrameOarLike = {
+    sessionId: 's-1',
+    agentPath: [],
+    seq: 2,
+    receivedAt: 1001,
+    kind: 'note',
+    body: {
+      type: '_codebuddy.ai/authUrl',
+      native: { authUrl: 'https://login.example.test/oauth?code=secret-code' },
+      events: [],
+    },
+  };
+  expect(redactPostContent(nonFrameOarLike)).toBe(nonFrameOarLike);
+
+  const redactedThinking = {
+    type: 'redacted_thinking',
+    data: 'tok_live_example_998877',
+    extra: 'tok_live_example_998877',
+  };
+  expect(redactPostContent(redactedThinking)).toEqual({
+    type: 'redacted_thinking',
+    data: 'tok_live_example_998877',
+    extra: '[REDACTED]',
+  });
+
+  expect(redactSecrets({ authorization: null })).toEqual({
+    value: { authorization: null },
+    count: 0,
+  });
+  expect(() =>
+    redactSecrets({ tok_live_example_111111: 'a', tok_live_example_222222: 'b' }),
+  ).toThrow('Redacted object keys collide');
 });

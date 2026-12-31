@@ -127,7 +127,8 @@ test("Ask User keeps own input, shows coordinator vs worker origin badges, and p
   });
 
   await app.waitFor("question-panel");
-  await app.waitFor("question-origin-badge");
+  expect(app.shows("question-origin-badge")).toBe(false);
+  expect(app.texts().join(" ")).toContain("需要你回答");
   await app.waitFor("question-input");
   expect(app.shows("composer-send-btn") || app.shows("composer-talk-btn")).toBe(true);
   await settle();
@@ -154,7 +155,11 @@ test("Ask User keeps own input, shows coordinator vs worker origin badges, and p
   await app.waitUntil(() => answeredPayloads.length === 1);
   expect(answeredPayloads[0]?.requestId).toBe("ask-coord-1");
 
-  await app.waitFor("question-origin-badge");
+  await app.waitFor("question-open-task");
+  expect(app.shows("question-origin-badge")).toBe(false);
+  expect(app.shows("question-open-task >> sent-mention")).toBe(true);
+  expect(app.texts().join(" ")).toContain("来自任务：");
+  expect(app.texts().filter((s) => /^任务[：:]/.test(s.trim()))).toHaveLength(0);
   await settle();
   await app.screenshot("dist/nsh-screenshots/04-worker-origin-badge.png").catch(() => undefined);
 });

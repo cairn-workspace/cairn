@@ -1,5 +1,6 @@
 import { colorScheme, createAnimatedValue, Easing, effect, reduceMotion, signal, Text, token, View } from "nsh";
 import { t } from "../../i18n";
+import { FrostedScrim } from "../../ui/floating-primitives";
 import { GLYPHS } from "../../ui/glyph-registry";
 import { Mark } from "../../ui/icons";
 import { TOP_BAR_HEIGHT } from "../../ui/scroll-edge";
@@ -54,17 +55,7 @@ export function FileDropOverlay(props: { active: boolean }) {
           zIndex: 45,
         }}
       >
-        <View
-          class="bg-background/15"
-          style={{
-            position: "absolute",
-            top: 0,
-            right: 0,
-            bottom: 0,
-            left: 0,
-            backdropFilter: "blur(11px)",
-          }}
-        />
+        <FrostedScrim testID="file-drop-scrim" />
         <View class="flex-1 items-center justify-center gap-3">
           <Mark src={fanIconsUri(colorScheme() === "dark")} style={{ width: 144, height: 58 }} />
           <Text class="text-[16px] font-semibold text-foreground tracking-[-0.015em]">

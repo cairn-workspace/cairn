@@ -85,4 +85,23 @@ describe('realpathOfNearest', () => {
     writeFileSync(file, 'ok');
     expect(realpathOfNearest(join(file, 'child'))).toBe(join(file, 'child'));
   });
+
+  test('resolves empty and relative paths against cwd and resolves parent symlinks during loop fallback', () => {
+    const realCwd = realpathSync.native(process.cwd());
+    expect(realpathOfNearest('')).toBe(realCwd);
+    expect(realpathOfNearest('packages/shared/nonexistent-child')).toBe(
+      join(realCwd, 'packages', 'shared', 'nonexistent-child'),
+    );
+
+    const base = join(root, 'loop-fallback-parent');
+    const targetDir = join(base, 'real-dir');
+    const aliasDir = join(base, 'alias-dir');
+    mkdirSync(targetDir, { recursive: true });
+    symlinkSync(targetDir, aliasDir);
+    const loopA = join(targetDir, 'loop-a');
+    const loopB = join(targetDir, 'loop-b');
+    symlinkSync(loopB, loopA);
+    symlinkSync(loopA, loopB);
+    expect(realpathOfNearest(join(aliasDir, 'loop-a'))).toBe(loopA);
+  });
 });

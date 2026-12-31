@@ -70,6 +70,17 @@ export const FEEDBACK_API_OPS: readonly CairnApiOpDef[] = [
     }),
   },
   {
+    id: 'feedback.logs',
+    domain: 'feedback',
+    action: 'logs',
+    method: 'GET',
+    routeTemplate: '/api/feedback/logs',
+    summary: 'Fetch sanitized tails of recent runtime logs for feedback preview.',
+    agentPolicy: { group: 'read-settings', risk: 'low', readOnly: true },
+    params: {},
+    buildPath: () => '/api/feedback/logs',
+  },
+  {
     id: 'feedback.status',
     domain: 'feedback',
     action: 'status',

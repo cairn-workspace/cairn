@@ -64,6 +64,33 @@ function scan(cwd, args, { range, remedy, input }) {
   return null;
 }
 
+function isPartialClone(cwd) {
+  try {
+    return git(cwd, ['config', '--get-regexp', '^remote\\..*\\.promisor$'])
+      .split('\n')
+      .some((line) => /\s+true$/i.test(line.trim()));
+  } catch {
+    return false;
+  }
+}
+
+function hydratePartialCloneRange(cwd, base, head) {
+  if (!isPartialClone(cwd)) return;
+  const range = `${base}..${head}`;
+  execFileSync('git', ['log', '--format=', '--text', '--diff-merges=remerge', '-p', range], {
+    cwd,
+    env: process.env,
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  if (git(cwd, ['ls-tree', '--name-only', head, '--', IGNORE_FILE])) {
+    execFileSync('git', ['cat-file', 'blob', `${head}:${IGNORE_FILE}`], {
+      cwd,
+      env: process.env,
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+  }
+}
+
 function withBareCopy(source, use) {
   const copy = mkdtempSync(join(tmpdir(), 'secret-scan-'));
   try {
@@ -113,7 +140,7 @@ function scanRange(copy, run, base, head) {
   const inDiffs = scan(copy, diffs, { range: label, remedy: diffRemedy });
   if (inDiffs) return inDiffs;
   for (const commit of run('rev-list', range).split('\n').filter(Boolean)) {
-    const input = run('show', '--no-patch', '--format=%B', commit);
+    const input = run('log', '-1', '--format=%B', commit);
     const options = { range: label, remedy: messageRemedy(commit), input };
     const inMessage = scan(copy, ['stdin'], options);
     if (inMessage) return inMessage;
@@ -132,6 +159,7 @@ export function scanBranch(cwd) {
     } catch {
       return { code: COULD_NOT_RUN, message: 'no merge-base with origin/main' };
     }
+    hydratePartialCloneRange(cwd, base, head);
     return scanRange(copy, run, base, head);
   });
 }

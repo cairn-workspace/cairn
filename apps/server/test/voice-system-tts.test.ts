@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { openDbWithHandle } from '../src/db/client.js';
 import { seed } from '../src/db/seed.js';
 import { createSecret } from '../src/integrations/secrets.js';
-import { detectSystemTtsEngine } from '../src/integrations/voice/system-tts.js';
+import {
+  detectSystemTtsEngine,
+  selectMacosVoiceForText,
+} from '../src/integrations/voice/system-tts.js';
 import { getVoiceStatus, streamSpokenSummaryTts } from '../src/integrations/voice/tts-adapters.js';
 import { MachineWakeHub } from '../src/machines/machine-wake-hub.js';
 import { createVoiceRoutes } from '../src/routes/voice.js';
@@ -24,6 +27,25 @@ describe('fresh-install system TTS fallback (#6636)', () => {
     expect(detectSystemTtsEngine('linux', (cmd) => cmd === 'espeak-ng')).toBe('espeak-ng');
     expect(detectSystemTtsEngine('linux', (cmd) => cmd === 'espeak')).toBe('espeak');
     expect(detectSystemTtsEngine('linux', () => false)).toBeNull();
+  });
+
+  it('selects an installed Chinese macOS voice for CJK text and leaves English default unset (#8896)', () => {
+    const sampleVoices = [
+      'Samantha            en_US    # Hello! My name is Samantha.',
+      'Meijia              zh_TW    # 你好，我叫美佳。',
+      'Tingting            zh_CN    # 你好！我叫婷婷。',
+    ].join('\n');
+    expect(selectMacosVoiceForText('本机系统语音兜底真实链路校验通过。', sampleVoices)).toBe(
+      'Tingting',
+    );
+    expect(
+      selectMacosVoiceForText(
+        '繁體中文測試',
+        ['Samantha en_US # Hi', 'Meijia zh_TW # 你好'].join('\n'),
+      ),
+    ).toBe('Meijia');
+    expect(selectMacosVoiceForText('Plain English response.', sampleVoices)).toBeUndefined();
+    expect(selectMacosVoiceForText('中文无可用语音', 'Samantha en_US # Hi')).toBeUndefined();
   });
 
   it('speaks answers on a fresh install with zero API keys via system TTS and reports activeVoice in status', async () => {

@@ -2,6 +2,7 @@ import { t } from "../../i18n";
 import { SSE_EVENT_TYPES } from "../../../../../packages/shared/src/protocol/sse";
 import { createLiveLink } from "../../lib/live-link";
 import { applyTeamEventPatch, createTeamSeqTracker } from "../../lib/bootstrap-patch";
+import { infraEventToast } from "../../lib/infra-event-toast";
 import { activityLabel } from "../../lib/trace-text";
 import { showToast } from "../../lib/toast";
 import { type DeepLinkAuthKind, type DeepLinkRoute, formatAuthDoneMessage, parseDeepLink, parseOAuthCallbackEvent } from "../../lib/deep-link";
@@ -17,7 +18,7 @@ import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { extractMessageText } from "../../lib/format";
 import { applyIncomingStreamMessage, shouldClearActiveRunOnSettledMessage } from "../../lib/thread-ledger";
 import { resolveDefaultMachineId } from "./machines";
-import { hostConfig, bootstrapData, selectedMachineId, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, activeTodos, allTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, selectedMachineId, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, allTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
 import { currentPresenceClientId } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
@@ -176,7 +177,7 @@ function openNotification(id: string) {
   const target = notificationTarget(id);
   if (!target) return;
   if (target.kind === "todo") {
-    const todo = activeTodos().find((t) => t.id === target.id);
+    const todo = allTodos().find((t) => t.id === target.id);
     if (todo) openTaskTab(todo);
     return;
   }
@@ -440,6 +441,8 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
         scheduleBootstrapRefresh();
         return;
       }
+      const toast = infraEventToast(bootstrapData(), event);
+      if (toast) showToast(toast.message, { tone: toast.tone });
       const patched = applyTeamEventPatch(bootstrapData(), event);
       if (patched.handled) {
         if (patched.changed && patched.next) {

@@ -244,6 +244,7 @@ export {
   modelCatalog,
   coordinatorModelChoice,
   conversationContext,
+  taskContextOf,
   modelMetaOf,
   currentModelMeta,
   pickableModelGroups,

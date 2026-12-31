@@ -264,4 +264,59 @@ describe('P2-6 cjk-fts5 dual index', () => {
     clearCjkDualFts(sqlite);
     expect(searchCjkDualFts(sqlite, '检索测试')).toEqual([]);
   });
+
+  test('reconcileMemoryFts backfills missing dual-FTS docmap entries and sweeps orphan docmap rows without touching other teams', () => {
+    const db = openMemoryDb();
+    const sqlite = sqliteClientOf(db);
+    cleanups.push(() => sqlite.close());
+    const dataDir = mkdtempSync(join(tmpdir(), 'cairn-cjk-reconcile-'));
+    cleanups.push(() => rmSync(dataDir, { recursive: true, force: true }));
+
+    const teamAScope = { teamId: 'team-a', projectId: null };
+    const teamBScope = { teamId: 'team-b', projectId: null };
+    writeMemoryDocumentAtomic(
+      { db, dataDir },
+      {
+        scope: teamAScope,
+        relPath: 'memory/alpha.md',
+        content: '# 架构升级\n\n支持双索引全文检索验证',
+      },
+    );
+    writeMemoryDocumentAtomic(
+      { db, dataDir },
+      {
+        scope: teamBScope,
+        relPath: 'memory/beta.md',
+        content: '# 其他团队\n\n保留其他团队的检索记录',
+      },
+    );
+
+    const alphaKey = (
+      sqlite.prepare('SELECT docKey FROM memory_fts_meta WHERE teamId = ?').get('team-a') as {
+        docKey: string;
+      }
+    ).docKey;
+    clearCjkDualFts(sqlite, [alphaKey]);
+    expect(searchCjkDualFts(sqlite, '双索引全文', 'memory_fts', 'team-a')).toEqual([]);
+
+    upsertCjkDualFts(sqlite, {
+      docKey: 'orphan-doc-key',
+      title: '孤立索引',
+      content: '已删除项目的残留中文词条',
+    });
+    expect(searchCjkDualFts(sqlite, '残留中文').map((h) => h.docKey)).toEqual(['orphan-doc-key']);
+
+    const repaired = reconcileMemoryFts(db, dataDir, { teamId: 'team-a' });
+    expect(repaired.synced).toBe(1);
+    expect(repaired.removed).toBe(1);
+    expect(
+      searchCjkDualFts(sqlite, '双索引全文', 'memory_fts', 'team-a').map((h) => h.docKey),
+    ).toEqual([alphaKey]);
+    expect(searchCjkDualFts(sqlite, '残留中文')).toEqual([]);
+    expect(searchCjkDualFts(sqlite, '其他团队', 'memory_fts', 'team-b')).toHaveLength(1);
+
+    const secondPass = reconcileMemoryFts(db, dataDir, { teamId: 'team-a' });
+    expect(secondPass.synced).toBe(0);
+    expect(secondPass.removed).toBe(0);
+  });
 });

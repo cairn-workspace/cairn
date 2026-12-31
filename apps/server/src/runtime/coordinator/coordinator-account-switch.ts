@@ -19,11 +19,10 @@ import {
 import {
   type AccountSwitchHost,
   isTeamAutomaticAccountSwitchingEnabled,
+  publishDeduplicatedAccountSwitchEvent,
   retireRunnerAccountOnQuota,
-  writeCoordinatorAccountSwitchedNotice,
 } from '../../accounts/providers/account-switch-effects.js';
 import { nowMs } from '../../lib/ids.js';
-import { machineRowDisplayName } from '../../machines/machine-display.js';
 import {
   isRunnerVendorAccountSwitchDestination,
   isRunnerVendorAccountUsable,
@@ -64,24 +63,16 @@ export function noteThreadAccountMoved(
     (entry) => entry.id === input.fromAccountId,
   );
   if (from === undefined) return;
-  try {
-    writeCoordinatorAccountSwitchedNotice(ctx, {
-      teamId: input.teamId,
-      threadId: input.threadId,
-      machineId: row.id,
-      machineName: machineRowDisplayName(row),
-      vendor: input.vendor,
-      fromLabel: from.label || from.id,
-      toLabel: input.nextAccount.label || input.nextAccount.id,
-      automatic: true,
-      moved: 0,
-      fromAccountId: input.fromAccountId,
-      machineRow: row,
-      nextAccount: input.nextAccount,
-    });
-  } catch (err) {
-    ctx.logger?.warn({ err, machineId: row.id }, 'failed to write account_switched notice');
-  }
+  publishDeduplicatedAccountSwitchEvent(ctx, {
+    teamId: input.teamId,
+    machineId: row.id,
+    vendor: input.vendor,
+    fromAccountId: input.fromAccountId,
+    toAccountId: input.nextAccount.id,
+    state: 'switched',
+    automatic: true,
+    sessionIds: [],
+  });
 }
 
 export function settleCoordinatorQuotaFailure(

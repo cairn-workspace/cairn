@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import {
+  collectCandidateEntries,
   DEFAULT_NSH_CHANNEL,
   extractLatestJsonUpdatedAt,
   fetchNshPublishedSha,
@@ -337,4 +338,49 @@ test('extractLatestJsonUpdatedAt reads only latest.json updated_at and safely re
     }),
     null,
   );
+});
+
+test('collectCandidateEntries uses --before cutoff so >200 commits/day never starves 24h soak', () => {
+  const nowSec = 1_760_000_000;
+  const tip = 'f'.repeat(40);
+  const soaked = 'a'.repeat(40);
+  let capturedArgs = null;
+  const entries = collectCandidateEntries({
+    tipSha: tip,
+    minAgeHours: 24,
+    nowSec,
+    git: (args) => {
+      capturedArgs = args;
+      return `${soaked}:${nowSec - 25 * 3600}\n`;
+    },
+  });
+  assert.deepEqual(capturedArgs, [
+    'rev-list',
+    '--first-parent',
+    `--before=${nowSec - 24 * 3600}`,
+    '-n',
+    '50',
+    '--format=%H:%ct',
+    tip,
+  ]);
+  assert.deepEqual(entries, [{ sha: soaked, commitTimeSec: nowSec - 25 * 3600 }]);
+
+  let unsoakedArgs = null;
+  collectCandidateEntries({
+    tipSha: tip,
+    minAgeHours: 0,
+    nowSec,
+    git: (args) => {
+      unsoakedArgs = args;
+      return `${tip}:${nowSec - 60}\n`;
+    },
+  });
+  assert.deepEqual(unsoakedArgs, [
+    'rev-list',
+    '--first-parent',
+    '-n',
+    '50',
+    '--format=%H:%ct',
+    tip,
+  ]);
 });

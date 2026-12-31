@@ -28,14 +28,14 @@ function usageWithWindow(usedPercent: number, resetsAt?: string): MachineAccount
 }
 
 describe('quota-refresh-policy contract & mutation coverage', () => {
-  test('vendorQuotaRefreshMode returns manual only for antigravity', () => {
+  test('vendorQuotaRefreshMode returns manual for event-driven antigravity and doubao', () => {
     expect(vendorQuotaRefreshMode('antigravity')).toBe('manual');
+    expect(vendorQuotaRefreshMode('doubao')).toBe('manual');
     expect(vendorQuotaRefreshMode('claude')).toBe('auto');
     expect(vendorQuotaRefreshMode('codex')).toBe('auto');
     expect(vendorQuotaRefreshMode('devin')).toBe('auto');
     expect(vendorQuotaRefreshMode('opencode')).toBe('auto');
     expect(vendorQuotaRefreshMode('codebuddy')).toBe('auto');
-    expect(vendorQuotaRefreshMode('doubao')).toBe('auto');
   });
 
   test('isUsageRateLimitError inspects status, message, reason, detail, cause chain, and raw strings', () => {

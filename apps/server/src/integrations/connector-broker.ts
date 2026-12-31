@@ -29,7 +29,7 @@ import { executeAction } from '../runtime/actions/action-registry.js';
 import { announceQuestion } from '../runtime/coordinator/coordinator-questions.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { localeOfTeam } from '../system/user-locale.js';
-import type { BrokerUrlSafetyOptions, DnsLookupFn } from './connector-url-safety.js';
+import type { DnsLookupFn } from './connector-url-safety.js';
 import {
   CONNECTOR_TOOL_HYDRATE_BOUND_MS,
   callConnectorTool,
@@ -39,7 +39,7 @@ import {
 } from './mcp-servers.js';
 import type { VapidKeys } from './notifications/push.js';
 
-export type { BrokerUrlSafetyOptions, DnsLookupFn };
+export type { DnsLookupFn };
 
 export interface ConnectorBrokerDeps {
   db: Db;

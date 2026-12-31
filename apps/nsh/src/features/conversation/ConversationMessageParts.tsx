@@ -31,7 +31,7 @@ import { projectWorkTrace } from "../../lib/work-trace";
 import { approvalCard } from "../../lib/approval";
 import { settledCard } from "../../lib/pending-question";
 import {
-  activeTodos,
+  allTodos,
   type ModelSwitchMark,
   quotedSnippet,
   retryingTurn,
@@ -475,7 +475,7 @@ export function RunnerOfflineNoticeCard(props: { notice: NonNullable<ReturnType<
                 testID={`${RUNNER_OFFLINE_NOTICE_PREFIX}todo-${todo().id}`}
                 label={`${todo().title}${todo().state === "moved" ? t("convParts.movedSuffix") : ""}`}
                 onPress={() => {
-                  const found = activeTodos().find((x) => x.id === todo().id);
+                  const found = allTodos().find((x) => x.id === todo().id);
                   openTask(found ?? { id: todo().id, title: todo().title, projectId: null });
                 }}
               />

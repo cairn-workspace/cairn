@@ -69,7 +69,6 @@ import {
 } from './ttft-metrics.js';
 
 export type {
-  AppendSystemPromptLoader,
   CoordinatorCompactionRecord,
   CoordinatorHarnessReport,
   CoordinatorTurnInput,

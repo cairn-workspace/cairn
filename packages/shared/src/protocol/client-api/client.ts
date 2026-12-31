@@ -1,6 +1,7 @@
 import type {
   FeedbackAttachment,
   FeedbackClientContext,
+  FeedbackLogsResponse,
   FeedbackStatusResponse,
   FeedbackSubmitResponse,
 } from '../../tools/remote-access.js';
@@ -120,6 +121,7 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
         clientLogs?: string;
         attachments?: readonly FeedbackAttachment[];
       }) => call<FeedbackSubmitResponse>('feedback.submit', { ...input }),
+      logs: () => call<FeedbackLogsResponse>('feedback.logs', {}),
       status: (reportId: string) => call<FeedbackStatusResponse>('feedback.status', { reportId }),
     },
     projects: {

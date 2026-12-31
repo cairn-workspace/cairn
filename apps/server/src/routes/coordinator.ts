@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   buildSteerBodySchema,
   type ChiefSendMessageBody,
@@ -5,15 +7,18 @@ import {
   chiefHandoffBodySchema,
   chiefSendMessageBodySchema,
   chiefStopBodySchema,
+  contextBreakdownResponseSchema,
   conversationModelBodySchema,
   isChiefAutomationThreadId,
   isChiefSideThreadId,
   nonBlankText,
   pickModelBodySchema,
 } from '@cairn/shared';
+import { desc, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { pickChiefTurnModel } from '../accounts/providers/model-pick.js';
+import { chiefTurnUsage } from '../db/schema.js';
 import { conditionalGet } from '../lib/conditional-get.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { pairedDeviceIdOf, sameOriginPageWrite } from '../lib/token-auth.js';
@@ -22,7 +27,12 @@ import { isChiefConversation } from '../machines/machines.js';
 import { findClientMessage } from '../runtime/conversations/client-message.js';
 import { readCompactionSummary } from '../runtime/conversations/compaction-summary.js';
 import { setThreadModel } from '../runtime/conversations/conversation-model.js';
-import { prewarmCoordinator } from '../runtime/coordinator/coordinator-context.js';
+import {
+  buildContextBreakdownResponse,
+  contextInjectionLedgerPath,
+  readContextInjectionLedger,
+} from '../runtime/coordinator/context-inspection.js';
+import { lastTurnContext, prewarmCoordinator } from '../runtime/coordinator/coordinator-context.js';
 import { buildCoordinatorDiagnostics } from '../runtime/coordinator/coordinator-diagnostics.js';
 import { chiefThreadEnvelope } from '../runtime/coordinator/coordinator-envelope.js';
 import { parseAnswerBody } from '../runtime/coordinator/coordinator-questions.js';
@@ -55,7 +65,7 @@ import { markArtifactNotesSent } from '../state/artifacts/artifact-notes.js';
 import type { AppContext } from '../system/context.js';
 import { jsonBody, requireTeam, svcOf, zodJson, zodQuery } from './helpers.js';
 import { syncApprovalSettlementToSession } from './oar-streams/approval-bridge.js';
-import { oarWorkerDispatchOf } from './oar-streams.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from './oar-streams.js';
 
 function sendFromComposer(
   deps: Parameters<typeof sendChiefMessageFromComposer>[0],
@@ -177,6 +187,86 @@ export function createChiefRoutes(ctx: AppContext) {
       prewarmCoordinator(row.id);
       return c.json(chiefThreadView(svc, teamId, row));
     })
+    .get('/api/teams/:id/chief/threads/:tid/context-breakdown', async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const row = getChiefThread(svc, c.req.param('tid'));
+      if (
+        row === undefined ||
+        row.teamId !== teamId ||
+        (isChiefSideThreadId(row.id) && !isChiefAutomationThreadId(row.id))
+      )
+        throw notFound(`chief thread ${c.req.param('tid')}`);
+      const chiefRow = chiefRowOf(svc, teamId);
+      if (chiefRow === undefined || row.chiefId !== chiefRow.id)
+        throw notFound(`chief thread ${row.id}`);
+      const store = oarStreamStoreOf(ctx);
+      const coordSession = store.sessionByDispatchClientMessageId(teamId, 'coordinator', row.id);
+      const sessionId =
+        (row.sessionId && row.sessionId.trim() !== '' ? row.sessionId : undefined) ??
+        coordSession?.id;
+      const coordDir = join(ctx.dataDir, 'coordinator');
+      const ledger = readContextInjectionLedger(
+        contextInjectionLedgerPath(coordDir, sessionId ?? row.id),
+      );
+      let mcpToolNames: string[] = [];
+      if (sessionId) {
+        const toolsPath = join(coordDir, `${sessionId}.tools.json`);
+        if (existsSync(toolsPath)) {
+          try {
+            const parsed = JSON.parse(readFileSync(toolsPath, 'utf8')) as { tools?: unknown };
+            if (Array.isArray(parsed.tools)) {
+              mcpToolNames = parsed.tools.filter(
+                (item): item is string => typeof item === 'string',
+              );
+            }
+          } catch {
+            mcpToolNames = [];
+          }
+        }
+      }
+      const lastCtx = lastTurnContext(svc.db, chiefRow, row.id);
+      const lastUsageRow = svc.db
+        .select({ model: chiefTurnUsage.model })
+        .from(chiefTurnUsage)
+        .where(eq(chiefTurnUsage.threadId, row.id))
+        .orderBy(desc(chiefTurnUsage.createdAt))
+        .limit(1)
+        .get();
+      const modelFromChoice =
+        typeof row.modelChoice?.modelId === 'string' && row.modelChoice.modelId.trim() !== ''
+          ? row.modelChoice.modelId.trim()
+          : null;
+      let runtimeBreakdown: Awaited<
+        ReturnType<NonNullable<typeof ctx.oarCoordinatorSupervisor>['contextBreakdown']>
+      > = null;
+      if (ctx.oarCoordinatorSupervisor) {
+        try {
+          runtimeBreakdown = await ctx.oarCoordinatorSupervisor.contextBreakdown(row.id);
+        } catch {
+          runtimeBreakdown = null;
+        }
+      }
+      const sessionRowMeta = sessionId ? store.readSessionMetadata(sessionId) : null;
+      return c.json(
+        contextBreakdownResponseSchema.parse(
+          buildContextBreakdownResponse({
+            runtimeBreakdown,
+            usage: lastCtx
+              ? {
+                  tokens: lastCtx.tokens,
+                  contextWindow: lastCtx.contextWindow,
+                  compactAt: lastCtx.compactAt ?? null,
+                }
+              : null,
+            compactAt: lastCtx?.compactAt ?? null,
+            runtime: row.sessionRuntime ?? coordSession?.runtime ?? null,
+            model: sessionRowMeta?.model ?? lastUsageRow?.model ?? modelFromChoice ?? null,
+            ledger,
+            mcpToolNames,
+          }),
+        ),
+      );
+    })
     .post('/api/teams/:id/chief/threads/:tid/model', zodJson(pickModelBodySchema), (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const body = c.req.valid('json');
@@ -249,12 +339,14 @@ export function createChiefRoutes(ctx: AppContext) {
     })
     .get('/api/teams/:id/chief/threads/:tid/compactions/:cid', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
+      const sup = ctx.oarCoordinatorSupervisor;
       return c.json(
         await readCompactionSummary(
           {
             db: ctx.db,
             box: ctx.secretBox,
             logger: ctx.logger,
+            ...(sup ? { oarOneShot: (req) => sup.runOneShot(req) } : {}),
             summarize: ctx.compactionSummarize,
           },
           { teamId, userId: ctx.user.id, threadId: c.req.param('tid') },

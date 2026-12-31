@@ -8,8 +8,9 @@ import siteConfig from '../../../packages/shared/src/ui-tokens/site-config.json'
 
 interface Props {
   zh: boolean;
+  home?: boolean;
 }
-const { zh } = Astro.props;
+const { zh, home = false } = Astro.props;
 const pathname = Astro.url.pathname;
 const shouldRenderSearch =
   config.pagefind || config.components.Search !== '@astrojs/starlight/components/Search.astro';
@@ -27,9 +28,9 @@ const route = pathname.slice(homeHref.length);
 const altHref = (zh ? '/' : '/zh-cn/') + (route.startsWith('guides/') ? 'guides/' : route);
 ---
 
-<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs set:html={controlSymbols(false)} /></svg>
-<div class="site-bar" style={searchMasks()} data-log={isLog ? "yes" : "no"}>
-  <a class="brand" href={homeHref} aria-label="Cairn">
+<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs set:html={controlSymbols(home)} /></svg>
+<div class="site-bar" style={searchMasks()} data-home={home ? "yes" : "no"} data-log={isLog ? "yes" : "no"}>
+  <a class="brand" href={home ? '#top' : homeHref} aria-label="Cairn">
     <span class="mark"><Mark size={31} /></span>
     <span class="word" translate="no">Cairn</span>
   </a>
@@ -39,7 +40,7 @@ const altHref = (zh ? '/' : '/zh-cn/') + (route.startsWith('guides/') ? 'guides/
     <a href={logHref} aria-current={isLog ? 'page' : undefined}>{zh ? '更新日志' : 'Changelog'}</a>
     <a href={evalHref} aria-current={pathname === evalHref ? 'page' : undefined}>{zh ? '评测集' : 'Evals'}</a>
   </nav>
-  <a class="nav-download" href={homeHref + 'product/#download'} aria-label={zh?'下载 Cairn':'Download Cairn'}>
+  <a class="nav-download" href={(home ? '' : homeHref) + '#download'} aria-label={zh?'下载 Cairn':'Download Cairn'}>
     <span>{zh?'下载':'Download'}</span><svg class="i" aria-hidden="true" viewBox="0 0 16 16"><use href="#ui-download"/></svg>
   </a>
   {shouldRenderSearch && <Search />}
@@ -77,6 +78,7 @@ const altHref = (zh ? '/' : '/zh-cn/') + (route.startsWith('guides/') ? 'guides/
 <script>
   const bar = document.querySelector<HTMLElement>('.site-bar')!;
   const root = document.documentElement;
+  const home = bar.dataset.home === 'yes';
   const search = bar.querySelector<HTMLButtonElement>('button[data-open-modal]');
   if (search) {
     const icon = search.querySelector('svg');
@@ -111,6 +113,13 @@ const altHref = (zh ? '/' : '/zh-cn/') + (route.startsWith('guides/') ? 'guides/
     try {
       localStorage.setItem('cairn-lang', next);
     } catch {}
+    if (home) {
+      const url = new URL(lang.href);
+      url.search = location.search;
+      url.searchParams.set('lang', next);
+      url.hash = location.hash;
+      lang.href = url.href;
+    }
   });
   bar.querySelector('#theme')!.addEventListener('click', () => {
     const update = () => {
@@ -119,6 +128,12 @@ const altHref = (zh ? '/' : '/zh-cn/') + (route.startsWith('guides/') ? 'guides/
       try {
         localStorage.setItem('starlight-theme', next);
       } catch {}
+      if (home) {
+        root.classList.toggle('light', next === 'light');
+        const url = new URL(location.href);
+        url.searchParams.set('theme', next);
+        history.replaceState(history.state, '', url);
+      }
     };
     if (document.startViewTransition && !root.classList.contains('paused') &&
         !matchMedia('(prefers-reduced-motion: reduce)').matches) {

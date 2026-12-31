@@ -300,8 +300,8 @@ export const FEATURES: readonly Feature[] = [
   },
   {
     id: "feedback", title: "意见反馈", after: "account-menu", enter: [{ press: "account-menu-feedback" }], shows: "feedback-sheet",
-    use: "Describe the problem and optionally attach redacted local logs. ⌘↩ submits with the button spinner, keeps the draft in InlineError on failure for retry, and settles to a clear acknowledgement with a link to the GitHub issue.",
-    code: ["src/features/shell/FeedbackSheet.tsx", "src/api/feedback.ts", "src/features/settings/AccountMenu.tsx"],
+    use: "Describe the problem and attach files via the + button (recent logs are always included). ⌘↩ opens a preview showing the message, attachments, environment, and log tag before submitting; ↵ or Submit sends with a button spinner, keeping the draft on failure for retry, and settles with an optional GitHub issue link.",
+    code: ["src/features/shell/FeedbackSheet.tsx", "src/features/shell/FeedbackAttachmentsBar.tsx", "src/api/feedback.ts", "src/features/settings/AccountMenu.tsx"],
   },
   {
     id: "shortcuts", title: "快捷键", enter: [{ key: "mod+/" }], shows: "shortcuts-sheet",

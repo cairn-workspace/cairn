@@ -660,4 +660,40 @@ describe('runTaskCliCommand unit flows', () => {
     expect(outFallback).toBe('Compaction cmp_42 (decisions=1, pending=0)\n');
     expect(requestedPaths).toContain('/api/teams/team_1/chief/threads/ct_main/compactions/cmp_42');
   });
+
+  test('rejects unexpected extra positional arguments before target resolution', async () => {
+    let fetchCalled = false;
+    const cases: Array<readonly [readonly string[], string]> = [
+      [['ls', 'active', '--json'], 'active'],
+      [['cancel', 't1', 't2', '--json'], 't2'],
+      [['wait', 't1', 't2', '--json'], 't2'],
+      [['logs', 't1', 't2', '--json'], 't2'],
+      [['api', 'GET', '/api/todos', 'extra', '--json'], 'extra'],
+      [['memory', 'ls', 'extra', '--json'], 'extra'],
+    ];
+    for (const [argv, unexpected] of cases) {
+      const out: string[] = [];
+      const err: string[] = [];
+      const code = await runTaskCliCommand(argv, {
+        command: 'cairn',
+        env: {},
+        cwd: process.cwd(),
+        fetchImpl: async () => {
+          fetchCalled = true;
+          return new Response('{}', { status: 200 });
+        },
+        writeOut: (t) => out.push(t),
+        writeErr: (t) => err.push(t),
+      });
+      expect(code).toBe(2);
+      expect(err.join('')).toBe('');
+      expect(JSON.parse(out.join(''))).toMatchObject({
+        ok: false,
+        exitCode: 2,
+        code: 'UNEXPECTED_ARGUMENT',
+      });
+      expect(JSON.parse(out.join('')).error).toContain(unexpected);
+    }
+    expect(fetchCalled).toBe(false);
+  });
 });

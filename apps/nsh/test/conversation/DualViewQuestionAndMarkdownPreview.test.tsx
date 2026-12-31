@@ -226,7 +226,7 @@ test("dual-view task card attributes the task in main view, opens TaskThreadTab,
   expect(app.texts().join(" ")).toContain("任务完成判定与双端拍板方案");
   expect(app.texts().join(" ")).toContain("已转入细节讨论");
   expect(app.shows("question-open-task")).toBe(true);
-  expect(app.shows("question-open-task-title")).toBe(true);
+  expect(app.shows("question-open-task >> sent-mention")).toBe(true);
   expect(app.shows("question-queue-count")).toBe(false);
   await snap(app, "after-main-card");
   await recordAudit("Main Coordinator View", "Attributed task title link", "question-open-task", "visible", "PASS: shows inline clickable task title without View task button");

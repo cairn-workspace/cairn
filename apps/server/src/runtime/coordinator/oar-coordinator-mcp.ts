@@ -130,22 +130,24 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           title: {
             type: 'string',
             description:
-              'Concise specific task title (<=20 Chinese chars or <=6 English words, in the owner’s language) naming the concrete work—never a generic verb like "排查并修复" and never the owner’s raw message truncated. Omit only when continuing via taskId, sourceTaskId, or supersedesTaskId.',
+              'Concise specific task title in the owner’s language naming the concrete work—never a generic verb like "排查并修复" and never the owner’s raw message truncated. Omit only when continuing via taskId, sourceTaskId, or supersedesTaskId.',
           },
           prompt: {
             type: 'string',
             description:
               'Task requirement for wake/automation turns or non-owner dispatches. On normal owner chat turns, omit it so the server forwards the owner’s verbatim message automatically.',
           },
-          briefing: {
-            type: 'string',
+          targetPaths: {
+            type: 'array',
+            items: { type: 'string' },
             description:
-              'Optional concise factual clues from chat, memory, or a recent related task not already in the owner’s message—such as known target file paths or confirmed coordinates to skip blind repo search (1–3 short lines max; never pre-diagnose code, never write a step-by-step plan, and never repeat generic coding rules).',
+              'Optional repo-relative file paths or symbols already known from chat, memory, or prior tasks so the Worker skips blind search. Omit when none are known.',
           },
-          scopeQuote: {
-            type: 'string',
+          scopeQuotes: {
+            type: 'array',
+            items: { type: 'string' },
             description:
-              'Optional exact substring copied verbatim from the current owner message to scope THIS dispatch to that part only, when one owner message asks for multiple independent deliverables. Server rejects non-verbatim text; not valid on wake/automation turns.',
+              'Optional array of exact substrings copied verbatim from the current owner message(s) to slice and freely recombine non-contiguous items (e.g. shared preamble + items 1 and 3) without rewriting. Choose task granularity autonomously: keep shared-context work together; split independent deliverables or approval/lock boundaries into separate dispatches. Include any shared preamble sentence when splitting numbered items. Server preserves original message order automatically, keeps original item numbering, and binds matching attachments per owner message segment. Required when dispatching 2+ new tasks from the same owner turn; omit when forwarding the whole turn as one task.',
           },
           projectId: {
             type: 'string',
@@ -177,17 +179,17 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           taskId: {
             type: 'string',
             description:
-              'Existing unarchived task ID to start or update in place; reuses that task row and inherits its requirement, briefing, decisions, attachments, projectId and machine/model unless overridden. Mutually exclusive with sourceTaskId.',
+              'Existing unarchived task ID to start or update in place; reuses that task row and inherits its requirement, known paths, decisions, attachments, projectId and machine/model unless overridden. Mutually exclusive with sourceTaskId.',
           },
           sourceTaskId: {
             type: 'string',
             description:
-              'Prior task ID (finished or archived) that this new linked task hands off from or continues; the new task inherits its requirement, briefing, decisions, attachments and project. Mutually exclusive with taskId.',
+              'Prior task ID (finished or archived) that this new linked task hands off from or continues; the new task inherits its requirement, known paths, decisions, attachments and project. Mutually exclusive with taskId.',
           },
           supersedesTaskId: {
             type: 'string',
             description:
-              'Optional prior failed or stopped task ID that this new dispatch retries, hands off from, and supersedes. The server automatically inherits that task’s full original requirement, prior briefing, owner decisions, attachments, and project — never re-type them in briefing.',
+              'Optional prior failed or stopped task ID that this new dispatch retries, hands off from, and supersedes. The server automatically inherits that task’s full original requirement, known paths, owner decisions, attachments, and project.',
           },
           start: {
             type: 'boolean',
@@ -225,7 +227,13 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           text: {
             type: 'string',
             description:
-              'Coordinator note or factual clues for the Worker. When the owner sent message(s) in this turn (or via ownerMessageIds), the server forwards the owner’s words verbatim and labels this text separately as the Coordinator’s note. When forwarding owner attachments/screenshots from this conversation, include their `attachment:...` token(s) so the Worker can read them.',
+              'Optional short routing note when there is no current owner message to forward (e.g. wake/automation turns). On normal owner chat turns, omit it so the server forwards the owner’s words and attachments verbatim.',
+          },
+          targetPaths: {
+            type: 'array',
+            items: { type: 'string' },
+            description:
+              'Optional repo-relative file paths or symbols already known so the Worker skips blind search.',
           },
           ownerMessageIds: {
             type: 'array',
@@ -247,7 +255,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
           clientMessageId: { type: 'string' },
         },
-        required: ['text'],
+        required: [],
         additionalProperties: false,
       },
       invoke: (args) => handleMessageTask(deps, dispatchRuntime, args),

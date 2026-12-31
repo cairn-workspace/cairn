@@ -6,7 +6,6 @@ export {
   githubCloneUrl,
   githubRepoOfProject,
   hostedCloneUrl,
-  type ProjectRow,
   projectOfTodo,
   projectRepoRef,
   type RepoCtx,

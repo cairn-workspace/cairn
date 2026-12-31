@@ -870,6 +870,9 @@
       "SegmentButton",
       "SegmentedControl"
     ],
+    "src/ui/panel-slide.ts": [
+      "DOCK_TRANSITION_MS"
+    ],
     "src/ui/phone-sheet.tsx": [
       "PhoneSheet"
     ],

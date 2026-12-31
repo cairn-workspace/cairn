@@ -3,7 +3,7 @@ import type { PopupItems } from "../lib/popup-menu";
 import { MenuButton } from "./menu-button";
 import { LITERAL_TEXT } from "./literal-text";
 import { isPhone } from "../lib/phone";
-import { cleanup, type InputRef, type JSX, keymap, openUrl, reduceMotion, signal, Text, View } from "nsh";
+import { cleanup, effect, type InputRef, type JSX, keymap, openUrl, reduceMotion, signal, Text, View } from "nsh";
 import { t } from "../i18n";
 import { animateLayout } from "../lib/animate-layout";
 import { showToast } from "../lib/toast";
@@ -221,12 +221,14 @@ export function SheetButton(props: {
 export type SheetEnterMode = "ack" | "submit" | "multiline";
 
 function ConfirmKey(props: { mode?: SheetEnterMode; onConfirm: () => void }) {
-  const mode = props.mode ?? "multiline";
-  const bindings: Record<string, () => void> =
-    mode === "multiline"
-      ? { "mod+enter": props.onConfirm }
-      : { enter: props.onConfirm, "mod+enter": props.onConfirm };
-  cleanup(keymap.bind(bindings, { when: "always", overFocused: true }));
+  effect(() => {
+    const mode = props.mode ?? "multiline";
+    const bindings: Record<string, () => void> =
+      mode === "multiline"
+        ? { "mod+enter": props.onConfirm }
+        : { enter: props.onConfirm, "mod+enter": props.onConfirm };
+    cleanup(keymap.bind(bindings, { when: "always", overFocused: true }));
+  });
   return null;
 }
 
@@ -351,6 +353,7 @@ export function FormSheet(props: {
   settled?: boolean;
   ownFooter?: boolean;
   onConfirm?: () => void;
+  onEscape?: () => void;
   onClose: () => void;
   footer?: JSX.Element;
   actions?: JSX.Element;
@@ -365,6 +368,7 @@ export function FormSheet(props: {
       width={props.width}
       glass={props.glass}
       keepOnBackdropPress={!props.closeOnBackdropPress}
+      onEscape={props.onEscape}
       onClose={props.onClose}
     >
       <View class="flex-row items-center gap-3 pb-4" style={props.listHeight ? { zIndex: 1 } : undefined}>
@@ -393,7 +397,7 @@ export function FormSheet(props: {
           />
         </View>
       </If>
-      <If when={props.open && props.actions && props.enterMode && props.onConfirm}>
+      <If when={props.open && (props.actions || props.ownFooter) && props.enterMode && props.onConfirm}>
         <ConfirmKey
           mode={props.enterMode}
           onConfirm={() => {

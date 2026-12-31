@@ -59,10 +59,61 @@ function runExecFileBuffer(
   });
 }
 
+const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
+const PREFERRED_MACOS_CJK_VOICES = ['Tingting', 'Meijia', 'Sinji'] as const;
+const MACOS_VOICE_LINE_RE = /^(.+?)\s+([a-z]{2,3}_[A-Za-z]{2,4})\s+#/;
+
+let cachedMacosVoicesOutput: string | null = null;
+
+function defaultListMacosVoices(): string {
+  if (cachedMacosVoicesOutput !== null) return cachedMacosVoicesOutput;
+  try {
+    cachedMacosVoicesOutput = execFileSync('say', ['-v', '?'], {
+      encoding: 'utf8',
+      timeout: 2_000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch {
+    cachedMacosVoicesOutput = '';
+  }
+  return cachedMacosVoicesOutput;
+}
+
+export function selectMacosVoiceForText(
+  text: string,
+  installedVoicesOutput: string,
+): string | undefined {
+  if (!CJK_RE.test(text) || !installedVoicesOutput.trim()) return undefined;
+  const installed: Array<{ name: string; locale: string }> = [];
+  for (const rawLine of installedVoicesOutput.split(/\r?\n/)) {
+    const match = MACOS_VOICE_LINE_RE.exec(rawLine.trim());
+    if (match?.[1] && match[2]) {
+      installed.push({ name: match[1].trim(), locale: match[2] });
+    }
+  }
+  for (const preferred of PREFERRED_MACOS_CJK_VOICES) {
+    const hit = installed.find(
+      (v) => v.name.toLowerCase() === preferred.toLowerCase() && v.locale.startsWith('zh_'),
+    );
+    if (hit) return hit.name;
+  }
+  for (const locale of ['zh_CN', 'zh_TW', 'zh_HK']) {
+    const hit = installed.find((v) => v.locale === locale);
+    if (hit) return hit.name;
+  }
+  return undefined;
+}
+
+export interface CreateSystemTtsOptions {
+  readonly listVoices?: () => string;
+}
+
 export function createSystemTtsSynthesizer(
   engine: SystemTtsEngine | null = detectSystemTtsEngine(),
+  options?: CreateSystemTtsOptions,
 ): SystemTtsSynthesizer | null {
   if (engine === null) return null;
+  const listVoices = options?.listVoices ?? defaultListMacosVoices;
   return async (input: SystemTtsSynthesizeInput): Promise<SynthesizedAudioChunk> => {
     if (engine === 'espeak-ng' || engine === 'espeak') {
       const args: string[] = ['--stdout'];
@@ -78,7 +129,8 @@ export function createSystemTtsSynthesizer(
     try {
       if (engine === 'macos-say') {
         const args: string[] = ['-o', outPath, '--file-format=WAVE', '--data-format=LEI16@22050'];
-        if (input.voice) args.push('-v', input.voice);
+        const chosenVoice = input.voice ?? selectMacosVoiceForText(input.text, listVoices());
+        if (chosenVoice) args.push('-v', chosenVoice);
         if (input.speed !== undefined) {
           args.push('-r', String(Math.max(90, Math.min(360, Math.round(180 * input.speed)))));
         }

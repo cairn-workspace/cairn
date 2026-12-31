@@ -33,11 +33,11 @@ import { COLLAPSED_ACTIONS_RIGHT, Sidebar, TopActionsCapsule } from "./src/featu
 import { TrayPopover } from "./src/features/shell/TrayPopover";
 import { openCairnDocs } from "./src/lib/docs-links";
 import { disposeKeepAwake, keepAwakeEnabled } from "./src/lib/keep-awake";
-import { rightSlide, sidebarSlide } from "./src/ui/panel-slide";
+import { rightExpandSlide, rightSlide, sidebarSlide } from "./src/ui/panel-slide";
 import { SlidingPanel } from "./src/ui/sliding-panel";
 import { TooltipZoom } from "./src/ui/native-tooltip";
 import { effectiveZoomedSize, MAIN_WINDOW_MIN_SIZE, mainWindowPanelBounds, zoomSurfaceStyle } from "./src/lib/window-layout";
-import { panelResizing } from "./src/lib/panel-resize";
+import { panelHandleDragging } from "./src/lib/panel-resize";
 import { resetModifierKeys, syncModifierKey } from "./src/lib/modifier-keys";
 import { handleWindowKeyDown, pasteToActiveShortcutTarget, registerWindowModShortcutFallbacks } from "./src/lib/window-shortcuts";
 import { WINDOW_BACKDROP } from "./src/ui/surface-tokens";
@@ -168,6 +168,7 @@ const TITLE_ROOM = 140;
 function Workspace() {
   sidebarSlide.follow();
   rightSlide.follow();
+  rightExpandSlide.follow();
   void turnOffAutomaticWindowAnimation();
   void loadSystemIcons();
   void connectAndBootstrap();
@@ -232,7 +233,7 @@ function Workspace() {
     if (state === "dragging") draggingHandles.add(index);
     else draggingHandles.delete(index);
     const active = draggingHandles.size > 0;
-    if (panelResizing() !== active) panelResizing.set(active);
+    if (panelHandleDragging() !== active) panelHandleDragging.set(active);
   };
   const inWorkspace = () => !needsPairing() && !onboardingOpen() && !gettingReady();
   const noticePlace = () => {
@@ -341,6 +342,16 @@ function Workspace() {
   cleanup(keymap.bind({ [SHORTCUTS.restartUpdate.binding]: () => { if (appUpdatePhase() === "ready") void relaunchIntoUpdate(); } }, { when: "notEditing" }));
 
   const panelBounds = () => mainWindowPanelBounds(rootSize().width, { sidebarVisible: sidebarSlide.mounted(), rightVisible: rightSlide.mounted() });
+  const rightExpandActive = () => rightExpandSlide.mounted() && rightOpen() && !rightSlide.leaving();
+  const expandMoving = () => rightExpandSlide.moving() && rightOpen() && !rightSlide.leaving();
+  const sidebarTaken = () => (sidebarSlide.mounted() && !sidebarSlide.leaving() ? sidebarLaidWidth() + DIVIDER_PX : 0);
+  const expandedRightWidth = () => Math.max(panelBounds().rightMin, rootSize().width - sidebarTaken());
+  const normalRightWidth = () => {
+    const b = panelBounds();
+    return Math.max(b.rightMin, Math.min(b.rightMax, railWidth()));
+  };
+  const expandDelta = () => Math.max(0, expandedRightWidth() - normalRightWidth());
+  const centerHidden = () => rightExpandActive() && !expandMoving();
 
   return (
     <TooltipZoom.Provider value={appZoom}>
@@ -398,7 +409,7 @@ function Workspace() {
                 const bounds = panelBounds();
                 sidebarWidth.set(Math.max(bounds.sidebarMin, Math.min(bounds.sidebarMax, e.size)));
               }}
-              style={{ zIndex: sidebarSlide.moving() ? 1 : 0, overflow: "visible" }}
+              style={{ zIndex: sidebarSlide.moving() ? 2 : 0, overflow: "visible" }}
             >
               <View
                 class="flex-1"
@@ -415,12 +426,14 @@ function Workspace() {
               </View>
             </ResizablePanel>
 
-            <ResizablePanel visible={!rightExpanded() || rightSlide.leaving()} minSize={rightSlide.leaving() ? 0 : panelBounds().centerMin} style={{ overflow: "visible" }}>
+            <ResizablePanel visible={true} minSize={rightSlide.leaving() ? 0 : panelBounds().centerMin} style={{ overflow: "visible" }}>
               <View
                 class="flex-1"
                 style={{
                   marginLeft: sidebarSlide.leaving() ? -(sidebarLaidWidth() + DIVIDER_PX) : 0,
                   marginRight: rightSlide.leaving() ? -(railWidth() + DIVIDER_PX) : 0,
+                  visibility: centerHidden() ? "hidden" : "visible",
+                  pointerEvents: centerHidden() ? "none" : "auto",
                 }}
               >
                 <ConversationPane />
@@ -429,28 +442,43 @@ function Workspace() {
 
             <ResizablePanel
               visible={rightSlide.mounted()}
-              size={rightSlide.leaving() ? railWidth() : rightExpanded() ? undefined : rightWidth()}
+              size={rightSlide.leaving() ? railWidth() : rightWidth()}
               minSize={panelBounds().rightMin}
-              maxSize={rightExpanded() ? undefined : panelBounds().rightMax}
+              maxSize={panelBounds().rightMax}
               onResize={(e) => {
-                if (rightExpanded()) return;
+                if (rightExpanded() || rightExpandSlide.mounted()) return;
                 const bounds = panelBounds();
                 rightWidth.set(Math.max(bounds.rightMin, Math.min(bounds.rightMax, e.size)));
               }}
-              style={{ zIndex: rightSlide.moving() ? 1 : 0, overflow: "visible" }}
+              style={{ zIndex: rightSlide.moving() || rightExpandActive() ? 1 : 0, overflow: "visible" }}
             >
               <View
                 class="flex-1"
+                style={{ overflow: "visible" }}
                 onLayout={(e) => {
                   const next = e.bounds.size.width;
-                  if (next > 0 && Math.abs(next - railWidth()) >= 1) {
+                  if (next > 0 && Math.abs(next - untracked(railWidth)) >= 1) {
                     railWidth.set(next);
                   }
                 }}
               >
-                <SlidingPanel slide={rightSlide} side="right" width={railWidth()}>
-                  <RightPanel collapsedLeftReserve={COLLAPSED_ACTIONS_RIGHT + 10} />
-                </SlidingPanel>
+                <View
+                  class="flex-1"
+                  style={{
+                    marginLeft: rightExpandActive() ? -expandDelta() : 0,
+                    overflow: "visible",
+                  }}
+                >
+                  <SlidingPanel
+                    slide={rightSlide}
+                    side="right"
+                    width={railWidth()}
+                    expand={rightExpandSlide}
+                    expandDelta={rightOpen() && !rightSlide.leaving() ? expandDelta() : 0}
+                  >
+                    <RightPanel collapsedLeftReserve={COLLAPSED_ACTIONS_RIGHT + 10} />
+                  </SlidingPanel>
+                </View>
               </View>
             </ResizablePanel>
           </ResizablePanelGroup>

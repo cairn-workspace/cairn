@@ -7,7 +7,7 @@ import { popupMenu } from "../../lib/popup-menu";
 import { withLatinSpaces } from "../../lib/task-standing";
 import {
   activateRightTab,
-  activeTodos,
+  allTodos,
   activeRightTabId,
   addRightTab,
   closeRightTab,
@@ -39,7 +39,7 @@ export function PhoneTabs(props: { bottomInset?: number }) {
   const openTabMenu = (tab: RightPanelTab) => {
     const others = tabs().filter((item) => item.id !== tab.id);
     if (tab.kind === "task-thread" && tab.todoId) {
-      const todo = activeTodos().find((item) => item.id === tab.todoId);
+      const todo = allTodos().find((item) => item.id === tab.todoId);
       if (todo) {
         popupMenu([
           { label: t("phone.closeTab"), onSelect: () => closeRightTab(tab.id) },

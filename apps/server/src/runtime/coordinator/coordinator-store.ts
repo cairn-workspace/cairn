@@ -29,10 +29,6 @@ export interface ChiefDeps extends CommitEffects {
   convHub?: ConversationStreamHub;
 }
 
-export interface ChiefResourceDeps extends ChiefDeps {
-  skillsDir: string;
-}
-
 export type ChiefRow = typeof chief.$inferSelect;
 export type ThreadRow = typeof chiefThread.$inferSelect;
 

@@ -409,13 +409,7 @@ describe('worker Antigravity isolation and deferred account-switch banner (#7879
     ]);
 
     const notices = readCoordinatorAccountSwitchedNotices(s);
-    expect(notices).toHaveLength(1);
-    expect(notices[0]).toMatchObject({
-      kind: 'account_switched',
-      fromLabel: 'AGY One',
-      toLabel: 'AGY Three',
-      automatic: true,
-    });
+    expect(notices).toHaveLength(0);
     const switchedTeamEvents = teamEvents.filter(
       (e) => e.type === 'account_switch' && e.state === 'switched',
     );

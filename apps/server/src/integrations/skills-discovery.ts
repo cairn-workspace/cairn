@@ -481,12 +481,6 @@ export function sharedAgentSkillRoots(): [agents: string, claude: string] {
 
 export type SkillOrigin = 'cairn' | 'project' | 'shared';
 
-export interface DiscoveredSkill extends LocalSkill {
-  origin: SkillOrigin;
-  writable: boolean;
-  root: string;
-}
-
 export function pathsOverlap(a: string, b: string): boolean {
   try {
     const ra = realpathOfNearest(a, { onLoop: 'throw' });

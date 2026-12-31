@@ -20,7 +20,6 @@ import {
 } from './owner-state.js';
 
 export {
-  type CoordinatorReason,
   type Ownership,
   ownershipHandoffEventId,
   ownershipsOf,

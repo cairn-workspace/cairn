@@ -12,6 +12,7 @@ export const PRIORITIES = {
   'main-safety-net': 'P1',
   'nsh-build': 'P1',
   'nsh-canary': 'P1',
+  'release-freshness': 'P1',
   'nsh-cache': 'P2',
   CodeQL: 'P2',
   'OAR drift': 'P2',

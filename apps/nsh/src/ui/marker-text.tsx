@@ -1,4 +1,4 @@
-import { Canvas, type CanvasRenderingContext2D, colorScheme, computed, createMotion, Easing, effect, reduceMotion, signal, Text, type TextLayoutLine, token, untracked, View } from "nsh";
+import { Canvas, type CanvasRenderingContext2D, colorScheme, computed, createMotion, Easing, effect, linkedSignal, reduceMotion, signal, Text, type TextLayoutLine, token, untracked, View } from "nsh";
 import { STROKE_BLEED, type StrokeBox, strokeBoxes, strokeShape } from "../lib/marker-stroke";
 import { panelResizing } from "../lib/panel-resize";
 import { TEXT_SELECTION_CLASS, textSelectionStyle } from "./surface-tokens";
@@ -82,15 +82,10 @@ export function MarkerText(props: { runs: MarkerRun[]; on: boolean; class: strin
   const start = () => props.runs.findIndex((run) => run.marked);
   const end = () => props.runs.findLastIndex((run) => run.marked) + 1;
   const liveBoxes = computed(() => (tail().length === 0 || (start() > 0 && head().length === 0) ? [] : strokeBoxes(all(), start() > 0 ? head() : [], tail())));
-  const frozenBoxes = signal<StrokeBox[] | null>(null);
+  const frozenBoxes = linkedSignal<StrokeBox[] | null>(() => (panelResizing() ? untracked(liveBoxes) : null));
   let hasEntered = false;
   effect(() => {
-    const resizing = panelResizing();
-    if (resizing) {
-      if (untracked(frozenBoxes) === null) frozenBoxes.set(untracked(liveBoxes));
-      return;
-    }
-    if (untracked(frozenBoxes) !== null) frozenBoxes.set(null);
+    if (panelResizing()) return;
     if (liveBoxes().length > 0 && !hasEntered) {
       queueMicrotask(() => {
         hasEntered = true;

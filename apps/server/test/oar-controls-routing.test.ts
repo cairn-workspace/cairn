@@ -363,7 +363,7 @@ describe('OAR controls and routing', () => {
       .from(chiefMessage)
       .where(eq(chiefMessage.id, `runner-offline-${machineId}`))
       .get();
-    expect(notice?.content).toContain('parked_offline');
+    expect(notice).toBeUndefined();
 
     const events = machineEvents(s, machineId);
     s.db.update(machineTable).set({ online: true }).where(eq(machineTable.id, machineId)).run();
