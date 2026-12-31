@@ -9,6 +9,7 @@ export * from './computer-presence.js';
 export * from './computer-screen.js';
 export * from './computer-screen-video.js';
 export * from './computer-tools.js';
+export * from './connector-request.js';
 export * from './context-breakdown.js';
 export * from './coordinator-workspace.js';
 export * from './disk-cleanup-wire.js';

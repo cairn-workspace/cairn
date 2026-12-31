@@ -555,7 +555,9 @@ export {
 export {
   answerQuestion,
   approveCreateProject,
+  confirmConnectorRequest,
   declineCode,
+  declineConnectorRequest,
   declineCreateProject,
   declineSecret,
   dismissQuestion,

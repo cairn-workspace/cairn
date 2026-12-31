@@ -4,7 +4,7 @@ import { showToast } from "../../lib/toast";
 import { enqueueOptimisticMutation } from "./mutation-outbox";
 import type { CodeRequestAnswer } from "../../../../../packages/shared/src/protocol/code-request";
 import type { ProjectCreateAnswer } from "../../../../../packages/shared/src/protocol/project-create-request";
-import { answerChiefQuestion, answerCodeRequest, answerProjectCreateRequest, answerSecretRequest, cancelChiefQuestion, deleteTodo, nshApiClient, retryChiefThread, stopAndDoneTodo, stopChiefThread, stopOarSession } from "../../api/cairn-client";
+import { answerChiefQuestion, answerCodeRequest, answerConnectorRequest, answerProjectCreateRequest, answerSecretRequest, cancelChiefQuestion, deleteTodo, nshApiClient, retryChiefThread, stopAndDoneTodo, stopChiefThread, stopOarSession } from "../../api/cairn-client";
 import type { TaskSelectionAction } from "../../lib/task-selection";
 import type { HostConfig } from "../../api/types";
 import { hostConfig, bootstrapData, activeView, activeRun, liveActivity, liveStreamText, liveStreamThinking, activeTodos, allTodos, currentTodo, currentConversationId, errorText, type HostActionResult, withHost, withHostResult, messages, settledQuestions } from "./state";
@@ -245,6 +245,31 @@ export async function linkCode(requestId: string, repository: Extract<CodeReques
 export async function declineCode(requestId: string): Promise<HostActionResult> {
   const res = await withHostResult(t("storeSessions.skipFailed"), (host, teamId) =>
     answerCodeRequest(host, teamId, { decision: "cancel", requestId }),
+  );
+  if (res.ok) await loadCurrentMessages();
+  return res;
+}
+
+export async function confirmConnectorRequest(requestId: string, connectorId?: string): Promise<string | null> {
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) return t("storeSessions.notConnected");
+  try {
+    await answerConnectorRequest(host, teamId, {
+      decision: "connect",
+      requestId,
+      ...(connectorId ? { connectorId } : {}),
+    });
+  } catch (err) {
+    return errorText(err);
+  }
+  await Promise.all([loadCurrentMessages(), refreshBootstrapQuiet()]);
+  return null;
+}
+
+export async function declineConnectorRequest(requestId: string): Promise<HostActionResult> {
+  const res = await withHostResult(t("storeSessions.skipFailed"), (host, teamId) =>
+    answerConnectorRequest(host, teamId, { decision: "cancel", requestId }),
   );
   if (res.ok) await loadCurrentMessages();
   return res;

@@ -6,6 +6,7 @@ import {
   codeCardOf,
   compactionRowContentSchema,
   compactionSummarySchema,
+  connectorCardOf,
   NON_RUNNING_COMPACTION_PHASES,
   projectCreateCardOf,
   secretCardOf,
@@ -56,7 +57,11 @@ function pendingQuestionOf(content: unknown) {
 }
 
 export function cardAskOf(content: unknown) {
-  const card = secretCardOf(content) ?? codeCardOf(content) ?? projectCreateCardOf(content);
+  const card =
+    secretCardOf(content) ??
+    codeCardOf(content) ??
+    projectCreateCardOf(content) ??
+    connectorCardOf(content);
   if (card === null) return null;
   const header =
     'proposedName' in card ? card.proposedName : 'name' in card ? card.name : card.projectName;

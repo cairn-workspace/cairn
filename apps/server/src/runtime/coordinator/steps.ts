@@ -13,6 +13,7 @@ import {
   isChiefStepReplyId,
   isSilentWakePrompt,
   REQUEST_CODE_TOOL,
+  REQUEST_CONNECTOR_TOOL,
   REQUEST_SECRET_TOOL,
 } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
@@ -247,6 +248,7 @@ export function promoteSilentResultReply(
       kind === ASK_USER_QUESTION_KIND ||
       kind === REQUEST_SECRET_TOOL ||
       kind === REQUEST_CODE_TOOL ||
+      kind === REQUEST_CONNECTOR_TOOL ||
       kind === CREATE_PROJECT_TOOL
     );
   });
