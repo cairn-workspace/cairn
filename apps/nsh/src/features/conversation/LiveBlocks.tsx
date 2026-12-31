@@ -35,7 +35,7 @@ export function PageView(props: {
   onAnnotate?: (data: string) => void;
 }) {
   return (
-    <View class={`flex-1 ${props.bare ? "" : "bg-white"}`}>
+    <View class={`flex-1 ${props.bare ? "" : "bg-card"}`}>
       <WebView
         testID={props.testID}
         {...(props.url !== undefined ? { src: props.url, allowNavigation: ["localhost"] } : { html: outputPreviewDocument(props.html ?? ""), allowNavigation: [] })}
