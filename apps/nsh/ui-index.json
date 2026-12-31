@@ -5,7 +5,7 @@
     "apps/nsh/feature-map/map.ts",
     "apps/nsh/src/ui/*.{ts,tsx}",
     "apps/nsh/src/features/**/*.tsx",
-    "apps/nsh/AGENTS.md"
+    "AGENTS.md"
   ],
   "tokens": {
     "cssVars": [
@@ -755,6 +755,7 @@
     "src/ui/floating-primitives.tsx": [
       "FloatingSurface",
       "FloatingWindow",
+      "FrostedScrim",
       "NativePressButton",
       "OnGlass",
       "POPOVER_VIEWPORT_MARGIN",
@@ -1027,14 +1028,6 @@
     ]
   },
   "ruleSections": [
-    "Floating Surfaces, Press Feedback & Menus",
-    "Native Controls, Forms & References",
-    "Composer, Attachments & Right Panel",
-    "Icons",
-    "Shared Domain Reuse",
-    "This Computer",
-    "App Updates",
-    "Typography & Gates",
-    "Desktop Visual & Interaction Rules"
+    "Collaboration & Product Policies"
   ]
 }

@@ -74,7 +74,7 @@ const STATIC_UI_ONLY_RE = /\[static-ui-only:\s*([^\]]*?)\s*\]/i;
 const TIMELINE_UI_PATH_RE =
   /^apps\/nsh\/src\/features\/conversation\/(?:(?:ConversationSurface|ConversationChiefTranscript|ConversationOarTranscript|WorkTrace)\.tsx|conversation-timeline\.ts)$/i;
 const RICH_TIMELINE_FIXTURE_RE = /\b(?:richTimelineFixture|createRichTimelineFixture)\b/;
-const DOC_POINTERS = 'docs/ops/verification-3-layer.md, apps/nsh/AGENTS.md';
+const DOC_POINTERS = 'docs/ops/verification-3-layer.md, AGENTS.md';
 const VIDEO_REMEDIATION =
   'Remediation: capture paired before/after macOS evidence via `node scripts/ops/verify/macmini-nsh-verify.mjs compare <test-relpath> --base origin/main` (repo-local, no PR required) or external fleet `$HOME/cairn-qa/macmini-nsh-compare.sh <PR> <test-relpath>` (legacy single-run: `$HOME/cairn-qa/macmini-nsh-record.sh` / `$HOME/cairn-qa/ios-nsh-record.sh`), attach `compare-before-after.mp4` (or paired before+after URLs) plus `[video-self-verified]`, or add `[new-surface: <reason>]` for brand-new screens / `[static-ui-only: <reason>]` (with paired screenshot + `[nsh-screenshot-verified]`).';
 const VISUAL_REMEDIATION =

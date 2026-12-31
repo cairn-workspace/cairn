@@ -234,7 +234,7 @@ if (isEntrypoint) {
   } else {
     console.error(result.message);
     console.error(
-      `[recency-order-gate] See apps/nsh/AGENTS.md; re-run \`node scripts/gates/recency-order-gate.mjs\``,
+      `[recency-order-gate] Sort recent, resolved, and archived task/project/schedule lists newest-first via @cairn/shared/recency-order (up_next is the sole ascending exception; see AGENTS.md; re-run \`node scripts/gates/recency-order-gate.mjs\`).`,
     );
     process.exit(result.code);
   }

@@ -183,7 +183,7 @@ test('evaluateVisualEvidence enforces video + [video-self-verified] for interact
   assert.match(pr7744PngOnly.reason, /real runtime video URL/i);
   assert.match(pr7744PngOnly.reason, /\[video-self-verified\]/);
   assert.match(pr7744PngOnly.reason, /docs\/ops\/verification-3-layer\.md/);
-  assert.match(pr7744PngOnly.reason, /apps\/nsh\/AGENTS\.md/);
+  assert.match(pr7744PngOnly.reason, /AGENTS\.md/);
 
   const videoWithoutMarker = evaluateVisualEvidence({
     changedFiles: uiFiles,
@@ -320,7 +320,7 @@ test('CLI enforces video evidence for interactive UI diffs and prints doc pointe
   );
   assert.equal(pngOnlyFailRun.status, 1);
   assert.match(pngOnlyFailRun.stderr, /docs\/ops\/verification-3-layer\.md/);
-  assert.match(pngOnlyFailRun.stderr, /apps\/nsh\/AGENTS\.md/);
+  assert.match(pngOnlyFailRun.stderr, /AGENTS\.md/);
   assert.match(pngOnlyFailRun.stderr, /scripts\/ops\/verify\/macmini-nsh-verify\.mjs/);
   assert.match(pngOnlyFailRun.stderr, /macmini-nsh-record\.sh/);
   assert.match(pngOnlyFailRun.stderr, /ios-nsh-record\.sh/);
