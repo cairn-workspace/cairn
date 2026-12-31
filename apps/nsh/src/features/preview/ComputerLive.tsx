@@ -15,7 +15,9 @@ import {
 } from "nsh";
 import { Button, Input } from "nsh/base";
 import { sendBrowserAction } from "../../api/cairn-client";
+import type { CairnMachine } from "../../api/types";
 import { t } from "../../i18n";
+import { animateStageTransition } from "../../lib/animate-layout";
 import { actLasts, flightLasts, paintPointer, POINTER_ACTS, type PointerAct } from "../../lib/cairn-pointer";
 import {
   browserTabTitle,
@@ -26,6 +28,9 @@ import {
 } from "../../lib/computer-control";
 import { buildComputerViewerHtml } from "../../lib/computer-viewer-html";
 import { clamp, mix } from "../../lib/curves";
+import { deviceName } from "../../lib/format";
+import { isSelfMachine } from "../../lib/machine-surfaces";
+import { panelHandleDragging } from "../../lib/panel-resize";
 import { takeoverClock } from "../../lib/takeover-clock";
 import {
   COMPUTER_SAY_GAP,
@@ -36,10 +41,11 @@ import {
   type Stage,
 } from "../../lib/takeover-motion";
 import { bootstrapData, errorText, hostConfig } from "../../store/app-store/state";
-import { computers, computerScreenSessions, connectComputer, disconnectComputer } from "../../store/app-store";
+import { computers, computerScreenSessions, connectComputer, disconnectComputer, rightExpanded, selfMachineId } from "../../store/app-store";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
-import { Icon } from "../../ui/icons";
+import { Icon, MachineMark } from "../../ui/icons";
+import { MenuButton } from "../../ui/menu-button";
 import { EmptyState } from "../../ui/search-field";
 import { Spinner } from "../../ui/loading";
 import { DOT_VIEWPORT_GROUND, DOT_VIEWPORT_SHADOW, FILL, TAKEOVER_COLORS } from "../../ui/surface-tokens";
@@ -59,7 +65,14 @@ interface Flight {
   act: PointerAct;
 }
 
-export function ComputerLive(props: { computerId: string; initialControl?: boolean; active?: boolean }) {
+export function ComputerLive(props: {
+  computerId: string;
+  initialControl?: boolean;
+  active?: boolean;
+  machines?: readonly CairnMachine[];
+  activeMachineId?: string | null;
+  onSelectMachine?: (machineId: string) => void;
+}) {
   const session = () => computerScreenSessions()[props.computerId];
   const asked = signal<boolean | null>(null);
   const controlAction = useFallibleAction<"control">({ resetOn: () => props.computerId });
@@ -74,6 +87,9 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
   const browserUrl = signal(initialUrl);
   const urlDraft = signal(initialUrl);
   const urlFocused = signal(false);
+  const navigating = signal(false);
+  const pendingHost = signal("");
+  let navTimeout: ReturnType<typeof setTimeout> | null = null;
   const browserTabs = signal<BrowserTabItem[]>([
     {
       id: "t1",
@@ -83,6 +99,93 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
     },
   ]);
   let tabCounter = 1;
+  let prevExpanded: boolean | null = null;
+  const toolbarWidth = signal(420);
+  const compactBar = () => toolbarWidth() < 480;
+
+  const setNavBusy = (active: boolean, hostLabel = "") => {
+    if (navTimeout) {
+      clearTimeout(navTimeout);
+      navTimeout = null;
+    }
+    navigating.set(active);
+    if (active) {
+      pendingHost.set(hostLabel);
+      page?.injectJavaScript("window.cairnNavigating && window.cairnNavigating(true)");
+      navTimeout = setTimeout(() => {
+        navTimeout = null;
+        navigating.set(false);
+        pendingHost.set("");
+        page?.injectJavaScript("window.cairnNavigating && window.cairnNavigating(false)");
+      }, 3500);
+    } else {
+      pendingHost.set("");
+      page?.injectJavaScript("window.cairnNavigating && window.cairnNavigating(false)");
+    }
+  };
+
+  const machineList = () => props.machines ?? [];
+  const activeMachine = () => {
+    const id = props.activeMachineId ?? computer()?.machine?.id ?? null;
+    return machineList().find((m) => m.id === id) ?? null;
+  };
+  const machinePageHint = (machineId: string): string => {
+    const record = computers().find(
+      (c) => c.kind === "browser" && c.state === "running" && c.machine?.id === machineId,
+    );
+    const rawUrl = record?.activity?.url ?? "";
+    if (!rawUrl || isBlankBrowserUrl(rawUrl)) return "";
+    try {
+      return new URL(rawUrl).hostname;
+    } catch {
+      return "";
+    }
+  };
+  const shouldShowBlankOverlay = computed(
+    () => isBrowser() && !controlling() && isBlankBrowserUrl(browserUrl()),
+  );
+
+  let prevBlankShown: boolean | null = null;
+  effect(() => {
+    const show = shouldShowBlankOverlay();
+    if (prevBlankShown !== null && prevBlankShown !== show) {
+      animateStageTransition("fade");
+    }
+    prevBlankShown = show;
+  });
+
+  let lastComputerId = untracked(() => props.computerId);
+  effect(() => {
+    const nextId = props.computerId;
+    if (nextId === lastComputerId) return;
+    lastComputerId = nextId;
+    untracked(() => {
+      const nextUrl = computer()?.activity?.url ?? "";
+      setNavBusy(false);
+      browserUrl.set(nextUrl);
+      urlDraft.set(isBlankBrowserUrl(nextUrl) ? "" : nextUrl);
+      urlFocused.set(false);
+      tabCounter = 1;
+      browserTabs.set([
+        {
+          id: "t1",
+          url: nextUrl,
+          title: browserTabTitle({ url: nextUrl }, t("computerLive.untitledTab")),
+          active: true,
+        },
+      ]);
+      shownUrl = "";
+    });
+  });
+
+  effect(() => {
+    const expanded = rightExpanded();
+    const dragging = panelHandleDragging();
+    if (prevExpanded !== null && prevExpanded !== expanded && !dragging && !reduceMotion()) {
+      animateStageTransition("expand");
+    }
+    prevExpanded = expanded;
+  });
 
   const prepareSwap = () => {
     page?.injectJavaScript("window.cairnPrepareSwap && window.cairnPrepareSwap()");
@@ -94,7 +197,10 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
   };
   untracked(() => void connect());
   const mounted = untracked(() => props.computerId);
-  cleanup(() => disconnectComputer(mounted));
+  cleanup(() => {
+    if (navTimeout) clearTimeout(navTimeout);
+    disconnectComputer(mounted);
+  });
   effect(() => {
     if (props.active !== false) return;
     untracked(() => {
@@ -115,9 +221,14 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
     });
   });
   const pane = signal({ width: 420, height: 680 });
-  const stage = computed<Stage>(() => computeComputerStage(pane().width, pane().height, ratio()));
+  const bottomReserve = () => (rightExpanded() ? 52 : 0);
+  const stage = computed<Stage>(() =>
+    computeComputerStage(pane().width, pane().height, ratio(), { bottomReserve: bottomReserve() }),
+  );
   const stageForRoom = (room: { width: number; height: number }): Stage =>
-    room.width > 0 && room.height > 0 ? computeComputerStage(room.width, room.height, ratio()) : stage();
+    room.width > 0 && room.height > 0
+      ? computeComputerStage(room.width, room.height, ratio(), { bottomReserve: bottomReserve() })
+      : stage();
   const palette = () => TAKEOVER_COLORS[colorScheme() === "dark" ? "dark" : "light"];
 
   let page: WebViewRef | undefined;
@@ -164,7 +275,13 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
       tabs?: unknown;
     };
     if (message.type === "reconnect") void reconnect();
-    if (message.type === "size" && message.width && message.height) ratio.set(message.width / message.height);
+    if (message.type === "frame") {
+      setNavBusy(false);
+      if (message.width && message.height) ratio.set(message.width / message.height);
+    }
+    if (message.type === "size" && message.width && message.height) {
+      ratio.set(message.width / message.height);
+    }
     if (message.type === "tabs") {
       const nextTabs = normalizeBrowserTabs(message.tabs, t("computerLive.untitledTab"));
       if (nextTabs.length > 0) {
@@ -179,6 +296,7 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
     if (message.type === "url" && typeof message.url === "string") {
       browserUrl.set(message.url);
       if (!untracked(urlFocused)) urlDraft.set(isBlankBrowserUrl(message.url) ? "" : message.url);
+      if (!isBlankBrowserUrl(message.url)) setNavBusy(false);
       browserTabs.update((tabs) => {
         if (tabs.length === 0) {
           return [{ id: "t1", url: message.url!, title: browserTabTitle({ title: message.title, url: message.url }, t("computerLive.untitledTab")), active: true }];
@@ -214,6 +332,17 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
       }
       url = normalized;
     }
+    if (action === "open" || action === "reload" || action === "tab_select") {
+      let hostLabel = "";
+      if (url) {
+        try {
+          hostLabel = new URL(url).hostname;
+        } catch {
+          hostLabel = url;
+        }
+      }
+      setNavBusy(true, hostLabel);
+    }
     void navAction.run(
       async () => {
         const body: { action: typeof action; url?: string; target?: string } = { action };
@@ -231,6 +360,7 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
             ),
           );
         } else if (action === "tab_new") {
+          setNavBusy(false);
           const nextId = `t${++tabCounter}`;
           browserUrl.set("");
           urlDraft.set("");
@@ -249,6 +379,7 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
           if (picked) {
             browserUrl.set(picked.url);
             urlDraft.set(isBlankBrowserUrl(picked.url) ? "" : picked.url);
+            if (isBlankBrowserUrl(picked.url)) setNavBusy(false);
           }
         } else if (action === "tab_close" && target) {
           const prev = untracked(browserTabs);
@@ -272,7 +403,10 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
       },
       {
         key: action,
-        formatError: (err) => t("computerLive.navFailed", { error: errorText(err) }),
+        formatError: (err) => {
+          setNavBusy(false);
+          return t("computerLive.navFailed", { error: errorText(err) });
+        },
       },
     );
   };
@@ -343,66 +477,13 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
     <View class="flex-1">
     <If when={isBrowser()}>
       <View
-        testID="browser-tab-bar"
-        class="h-9 shrink-0 flex-row items-center gap-1 border-b-[0.5px] border-border bg-panel px-2"
+        testID="browser-toolbar"
+        onLayout={(e) => {
+          const next = Math.round(e.bounds.size.width);
+          if (next > 0 && Math.abs(next - untracked(toolbarWidth)) >= 1) toolbarWidth.set(next);
+        }}
+        class={`h-11 shrink-0 flex-row items-center border-b-[0.5px] border-border bg-panel ${compactBar() ? "gap-1 px-2" : "gap-1.5 px-2.5"}`}
       >
-        <View class="min-w-0 flex-1 flex-row items-center gap-1">
-          <Each of={browserTabs()} key={(tab) => tab.id}>
-            {(tab) => (
-              <View
-                testID={`browser-tab-wrap-${tab().id}`}
-                style={{ borderCurve: "continuous", maxWidth: 200 }}
-                class={`h-7 min-w-[84px] flex-1 flex-row items-center gap-1 rounded-[8px] border-[0.5px] pl-2 pr-1 ${
-                  tab().active
-                    ? "border-border bg-background"
-                    : "border-transparent bg-foreground/[0.04]"
-                }`}
-              >
-                <Button
-                  testID={`browser-tab-${tab().id}`}
-                  accessibilityLabel={tab().title}
-                  disabled={navAction.pending()}
-                  onPress={() => {
-                    if (!tab().active) runNav("tab_select", undefined, tab().id);
-                  }}
-                  class="min-w-0 flex-1 flex-row items-center gap-1.5"
-                >
-                  <Icon name="globe" size={12} tone={tab().active ? "fg" : "muted"} />
-                  <Text
-                    class={`min-w-0 flex-1 text-[12px] ${
-                      tab().active ? "font-medium text-foreground" : "text-muted-foreground"
-                    }`}
-                    style={{ numberOfLines: 1 }}
-                  >
-                    {tab().title}
-                  </Text>
-                </Button>
-                <If when={browserTabs().length > 1}>
-                  <Button
-                    testID={`browser-tab-close-${tab().id}`}
-                    accessibilityLabel={t("computerLive.closeTab")}
-                    disabled={navAction.pending()}
-                    onPress={() => runNav("tab_close", undefined, tab().id)}
-                    class={`h-5 w-5 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
-                  >
-                    <Icon name="close" size={12} tone="muted" />
-                  </Button>
-                </If>
-              </View>
-            )}
-          </Each>
-        </View>
-        <Button
-          testID="browser-tab-new"
-          accessibilityLabel={t("computerLive.newTab")}
-          disabled={navAction.pending()}
-          onPress={() => runNav("tab_new")}
-          class={`h-7 w-7 shrink-0 items-center justify-center rounded-full border-[0.5px] border-border bg-foreground/[0.04] ${FILL.idle}`}
-        >
-          <Icon name="plus" size={16} tone="fg" />
-        </Button>
-      </View>
-      <View testID="browser-toolbar" class="h-11 shrink-0 flex-row items-center gap-2 border-b-[0.5px] border-border bg-panel px-3">
         <View
           testID="browser-nav-pill"
           class="h-8 shrink-0 flex-row items-center rounded-full border-[0.5px] border-border bg-foreground/[0.04] px-0.5"
@@ -412,7 +493,7 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
             accessibilityLabel={t("computerLive.back")}
             disabled={navAction.pending()}
             onPress={() => runNav("back")}
-            class={`h-8 w-9 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
+            class={`h-8 shrink-0 items-center justify-center rounded-full ${compactBar() ? "w-8" : "w-9"} ${FILL.idle}`}
           >
             <Icon name="back" size={20} tone="fg" />
           </Button>
@@ -422,32 +503,144 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
             accessibilityLabel={t("computerLive.forward")}
             disabled={navAction.pending()}
             onPress={() => runNav("forward")}
-            class={`h-8 w-9 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
+            class={`h-8 shrink-0 items-center justify-center rounded-full ${compactBar() ? "w-8" : "w-9"} ${FILL.idle}`}
           >
             <Icon name="forward" size={20} tone="fg" />
           </Button>
         </View>
+        <If when={props.onSelectMachine ? activeMachine() : null}>
+          {(machine) => (
+            <MenuButton
+              testID="browser-machine-picker"
+              accessibilityLabel={`${t("computerLive.switchMachine")} · ${deviceName(machine())}`}
+              disabled={machineList().length <= 1}
+              items={() =>
+                machineList().map((m) => {
+                  const hint = isSelfMachine(m, selfMachineId())
+                    ? t("computerLive.localBadge")
+                    : machinePageHint(m.id);
+                  return {
+                    label: hint ? `${deviceName(m)} · ${hint}` : deviceName(m),
+                    checked: m.id === machine().id,
+                    onSelect: () => props.onSelectMachine?.(m.id),
+                  };
+                })
+              }
+              class={`h-8 shrink-0 flex-row items-center gap-1 rounded-full border-[0.5px] border-border bg-foreground/[0.04] ${compactBar() ? "px-1.5" : "px-2.5"} ${FILL.idle}`}
+            >
+              <MachineMark machine={machine()} size={14} />
+              <If when={!compactBar()}>
+                <Text class="max-w-[96px] text-[12px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                  {deviceName(machine())}
+                </Text>
+              </If>
+              <If when={machineList().length > 1}>
+                <Icon name="chevron-down" size={12} tone="muted" />
+              </If>
+            </MenuButton>
+          )}
+        </If>
+        <View class="min-w-0 flex-1 flex-row items-center gap-1">
+          <Each of={browserTabs()} key={(tab) => tab.id}>
+            {(tab) => (
+              <If
+                when={tab().active}
+                else={
+                  <View
+                    testID={`browser-tab-wrap-${tab().id}`}
+                    style={{ borderCurve: "continuous", minWidth: compactBar() ? 42 : 68, maxWidth: 152 }}
+                    class={`h-8 flex-1 flex-row items-center gap-0.5 rounded-full bg-foreground/[0.04] ${compactBar() ? "pl-1.5 pr-0.5" : "pl-2.5 pr-1"} ${FILL.idle}`}
+                  >
+                    <Button
+                      testID={`browser-tab-${tab().id}`}
+                      accessibilityLabel={tab().title}
+                      disabled={navAction.pending()}
+                      onPress={() => runNav("tab_select", undefined, tab().id)}
+                      class="min-w-0 flex-1 flex-row items-center gap-1"
+                    >
+                      <If when={!compactBar()}>
+                        <Icon name="globe" size={12} tone="muted" />
+                      </If>
+                      <Text
+                        class="min-w-0 flex-1 text-[12px] text-muted-foreground"
+                        style={{ numberOfLines: 1 }}
+                      >
+                        {tab().title}
+                      </Text>
+                    </Button>
+                    <Button
+                      testID={`browser-tab-close-${tab().id}`}
+                      accessibilityLabel={t("computerLive.closeTab")}
+                      disabled={navAction.pending()}
+                      onPress={() => runNav("tab_close", undefined, tab().id)}
+                      class={`shrink-0 items-center justify-center rounded-full ${compactBar() ? "h-4 w-4" : "h-5 w-5"} ${FILL.idle}`}
+                    >
+                      <Icon name="close" size={12} tone="muted" />
+                    </Button>
+                  </View>
+                }
+              >
+                <View
+                  testID={`browser-tab-${tab().id}`}
+                  style={{ borderCurve: "continuous", minWidth: compactBar() ? 112 : 140 }}
+                  class={`h-8 flex-row items-center gap-1 rounded-full border-[0.5px] border-border bg-background pr-1 ${compactBar() ? "flex-[2.4] pl-1.5" : "flex-[2.2] pl-2"}`}
+                >
+                  <If
+                    when={browserTabs().length > 1}
+                    else={
+                      <View class="h-5 w-5 shrink-0 items-center justify-center">
+                        <Icon name="globe" size={16} tone="muted" />
+                      </View>
+                    }
+                  >
+                    <Button
+                      testID={`browser-tab-close-${tab().id}`}
+                      accessibilityLabel={t("computerLive.closeTab")}
+                      disabled={navAction.pending()}
+                      onPress={() => runNav("tab_close", undefined, tab().id)}
+                      class={`shrink-0 items-center justify-center rounded-full ${compactBar() ? "h-4 w-4" : "h-5 w-5"} ${FILL.idle}`}
+                    >
+                      <Icon name="close" size={12} tone="muted" />
+                    </Button>
+                  </If>
+                  <Input
+                    testID="browser-url-input"
+                    value={urlDraft()}
+                    onChange={(e) => urlDraft.set(e.value)}
+                    onFocus={() => urlFocused.set(true)}
+                    onBlur={() => urlFocused.set(false)}
+                    onSubmit={() => runNav("open", urlDraft())}
+                    placeholder={compactBar() ? t("computerLive.urlPlaceholderShort") : t("computerLive.urlPlaceholder")}
+                    class="h-7 min-w-0 flex-1 bg-transparent px-1 text-[13px] text-foreground placeholder:text-muted-foreground"
+                  />
+                  <Button
+                    testID="browser-nav-reload"
+                    accessibilityLabel={t("computerLive.reload")}
+                    disabled={navAction.pending()}
+                    onPress={() => runNav("reload")}
+                    class={`h-6 w-6 shrink-0 items-center justify-center rounded-full ${FILL.idle}`}
+                  >
+                    <If
+                      when={navAction.pendingKey() === "reload" || navigating()}
+                      else={<Icon name="refresh" size={16} tone="muted" />}
+                    >
+                      <Spinner size={12} />
+                    </If>
+                  </Button>
+                </View>
+              </If>
+            )}
+          </Each>
+        </View>
         <Button
-          testID="browser-nav-reload"
-          accessibilityLabel={t("computerLive.reload")}
+          testID="browser-tab-new"
+          accessibilityLabel={t("computerLive.newTab")}
           disabled={navAction.pending()}
-          onPress={() => runNav("reload")}
+          onPress={() => runNav("tab_new")}
           class={`h-8 w-8 shrink-0 items-center justify-center rounded-full border-[0.5px] border-border bg-foreground/[0.04] ${FILL.idle}`}
         >
-          <If when={navAction.pendingKey() === "reload"} else={<Icon name="refresh" size={18} tone="fg" />}>
-            <Spinner size={14} />
-          </If>
+          <Icon name="plus" size={16} tone="fg" />
         </Button>
-        <Input
-          testID="browser-url-input"
-          value={urlDraft()}
-          onChange={(e) => urlDraft.set(e.value)}
-          onFocus={() => urlFocused.set(true)}
-          onBlur={() => urlFocused.set(false)}
-          onSubmit={() => runNav("open", urlDraft())}
-          placeholder={t("computerLive.urlPlaceholder")}
-          class="h-8 min-w-0 flex-1 rounded-full border-[0.5px] border-border bg-foreground/[0.05] px-3.5 text-[13px] text-foreground placeholder:text-muted-foreground"
-        />
       </View>
       <View class="shrink-0 px-2.5">
         <InlineErrorSlot
@@ -514,21 +707,33 @@ export function ComputerLive(props: { computerId: string; initialControl?: boole
             onMessage={(e) => onViewerMessage(e.data)}
             class="flex-1"
           />
-          <If when={isBrowser() && isBlankBrowserUrl(browserUrl()) && !controlling()}>
+          <If when={shouldShowBlankOverlay()}>
             <View
               testID="browser-blank-overlay"
               class="absolute inset-0 items-center justify-center gap-2 bg-card px-6"
               style={{ pointerEvents: "none" }}
             >
-              <View class="h-9 w-9 items-center justify-center rounded-full bg-foreground/[0.06]">
-                <Icon name="globe" size={18} tone="muted" />
-              </View>
-              <Text class="text-center text-[13px] font-medium text-foreground">
-                {t("computerLive.blankTitle")}
-              </Text>
-              <Text class="text-center text-[12px] text-muted-foreground">
-                {t("computerLive.blankDetail")}
-              </Text>
+              <If
+                when={navigating() && Boolean(pendingHost())}
+                else={
+                  <>
+                    <View class="h-9 w-9 items-center justify-center rounded-full bg-foreground/[0.06]">
+                      <Icon name="globe" size={18} tone="muted" />
+                    </View>
+                    <Text class="text-center text-[13px] font-medium text-foreground">
+                      {t("computerLive.blankTitle")}
+                    </Text>
+                    <Text class="text-center text-[12px] text-muted-foreground">
+                      {t("computerLive.blankDetail")}
+                    </Text>
+                  </>
+                }
+              >
+                <Spinner size={16} />
+                <Text class="text-center text-[13px] font-medium text-foreground">
+                  {t("computerLive.openingHost", { host: pendingHost() })}
+                </Text>
+              </If>
             </View>
           </If>
           <If when={!controlling()}>

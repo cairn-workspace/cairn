@@ -52,6 +52,7 @@ export const enUSConversation: Record<keyof typeof zhCNConversation, string> = {
   "computerLive.forward": "Forward",
   "computerLive.reload": "Reload",
   "computerLive.urlPlaceholder": "Enter URL and press Enter",
+  "computerLive.urlPlaceholderShort": "Enter URL",
   "computerLive.invalidUrl": "Enter a valid http or https URL",
   "computerLive.navFailed": "Browser action failed: {error}",
   "computerLive.blankTitle": "Enter a URL to start browsing",
@@ -59,6 +60,10 @@ export const enUSConversation: Record<keyof typeof zhCNConversation, string> = {
   "computerLive.newTab": "New tab",
   "computerLive.closeTab": "Close tab",
   "computerLive.untitledTab": "New tab",
+  "computerLive.openingHost": "Opening {host}…",
+  "computerLive.switchMachine": "Switch browser host",
+  "computerLive.localBadge": "Local",
+  "computerLive.switchingMachine": "Connecting to browser on {name}…",
 
   "connectionNotice.defaultReason": "Cannot reach server",
   "connectionNotice.loginExpired": "Sign-in expired",

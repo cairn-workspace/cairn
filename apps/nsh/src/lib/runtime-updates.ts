@@ -2,8 +2,12 @@ import {
   MANAGED_UPDATE_RUNTIMES,
   normalizeManagedUpdateRuntime,
 } from "../../../../packages/shared/src/models/model-source";
+import { HARNESS_MANAGED_RUNTIMES } from "../../../../packages/shared/src/protocol/stream";
 import type { CairnBootstrap, CairnMachine, InstallProgress } from "../api/types";
 import { deviceName, providerName } from "./format";
+import { isMobileOrSimulatorMachine } from "./local-capabilities";
+import { isMobileDevice } from "./mobile-device";
+import { compareSemverVersions } from "./onboarding-update-policy";
 
 export interface PendingRuntimeUpdate {
   readonly key: string;
@@ -203,4 +207,196 @@ export function pendingUpdatesFingerprint(items: readonly PendingRuntimeUpdate[]
     .map((item) => `${item.key}@${item.availableVersion}`)
     .sort()
     .join("|");
+}
+
+const HARNESS_RUNTIME_SET: ReadonlySet<string> = new Set(HARNESS_MANAGED_RUNTIMES);
+
+export interface CrossMachineUnionRuntime {
+  readonly runtime: string;
+  readonly updateTarget: string;
+  readonly label: string;
+  readonly targetVersion: string;
+  readonly isHarnessRuntime: boolean;
+  readonly sourceMachines: readonly string[];
+}
+
+export interface CrossMachineRuntimeGap {
+  readonly key: string;
+  readonly machineId: string;
+  readonly machineName: string;
+  readonly runtime: string;
+  readonly updateTarget: string;
+  readonly label: string;
+  readonly kind: "missing" | "outdated";
+  readonly installedVersion: string | null;
+  readonly targetVersion: string;
+  readonly isHarnessRuntime: boolean;
+  readonly progress: InstallProgress | null;
+  readonly authState: string | null;
+}
+
+export interface CrossMachineRuntimeUnionPlan {
+  readonly eligibleMachineCount: number;
+  readonly unionRuntimes: readonly CrossMachineUnionRuntime[];
+  readonly gaps: readonly CrossMachineRuntimeGap[];
+  readonly affectedMachineIds: readonly string[];
+  readonly desiredHarnessVersions: Record<string, { version: string }>;
+  readonly extraTargets: readonly CrossMachineRuntimeGap[];
+}
+
+function isHigherVersion(candidate: string, current: string): boolean {
+  const cmp = compareSemverVersions(candidate, current);
+  if (cmp !== null) return cmp > 0;
+  return false;
+}
+
+function isVersionBehind(installed: string | null, target: string): boolean {
+  if (!installed) return true;
+  const cmp = compareSemverVersions(installed, target);
+  if (cmp !== null) return cmp < 0;
+  return installed !== target;
+}
+
+/**
+ * Computes the union of installed managed runtimes across all online desktop/server machines.
+ * Each runtime picks the highest semver version seen across installed/available reports,
+ * then reports every machine missing that runtime or running an older version.
+ */
+export function computeCrossMachineRuntimeUnion(
+  machines: readonly CairnMachine[] | undefined,
+): CrossMachineRuntimeUnionPlan {
+  const eligible = (machines ?? []).filter(
+    (m) => Boolean(m.online) && !isMobileDevice(m) && !isMobileOrSimulatorMachine(m),
+  );
+  if (eligible.length < 2) {
+    return {
+      eligibleMachineCount: eligible.length,
+      unionRuntimes: [],
+      gaps: [],
+      affectedMachineIds: [],
+      desiredHarnessVersions: {},
+      extraTargets: [],
+    };
+  }
+
+  const unionMap = new Map<
+    string,
+    {
+      updateTarget: string;
+      maxInstalledVersion: string;
+      targetVersion: string;
+      sourceMachines: Set<string>;
+    }
+  >();
+
+  for (const machine of eligible) {
+    for (const entry of machine.capabilities?.runtimes ?? []) {
+      if (entry.installState !== "available") continue;
+      const updateTarget = managedTargetFor(entry.runtime);
+      if (!updateTarget) continue;
+      const runtime = canonicalRuntime(entry.runtime);
+      const installed = cleanVersion(entry.version);
+      const available = cleanVersion(entry.availableVersion);
+      let candidate = installed ?? available;
+      if (installed && available && isHigherVersion(available, installed)) {
+        candidate = available;
+      }
+      if (!candidate) continue;
+      const maxInst = installed ?? candidate;
+      const existing = unionMap.get(runtime);
+      if (!existing) {
+        unionMap.set(runtime, {
+          updateTarget,
+          maxInstalledVersion: maxInst,
+          targetVersion: candidate,
+          sourceMachines: new Set([machine.id]),
+        });
+      } else {
+        existing.sourceMachines.add(machine.id);
+        if (installed && isHigherVersion(installed, existing.maxInstalledVersion)) {
+          existing.maxInstalledVersion = installed;
+        }
+        if (isHigherVersion(candidate, existing.targetVersion)) {
+          existing.targetVersion = candidate;
+        }
+      }
+    }
+  }
+
+  const unionRuntimes: CrossMachineUnionRuntime[] = [...unionMap.entries()]
+    .map(([runtime, meta]) => ({
+      runtime,
+      updateTarget: meta.updateTarget,
+      label: providerName(runtime),
+      targetVersion: meta.targetVersion,
+      isHarnessRuntime: HARNESS_RUNTIME_SET.has(runtime),
+      sourceMachines: [...meta.sourceMachines].sort(),
+    }))
+    .sort((a, b) => a.runtime.localeCompare(b.runtime));
+
+  const gaps: CrossMachineRuntimeGap[] = [];
+  const affected = new Set<string>();
+  const desiredHarnessVersions: Record<string, { version: string }> = {};
+  const extraTargets: CrossMachineRuntimeGap[] = [];
+
+  for (const item of unionRuntimes) {
+    const maxInstalled = unionMap.get(item.runtime)!.maxInstalledVersion;
+    if (item.isHarnessRuntime) {
+      desiredHarnessVersions[item.runtime] = { version: item.targetVersion };
+    }
+    for (const machine of eligible) {
+      const entry = (machine.capabilities?.runtimes ?? []).find(
+        (r) => canonicalRuntime(r.runtime) === item.runtime,
+      );
+      if (entry && entry.installState === "available") {
+        const installed = cleanVersion(entry.version);
+        if (!isVersionBehind(installed, maxInstalled)) continue;
+        const gap: CrossMachineRuntimeGap = {
+          key: `${machine.id}:${item.runtime}`,
+          machineId: machine.id,
+          machineName: deviceName(machine),
+          runtime: item.runtime,
+          updateTarget: item.updateTarget,
+          label: item.label,
+          kind: "outdated",
+          installedVersion: installed,
+          targetVersion: item.targetVersion,
+          isHarnessRuntime: item.isHarnessRuntime,
+          progress: entry.progress ?? null,
+          authState: entry.authState ?? null,
+        };
+        gaps.push(gap);
+        affected.add(machine.id);
+        if (!item.isHarnessRuntime) extraTargets.push(gap);
+        continue;
+      }
+      if (entry?.installable === false) continue;
+      const gap: CrossMachineRuntimeGap = {
+        key: `${machine.id}:${item.runtime}`,
+        machineId: machine.id,
+        machineName: deviceName(machine),
+        runtime: item.runtime,
+        updateTarget: item.updateTarget,
+        label: item.label,
+        kind: "missing",
+        installedVersion: null,
+        targetVersion: item.targetVersion,
+        isHarnessRuntime: item.isHarnessRuntime,
+        progress: entry?.progress ?? null,
+        authState: entry?.authState ?? null,
+      };
+      gaps.push(gap);
+      affected.add(machine.id);
+      if (!item.isHarnessRuntime) extraTargets.push(gap);
+    }
+  }
+
+  return {
+    eligibleMachineCount: eligible.length,
+    unionRuntimes,
+    gaps: gaps.sort((a, b) => a.key.localeCompare(b.key)),
+    affectedMachineIds: [...affected].sort(),
+    desiredHarnessVersions,
+    extraTargets: extraTargets.sort((a, b) => a.key.localeCompare(b.key)),
+  };
 }

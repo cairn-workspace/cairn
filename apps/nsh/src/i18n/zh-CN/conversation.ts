@@ -50,6 +50,7 @@ export const zhCNConversation = {
   "computerLive.forward": "前进",
   "computerLive.reload": "刷新",
   "computerLive.urlPlaceholder": "输入网址并按回车",
+  "computerLive.urlPlaceholderShort": "输入网址",
   "computerLive.invalidUrl": "请输入有效的 http 或 https 网址",
   "computerLive.navFailed": "浏览器操作失败：{error}",
   "computerLive.blankTitle": "输入网址开始浏览",
@@ -57,6 +58,10 @@ export const zhCNConversation = {
   "computerLive.newTab": "新建标签页",
   "computerLive.closeTab": "关闭标签页",
   "computerLive.untitledTab": "新标签页",
+  "computerLive.openingHost": "正在打开 {host}…",
+  "computerLive.switchMachine": "切换浏览器执行机",
+  "computerLive.localBadge": "本机",
+  "computerLive.switchingMachine": "正在连接 {name} 的浏览器…",
 
   "connectionNotice.defaultReason": "连不上服务器",
   "connectionNotice.loginExpired": "登录已失效",

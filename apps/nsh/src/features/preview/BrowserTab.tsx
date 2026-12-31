@@ -1,8 +1,8 @@
 import { effect, signal, Text, View } from "nsh";
 import { t } from "../../i18n";
-import { isMobileOrSimulatorMachine } from "../../lib/local-capabilities";
-import { browserToShow, orderMachines } from "../../lib/machine-surfaces";
-import { isMobileDevice } from "../../lib/mobile-device";
+import { deviceName } from "../../lib/format";
+import { eligibleBrowserMachines } from "../../lib/local-capabilities";
+import { browserForMachine, browserToShow } from "../../lib/machine-surfaces";
 import {
   activeTodos,
   activeView,
@@ -10,6 +10,7 @@ import {
   computers,
   computersLoading,
   ensureBrowserForMachine,
+  selectedBrowserMachineId,
   selfMachineId,
 } from "../../store/app-store";
 import { errorText } from "../../store/app-store/state";
@@ -18,11 +19,15 @@ import { MacButton } from "../../ui/primitives";
 import { EmptyState } from "../../ui/search-field";
 import { ComputerLive } from "./ComputerLive";
 
-function pickBrowserMachineId(): string | null {
-  const online = orderMachines(bootstrapData()?.machines ?? []).filter(
-    (m) => Boolean(m.online) && !isMobileDevice(m) && !isMobileOrSimulatorMachine(m),
-  );
+function pickBrowserMachineId(preferredMachineId: string | null, fallbackMachineId: string | null): string | null {
+  const online = eligibleBrowserMachines(bootstrapData()?.machines ?? []);
   if (online.length === 0) return null;
+  if (preferredMachineId && online.some((m) => m.id === preferredMachineId)) {
+    return preferredMachineId;
+  }
+  if (fallbackMachineId && online.some((m) => m.id === fallbackMachineId)) {
+    return fallbackMachineId;
+  }
   const selfId = selfMachineId();
   const self = selfId ? online.find((m) => m.id === selfId) : undefined;
   return self?.id ?? online[0]?.id ?? null;
@@ -37,9 +42,19 @@ export function BrowserTab(props: { active?: boolean }) {
     const view = activeView();
     return view.kind === "worker" ? activeTodos().find((todo) => todo.id === view.todoId)?.oarSessionId : null;
   };
-  const browser = () => browserToShow(computers(), viewedSession());
+  const availableMachines = () => eligibleBrowserMachines(bootstrapData()?.machines ?? []);
+  const targetMachineId = () => {
+    const fallbackId = browserToShow(computers(), viewedSession())?.machine?.id ?? null;
+    return pickBrowserMachineId(selectedBrowserMachineId(), fallbackId);
+  };
+  const targetMachine = () => availableMachines().find((m) => m.id === targetMachineId()) ?? null;
+  const browser = () => {
+    const targetId = targetMachineId();
+    return targetId
+      ? browserForMachine(computers(), targetId, viewedSession())
+      : browserToShow(computers(), viewedSession());
+  };
   const loadingFirst = () => computersLoading() && computers().length === 0;
-  const targetMachineId = () => pickBrowserMachineId();
 
   const triggerLaunch = (machineId: string) => {
     if (launching()) return;
@@ -53,6 +68,13 @@ export function BrowserTab(props: { active?: boolean }) {
       .finally(() => {
         launching.set(false);
       });
+  };
+
+  const selectMachine = (machineId: string) => {
+    if (machineId === targetMachineId() && browser()) return;
+    launchError.set(null);
+    attemptedMachineId.set(null);
+    selectedBrowserMachineId.set(machineId);
   };
 
   effect(() => {
@@ -76,7 +98,11 @@ export function BrowserTab(props: { active?: boolean }) {
         <View testID="browser-tab-loading" class="flex-1 items-center justify-center gap-2.5 px-6">
           <Spinner size={16} />
           <Text class="text-[12px] text-muted-foreground">
-            {launching() ? t("rightPanel.startingBrowser") : t("rightPanel.findingBrowsers")}
+            {launching()
+              ? targetMachine()
+                ? t("computerLive.switchingMachine", { name: deviceName(targetMachine()!) })
+                : t("rightPanel.startingBrowser")
+              : t("rightPanel.findingBrowsers")}
           </Text>
         </View>
       </If>
@@ -93,7 +119,15 @@ export function BrowserTab(props: { active?: boolean }) {
         </View>
       </If>
       <Each of={browser() ? [browser()!.id] : []} key={(id) => id}>
-        {(id) => <ComputerLive computerId={id()} active={props.active} />}
+        {(id) => (
+          <ComputerLive
+            computerId={id()}
+            active={props.active}
+            machines={availableMachines()}
+            activeMachineId={targetMachineId()}
+            onSelectMachine={selectMachine}
+          />
+        )}
       </Each>
     </View>
   );

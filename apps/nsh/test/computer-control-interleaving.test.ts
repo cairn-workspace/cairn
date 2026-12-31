@@ -7,7 +7,10 @@ import {
   normalizeBrowserTabs,
   normalizeBrowserUrl,
 } from "../src/lib/computer-control";
+import { eligibleBrowserMachines } from "../src/lib/local-capabilities";
+import { browserForMachine } from "../src/lib/machine-surfaces";
 import { RequestError } from "../src/lib/request-error";
+import { computeComputerStage, SEAT } from "../src/lib/takeover-motion";
 
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
@@ -82,6 +85,33 @@ describe("computer-control helpers", () => {
       { id: "a", url: "about:blank", title: "新标签页", active: true },
       { id: "b", url: "https://example.org", title: "docs", active: false },
     ]);
+  });
+
+  test("eligibleBrowserMachines and browserForMachine route cross-machine browsers cleanly", () => {
+    const machines = eligibleBrowserMachines([
+      { id: "m-off", name: "Offline", online: false, capabilities: { osPlatform: "linux" } },
+      { id: "m-ios", name: "iPhone 16", online: true, capabilities: { osPlatform: "ios" } },
+      { id: "m-mac", name: "Mac", online: true, capabilities: { osPlatform: "darwin" } },
+      { id: "m-linux", name: "Ubuntu Build", online: true, capabilities: { osPlatform: "linux" } },
+    ]);
+    expect(machines.map((m) => m.id)).toEqual(["m-mac", "m-linux"]);
+
+    const records = [
+      { id: "b-mac", kind: "browser" as const, scopeKey: "browser:machine-m-mac", state: "running" as const, machine: { id: "m-mac", name: "Mac", online: true }, activity: null },
+      { id: "b-linux", kind: "browser" as const, scopeKey: "browser:machine-m-linux", state: "running" as const, machine: { id: "m-linux", name: "Ubuntu Build", online: true }, activity: null },
+      { id: "b-linux-w", kind: "browser" as const, scopeKey: "browser:worker-sess-1", state: "running" as const, machine: { id: "m-linux", name: "Ubuntu Build", online: true }, activity: null },
+    ];
+    expect(browserForMachine(records, "m-mac")?.id).toBe("b-mac");
+    expect(browserForMachine(records, "m-linux")?.id).toBe("b-linux-w");
+    expect(browserForMachine(records, "m-linux", "sess-1")?.id).toBe("b-linux-w");
+    expect(browserForMachine(records, "m-win")).toBeNull();
+  });
+
+  test("computeComputerStage bottomReserve lifts screen and seat above expanded portal dock", () => {
+    const base = computeComputerStage(1240, 740, 1.6);
+    const expanded = computeComputerStage(1240, 740, 1.6, { bottomReserve: 52 });
+    expect(expanded.seat.y + SEAT.height).toBeLessThan(base.seat.y + SEAT.height);
+    expect(expanded.seat.y + SEAT.height).toBeLessThanOrEqual(740 - 52);
   });
 });
 

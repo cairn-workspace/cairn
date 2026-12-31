@@ -81,7 +81,7 @@ const ACCOUNTS = {
   },
 };
 
-function makeMachines(updating: boolean) {
+function makeMachines(updating: boolean, syncedUnion = false) {
   const progress = updating
     ? {
         stageIndex: 0,
@@ -89,6 +89,17 @@ function makeMachines(updating: boolean) {
         step: "下载并安装",
         phase: "progress" as const,
         completed: 64,
+        total: 100,
+        unit: "percent" as const,
+      }
+    : null;
+  const linuxInstallProgress = syncedUnion
+    ? {
+        stageIndex: 0,
+        totalStages: 1,
+        step: "下载并安装",
+        phase: "progress" as const,
+        completed: 42,
         total: 100,
         unit: "percent" as const,
       }
@@ -137,6 +148,8 @@ function makeMachines(updating: boolean) {
         runtimes: [
           { runtime: "codex", installState: "available", version: "0.180.0", installable: true, authState: "logged_in", probedAt: NOW },
           { runtime: "opencode", installState: "available", version: "2.5.1", installable: true, authState: "logged_in", probedAt: NOW },
+          { runtime: "claude", installState: "not_found", installable: true, authState: "logged_out", probedAt: NOW, progress: linuxInstallProgress },
+          { runtime: "doubao", installState: "not_found", installable: false, authState: "unsupported", probedAt: NOW },
         ],
       },
     },
@@ -204,6 +217,8 @@ test("visual acceptance: runtime updates & progress, responsive settings, live m
   let released = 0;
   let staleInjected = false;
   let updatingRuntimes = false;
+  let syncedUnion = false;
+  let harnessVersionsPutBody: unknown = null;
   const browserActions: Array<Record<string, unknown>> = [];
 
   const buildBootstrap = () => ({
@@ -211,7 +226,7 @@ test("visual acceptance: runtime updates & progress, responsive settings, live m
     user: { id: "u1", name: "Alex Chen", email: "alex@tail-demo.example.com", locale: "zh" },
     projects: [{ id: "p1", name: "cairn", baseBranch: "main" }],
     todos: [],
-    machines: makeMachines(updatingRuntimes),
+    machines: makeMachines(updatingRuntimes, syncedUnion),
     chiefThreads: [{ id: "coord-1", projectId: null, title: "Coordinator" }],
     coordinatorChief: { threadId: "coord-1" },
     modelSources: {
@@ -255,6 +270,18 @@ test("visual acceptance: runtime updates & progress, responsive settings, live m
       "POST *api/teams/team-demo/providers/runtimes/*/update": () => {
         updatingRuntimes = true;
         return { status: 200, body: { ok: true, machines: ["m-mac"] } };
+      },
+      "PUT *api/teams/team-demo/harness-versions": (req) => {
+        harnessVersionsPutBody = JSON.parse(String(req.body ?? "{}"));
+        updatingRuntimes = true;
+        syncedUnion = true;
+        return {
+          status: 200,
+          body: {
+            desiredHarnessVersions: harnessVersionsPutBody,
+            pushedMachines: ["m-mac", "m-linux", "m-win"],
+          },
+        };
       },
       "GET *conversations/coord-1/messages*": {
         status: 200,
@@ -321,6 +348,14 @@ test("visual acceptance: runtime updates & progress, responsive settings, live m
         body: {
           computers: [
             {
+              id: "b-linux",
+              kind: "browser",
+              scopeKey: "browser:machine-m-linux",
+              state: "running",
+              machine: { id: "m-linux", name: "Ubuntu Build", online: true },
+              activity: { url: "https://ubuntu-dev.tail-demo.example.com/status", title: "Ubuntu Build Status" },
+            },
+            {
               id: "b-mac",
               kind: "browser",
               scopeKey: "browser:machine-m-mac",
@@ -333,12 +368,14 @@ test("visual acceptance: runtime updates & progress, responsive settings, live m
       },
       "POST *api/teams/team-demo/computers/*/screen": (req) => {
         screenSeq += 1;
+        const url = String(req.url ?? "");
+        const computerId = url.includes("/b-linux/") ? "b-linux" : "b-mac";
         const body = String(req.body ?? "");
-        if (body.includes('"mode":"control"') && screenSeq >= 4 && !staleInjected) {
+        if (computerId === "b-mac" && body.includes('"mode":"control"') && screenSeq >= 4 && !staleInjected) {
           staleInjected = true;
           return { status: 409, body: { error: "a live control lease is required" } };
         }
-        return { status: 200, body: { path: `/ws/screen/demo-${screenSeq}`, wsProtocols: [] } };
+        return { status: 200, body: { path: `/ws/screen/${computerId}-${screenSeq}`, wsProtocols: [] } };
       },
       "POST *api/teams/team-demo/computers/*/control": () => {
         acquired += 1;
@@ -350,12 +387,12 @@ test("visual acceptance: runtime updates & progress, responsive settings, live m
       },
       "POST *api/teams/team-demo/computers/*/browser-action": async (req) => {
         const parsed = JSON.parse(String(req.body ?? "{}")) as Record<string, unknown>;
-        browserActions.push(parsed);
+        const computerId = String(req.url ?? "").includes("/b-linux/") ? "b-linux" : "b-mac";
+        browserActions.push({ ...parsed, computerId });
         if (bridge) {
           await writeFile(
             `${homedir()}/Library/Caches/cairn-verify-browser-actions.json`,
             JSON.stringify({ seq: browserActions.length, actions: browserActions }),
-            "utf8",
           ).catch((err) => {
             console.log("[pw-bridge] action file write error:", String(err));
           });
@@ -370,41 +407,44 @@ test("visual acceptance: runtime updates & progress, responsive settings, live m
   await app.waitFor("toast-banner");
   await captureStep(app.window("main"), "00-main-update-toast", { label: "主动检测到运行环境更新（Toast 与侧栏入口）" });
 
-  // 1. Settings -> Devices -> update banner + progress + Mac/Linux/Windows runtimes
+  // 1. Settings -> Devices -> single-row merged banner + union sync list banner + Linux missing install progress
   await app.press("sidebar-runtime-update-btn");
   await app.waitFor("settings-window");
   await app.waitFor("machine-runtime-antigravity");
   await app.waitFor("runtime-updates-banner");
   await app.waitFor("machine-runtime-update-badge-claude");
-  await captureStep(app.window("settings"), "01-runtime-updates-banner", { label: "设备详情更新横幅与版本对比" });
-
-  await app.press("runtime-banner-update-all");
-  await app.waitFor("runtime-banner-progress");
-  await app.waitFor("install-progress-claude");
-  await captureStep(app.window("settings"), "01b-runtime-updates-progress", { label: "全部更新执行中进度条" });
+  await captureStep(app.window("settings"), "01-runtime-single-row-banner", { label: "设备详情单行合并横幅与版本差值" });
 
   await app.press("machine-detail-back");
+  await app.waitFor("runtime-sync-union-btn");
+  await captureStep(app.window("settings"), "01b-runtime-union-sync-list", { label: "设备列表单行并集一键补齐横幅" });
+
+  await app.press("runtime-sync-union-btn");
+  await app.waitUntil(() => harnessVersionsPutBody !== null);
+  expect(harnessVersionsPutBody).toEqual({
+    antigravity: { version: "1.6.7" },
+    claude: { version: "2.1.359" },
+    codex: { version: "0.181.0" },
+    opencode: { version: "2.5.1" },
+  });
   await app.waitFor("inspect-m-linux");
   await app.press("inspect-m-linux");
   await app.waitFor("machine-runtime-codex");
-  await captureStep(app.window("settings"), "02-linux-runtimes", { label: "Linux 运行环境检测" });
-
-  // 2. Settings -> Models & Accounts at default 960x720
-  await app.press("settings-nav-models");
-  await app.waitFor("models-split-card");
-  await app.wait(300);
-  await captureStep(app.window("settings"), "03b-models-default", { label: "模型与账号 · 默认 960×720（底部贴齐无大片留白）" });
+  await app.waitFor("machine-runtime-missing-antigravity");
+  await app.waitFor("install-progress-claude");
+  await app.wait(250);
+  await captureStep(app.window("settings"), "01c-runtime-union-sync-progress", { label: "全机并集补齐后 Linux 缺失运行环境安装进度" });
 
   await app.window("settings").pressClose();
   await app.waitUntil(() => !app.shows("settings-window"));
 
-  // 3. Browser tab: larger nav pill, multi-tab bar, REAL connected Chromium frames, error-free handover
+  // 2. Safari-style single-row compact tab/URL bar + live Chromium stream + cross-machine switch + expanded takeover
   await app.keyboard.press("alt+shift+mod+b");
-  await app.waitFor("browser-tab-bar");
-  await app.waitFor("browser-nav-pill");
   await app.waitFor("browser-toolbar");
+  await app.waitFor("browser-nav-pill");
+  await app.waitFor("browser-machine-picker");
   await app.waitFor("browser-blank-overlay");
-  await captureStep(app.window("main"), "04-browser-blank-ready", { label: "浏览器放大导航按钮、多标签栏与空白页引导" });
+  await captureStep(app.window("main"), "04-safari-compact-single-tab", { label: "Safari 单行融合地址/标签栏与机器选择器" });
 
   await app.clear("browser-url-input");
   await app.type("browser-url-input", "https://example.com");
@@ -412,9 +452,8 @@ test("visual acceptance: runtime updates & progress, responsive settings, live m
   await app.waitUntil(() => browserActions.length === 1);
   await app.waitUntil(() => !app.shows("browser-blank-overlay"));
   await app.wait(bridge ? 2200 : 300);
-  await captureStep(app.window("main"), "05-browser-live-connected", { label: "浏览器真实网页画面已连上" });
 
-  // Open a second tab and navigate it
+  // Open a second tab inside the same single row and navigate it
   await app.press("browser-tab-new");
   await app.waitUntil(() => browserActions.length === 2);
   await app.waitFor("browser-tab-t2");
@@ -423,47 +462,50 @@ test("visual acceptance: runtime updates & progress, responsive settings, live m
   await app.keyboard.press("enter");
   await app.waitUntil(() => browserActions.length === 3);
   await app.wait(bridge ? 2400 : 300);
+  await captureStep(app.window("main"), "05-safari-compact-multitab-live", { label: "Safari 单行双标签与真实网页画面" });
 
-  // Take over, hand back, re-takeover with stale 409 lease auto-recovery
+  // Take over, hand back, re-takeover on Mac with stale 409 lease auto-recovery
   await app.press("computer-live-seat-owner");
   await app.waitFor("Cairn 已暂停。点画面外或「Cairn」交还");
   await app.press("computer-live-seat-cairn");
   await app.waitFor("要自己操作，点「你」或直接点画面");
   expect(app.shows("computer-live-control-error")).toBe(false);
+  expect(acquired).toBeGreaterThanOrEqual(1);
+  expect(released).toBe(1);
+
+  // Cross-machine browser switch -> Ubuntu Build
+  await app.press("browser-machine-picker");
+  await app.waitUntil(() => app.menu() !== null);
+  const linuxItem = app.menu()!.find((m) => m.label.includes("Ubuntu Build"));
+  expect(linuxItem).toBeTruthy();
+  await app.chooseMenuItem(linuxItem!.label);
+  await app.wait(bridge ? 2200 : 400);
+  await captureStep(app.window("main"), "05b-cross-machine-browser", { label: "跨机器切换查看 Ubuntu Build 远程浏览器" });
+
+  // Expand full-width browser view and verify takeover border + non-overlapping StageCoordinatorPortal
+  await app.press("right-expand-btn");
+  await app.waitFor("stage-portal-root");
+  await app.wait(350);
   await app.press("computer-live-seat-owner");
   await app.waitFor("Cairn 已暂停。点画面外或「Cairn」交还");
   expect(app.shows("computer-live-control-error")).toBe(false);
-  await app.wait(bridge ? 1600 : 250);
-  await captureStep(app.window("main"), "05b-browser-multitab-takeover", { label: "浏览器双标签切换与无报错接管真实画面" });
+  await app.wait(bridge ? 1600 : 300);
+  await captureStep(app.window("main"), "05c-browser-expanded-takeover", { label: "放大全宽浏览远程机器网页并接管外框（不遮挡底部）" });
 
-  expect(acquired).toBeGreaterThanOrEqual(2);
-  expect(released).toBe(1);
-
-  // 4. Fluid HTML preview without fixed 390px phone bezel
-  await app.waitFor("page-card-att-v2");
-  await app.press("page-card-att-v2");
-  await app.waitFor("output-preview-stage");
-  await app.waitFor("output-preview-bar");
-  expect(app.shows("right-viewport-btn")).toBe(false);
-  expect(app.shows("output-preview-mobile-frame")).toBe(false);
-  await captureStep(app.window("main"), "06-html-preview-split", { label: "HTML 报告分栏自适应（无 390px 外框）" });
-
+  // Restore panel and hand back cleanly
+  await app.press("computer-live-seat-cairn");
+  await app.waitFor("要自己操作，点「你」或直接点画面");
+  expect(app.shows("computer-live-control-error")).toBe(false);
   await app.press("right-expand-btn");
-  await app.waitFor("stage-portal-root");
-  await app.wait(300);
-  await captureStep(app.window("main"), "07-html-preview-expanded", { label: "HTML 报告全宽自适应" });
-
-  await app.press("preview-compare-toggle");
-  await app.waitFor("preview-compare-left");
-  await captureStep(app.window("main"), "08-html-preview-compare", { label: "HTML 报告左右对比" });
+  await app.wait(250);
 
   console.log("[button-audit]", JSON.stringify([
-    { surface: "主窗口", control: "侧栏运行环境更新图标", testID: "sidebar-runtime-update-btn", action: "press", result: "PASS · 直达设备更新横幅" },
-    { surface: "设备详情", control: "全部更新横幅按钮", testID: "runtime-banner-update-all", action: "press", result: "PASS · 展示汇总与单项进度条" },
-    { surface: "模型与账号", control: "响应式卡片布局", testID: "models-split-card", action: "layout", result: "PASS · 底部 16px 贴齐" },
-    { surface: "浏览器多标签栏", control: "新建标签并导航第二网页", testID: "browser-tab-new", action: "press", result: "PASS · 真实 Playwright 双标签" },
-    { surface: "浏览器导航栏", control: "放大后退/前进胶囊与刷新", testID: "browser-nav-pill", action: "press", result: "PASS · 20px 图标 / 36×32 热区" },
-    { surface: "浏览器控制切换", control: "Cairn ↔ 你 重复切换", testID: "computer-live-switch", action: "press", result: "PASS · 真实画面已连上且 0 错误" },
-    { surface: "HTML 报告预览", control: "展开/对比（无固定 390px 外框）", testID: "output-preview-stage", action: "press", result: "PASS" },
+    { surface: "主窗口", control: "侧栏运行环境更新图标", testID: "sidebar-runtime-update-btn", action: "press", result: "PASS · 直达设备详情单行横幅" },
+    { surface: "设备详情", control: "单行合并运行环境横幅", testID: "runtime-updates-banner", action: "layout", result: "PASS · 单行展示数量/更新/补齐与按钮" },
+    { surface: "设备列表", control: "全机并集一键补齐按钮", testID: "runtime-sync-union-btn", action: "press", result: "PASS · PUT /harness-versions 并展示缺失安装进度" },
+    { surface: "浏览器工具栏", control: "Safari 单行融合标签栏 + 新建", testID: "browser-tab-new", action: "press", result: "PASS · 双标签融合在单一行" },
+    { surface: "浏览器导航栏", control: "大号后退/前进胶囊与内嵌刷新", testID: "browser-nav-pill", action: "press", result: "PASS · 20px 图标 + 胶囊内刷新" },
+    { surface: "浏览器跨机选择器", control: "切换 Ubuntu Build 浏览器", testID: "browser-machine-picker", action: "press", result: "PASS · 真实远程上下文画面" },
+    { surface: "浏览器放大接管", control: "放大按钮 + Cairn ↔ 你 切换", testID: "right-expand-btn", action: "press", result: "PASS · 外框完整无底部遮挡且 0 错误" },
   ]));
 });

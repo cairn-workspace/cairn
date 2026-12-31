@@ -17,6 +17,7 @@ import type { RightPanelTab, RightPanelTabKind, RightTabId } from "../../api/typ
 import { THUMBNAIL_LIMIT } from "../../lib/message-attachments";
 import { OUTPUT_TYPE_NAMES, type OutputType } from "../../lib/outputs";
 import {
+  browserForMachine,
   isHeadlessDesktop,
   isSelfMachine,
   machineOsSummary,
@@ -25,6 +26,7 @@ import {
 } from "../../lib/machine-surfaces";
 import {
   deviceEntryIconName,
+  eligibleBrowserMachines,
   findConnectedPreset,
   isMobileOrSimulatorMachine,
   localMcpPresetsForOs,
@@ -75,6 +77,7 @@ import {
   rightTabs,
   rightWidth,
   selectView,
+  selectedBrowserMachineId,
   selfMachineId,
   settingsCache,
   runTodoAction,
@@ -366,7 +369,26 @@ function OutputsTab() {
 }
 
 function ComputerLiveTab(props: { tab: RightPanelTab; active?: boolean }) {
-  return <ComputerLive computerId={props.tab.computerId ?? ""} initialControl={props.tab.initialControl} active={props.active} />;
+  const computer = () => computers().find((c) => c.id === (props.tab.computerId ?? ""));
+  const availableMachines = () => eligibleBrowserMachines(bootstrapData()?.machines ?? []);
+  const isBrowser = () => computer()?.kind === "browser";
+  const selectMachine = (machineId: string) => {
+    const machine = availableMachines().find((m) => m.id === machineId);
+    if (!machine) return;
+    selectedBrowserMachineId.set(machineId);
+    const existing = browserForMachine(computers(), machineId);
+    void openMachineBrowser({ id: machineId, name: deviceName(machine) }, existing?.id);
+  };
+  return (
+    <ComputerLive
+      computerId={props.tab.computerId ?? ""}
+      initialControl={props.tab.initialControl}
+      active={props.active}
+      machines={isBrowser() ? availableMachines() : undefined}
+      activeMachineId={computer()?.machine?.id ?? null}
+      onSelectMachine={isBrowser() ? selectMachine : undefined}
+    />
+  );
 }
 
 function ComputersTab() {

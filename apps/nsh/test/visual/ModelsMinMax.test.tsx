@@ -21,7 +21,7 @@ test("Models & Accounts fills available space cleanly at MIN (520x400) and MAX (
   let targetApp = minApp;
   let maxRoot = targetApp.layout("models-harness-root")!;
   if (maxRoot.width < 1200) {
-    await minApp.close();
+    await minApp.window("main").pressClose();
     targetApp = await open("./models-size-harness.tsx", {
       platform: "macos",
       colorScheme: "light",

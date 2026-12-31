@@ -24,17 +24,23 @@ export interface Stage {
   corner?: number;
 }
 
-export function computeComputerStage(width: number, height: number, ratio: number): Stage {
+export function computeComputerStage(
+  width: number,
+  height: number,
+  ratio: number,
+  opts?: { bottomReserve?: number },
+): Stage {
   const isWide = width >= COMPUTER_WIDE_FROM;
   const side = isWide ? 32 : 18;
+  const foot = COMPUTER_FOOT + Math.max(0, opts?.bottomReserve ?? 0);
   const w = Math.min(
     Math.max(SEAT.width, width - side * 2),
-    Math.round(Math.max(150, height - COMPUTER_FOOT - 40) * ratio),
+    Math.round(Math.max(150, height - foot - 40) * ratio),
     1440,
   );
   const h = Math.round(w / ratio);
   const x = Math.round((width - w) / 2);
-  const y = Math.max(12, Math.round((height - h - COMPUTER_FOOT) / 2));
+  const y = Math.max(12, Math.round((height - h - foot) / 2));
   return {
     screen: { x, y, w, h },
     seat: { x: Math.round((width - SEAT.width) / 2), y: y + h + COMPUTER_SEAT_GAP, w: SEAT.width, h: SEAT.height },

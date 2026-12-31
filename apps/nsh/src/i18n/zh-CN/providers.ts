@@ -81,6 +81,7 @@ export const zhCNProviders = {
   "question.expand": "展开问题",
   "question.recommended": "推荐",
   "question.skip": "不回答",
+  "question.skippedBadge": "本题不回答",
   "question.answer": "回答",
   "question.nextQuestion": "下一题",
   "question.suggested": "建议的回答",

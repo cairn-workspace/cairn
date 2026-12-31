@@ -115,9 +115,6 @@ export function ModelsSizeHarness() {
   if (!bootstrapData()) {
     bootstrapData.set(MODELS_HARNESS_BOOTSTRAP as never);
   }
-  if (typeof localStorage !== "undefined") {
-    localStorage.setItem(STORAGE_KEYS.APPEARANCE, "light");
-  }
   const size = signal({ width: windowSize().width || 960, height: windowSize().height || 720 });
   const layout = () => settingsLayoutMetrics(size().width);
   const title = ALL_SETTINGS_NAV_ITEMS.find((s) => s.id === "models")?.label ?? "模型与账号";

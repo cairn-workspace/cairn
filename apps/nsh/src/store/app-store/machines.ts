@@ -3,13 +3,17 @@ import { homedir } from "os";
 import { run as runProcess } from "process";
 import { getLocale, t } from "../../i18n";
 import { resolveLocalMachineId } from "../../lib/local-machine-id";
-import { collectPendingRuntimeUpdates, pendingUpdatesFingerprint } from "../../lib/runtime-updates";
+import {
+  collectPendingRuntimeUpdates,
+  type CrossMachineRuntimeUnionPlan,
+  pendingUpdatesFingerprint,
+} from "../../lib/runtime-updates";
 import { accountDisplay, pruneAccountFromMap, pruneMachineAccountFromBootstrap } from "../../lib/accounts";
 import { joinWords } from "../../lib/task-standing";
 import { showToast } from "../../lib/toast";
 import { accountVendorReportsQuota, idOfAccountIdIdentity, isAccountVendor } from "../../../../../packages/shared/src/models/runner-accounts";
 import { batch, computed, openUrl, signal } from "nsh";
-import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, redeemLimitReset, refreshAccountLogins, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
+import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, putTeamHarnessVersions, redeemLimitReset, refreshAccountLogins, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
 import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
 import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, settingDefaultMachineId, selectedMachineId, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, onboardingOpen, type HostActionResult, withHost, withHostResult, sessionBridge } from "./state";
 import { refreshHostBootState, refreshHostTrayState } from "./local-host";
@@ -124,6 +128,60 @@ export async function updatePendingRuntimeUpdates(
       throw new Error(t("storeMachines.updateAllNone", { count: fail }));
     } else {
       showToast(t("storeMachines.updateAllPartial", { ok, fail }));
+    }
+    await sessionBridge.refreshBootstrapQuiet();
+  });
+}
+
+export async function syncCrossMachineRuntimes(
+  plan: CrossMachineRuntimeUnionPlan,
+  opts?: { machineId?: string },
+): Promise<boolean> {
+  const targetGaps = opts?.machineId
+    ? plan.gaps.filter((gap) => gap.machineId === opts.machineId)
+    : plan.gaps;
+  if (targetGaps.length === 0) return false;
+  return withHost(t("storeMachines.syncUnionFailed"), async (host, teamId) => {
+    if (opts?.machineId) {
+      const results = await Promise.allSettled(
+        targetGaps.map((gap) =>
+          triggerRuntimeUpdate(host, teamId, gap.updateTarget, gap.machineId),
+        ),
+      );
+      const ok = results.filter((r) => r.status === "fulfilled").length;
+      const fail = results.length - ok;
+      if (fail === 0) {
+        showToast(t("storeMachines.syncUnionMachineSent", { count: ok }));
+      } else if (ok === 0) {
+        throw new Error(t("storeMachines.updateAllNone", { count: fail }));
+      } else {
+        showToast(t("storeMachines.syncUnionPartial", { ok, fail }));
+      }
+      await sessionBridge.refreshBootstrapQuiet();
+      return;
+    }
+
+    const tasks: Array<Promise<unknown>> = [];
+    if (Object.keys(plan.desiredHarnessVersions).length > 0) {
+      tasks.push(putTeamHarnessVersions(host, teamId, plan.desiredHarnessVersions));
+    }
+    for (const extra of plan.extraTargets) {
+      tasks.push(triggerRuntimeUpdate(host, teamId, extra.updateTarget, extra.machineId));
+    }
+    const results = await Promise.allSettled(tasks);
+    const ok = results.filter((r) => r.status === "fulfilled").length;
+    const fail = results.length - ok;
+    if (fail === 0) {
+      showToast(
+        t("storeMachines.syncUnionSent", {
+          count: targetGaps.length,
+          machines: plan.affectedMachineIds.length,
+        }),
+      );
+    } else if (ok === 0) {
+      throw new Error(t("storeMachines.syncUnionFailed"));
+    } else {
+      showToast(t("storeMachines.syncUnionPartial", { ok, fail }));
     }
     await sessionBridge.refreshBootstrapQuiet();
   });

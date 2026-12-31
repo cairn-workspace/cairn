@@ -2,6 +2,7 @@ import { InstallProgressLine } from "../shell/InstallProgressLine";
 import {
   collectActiveRuntimeUpdates,
   collectPendingRuntimeUpdates,
+  computeCrossMachineRuntimeUnion,
   runtimeUpdateSummaryProgress,
 } from "../../lib/runtime-updates";
 import { openCairnDocs } from "../../lib/docs-links";
@@ -61,6 +62,7 @@ import {
   togglingMachineDispatch,
   renameMachineAccount,
   showToast,
+  syncCrossMachineRuntimes,
   traceLocale,
   updateAllMachineRuntimes,
   updateMachineRuntime,
@@ -141,6 +143,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   const checkingUpdates = signal(false);
   const updatingRuntime = signal("");
   const updatingAll = signal(false);
+  const syncingUnion = signal(false);
   const addTab = signal<"desktop" | "tailnet" | "cli">("desktop");
   const resolvingRoute = signal(false);
   const candidates = signal<RunnerInstallCandidate[]>([]);
@@ -366,9 +369,48 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
     }
   };
 
+  const runSyncUnion = async (machineId?: string) => {
+    const plan = unionPlan();
+    if (plan.gaps.length === 0) return;
+    syncingUnion.set(true);
+    try {
+      await syncCrossMachineRuntimes(plan, machineId ? { machineId } : undefined);
+    } finally {
+      syncingUnion.set(false);
+    }
+  };
+
   const allPendingUpdates = () => collectPendingRuntimeUpdates(bootstrapData());
   const allActiveUpdates = () => collectActiveRuntimeUpdates(list());
   const allUpdateShare = () => runtimeUpdateSummaryProgress(allActiveUpdates());
+  const unionPlan = () => computeCrossMachineRuntimeUnion(list());
+  const listBannerText = () => {
+    const parts: string[] = [];
+    const active = allActiveUpdates();
+    const pending = allPendingUpdates();
+    const union = unionPlan();
+    if (active.length > 0) {
+      parts.push(t("machinesSec.updatingCountShort", { count: active.length }));
+    } else if (pending.length === 1) {
+      parts.push(
+        t("machinesSec.updatesAvailableOne", {
+          name: pending[0]!.label,
+          version: pending[0]!.availableVersion,
+        }),
+      );
+    } else if (pending.length > 1) {
+      parts.push(t("machinesSec.updatesCountShort", { count: pending.length }));
+    }
+    if (union.gaps.length > 0) {
+      parts.push(
+        t("machinesSec.unionGapSummary", {
+          count: union.gaps.length,
+          machines: union.affectedMachineIds.length,
+        }),
+      );
+    }
+    return parts.join(" · ");
+  };
 
   const submitRename = async () => {
     const target = renameAcc();
@@ -391,42 +433,25 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   return (
     <View testID="settings-machines-section" class="gap-4">
       <If when={!selected()}>
-        <If when={allPendingUpdates().length > 0 || allActiveUpdates().length > 0}>
+        <If when={allPendingUpdates().length > 0 || allActiveUpdates().length > 0 || unionPlan().gaps.length > 0}>
           <View
             testID="runtime-updates-banner"
-            class="gap-2.5 rounded-[14px] border-[0.5px] border-border bg-card px-4 py-3"
+            class="gap-2 rounded-[14px] border-[0.5px] border-border bg-card px-4 py-2.5"
             style={{ borderCurve: "continuous" }}
           >
             <View class="flex-row items-center justify-between gap-3">
-              <View class="min-w-0 flex-1 gap-0.5">
-                <Text class="text-[13px] font-medium text-foreground">
-                  {allActiveUpdates().length > 0
-                    ? t("machinesSec.updatingProgressTitle", { count: allActiveUpdates().length })
-                    : allPendingUpdates().length === 1
-                      ? t("machinesSec.updatesAvailableOne", {
-                          name: allPendingUpdates()[0]!.label,
-                          version: allPendingUpdates()[0]!.availableVersion,
-                        })
-                      : t("machinesSec.updatesAvailableTitle", { count: allPendingUpdates().length })}
-                </Text>
-                <If when={allPendingUpdates().length > 0}>
-                  <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 2 }}>
-                    {allPendingUpdates()
-                      .map((u) =>
-                        u.installedVersion
-                          ? `${u.machineName} · ${u.label} ${t("machinesSec.runtimeUpdateVersion", { from: u.installedVersion, to: u.availableVersion })}`
-                          : `${u.machineName} · ${u.label} ${t("machinesSec.runtimeUpdateNew", { to: u.availableVersion })}`,
-                      )
-                      .join("  ·  ")}
-                  </Text>
-                </If>
-              </View>
+              <Text class="min-w-0 flex-1 text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                {listBannerText()}
+              </Text>
               <View class="shrink-0 flex-row items-center gap-2">
-                <If when={new Set(allPendingUpdates().map((u) => u.machineId)).size === 1}>
+                <If when={unionPlan().gaps.length > 0}>
                   <MacButton
-                    testID="runtime-banner-view-device"
-                    label={t("machinesSec.viewDevice")}
-                    onPress={() => settingsMachineId.set(allPendingUpdates()[0]!.machineId)}
+                    testID="runtime-sync-union-btn"
+                    variant={allPendingUpdates().length === 0 ? "primary" : undefined}
+                    label={t("machinesSec.unionSyncOneBtn")}
+                    busy={syncingUnion()}
+                    disabled={syncingUnion() || updatingAll() || checkingUpdates() || Boolean(updatingRuntime())}
+                    onPress={() => void runSyncUnion()}
                   />
                 </If>
                 <If when={allPendingUpdates().length > 0}>
@@ -435,7 +460,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                     variant="primary"
                     label={allPendingUpdates().length === 1 ? t("machinesSec.updateNow") : t("machinesSec.updateAll")}
                     busy={updatingAll()}
-                    disabled={updatingAll() || checkingUpdates() || Boolean(updatingRuntime())}
+                    disabled={updatingAll() || syncingUnion() || checkingUpdates() || Boolean(updatingRuntime())}
                     onPress={() => void runUpdatePending(allPendingUpdates())}
                   />
                 </If>
@@ -625,6 +650,31 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
           const machinePending = () => allPendingUpdates().filter((u) => u.machineId === machine().id);
           const machineActive = () => allActiveUpdates().filter((u) => u.machineId === machine().id);
           const machineUpdateShare = () => runtimeUpdateSummaryProgress(machineActive());
+          const machineUnionGaps = () => unionPlan().gaps.filter((g) => g.machineId === machine().id);
+          const installedCanonical = () =>
+            new Set(installed().map((r) => (r.runtime === "claude-code" ? "claude" : r.runtime)));
+          const machineMissingUnion = () =>
+            machineUnionGaps().filter((g) => g.kind === "missing" && !installedCanonical().has(g.runtime));
+          const hasBannerAction = () =>
+            machinePending().some((u) => !machineActive().some((a) => a.key === u.key));
+          const hasBannerState = () =>
+            machinePending().length > 0 || machineActive().length > 0 || machineUnionGaps().length > 0;
+          const runtimeHeaderText = () => {
+            const parts: string[] = [
+              installed().length > 0
+                ? t("machinesSec.runtimesDetected", { count: installed().length })
+                : t("machinesSec.runtimesEmpty"),
+            ];
+            if (machineActive().length > 0) {
+              parts.push(t("machinesSec.updatingCountShort", { count: machineActive().length }));
+            } else if (machinePending().length > 0) {
+              parts.push(t("machinesSec.updatesCountShort", { count: machinePending().length }));
+            }
+            if (machineUnionGaps().length > 0) {
+              parts.push(t("machinesSec.unionGapCount", { count: machineUnionGaps().length }));
+            }
+            return parts.join(" · ");
+          };
           const accounts = () =>
             Object.entries(machine().capabilities?.accounts ?? {}).flatMap(([vendor, slot]) =>
               (slot?.accounts ?? []).map((a) => ({ vendor, account: a })),
@@ -707,68 +757,67 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
               </SettingsGroup>
 
               <SettingsGroup title={t("machinesSec.runtimesGroup")}>
-                <View class="py-2 flex-row items-center justify-between border-b-[0.5px] border-hairline">
-                  <Text class="text-[12px] text-muted-foreground">
-                    {installed().length > 0 ? t("machinesSec.runtimesDetected", { count: installed().length }) : t("machinesSec.runtimesEmpty")}
-                  </Text>
-                  <View class="flex-row items-center gap-2">
-                    <If when={updatable().length > 0 && machinePending().length === 0 && machineActive().length === 0}>
+                <View
+                  testID={hasBannerState() ? "runtime-updates-banner" : undefined}
+                  class="gap-2 border-b-[0.5px] border-hairline py-2"
+                >
+                  <View class="flex-row items-center justify-between gap-2.5">
+                    <Text class="min-w-0 flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                      {runtimeHeaderText()}
+                    </Text>
+                    <View class="shrink-0 flex-row items-center gap-2">
                       <MacButton
-                        testID={`machine-update-all-${machine().id}`}
-                        label={t("machinesSec.updateAll")}
-                        busy={updatingAll()}
-                        disabled={!machine().online || checkingUpdates() || Boolean(updatingRuntime())}
-                        onPress={() => void runUpdateAll(machine().id, updatable().map((r) => r.runtime))}
+                        testID={`machine-check-updates-${machine().id}`}
+                        label={t("machinesSec.checkUpdates")}
+                        busy={checkingUpdates()}
+                        disabled={!machine().online || updatingAll() || syncingUnion()}
+                        onPress={() => void runCheckUpdates(machine().id)}
                       />
-                    </If>
-                    <MacButton
-                      testID={`machine-check-updates-${machine().id}`}
-                      label={t("machinesSec.checkUpdates")}
-                      busy={checkingUpdates()}
-                      disabled={!machine().online || updatingAll()}
-                      onPress={() => void runCheckUpdates(machine().id)}
-                    />
-                  </View>
-                </View>
-                <If when={machinePending().length > 0 || machineActive().length > 0}>
-                  <View testID="runtime-updates-banner" class="gap-2 border-b-[0.5px] border-hairline py-2.5">
-                    <View class="flex-row items-center justify-between gap-2">
-                      <Text class="min-w-0 flex-1 text-[12px] font-medium text-foreground">
-                        {machineActive().length > 0
-                          ? t("machinesSec.updatingProgressTitle", { count: machineActive().length })
-                          : machinePending().length === 1
-                            ? t("machinesSec.updatesAvailableOne", {
-                                name: machinePending()[0]!.label,
-                                version: machinePending()[0]!.availableVersion,
-                              })
-                            : t("machinesSec.updatesAvailableTitle", { count: machinePending().length })}
-                      </Text>
-                      <If when={machinePending().some((u) => !machineActive().some((a) => a.key === u.key))}>
+                      <If when={machineUnionGaps().length > 0}>
+                        <MacButton
+                          testID={`runtime-sync-machine-${machine().id}`}
+                          variant={hasBannerAction() ? undefined : "primary"}
+                          label={t("machinesSec.unionSyncMachineBtn")}
+                          busy={syncingUnion()}
+                          disabled={!machine().online || syncingUnion() || updatingAll() || checkingUpdates() || Boolean(updatingRuntime())}
+                          onPress={() => void runSyncUnion(machine().id)}
+                        />
+                      </If>
+                      <If when={hasBannerAction()}>
                         <MacButton
                           testID={machinePending().length === 1 ? "runtime-banner-update-one" : "runtime-banner-update-all"}
                           variant="primary"
                           label={machinePending().length === 1 ? t("machinesSec.updateNow") : t("machinesSec.updateAll")}
                           busy={updatingAll()}
-                          disabled={!machine().online || updatingAll() || checkingUpdates() || Boolean(updatingRuntime())}
+                          disabled={!machine().online || updatingAll() || syncingUnion() || checkingUpdates() || Boolean(updatingRuntime())}
                           onPress={() => void runUpdatePending(machinePending())}
                         />
                       </If>
+                      <If when={!hasBannerAction() && updatable().length > 0 && machinePending().length === 0 && machineActive().length === 0}>
+                        <MacButton
+                          testID={`machine-update-all-${machine().id}`}
+                          label={t("machinesSec.updateAll")}
+                          busy={updatingAll()}
+                          disabled={!machine().online || checkingUpdates() || syncingUnion() || Boolean(updatingRuntime())}
+                          onPress={() => void runUpdateAll(machine().id, updatable().map((r) => r.runtime))}
+                        />
+                      </If>
                     </View>
-                    <If when={machineActive().length > 0}>
-                      <View testID="runtime-banner-progress" class="flex-row items-center gap-2.5">
-                        <View class="h-1.5 flex-1 overflow-hidden rounded-full bg-foreground/[0.10]">
-                          <View
-                            class="h-full rounded-full bg-primary"
-                            style={{ width: `${Math.round((machineUpdateShare() ?? 0) * 100)}%` }}
-                          />
-                        </View>
-                        <Text class="w-10 text-right text-[12px] text-muted-foreground" style={TABULAR_STYLE}>
-                          {`${Math.round((machineUpdateShare() ?? 0) * 100)}%`}
-                        </Text>
-                      </View>
-                    </If>
                   </View>
-                </If>
+                  <If when={machineActive().length > 0}>
+                    <View testID="runtime-banner-progress" class="flex-row items-center gap-2.5">
+                      <View class="h-1.5 flex-1 overflow-hidden rounded-full bg-foreground/[0.10]">
+                        <View
+                          class="h-full rounded-full bg-primary"
+                          style={{ width: `${Math.round((machineUpdateShare() ?? 0) * 100)}%` }}
+                        />
+                      </View>
+                      <Text class="w-10 text-right text-[12px] text-muted-foreground" style={TABULAR_STYLE}>
+                        {`${Math.round((machineUpdateShare() ?? 0) * 100)}%`}
+                      </Text>
+                    </View>
+                  </If>
+                </View>
                 <Each of={installed()} key={(r) => r.runtime}>
                   {(r) => {
                     const installing = () => Boolean(r().progress && !["completed", "failed"].includes(r().progress!.phase));
@@ -818,15 +867,51 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                         >
                           {(progress) => <InstallProgressLine runtime={r().runtime} progress={progress()} />}
                         </If>
+                        <If when={r().authState === "logged_out" && !installing()}>
+                          <MacButton
+                            testID={`machine-runtime-login-${r().runtime}`}
+                            label={t("machinesSec.goLogin")}
+                            onPress={props.onManageAccounts}
+                          />
+                        </If>
                         <If when={canUpdateRuntime(r().runtime)}>
                           <MacButton
                             testID={`machine-update-${r().runtime}`}
-                            label={t("machinesSec.update")}
+                            label={r().progress?.phase === "failed" ? t("machinesSec.retry") : t("machinesSec.update")}
                             busy={busy()}
-                            disabled={!machine().online || updatingAll() || installing()}
+                            disabled={!machine().online || updatingAll() || syncingUnion() || installing()}
                             onPress={() => void runUpdateRuntime(machine().id, r().runtime)}
                           />
                         </If>
+                      </View>
+                    );
+                  }}
+                </Each>
+                <Each of={machineMissingUnion()} key={(g) => g.key}>
+                  {(gap) => {
+                    const installing = () => Boolean(gap().progress && !["completed", "failed"].includes(gap().progress!.phase));
+                    const busy = () => installing() || updatingRuntime() === `${machine().id}:${gap().updateTarget}`;
+                    return (
+                      <View testID={`machine-runtime-missing-${gap().runtime}`} class="min-h-[42px] flex-row items-center gap-2.5 border-b-[0.5px] border-hairline/70 last:border-b-0">
+                        <SourceMark provider={gap().runtime} size={15} />
+                        <ClippedText class="text-[13px] text-muted-foreground" boxClass="flex-1" text={gap().label} />
+                        <If
+                          when={gap().progress && gap().progress!.phase !== "completed" ? gap().progress : null}
+                          else={
+                            <Text class="text-[11px] text-muted-foreground font-mono" style={TABULAR_STYLE}>
+                              {t("machinesSec.missingTargetVersion", { version: gap().targetVersion })}
+                            </Text>
+                          }
+                        >
+                          {(progress) => <InstallProgressLine runtime={gap().runtime} progress={progress()} />}
+                        </If>
+                        <MacButton
+                          testID={`machine-install-missing-${gap().runtime}`}
+                          label={gap().progress?.phase === "failed" ? t("machinesSec.retry") : t("machinesSec.install")}
+                          busy={busy()}
+                          disabled={!machine().online || updatingAll() || syncingUnion() || installing()}
+                          onPress={() => void runUpdateRuntime(machine().id, gap().updateTarget)}
+                        />
                       </View>
                     );
                   }}

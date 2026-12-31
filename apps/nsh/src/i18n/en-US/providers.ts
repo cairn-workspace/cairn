@@ -83,6 +83,7 @@ export const enUSProviders: Record<keyof typeof zhCNProviders, string> = {
   "question.expand": "Expand question",
   "question.recommended": "Recommended",
   "question.skip": "Skip",
+  "question.skippedBadge": "Skipped",
   "question.answer": "Answer",
   "question.nextQuestion": "Next",
   "question.suggested": "Suggested answer",

@@ -45,12 +45,15 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
 <style>
   :root { color-scheme: light dark; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #484a4d; color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
-  .stage { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: #484a4d; touch-action: none; user-select: none; -webkit-user-select: none; overflow: hidden; }
-  canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; display: none; outline: none; image-rendering: auto; background: #fff; touch-action: none; transform-origin: center center; }
-  canvas.live { display: block; transform: scale(1.004); }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #2c2d30; color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+  .stage { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: #2c2d30; touch-action: none; user-select: none; -webkit-user-select: none; overflow: hidden; }
+  .nav-progress { position: absolute; top: 0; left: 0; right: 0; height: 2px; z-index: 30; pointer-events: none; opacity: 0; transition: opacity 180ms ease-out; }
+  .nav-progress.active { opacity: 1; }
+  .nav-progress-bar { height: 100%; width: 0%; background: #007aff; transition: width 420ms cubic-bezier(0.22, 1, 0.36, 1); }
+  canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; display: block; opacity: 0; transform: scale(0.992); transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1), transform 240ms cubic-bezier(0.22, 1, 0.36, 1); outline: none; image-rendering: auto; background: #fff; touch-action: none; transform-origin: center center; }
+  canvas.live { opacity: 1; transform: scale(1); }
   #keys { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; overflow: hidden; }
-  .status { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; background: #484a4d; opacity: 1; transition: opacity 220ms ease-out; }
+  .status { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; background: #2c2d30; opacity: 1; transition: opacity 220ms ease-out; }
   .status.hidden { opacity: 0; pointer-events: none; }
   .dots { display: flex; align-items: center; gap: 6px; }
   .dots span { width: 6px; height: 6px; border-radius: 99px; background: rgba(255,255,255,0.88); animation: dotPulse 1.1s infinite ease-in-out; }
@@ -62,6 +65,14 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
   .sub { font-size: 11px; color: rgba(255,255,255,0.58); max-width: 320px; word-break: break-word; }
   button { margin-top: 4px; padding: 6px 14px; border-radius: 99px; border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.14); color: #fff; font-size: 12px; font-weight: 500; cursor: pointer; }
   button:hover { background: rgba(255,255,255,0.24); }
+  @media (prefers-color-scheme: light) {
+    html, body, .stage, .status { background: #f4f4f6; color: #18181b; }
+    .dots span { background: rgba(24,24,27,0.72); }
+    .msg { color: #3f3f46; }
+    .sub { color: #71717a; }
+    button { border-color: rgba(24,24,27,0.16); background: rgba(24,24,27,0.06); color: #18181b; }
+    button:hover { background: rgba(24,24,27,0.12); }
+  }
   #touch-keys { display: none; position: fixed; left: 0; right: 0; bottom: env(safe-area-inset-bottom, 0px); z-index: 20; padding: 6px 8px; gap: 6px; align-items: center; justify-content: center; flex-wrap: nowrap; overflow-x: auto; background: rgba(24,24,27,0.86); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-top: 1px solid rgba(255,255,255,0.12); }
   #touch-keys button { margin-top: 0; padding: 6px 10px; border-radius: 8px; font-size: 12px; flex: 0 0 auto; }
   #touch-keys button.active { background: rgba(59,130,246,0.65); border-color: rgba(147,197,253,0.7); }
@@ -70,6 +81,7 @@ export function buildComputerViewerHtml(opts: ComputerViewerOptions): string {
 </head>
 <body>
 <div class="stage">
+  <div id="nav-progress" class="nav-progress"><div id="nav-progress-bar" class="nav-progress-bar"></div></div>
   <canvas id="screen" tabindex="0"></canvas>
   <textarea id="keys" aria-label="${escapeHtml(t("viewer.typeInPage"))}" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
   <div id="touch-keys" role="toolbar" aria-label="${escapeHtml(t("viewer.touchKeys"))}">
@@ -102,6 +114,33 @@ ${DESKTOP_SCREEN_SCRIPT}
   const msgEl = document.getElementById("msg");
   const subEl = document.getElementById("sub");
   const retryBtn = document.getElementById("retry");
+  const navProgress = document.getElementById("nav-progress");
+  const navProgressBar = document.getElementById("nav-progress-bar");
+  let navPending = false;
+  let navTimer = 0;
+
+  function setNavigating(active) {
+    clearTimeout(navTimer);
+    if (!navProgress || !navProgressBar) return;
+    if (active) {
+      navPending = true;
+      navProgressBar.style.transition = "none";
+      navProgressBar.style.width = "12%";
+      navProgress.classList.add("active");
+      requestAnimationFrame(() => {
+        navProgressBar.style.transition = "width 420ms cubic-bezier(0.22, 1, 0.36, 1)";
+        navProgressBar.style.width = "74%";
+      });
+    } else if (navPending) {
+      navPending = false;
+      navProgressBar.style.transition = "width 180ms ease-out";
+      navProgressBar.style.width = "100%";
+      navTimer = setTimeout(() => {
+        navProgress.classList.remove("active");
+        navProgressBar.style.width = "0%";
+      }, 220);
+    }
+  }
 
   function setStatus(msg, sub, isErr) {
     statusEl.classList.remove("hidden");
@@ -115,6 +154,7 @@ ${DESKTOP_SCREEN_SCRIPT}
     if (window.nsh && window.nsh.postMessage) window.nsh.postMessage(JSON.stringify(message));
   };
   let shown = "";
+  let frameSent = false;
   let ended = false;
   function live(width, height) {
     swapping = false;
@@ -122,6 +162,11 @@ ${DESKTOP_SCREEN_SCRIPT}
     statusEl.classList.add("hidden");
     const touchKeys = document.getElementById("touch-keys");
     if (touchKeys) touchKeys.classList.toggle("visible", Boolean(cfg.interactive));
+    if (!frameSent || navPending) {
+      frameSent = true;
+      setNavigating(false);
+      tell({ type: "frame", width, height });
+    }
     if (shown === width + "x" + height) return;
     shown = width + "x" + height;
     tell({ type: "size", width, height });
@@ -209,6 +254,9 @@ ${DESKTOP_SCREEN_SCRIPT}
 
   window.cairnPrepareSwap = () => {
     swapping = true;
+  };
+  window.cairnNavigating = (active) => {
+    setNavigating(Boolean(active));
   };
   window.cairnFailed = (message, detail) => {
     swapping = false;

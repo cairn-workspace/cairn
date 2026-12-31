@@ -256,7 +256,7 @@ export interface CairnMachine {
     hardware?: { cpuCores: number; memoryTotalMb?: number; diskFreeMb: number };
     cleanup?: CleanupGroup[];
     workspaceDisk?: { freeMb: number; location?: { volume?: string; totalMb?: number } };
-    runtimes?: { runtime: string; installState: string; version?: string; availableVersion?: string | null; authState: string; error?: string | null; progress?: InstallProgress | null }[];
+    runtimes?: { runtime: string; installState: string; version?: string; availableVersion?: string | null; installable?: boolean; authState: string; error?: string | null; progress?: InstallProgress | null }[];
     acp?: { agents?: { id: string; name?: string; status?: string; authState?: string; error?: string | null; models?: { id: string; name?: string }[] }[] };
     accounts?: Record<string, MachineVendorAccounts | undefined>;
     transcribe?: {

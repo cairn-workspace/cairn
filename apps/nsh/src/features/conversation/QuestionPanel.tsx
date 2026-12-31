@@ -63,6 +63,7 @@ export interface QuestionSession {
   clearDraft: () => void;
   highlighted: () => number;
   checked: () => readonly string[];
+  skippedSteps: () => ReadonlySet<number>;
   reviseLabel: () => string | null;
   goTo: (step: number) => void;
   move: (by: number) => void;
@@ -98,8 +99,20 @@ export function createQuestionSession(
   const draft = signal("");
   const highlighted = signal(0);
   const checked = signal<readonly string[]>([]);
+  const skippedSteps = signal<ReadonlySet<number>>(new Set());
   const reviseLabel = signal<string | null>(null);
   const answers: (QuestionAnswer | undefined)[] = initial.questions.map(() => undefined);
+  const syncAnswersLength = (total: number) => {
+    while (answers.length < total) answers.push(undefined);
+    if (answers.length > total) answers.length = total;
+  };
+  const nextMissingIndex = (fromStep: number, total: number): number => {
+    for (let offset = 1; offset <= total; offset += 1) {
+      const idx = (fromStep + offset) % total;
+      if (answers[idx] === undefined) return idx;
+    }
+    return -1;
+  };
   const prompt = () => {
     const questions = readCard().questions;
     return questions[Math.min(step(), Math.max(0, questions.length - 1))]!;
@@ -155,12 +168,18 @@ export function createQuestionSession(
     }
     taken?.clear();
     const total = readCard().questions.length;
-    while (answers.length < total) answers.push(undefined);
-    if (answers.length > total) answers.length = total;
+    syncAnswersLength(total);
     const currentStep = Math.min(step(), Math.max(0, total - 1));
     answers[currentStep] = answer;
+    if (skippedSteps().has(currentStep)) {
+      skippedSteps.update((prev) => {
+        const next = new Set(prev);
+        next.delete(currentStep);
+        return next;
+      });
+    }
     draft.set("");
-    const missing = answers.findIndex((a) => a === undefined);
+    const missing = nextMissingIndex(currentStep, total);
     if (missing >= 0) {
       goTo(missing);
       return true;
@@ -181,6 +200,7 @@ export function createQuestionSession(
     clearDraft: () => draft.set(""),
     highlighted,
     checked,
+    skippedSteps,
     reviseLabel,
     goTo,
     move: (by) => {
@@ -224,6 +244,29 @@ export function createQuestionSession(
         return;
       }
       if (!canDismiss()) return;
+      const total = readCard().questions.length;
+      if (total > 1) {
+        syncAnswersLength(total);
+        const currentStep = Math.min(step(), Math.max(0, total - 1));
+        answers[currentStep] = { header: prompt().header, skipped: true };
+        skippedSteps.update((prev) => {
+          const next = new Set(prev);
+          next.add(currentStep);
+          return next;
+        });
+        draft.set("");
+        checked.set([]);
+        const missing = nextMissingIndex(currentStep, total);
+        if (missing >= 0) {
+          goTo(missing);
+          return;
+        }
+        const resolved = answers as QuestionAnswer[];
+        if (resolved.some((item) => item.skipped !== true)) {
+          deliverAnswers(resolved);
+          return;
+        }
+      }
       const requestId = readCard().requestId;
       busy.set(true);
       void sendCancel().finally(() => {
@@ -529,6 +572,9 @@ export function QuestionPanel(props: {
           </NativeTooltip>
         </If>
         <If when={total() > 1}>
+          <If when={props.session.skippedSteps().has(props.session.step())}>
+            <Tag testID="question-step-skipped" label={t("question.skippedBadge")} />
+          </If>
           <PagerButton testID="question-prev" icon="chevron-left" label={t("question.prev")} disabled={props.session.step() === 0} onPress={() => props.session.goTo(props.session.step() - 1)} />
           <Text testID="question-step" class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
             {`${props.session.step() + 1} / ${total()}`}
@@ -756,7 +802,7 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
             attachments={poolFor(question().attachments)}
             trailingAttachments={trailingFor(index())}
             outcome={settled() ? outcomeOf(props.card, index()) : null}
-            answered={props.card.status === "answered"}
+            answered={props.card.status === "answered" && props.card.answers[index()]?.skipped !== true}
           />
         )}
       </Each>
@@ -771,7 +817,10 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
 
 function outcomeOf(card: QuestionCard, index: number): string {
   if (card.status === "pending") return asksApproval(card.questions[index]!) ? t("approval.waiting") : t("question.pending");
-  if (card.status === "answered") return answerText(card.answers[index]);
+  if (card.status === "answered") {
+    const ans = card.answers[index];
+    return ans?.skipped ? t("question.unanswered") : answerText(ans);
+  }
   if (isSupersededByDiscussion(card)) return t("question.supersededByDiscussion");
   return card.replaced ? t("question.replaced") : t("question.unanswered");
 }
