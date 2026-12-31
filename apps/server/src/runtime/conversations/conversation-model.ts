@@ -303,7 +303,7 @@ export function syncWorkerSessionModel(
     serviceTier: nextServiceTier,
     fastMode: nextServiceTier !== undefined ? isFastModeServiceTier(nextServiceTier) : undefined,
     pendingModelSwitchEpoch: ended || rateLimited ? undefined : row.runEpoch,
-    accountId: undefined,
+    accountId: next.runtime === row.runtime ? meta?.accountId : undefined,
   });
   if (row.status === 'warm_idle' && row.machineId !== null) {
     deps.machineHub?.sendToMachine(
