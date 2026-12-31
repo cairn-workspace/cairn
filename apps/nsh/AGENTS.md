@@ -31,8 +31,8 @@ Phone: `src/features/shell/AGENTS.md`. **Feature map & UI index**: `node scripts
 - Form controls (`src/ui/fields.tsx`): `SHEET_INPUT`, `FieldFrame`, `NumberField` + `FieldNote`, `ToggleChip`, `FooterFact`, `PopUpButton look="field"`.
 - Async lists (`src/lib/async-list-state.ts`): `SkeletonRows`/`LoadingLine` while loading, empty only once settled. Cached bootstrap shows `StartPage`/`暂无项目` (`StartupAndModelsSync.test.tsx`).
 - `isUnconnectedVendorSource`/`isNonRunnableModelSource` (`src/lib/accounts.ts`) gate model lists/choice on `runnable`.
-- Sidebar and right panel animate only via `src/ui/panel-slide.ts` (200 ms, Raycast Agents curves); edge controls move as its `rider`. Never call `animateLayout()` for panel toggles.
-- During active sidebar/right-panel drag resize (`panelResizing()` in `src/lib/panel-resize.ts`), freeze entrance animations and coalesce `MarkerText` / `<Canvas>` redraws so highlights stay persistent without replaying or redraw-storming; `right-tab-track` lives inside `RightPanel` so resize, collapse, and expand/restore stay frame-locked without external width guessing.
+- Sidebar and right panel animate only via `src/ui/panel-slide.ts` (`sidebarSlide`, `rightSlide`, `rightExpandSlide`, Raycast Agents curves); edge controls move as its `rider`. Never call `animateLayout()` for panel toggles or expand/restore.
+- During active sidebar/right-panel drag resize or expand/restore transitions (`panelResizing()` in `src/lib/panel-resize.ts`), freeze entrance animations and coalesce `MarkerText` / `<Canvas>` redraws so highlights stay persistent without replaying or redraw-storming; `right-tab-track` lives inside `RightPanel` so resize, collapse, and expand/restore stay frame-locked without external width guessing.
 - Buttons inside a toolbar capsule are `TOOLBAR_BUTTON` (28 pt in a 36 pt capsule): 4 pt on every side, no gap.
 - A form's `PopUpButton` is as wide as its value, at the right edge; the row's hint explains the value.
 - Every search box is `SearchField` and every empty list is `EmptyState` (`src/ui/search-field.tsx`); every wait is a piece from `src/ui/loading.tsx`.

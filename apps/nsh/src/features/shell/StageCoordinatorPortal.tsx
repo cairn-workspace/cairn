@@ -3,6 +3,7 @@ import {
   computed,
   effect,
   keymap,
+  linkedSignal,
   type MouseEvent,
   type ScrollRef,
   signal,
@@ -24,6 +25,7 @@ import { firstPendingQuestion, quickAnswersOf, sameQuestionCard } from "../../li
 import { isPhone } from "../../lib/phone";
 import { SHORTCUTS } from "../../lib/shortcuts";
 import {
+  bindStagePortalRuntime,
   createInitialStagePortalState,
   decideStageSwipe,
   hasStagePinGuard,
@@ -34,10 +36,9 @@ import {
   resolveStageTarget,
   type StagePinGuards,
   type StagePortalAction,
+  type StagePortalState,
+  type StageSurface,
   type StageTargetMode,
-  stagePortalActive,
-  stagePortalCapturingKeys,
-  stagePortalTailOpen,
   subscribeStagePortalEvents,
 } from "../../lib/stage-portal";
 import {
@@ -98,7 +99,7 @@ import { FloatingSurface } from "../../ui/floating-primitives";
 import { Icon } from "../../ui/icons";
 import { LoadingLine, ShimmerText } from "../../ui/loading";
 import { NativeTooltip } from "../../ui/native-tooltip";
-import { rightSlide, sidebarSlide } from "../../ui/panel-slide";
+import { rightExpandSlide, rightSlide, sidebarSlide } from "../../ui/panel-slide";
 import { ContextRing } from "../../ui/primitives";
 import { FILL, glassOverPage } from "../../ui/surface-tokens";
 import { MEASURE } from "../../ui/typography-tokens";
@@ -119,6 +120,15 @@ import { SharedComposerShell } from "../conversation/SharedComposerShell";
 
 const TAIL_MESSAGE_LIMIT = 14;
 const WHISPER_PREVIEW_CHARS = 52;
+const WARM_PLACEHOLDER_SURFACE: StageSurface = {
+  kind: "panel",
+  key: "__warm__",
+  initialDock: "full",
+  expandOnHover: true,
+  canScroll: true,
+  attachmentId: null,
+  todoId: null,
+};
 
 function truncatePreview(raw: string): string {
   const flat = raw.replace(/\s+/g, " ").trim();
@@ -127,20 +137,13 @@ function truncatePreview(raw: string): string {
 }
 
 export function StageCoordinatorPortal() {
-  const targetMode = signal<StageTargetMode>("coordinator");
-  const portalState = signal(createInitialStagePortalState("full"));
-  const hoveringDock = signal(false);
-  const plusOpen = signal(false);
-  const stageModelPickerOpen = signal(false);
   const composerWidth = signal(708);
   const dockHeight = signal(68);
   const portalHeight = signal(820);
-  const inputFocused = signal(false);
 
   let composerBarRef: ViewRef | undefined;
   let tailScrollRef: ScrollRef | undefined;
   let tailPinned = true;
-  let prevSurfaceKey: string | null = null;
   let prevRunning = false;
   let prevAssistantKey = "";
 
@@ -165,7 +168,7 @@ export function StageCoordinatorPortal() {
       mediaViewerAttachmentId: viewerItem?.attachmentId ?? null,
       rightOpen: rightOpen(),
       rightExpanded: rightExpanded(),
-      rightLeaving: rightSlide.leaving(),
+      rightLeaving: rightSlide.leaving() || rightExpandSlide.arriving(),
       activeTab: tab
         ? {
             id: tab.id,
@@ -178,6 +181,29 @@ export function StageCoordinatorPortal() {
           }
         : null,
     });
+  });
+
+  const surfaceKey = computed(() => surface()?.key ?? null);
+  const isAppSurface = computed(() => surface()?.kind === "app");
+  const targetMode = linkedSignal<StageTargetMode>(() => {
+    void isAppSurface();
+    return "coordinator";
+  });
+  const hoveringDock = linkedSignal(() => {
+    void surfaceKey();
+    return false;
+  });
+  const plusOpen = linkedSignal(() => {
+    void surfaceKey();
+    return false;
+  });
+  const stageModelPickerOpen = linkedSignal(() => {
+    void surfaceKey();
+    return false;
+  });
+  const inputFocused = linkedSignal(() => {
+    void surfaceKey();
+    return false;
   });
 
   const targetView = computed(() => resolveStageTarget(activeView(), surface(), targetMode()));
@@ -503,6 +529,32 @@ export function StageCoordinatorPortal() {
     return null;
   };
 
+  const initialSurfaceGuards = (): StagePinGuards => ({
+    inputFocused: false,
+    hasDraft: untracked(draft).trim().length > 0,
+    hasAttachments: untracked(pendingAttachments).length > 0,
+    hasQuote: Boolean(untracked(quotedSnippet)),
+    popoverOpen: false,
+    hoveringDock: false,
+    tailOpen: false,
+    annotating: untracked(isAnnotatingCurrent),
+    running: untracked(targetRunning),
+    needsYou: Boolean(untracked(question)),
+  });
+
+  const portalState = linkedSignal<StagePortalState>(() => {
+    void surfaceKey();
+    const s = untracked(surface);
+    prevRunning = untracked(targetRunning);
+    prevAssistantKey = untracked(lastAssistantText)?.id ?? "";
+    if (!s) return createInitialStagePortalState("full");
+    return reduceStagePortal(
+      createInitialStagePortalState(s.initialDock),
+      { type: "reset", initialDock: s.initialDock },
+      initialSurfaceGuards(),
+    );
+  });
+
   const composerSingleRow = () =>
     isMainComposerSingleRow({
       draft: draft(),
@@ -513,46 +565,28 @@ export function StageCoordinatorPortal() {
       question: null,
     });
 
-  effect(() => {
-    const s = surface();
-    const key = s?.key ?? null;
-    if (key === prevSurfaceKey) return;
-    prevSurfaceKey = key;
-    plusOpen.set(false);
-    stageModelPickerOpen.set(false);
-    hoveringDock.set(false);
-    inputFocused.set(false);
-    if (s?.kind !== "app") targetMode.set("coordinator");
-    if (s) {
-      portalState.set(reduceStagePortal(createInitialStagePortalState(s.initialDock), { type: "reset", initialDock: s.initialDock }, untracked(pinGuards)));
-      prevRunning = untracked(targetRunning);
-      prevAssistantKey = untracked(lastAssistantText)?.id ?? "";
-    }
-  });
-
-  effect(() => {
-    const active = Boolean(surface());
-    const fullDock = portalState().dock === "full";
-    stagePortalActive.set(active);
-    stagePortalTailOpen.set(active && portalState().tailOpen);
-    stagePortalCapturingKeys.set(
-      active &&
+  cleanup(
+    bindStagePortalRuntime({
+      active: () => Boolean(surface()),
+      tailOpen: () => Boolean(surface()) && portalState().tailOpen,
+      capturingKeys: () =>
+        Boolean(surface()) &&
         (inputFocused() ||
-          (fullDock && Boolean(composer.editor.isFocused)) ||
+          (portalState().dock === "full" && Boolean(composer.editor.isFocused)) ||
           popoverOpen() ||
           portalState().tailOpen),
-    );
-    cleanup(() => {
-      stagePortalActive.set(false);
-      stagePortalTailOpen.set(false);
-      stagePortalCapturingKeys.set(false);
-    });
-  });
+    }),
+  );
 
   effect(() => {
     if (!surface()) return;
     if (hasStagePinGuard(pinGuards()) && untracked(portalState).dock !== "full") {
-      dispatch({ type: "guard-activated" });
+      queueMicrotask(() => {
+        if (!untracked(surface)) return;
+        if (hasStagePinGuard(untracked(pinGuards)) && untracked(portalState).dock !== "full") {
+          dispatch({ type: "guard-activated" });
+        }
+      });
     }
   });
 
@@ -561,7 +595,9 @@ export function StageCoordinatorPortal() {
     const running = targetRunning();
     const latestId = lastAssistantText()?.id ?? "";
     if ((prevRunning && !running) || (latestId && latestId !== prevAssistantKey && prevAssistantKey !== "")) {
-      dispatch({ type: "incoming-reply" });
+      queueMicrotask(() => {
+        if (untracked(surface)) dispatch({ type: "incoming-reply" });
+      });
     }
     prevRunning = running;
     prevAssistantKey = latestId;
@@ -698,374 +734,414 @@ export function StageCoordinatorPortal() {
   });
 
   const stageLeftOffset = () => (!mediaViewer() && sidebarSlide.mounted() ? sidebarLaidWidth() : 0);
+  const warmed = signal(false);
+  const portalVisible = () => Boolean(surface());
+  const portalMounted = () => portalVisible() || warmed();
+  const activeOrWarmSurface = () => surface() ?? WARM_PLACEHOLDER_SURFACE;
+
+  effect(() => {
+    if (untracked(warmed)) return;
+    if (surface()) {
+      queueMicrotask(() => warmed.set(true));
+      return;
+    }
+    if (!isPhone && rightOpen() && !rightSlide.moving()) {
+      const timer = setTimeout(() => {
+        if (untracked(rightOpen) && !untracked(rightSlide.moving)) {
+          warmed.set(true);
+        }
+      }, 150);
+      cleanup(() => clearTimeout(timer));
+    }
+  });
+
+  effect(() => {
+    if (!surface()) {
+      queueMicrotask(() => {
+        if (!untracked(surface) && composer.editor.isFocused) {
+          composer.editor.blur();
+        }
+      });
+    }
+  });
 
   return (
-    <If when={surface()}>
-      {(currentSurface) => (
+    <If when={portalMounted()}>
+      <View
+        testID="stage-portal-root"
+        onLayout={(e) => {
+          const h = e.bounds.size.height;
+          if (h > 0 && untracked(portalHeight) !== h) portalHeight.set(h);
+        }}
+        onFileDrop={(e) => {
+          if (untracked(surface)) uploadStageDroppedUris(e.uris);
+        }}
+        style={{
+          position: "absolute",
+          left: stageLeftOffset(),
+          right: 0,
+          bottom: 0,
+          paddingBottom: 14,
+          zIndex: 30,
+          visibility: portalVisible() ? "visible" : "hidden",
+          pointerEvents: portalVisible() ? "box-none" : "none",
+        }}
+        class="px-4"
+      >
         <View
-          testID="stage-portal-root"
+          class={`w-full self-center gap-2 ${MEASURE.composer}`}
+          style={{ pointerEvents: portalVisible() ? "box-none" : "none" }}
           onLayout={(e) => {
-            const h = e.bounds.size.height;
-            if (h > 0 && untracked(portalHeight) !== h) portalHeight.set(h);
+            const w = e.bounds.size.width;
+            if (w > 0 && untracked(composerWidth) !== w) composerWidth.set(w);
           }}
-          onFileDrop={(e) => uploadStageDroppedUris(e.uris)}
-          style={{
-            position: "absolute",
-            left: stageLeftOffset(),
-            right: 0,
-            bottom: 0,
-            paddingBottom: 14,
-            zIndex: 30,
-            pointerEvents: "box-none",
-          }}
-          class="px-4"
         >
-          <View
-            class={`w-full self-center gap-2 ${MEASURE.composer}`}
-            style={{ pointerEvents: "box-none" }}
-            onLayout={(e) => {
-              const w = e.bounds.size.width;
-              if (w > 0 && untracked(composerWidth) !== w) composerWidth.set(w);
-            }}
-          >
-            <If when={portalState().tailOpen}>
-              <FloatingSurface preset="popover" testID="stage-portal-tail-popover" style={glassOverPage()} class="w-full">
-                <View
-                  onMouseMove={handleDockSwipeMove}
-                  onMouseUp={resetSwipe}
-                  class="h-10 flex-row items-center justify-between border-b-[0.5px] border-foreground/[0.08] px-3.5"
-                >
-                  <View class="min-w-0 flex-1 flex-row items-center gap-2">
-                    <If when={targetRunning()} else={<Text class="shrink text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>{tailHeaderTitle()}</Text>}>
-                      <ShimmerText class="text-[13px] font-medium">{tailHeaderTitle()}</ShimmerText>
-                    </If>
-                    <If when={currentSurface().kind === "app" && currentSurface().todoId}>
-                      <View class="flex-row items-center rounded-full bg-foreground/[0.06] p-0.5">
-                        <Button
-                          testID="stage-portal-target-coordinator"
-                          onPress={() => targetMode.set("coordinator")}
-                          class={`h-6 items-center justify-center rounded-full px-2.5 ${targetMode() === "coordinator" ? FILL.selected : "hover:bg-foreground/[0.055]"}`}
-                        >
-                          <Text class="text-[12px] font-medium text-foreground">{t("stagePortal.targetCoordinator")}</Text>
-                        </Button>
-                        <Button
-                          testID="stage-portal-target-worker"
-                          onPress={() => targetMode.set("worker")}
-                          class={`h-6 items-center justify-center rounded-full px-2.5 ${targetMode() === "worker" ? FILL.selected : "hover:bg-foreground/[0.055]"}`}
-                        >
-                          <Text class="text-[12px] font-medium text-foreground">{t("stagePortal.targetWorker")}</Text>
-                        </Button>
-                      </View>
-                    </If>
-                  </View>
-                  <NativeTooltip
-                    text={t("stagePortal.restoreSplit")}
-                    keys={currentSurface().kind !== "media" ? SHORTCUTS.toggleRightExpand.keys : undefined}
-                    disabled={currentSurface().kind === "media"}
-                    placement="top"
-                    testID="tooltip-stage-restore-split"
-                  >
-                    <Button
-                      testID="stage-portal-restore-split"
-                      onPress={restoreSplit}
-                      class="h-7 shrink-0 flex-row items-center rounded-full px-2.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-                    >
-                      <Text class="text-[12px] font-medium text-muted-foreground">{t("stagePortal.restoreSplit")}</Text>
-                    </Button>
-                  </NativeTooltip>
-                </View>
-                <AppScroll
-                  fadeEdges
-                  ref={(ref) => {
-                    tailScrollRef = ref;
-                  }}
-                  style={{ maxHeight: 320 }}
-                  contentClass="px-3.5 py-3"
-                  onScroll={(e) => {
-                    tailPinned = e.contentSize.height - e.size.height - e.offset.y <= 28;
-                  }}
-                >
-                  <View
-                    class="gap-4"
-                    onLayout={() => {
-                      if (tailPinned) tailScrollRef?.scrollToEnd({ animated: false });
-                    }}
-                  >
-                    <If
-                      when={recentTailMessages().length > 0 || liveStreamText().length > 0 || targetRunning()}
-                      else={<Text class="py-6 text-center text-[13px] text-muted-foreground">{t("stagePortal.emptyTail")}</Text>}
-                    >
-                      <Each of={recentTailMessages()} key={(m) => m.id}>
-                        {(msg) => (
-                          <View class={msg().role === "user" ? "items-end" : "items-start w-full"}>
-                            <If
-                              when={msg().role === "user"}
-                              else={
-                                <AssistantReply
-                                  text={extractMessageText(visibleReply(msg().content))}
-                                  msgId={msg().id}
-                                  at={msg().createdAt}
-                                />
-                              }
-                            >
-                              <UserBubble text={extractMessageText(msg().content)} at={msg().createdAt} findKey={msg().id} />
-                            </If>
-                          </View>
-                        )}
-                      </Each>
-                      <If when={liveStreamText().length > 0}>
-                        <LiveReply text={liveStreamText()} />
-                      </If>
-                      <If when={targetRunning() && liveStreamText().length === 0}>
-                        <LoadingLine label={t("stagePortal.compactRunning")} />
-                      </If>
-                    </If>
-                  </View>
-                </AppScroll>
-              </FloatingSurface>
-            </If>
-
-            <If when={!portalState().tailOpen && isAnnotatingCurrent()}>
-              <View style={{ pointerEvents: "box-none" }} class="items-center">
-                <FloatingSurface preset="pill" testID="stage-portal-annotate-bar" style={glassOverPage()} class="h-10 flex-row items-center gap-2.5 pl-2 pr-1.5">
-                  <View class="h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15">
-                    <Icon name="pen-tool" size={12} tone="fg" />
-                  </View>
-                  <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-                    {currentSurface().kind === "media" ? t("annotate.hintPicture") : t("annotate.hintPage")}
-                  </Text>
-                  <If when={pendingNotesCount() > 0}>
-                    <View testID="stage-portal-annotate-count" class="h-5 items-center justify-center rounded-full bg-primary/15 px-2">
-                      <Text class="text-[11px] font-semibold text-primary" style={{ fontVariant: ["tabular-nums"] }}>
-                        {t("annotate.draftCount", { count: pendingNotesCount() })}
-                      </Text>
+          <If when={portalVisible() && portalState().tailOpen}>
+            <FloatingSurface preset="popover" testID="stage-portal-tail-popover" style={glassOverPage()} class="w-full">
+              <View
+                onMouseMove={handleDockSwipeMove}
+                onMouseUp={resetSwipe}
+                class="h-10 flex-row items-center justify-between border-b-[0.5px] border-foreground/[0.08] px-3.5"
+              >
+                <View class="min-w-0 flex-1 flex-row items-center gap-2">
+                  <If when={targetRunning()} else={<Text class="shrink text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>{tailHeaderTitle()}</Text>}>
+                    <ShimmerText class="text-[13px] font-medium">{tailHeaderTitle()}</ShimmerText>
+                  </If>
+                  <If when={activeOrWarmSurface().kind === "app" && activeOrWarmSurface().todoId}>
+                    <View class="flex-row items-center rounded-full bg-foreground/[0.06] p-0.5">
+                      <Button
+                        testID="stage-portal-target-coordinator"
+                        onPress={() => targetMode.set("coordinator")}
+                        class={`h-6 items-center justify-center rounded-full px-2.5 ${targetMode() === "coordinator" ? FILL.selected : "hover:bg-foreground/[0.055]"}`}
+                      >
+                        <Text class="text-[12px] font-medium text-foreground">{t("stagePortal.targetCoordinator")}</Text>
+                      </Button>
+                      <Button
+                        testID="stage-portal-target-worker"
+                        onPress={() => targetMode.set("worker")}
+                        class={`h-6 items-center justify-center rounded-full px-2.5 ${targetMode() === "worker" ? FILL.selected : "hover:bg-foreground/[0.055]"}`}
+                      >
+                        <Text class="text-[12px] font-medium text-foreground">{t("stagePortal.targetWorker")}</Text>
+                      </Button>
                     </View>
                   </If>
+                </View>
+                <NativeTooltip
+                  text={t("stagePortal.restoreSplit")}
+                  keys={activeOrWarmSurface().kind !== "media" ? SHORTCUTS.toggleRightExpand.keys : undefined}
+                  disabled={activeOrWarmSurface().kind === "media"}
+                  placement="top"
+                  testID="tooltip-stage-restore-split"
+                >
                   <Button
-                    testID="stage-portal-annotate-done"
-                    onPress={() => annotating.set(null)}
-                    class="h-7 items-center justify-center rounded-full bg-primary px-3.5 hover:bg-primary/90 active:bg-primary/75"
+                    testID="stage-portal-restore-split"
+                    onPress={restoreSplit}
+                    class="h-7 shrink-0 flex-row items-center rounded-full px-2.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
                   >
-                    <Text class="text-[13px] font-medium text-primary-foreground">{t("annotate.done")}</Text>
+                    <Text class="text-[12px] font-medium text-muted-foreground">{t("stagePortal.restoreSplit")}</Text>
+                  </Button>
+                </NativeTooltip>
+              </View>
+              <AppScroll
+                fadeEdges
+                ref={(ref) => {
+                  tailScrollRef = ref;
+                }}
+                style={{ maxHeight: 320 }}
+                contentClass="px-3.5 py-3"
+                onScroll={(e) => {
+                  tailPinned = e.contentSize.height - e.size.height - e.offset.y <= 28;
+                }}
+              >
+                <View
+                  class="gap-4"
+                  onLayout={() => {
+                    if (tailPinned) tailScrollRef?.scrollToEnd({ animated: false });
+                  }}
+                >
+                  <If
+                    when={recentTailMessages().length > 0 || liveStreamText().length > 0 || targetRunning()}
+                    else={<Text class="py-6 text-center text-[13px] text-muted-foreground">{t("stagePortal.emptyTail")}</Text>}
+                  >
+                    <Each of={recentTailMessages()} key={(m) => m.id}>
+                      {(msg) => (
+                        <View class={msg().role === "user" ? "items-end" : "items-start w-full"}>
+                          <If
+                            when={msg().role === "user"}
+                            else={
+                              <AssistantReply
+                                text={extractMessageText(visibleReply(msg().content))}
+                                msgId={msg().id}
+                                at={msg().createdAt}
+                              />
+                            }
+                          >
+                            <UserBubble text={extractMessageText(msg().content)} at={msg().createdAt} findKey={msg().id} />
+                          </If>
+                        </View>
+                      )}
+                    </Each>
+                    <If when={liveStreamText().length > 0}>
+                      <LiveReply text={liveStreamText()} />
+                    </If>
+                    <If when={targetRunning() && liveStreamText().length === 0}>
+                      <LoadingLine label={t("stagePortal.compactRunning")} />
+                    </If>
+                  </If>
+                </View>
+              </AppScroll>
+            </FloatingSurface>
+          </If>
+
+          <If when={portalVisible() && !portalState().tailOpen && isAnnotatingCurrent()}>
+            <View style={{ pointerEvents: "box-none" }} class="items-center">
+              <FloatingSurface preset="pill" testID="stage-portal-annotate-bar" style={glassOverPage()} class="h-10 flex-row items-center gap-2.5 pl-2 pr-1.5">
+                <View class="h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15">
+                  <Icon name="pen-tool" size={12} tone="fg" />
+                </View>
+                <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                  {activeOrWarmSurface().kind === "media" ? t("annotate.hintPicture") : t("annotate.hintPage")}
+                </Text>
+                <If when={pendingNotesCount() > 0}>
+                  <View testID="stage-portal-annotate-count" class="h-5 items-center justify-center rounded-full bg-primary/15 px-2">
+                    <Text class="text-[11px] font-semibold text-primary" style={{ fontVariant: ["tabular-nums"] }}>
+                      {t("annotate.draftCount", { count: pendingNotesCount() })}
+                    </Text>
+                  </View>
+                </If>
+                <Button
+                  testID="stage-portal-annotate-done"
+                  onPress={() => annotating.set(null)}
+                  class="h-7 items-center justify-center rounded-full bg-primary px-3.5 hover:bg-primary/90 active:bg-primary/75"
+                >
+                  <Text class="text-[13px] font-medium text-primary-foreground">{t("annotate.done")}</Text>
+                </Button>
+              </FloatingSurface>
+            </View>
+          </If>
+
+          <If when={portalVisible() && !portalState().tailOpen && !isAnnotatingCurrent() ? whisperInfo() : null}>
+            {(info) => (
+              <View style={{ pointerEvents: "box-none" }} class="items-center">
+                <FloatingSurface
+                  preset="pill"
+                  testID="stage-portal-whisper"
+                  style={glassOverPage()}
+                  class={info().tone === "waiting" ? "border-[0.5px] border-status-waiting/35" : ""}
+                >
+                  <Button
+                    testID="stage-portal-whisper-btn"
+                    accessibilityLabel={t("stagePortal.openTailLabel")}
+                    onPress={openTail}
+                    class="h-8 flex-row items-center gap-2 rounded-full px-3.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+                  >
+                    <If
+                      when={info().tone === "running"}
+                      else={
+                        <Text
+                          class={`shrink text-[12px] font-medium ${info().tone === "waiting" ? "text-status-waiting" : "text-foreground"}`}
+                          style={{ numberOfLines: 1 }}
+                        >
+                          {info().text}
+                        </Text>
+                      }
+                    >
+                      <ShimmerText class="text-[12px] font-medium">{info().text}</ShimmerText>
+                    </If>
                   </Button>
                 </FloatingSurface>
               </View>
-            </If>
+            )}
+          </If>
 
-            <If when={!portalState().tailOpen && !isAnnotatingCurrent() ? whisperInfo() : null}>
-              {(info) => (
-                <View style={{ pointerEvents: "box-none" }} class="items-center">
-                  <FloatingSurface
-                    preset="pill"
-                    testID="stage-portal-whisper"
-                    style={glassOverPage()}
-                    class={info().tone === "waiting" ? "border-[0.5px] border-status-waiting/35" : ""}
+          <If when={!portalState().tailOpen && !isAnnotatingCurrent() && !whisperInfo() && !question() && !popoverOpen() && portalState().dock === "full" && targetMessages().length > 0}>
+            <View style={{ pointerEvents: "box-none" }} class="items-end">
+              <NativeTooltip
+                text={t("stagePortal.openTailLabel")}
+                keys={SHORTCUTS.toggleStageTail.keys}
+                placement="top"
+                testID="tooltip-stage-history"
+              >
+                <FloatingSurface preset="pill" testID="stage-portal-history-pill" style={glassOverPage()}>
+                  <Button
+                    testID="stage-portal-history-btn"
+                    accessibilityLabel={t("stagePortal.openTailLabel")}
+                    onPress={toggleTail}
+                    class="h-7 flex-row items-center rounded-full px-2.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
                   >
-                    <Button
-                      testID="stage-portal-whisper-btn"
-                      accessibilityLabel={t("stagePortal.openTailLabel")}
-                      onPress={openTail}
-                      class="h-8 flex-row items-center gap-2 rounded-full px-3.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-                    >
-                      <If
-                        when={info().tone === "running"}
-                        else={
-                          <Text
-                            class={`shrink text-[12px] font-medium ${info().tone === "waiting" ? "text-status-waiting" : "text-foreground"}`}
-                            style={{ numberOfLines: 1 }}
-                          >
-                            {info().text}
-                          </Text>
-                        }
-                      >
-                        <ShimmerText class="text-[12px] font-medium">{info().text}</ShimmerText>
-                      </If>
-                    </Button>
-                  </FloatingSurface>
-                </View>
-              )}
-            </If>
+                    <Text class="text-[12px] font-medium text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                      {t("stagePortal.historyPill", { count: targetMessages().length })}
+                    </Text>
+                  </Button>
+                </FloatingSurface>
+              </NativeTooltip>
+            </View>
+          </If>
 
-            <If when={!portalState().tailOpen && !isAnnotatingCurrent() && !whisperInfo() && !question() && !popoverOpen() && portalState().dock === "full" && targetMessages().length > 0}>
-              <View style={{ pointerEvents: "box-none" }} class="items-end">
-                <NativeTooltip
-                  text={t("stagePortal.openTailLabel")}
-                  keys={SHORTCUTS.toggleStageTail.keys}
-                  placement="top"
-                  testID="tooltip-stage-history"
-                >
-                  <FloatingSurface preset="pill" testID="stage-portal-history-pill" style={glassOverPage()}>
-                    <Button
-                      testID="stage-portal-history-btn"
-                      accessibilityLabel={t("stagePortal.openTailLabel")}
-                      onPress={toggleTail}
-                      class="h-7 flex-row items-center rounded-full px-2.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-                    >
-                      <Text class="text-[12px] font-medium text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-                        {t("stagePortal.historyPill", { count: targetMessages().length })}
-                      </Text>
-                    </Button>
-                  </FloatingSurface>
-                </NativeTooltip>
+          <If when={portalVisible() && portalState().dock === "full" ? question() : null}>
+            {(session) => (
+              <View class="pb-1">
+                <QuestionPanel
+                  session={session()}
+                  live={true}
+                />
               </View>
-            </If>
+            )}
+          </If>
 
-            <If when={portalState().dock === "full" ? question() : null}>
-              {(session) => (
-                <View class="pb-1">
-                  <QuestionPanel
-                    session={session()}
-                    live={true}
-                  />
-                </View>
-              )}
-            </If>
-
+          <If when={portalVisible()}>
             <ComposerSuggestionPanel
               suggestions={suggestions}
               width={MEASURE.composer}
               bottom={dockHeight() + 18}
               room={portalHeight()}
             />
+          </If>
 
-            <If
-              when={portalState().dock === "full"}
-              else={
-                <View
-                  style={{ pointerEvents: "box-none" }}
-                  class="h-11 items-center justify-end"
-                  onMouseEnter={() => {
-                    if (currentSurface().expandOnHover) dispatch({ type: "hover-enter" });
-                  }}
-                >
-                  <NativeTooltip
-                    text={t("stagePortal.expandDockLabel")}
-                    keys={SHORTCUTS.focusComposer.keys}
-                    disabled={currentSurface().expandOnHover}
-                    placement="top"
-                    testID="tooltip-stage-compact"
-                  >
-                    <FloatingSurface
-                      preset="pill"
-                      testID="stage-portal-compact-pill"
-                      style={glassOverPage()}
-                      class={question() ? "border-[0.5px] border-status-waiting/35" : ""}
-                    >
-                      <Button
-                        testID="stage-portal-compact-btn"
-                        accessibilityLabel={t("stagePortal.expandDockLabel")}
-                        onMouseMove={handleDockSwipeMove}
-                        onMouseUp={resetSwipe}
-                        onPress={expandAndFocus}
-                        class="h-[30px] flex-row items-center gap-2 rounded-full px-3.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-                      >
-                        <If
-                          when={targetRunning() && !question()}
-                          else={
-                            <Text
-                              class={`text-[12px] font-medium ${question() ? "text-status-waiting" : "text-foreground"}`}
-                              style={{ numberOfLines: 1 }}
-                            >
-                              {compactLabel()}
-                            </Text>
-                          }
-                        >
-                          <ShimmerText class="text-[12px] font-medium">{compactLabel()}</ShimmerText>
-                        </If>
-                        <If when={pendingNotesCount() > 0}>
-                          <Text class="rounded-full bg-foreground/[0.08] px-1.5 text-[11px] font-medium text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-                            {t("stagePortal.notesBadge", { count: pendingNotesCount() })}
-                          </Text>
-                        </If>
-                      </Button>
-                    </FloatingSurface>
-                  </NativeTooltip>
-                </View>
-              }
-            >
+          <If
+            when={portalState().dock === "full"}
+            else={
               <View
-                onMouseEnter={() => hoveringDock.set(true)}
-                onMouseLeave={() => hoveringDock.set(false)}
-                onFocus={() => inputFocused.set(true)}
-                onBlur={() => inputFocused.set(false)}
-                onLayout={(e) => {
-                  const h = e.bounds.size.height;
-                  if (h > 0 && untracked(dockHeight) !== h) dockHeight.set(h);
+                style={{ pointerEvents: "box-none" }}
+                class="h-11 items-center justify-end"
+                onMouseEnter={() => {
+                  if (!untracked(surface)) return;
+                  if (activeOrWarmSurface().expandOnHover) dispatch({ type: "hover-enter" });
                 }}
               >
-                <View
-                  testID="stage-portal-drag-handle"
-                  role="button"
-                  accessibilityLabel={t("stagePortal.collapseDockLabel")}
-                  onMouseMove={handleDockSwipeMove}
-                  onMouseUp={resetSwipe}
-                  class="h-4 w-full items-center justify-center"
+                <NativeTooltip
+                  text={t("stagePortal.expandDockLabel")}
+                  keys={SHORTCUTS.focusComposer.keys}
+                  disabled={activeOrWarmSurface().expandOnHover}
+                  placement="top"
+                  testID="tooltip-stage-compact"
                 >
-                  <View class="h-1 w-9 rounded-full bg-foreground/20" />
-                </View>
-                <SharedComposerShell
-                  testID="stage-portal-composer"
-                  inputTestID="stage-portal-input"
-                  sendTestID="stage-portal-send-btn"
-                  stopTestID="stage-portal-stop-btn"
-                  micTestID="stage-portal-mic-btn"
-                  talkTestID="stage-portal-talk-btn"
-                  surfaceRef={(r) => {
-                    composerBarRef = r;
-                  }}
-                  session={composer}
-                  placeholder={composerPlaceholder()}
-                  onPasteFiles={(paste) => uploadStagePastedFiles(paste)}
-                  voice={voice}
-                  talk={talk}
-                  canTalk={canTalk()}
-                  canSend={canSend()}
-                  busy={sendingMessage()}
-                  running={targetRunning()}
-                  singleRow={composerSingleRow()}
-                  hideSend={false}
-                  overPage
-                  stopLabel={t("convPane.stopRun")}
-                  onSend={() => submitDraft()}
-                  onStop={() => void stopActiveRun()}
-                  header={
-                    <>
-                      <ComposerQuoteChip />
-                      <If when={pendingAttachments().length > 0}>
-                        <PendingAttachments files={pendingAttachments()} />
+                  <FloatingSurface
+                    preset="pill"
+                    testID="stage-portal-compact-pill"
+                    style={glassOverPage()}
+                    class={question() ? "border-[0.5px] border-status-waiting/35" : ""}
+                  >
+                    <Button
+                      testID="stage-portal-compact-btn"
+                      accessibilityLabel={t("stagePortal.expandDockLabel")}
+                      onMouseMove={handleDockSwipeMove}
+                      onMouseUp={resetSwipe}
+                      onPress={expandAndFocus}
+                      class="h-[30px] flex-row items-center gap-2 rounded-full px-3.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+                    >
+                      <If
+                        when={targetRunning() && !question()}
+                        else={
+                          <Text
+                            class={`text-[12px] font-medium ${question() ? "text-status-waiting" : "text-foreground"}`}
+                            style={{ numberOfLines: 1 }}
+                          >
+                            {compactLabel()}
+                          </Text>
+                        }
+                      >
+                        <ShimmerText class="text-[12px] font-medium">{compactLabel()}</ShimmerText>
                       </If>
-                    </>
-                  }
-                  leading={
-                    <ComposerPlusMenu
-                      quiet={false}
-                      popupWidth={composerWidth()}
-                      composer={() => composerBarRef}
-                      open={plusOpen}
-                      onOpenChange={(next) => plusOpen.set(next)}
-                      popoverTestID="stage-plus-popover"
-                      triggerTestID="stage-plus-btn"
-                    />
-                  }
-                  controls={
-                    <>
-                      <ModelPickerPopover
-                        open={stageModelPickerOpen}
-                        onOpenChange={(next) => stageModelPickerOpen.set(next)}
-                        popoverTestID="stage-model-picker-browser"
-                        triggerTestID="stage-model-picker-trigger"
-                      />
-                      <If when={conversationContext()}>
-                        {(context) => <ContextRing context={context()} zoom={appZoom()} />}
+                      <If when={pendingNotesCount() > 0}>
+                        <Text class="rounded-full bg-foreground/[0.08] px-1.5 text-[11px] font-medium text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                          {t("stagePortal.notesBadge", { count: pendingNotesCount() })}
+                        </Text>
                       </If>
-                    </>
-                  }
-                />
+                    </Button>
+                  </FloatingSurface>
+                </NativeTooltip>
               </View>
-            </If>
-          </View>
+            }
+          >
+            <View
+              onMouseEnter={() => {
+                if (untracked(surface)) hoveringDock.set(true);
+              }}
+              onMouseLeave={() => {
+                if (untracked(surface)) hoveringDock.set(false);
+              }}
+              onFocus={() => {
+                if (untracked(surface)) inputFocused.set(true);
+              }}
+              onBlur={() => inputFocused.set(false)}
+              onLayout={(e) => {
+                const h = e.bounds.size.height;
+                if (h > 0 && untracked(dockHeight) !== h) dockHeight.set(h);
+              }}
+            >
+              <View
+                testID="stage-portal-drag-handle"
+                role="button"
+                accessibilityLabel={t("stagePortal.collapseDockLabel")}
+                onMouseMove={handleDockSwipeMove}
+                onMouseUp={resetSwipe}
+                class="h-4 w-full items-center justify-center"
+              >
+                <View class="h-1 w-9 rounded-full bg-foreground/20" />
+              </View>
+              <SharedComposerShell
+                testID="stage-portal-composer"
+                inputTestID="stage-portal-input"
+                sendTestID="stage-portal-send-btn"
+                stopTestID="stage-portal-stop-btn"
+                micTestID="stage-portal-mic-btn"
+                talkTestID="stage-portal-talk-btn"
+                surfaceRef={(r) => {
+                  composerBarRef = r;
+                }}
+                session={composer}
+                placeholder={composerPlaceholder()}
+                onPasteFiles={(paste) => uploadStagePastedFiles(paste)}
+                voice={voice}
+                talk={talk}
+                canTalk={canTalk()}
+                canSend={canSend()}
+                busy={sendingMessage()}
+                running={targetRunning()}
+                singleRow={composerSingleRow()}
+                hideSend={false}
+                overPage
+                stopLabel={t("convPane.stopRun")}
+                onSend={() => submitDraft()}
+                onStop={() => void stopActiveRun()}
+                header={
+                  <>
+                    <ComposerQuoteChip />
+                    <If when={pendingAttachments().length > 0}>
+                      <PendingAttachments files={pendingAttachments()} />
+                    </If>
+                  </>
+                }
+                leading={
+                  <ComposerPlusMenu
+                    quiet={false}
+                    popupWidth={composerWidth()}
+                    composer={() => composerBarRef}
+                    open={plusOpen}
+                    onOpenChange={(next) => plusOpen.set(next)}
+                    popoverTestID="stage-plus-popover"
+                    triggerTestID="stage-plus-btn"
+                  />
+                }
+                controls={
+                  <>
+                    <ModelPickerPopover
+                      open={stageModelPickerOpen}
+                      onOpenChange={(next) => stageModelPickerOpen.set(next)}
+                      popoverTestID="stage-model-picker-browser"
+                      triggerTestID="stage-model-picker-trigger"
+                    />
+                    <If when={conversationContext()}>
+                      {(context) => <ContextRing context={context()} zoom={appZoom()} />}
+                    </If>
+                  </>
+                }
+              />
+            </View>
+          </If>
         </View>
-      )}
+      </View>
     </If>
   );
 }

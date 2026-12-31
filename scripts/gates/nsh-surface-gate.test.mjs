@@ -750,6 +750,48 @@ test('RightTabTrack lives inside RightPanel instead of RightToolbar and rightPan
   assert.equal(layoutText.includes('rightPanelTargetGeometry'), false);
 });
 
+function findPanelStoreLayoutAnimationViolations(source) {
+  const hits = [];
+  if (/\banimateLayout\s*\(/.test(source)) hits.push('animateLayout call');
+  if (/\bfrom\s+["'][^"']*animate-layout["']/.test(source)) hits.push('animate-layout import');
+  if (/\bLayoutAnimation\b/.test(source)) hits.push('LayoutAnimation reference');
+  return hits;
+}
+
+test('panel store forbids animateLayout / LayoutAnimation and App follows rightExpandSlide', () => {
+  // Negative control
+  assert.deepEqual(
+    findPanelStoreLayoutAnimationViolations(
+      'import { animateLayout } from "../../lib/animate-layout";\nexport function toggle() { animateLayout("fold"); }',
+    ),
+    ['animateLayout call', 'animate-layout import'],
+  );
+  assert.deepEqual(findPanelStoreLayoutAnimationViolations('LayoutAnimation.configureNext({});'), [
+    'LayoutAnimation reference',
+  ]);
+  assert.deepEqual(
+    findPanelStoreLayoutAnimationViolations(
+      'export function toggle() { rightExpanded.update((x) => !x); }',
+    ),
+    [],
+  );
+
+  const panelsSrc = readFileSync(join(APP, 'src/store/app-store/panels.ts'), 'utf8');
+  assert.deepEqual(
+    findPanelStoreLayoutAnimationViolations(panelsSrc),
+    [],
+    'apps/nsh/src/store/app-store/panels.ts must animate panels only through src/ui/panel-slide.ts, never animateLayout()',
+  );
+
+  const slideSrc = readFileSync(join(APP, 'src/ui/panel-slide.ts'), 'utf8');
+  assert.match(slideSrc, /export const sidebarSlide\b/);
+  assert.match(slideSrc, /export const rightSlide\b/);
+  assert.match(slideSrc, /export const rightExpandSlide\b/);
+
+  const appSrc = readFileSync(join(APP, 'App.tsx'), 'utf8');
+  assert.match(appSrc, /rightExpandSlide\.follow\(\)/);
+});
+
 test('AppSheet routes Escape through JS keymap and macOS SheetAnchor::leaving skips hidden sheets', () => {
   const sheet = readFileSync(join(APP, 'src/ui/app-sheet.tsx'), 'utf8');
   assert.equal(sheet.includes('closeOnEscape'), false);
