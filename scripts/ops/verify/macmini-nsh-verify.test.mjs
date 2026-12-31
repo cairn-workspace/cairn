@@ -137,7 +137,7 @@ test('inspectCapturedLog blocks disconnected cairn.test shells', () => {
 test('isolation paths and generated scripts enforce mutex lock, detached /tmp worktree, and clean exit trap', () => {
   const paths = buildIsolationPaths('shot-1');
   assert.equal(paths.lockDir, DEFAULT_LOCK_DIR);
-  assert.match(paths.worktreeDir, /^\/tmp\/cairn-nsh-slot-\d+$/);
+  assert.match(paths.worktreeDir, /^\$HOME\/\.cache\/cairn-worktrees\/cairn-nsh-slot-\d+$/);
   assert.match(paths.shotDir, /^\/tmp\/cairn-qa-nsh-verify-shots-/);
 
   const shotScript = buildRemoteScreenshotScript({
@@ -147,6 +147,15 @@ test('isolation paths and generated scripts enforce mutex lock, detached /tmp wo
   assert.match(shotScript, /LOCK_DIR='\/tmp\/cairn-qa-macmini-nsh\.lock'/);
   assert.match(shotScript, /git -C "\$REPO_DIR" worktree add --detach "\$WORKTREE" HEAD --quiet/);
   assert.match(shotScript, /trap cleanup EXIT INT TERM/);
+  assert.match(
+    shotScript,
+    /CARGO_TARGET_DIR="\$\{CARGO_TARGET_DIR:-\$HOME\/\.cache\/cairn-cargo-target\}"/,
+  );
+  assert.match(
+    shotScript,
+    /WORKTREE_ROOT="\$\{CAIRN_WORKTREE_ROOT:-\$HOME\/\.cache\/cairn-worktrees\}"/,
+  );
+  assert.match(shotScript, /git -C "\$REPO_DIR" worktree prune/);
   assert.match(shotScript, /CAIRN_NSH_NATIVE=1/);
   assert.match(shotScript, /ensure_disk_headroom/);
   assert.match(shotScript, /MIN_AUTO_GC_FREE_KB=10485760/);
@@ -164,6 +173,11 @@ test('isolation paths and generated scripts enforce mutex lock, detached /tmp wo
     durationSec: 10,
   });
   assert.match(recScript, /CAIRN_NSH_NATIVE=1/);
+  assert.match(
+    recScript,
+    /CARGO_TARGET_DIR="\$\{CARGO_TARGET_DIR:-\$HOME\/\.cache\/cairn-cargo-target\}"/,
+  );
+  assert.match(recScript, /git -C "\$REPO_DIR" worktree prune/);
   assert.match(recScript, /ensure_disk_headroom/);
   assert.match(recScript, /insufficient disk space on host/);
   assert.match(recScript, /nsh test --target macos --display 1 --foreground "\$TEST_REL"/);
@@ -252,13 +266,13 @@ test('remote scripts refresh origin/main, run fresh dev-disk-gc from archive, an
 test('fixed verify slot paths are reused across runs with sccache size and cargo target cap (#8624)', () => {
   const pathsA = buildIsolationPaths('pr-100-shot');
   const pathsB = buildIsolationPaths('pr-200-shot');
-  assert.equal(pathsA.worktreeDir, '/tmp/cairn-nsh-slot-1');
-  assert.equal(pathsB.worktreeDir, '/tmp/cairn-nsh-slot-1');
-  assert.equal(pathsA.slotLockDir, '/tmp/cairn-nsh-slot-1.lock');
+  assert.equal(pathsA.worktreeDir, '$HOME/.cache/cairn-worktrees/cairn-nsh-slot-1');
+  assert.equal(pathsB.worktreeDir, '$HOME/.cache/cairn-worktrees/cairn-nsh-slot-1');
+  assert.equal(pathsA.slotLockDir, '$HOME/.cache/cairn-worktrees/cairn-nsh-slot-1.lock');
 
   const slot2 = buildIsolationPaths('pr-200-shot', { slotIndex: 2 });
-  assert.equal(slot2.worktreeDir, '/tmp/cairn-nsh-slot-2');
-  assert.equal(slot2.slotLockDir, '/tmp/cairn-nsh-slot-2.lock');
+  assert.equal(slot2.worktreeDir, '$HOME/.cache/cairn-worktrees/cairn-nsh-slot-2');
+  assert.equal(slot2.slotLockDir, '$HOME/.cache/cairn-worktrees/cairn-nsh-slot-2.lock');
 
   const shotScript = buildRemoteScreenshotScript({
     tag: 'slot-shot',
@@ -271,7 +285,7 @@ test('fixed verify slot paths are reused across runs with sccache size and cargo
   });
 
   for (const script of [shotScript, recScript]) {
-    assert.match(script, /SLOT_PREFIX='\/tmp\/cairn-nsh-slot-'/);
+    assert.match(script, /SLOT_PREFIX="\$WORKTREE_ROOT\/cairn-nsh-slot-"/);
     assert.match(script, /acquire_slot/);
     assert.match(script, /SLOT_LOCK_DIR/);
     assert.match(script, /SCCACHE_CACHE_SIZE="\$\{SCCACHE_CACHE_SIZE:-10G\}"/);
