@@ -629,7 +629,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-stable' }}
           BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
-          MACOS_SELF_UPDATE_FLOOR: '0.1.10592'
+          MACOS_SELF_UPDATE_FLOOR: '0.1.10605'
         run: |
           set -euo pipefail
           mkdir -p dist/previous-macos "$RUNNER_TEMP/previous-meta"
@@ -672,7 +672,7 @@ jobs:
           PREVIOUS_ARCHIVE: ${{ steps.previous.outputs.previous_archive }}
           SKIP_REASON: ${{ steps.previous.outputs.skip_reason }}
           PREVIOUS_VERSION: ${{ steps.previous.outputs.previous_version }}
-          MACOS_SELF_UPDATE_FLOOR: '0.1.10592'
+          MACOS_SELF_UPDATE_FLOOR: '0.1.10605'
         run: |
           set -euo pipefail
           export PATH="$RUNNER_TEMP/nsh:$PATH"
