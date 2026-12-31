@@ -1,3 +1,4 @@
+import { stripStandaloneAntigravityQuotaNotice } from "../../../../packages/shared/src/models/runner-accounts";
 import { inputRepeatFilter } from "../../../../packages/shared/src/protocol/input-record";
 import {
   GIT_RECEIPT_STREAM_TYPE,
@@ -26,13 +27,23 @@ import { secretCardOf } from "./secret-card";
 import { reportedTaskOf } from "./reported-tasks";
 import { ownBrowserSetupCallOf } from "./own-browser-setup";
 import { takeoverCardOf } from "./takeover-card";
-import { describeTool, formatMcpServer, type DescribedTool, parseExternalMcpName, stepMark, taskCheckoutBranch, toolNameInApp } from "./work-trace-tools";
+import {
+  describeTool,
+  formatFileInput,
+  formatMcpServer,
+  type DescribedTool,
+  isSystemContinuationPromptRecord,
+  parseExternalMcpName,
+  stepMark,
+  taskCheckoutBranch,
+  toolNameInApp,
+  traceItemOfLifecycleNotice,
+} from "./work-trace-tools";
 import { approvalOf } from "./approval";
 export { describeTool, stepMark, taskCheckoutBranch };
 
 import {
   type Data,
-  FILE_TOOLS,
   type StepTokenUsage,
   type TraceItem,
   type TruncatedStepRecord,
@@ -59,21 +70,6 @@ export {
   str,
   usageText,
 };
-function fileInput(tool: ToolId | undefined, a: Data): string | undefined {
-  const path = pathOf(a);
-  if (!(path || a.Content || a.content || a.CodeContent) || !FILE_TOOLS.includes(tool)) return undefined;
-  const marked = (mark: string, text: string) =>
-    text ? text.split("\n").map((line) => mark + line) : [];
-  const before = str(a.old_string, a.oldText, a.Target, a.TargetContent);
-  const after = str(a.new_string, a.newText, a.Replacement, a.ReplacementContent);
-  const written = str(a.content, a.CodeContent, a.Content);
-  return [
-    ...(path ? [shortPath(path)] : []),
-    ...marked("- ", before),
-    ...marked("+ ", after),
-    ...(written ? [written] : []),
-  ].join("\n");
-}
 
 const askedQuestions = (a: Data): Data[] =>
   Array.isArray(a.questions) ? a.questions.map(obj) : a.question && a.options ? [a] : [];
@@ -213,7 +209,7 @@ function tool(
   if (input != null && displayRaw(input) !== "{}") {
     const raw = displayRaw(input);
     const formatted =
-      fileInput(s.tool, a) ??
+      formatFileInput(s.tool, a) ??
       askedInput(a) ??
       dispatchInput(s.tool, a) ??
       (server ? mcpInput(a) : undefined);
@@ -579,11 +575,31 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
   let epoch = "",
     turn = 0,
     settled = false,
-    startedAt: number | undefined;
+    startedAt: number | undefined,
+    lastShownUserText = "",
+    awaitingSwitchReplay = false;
   let pendingCheckoutStep: WorkStep | null = null;
   const elapsed = (at: number) => (startedAt === undefined ? undefined : Math.max(0, at - startedAt));
   for (const [recIndex, rec] of records.entries()) {
     if (rec.kind === "user" && repeatsShownInput(rec.payload)) continue;
+    if (rec.kind === "user") {
+      const rp = obj(rec.payload);
+      const rawText = str(rp.text, rp.message, rp.input, displayRaw(rp));
+      const shownText = ownerWordsOfWorkerPrompt(rawText).trim();
+      if (
+        isSystemContinuationPromptRecord(rp, rawText) ||
+        (awaitingSwitchReplay && shownText !== "" && shownText === lastShownUserText)
+      ) {
+        awaitingSwitchReplay = false;
+        const rb = JSON.stringify([rec.sessionId, rec.runEpoch]);
+        calls.clear();
+        turn++;
+        startedAt = rec.at;
+        epoch = rb;
+        settled = false;
+        continue;
+      }
+    }
     if (rec.kind === "tool" && rec.payload?.type === GIT_RECEIPT_STREAM_TYPE) continue;
     if (rec.kind === "tool" && rec.payload?.type === WORKSPACE_CHECKOUT_STREAM_TYPE) {
       const checkout = workspaceCheckoutOfStreamPayload(rec.payload);
@@ -618,15 +634,6 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
         ) {
           prevItem.steps!.push(checkoutStep);
           prevItem.durationMs = elapsed(rec.at);
-        } else if (out.some((item) => item.kind === "user")) {
-          out.push({
-            key: checkoutKey,
-            at: startedAt ?? rec.at,
-            kind: "work",
-            text: "",
-            steps: [checkoutStep],
-            durationMs: elapsed(rec.at),
-          });
         } else {
           pendingCheckoutStep = checkoutStep;
         }
@@ -648,6 +655,14 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       settled = false;
     }
     const prev = out.at(-1);
+    if (rec.kind === "lifecycle") {
+      const noticeItem = traceItemOfLifecycleNotice(rec, p, key, out);
+      if (noticeItem) {
+        out.push(noticeItem);
+        awaitingSwitchReplay = true;
+        continue;
+      }
+    }
     if (rec.kind === "lifecycle" && TURN_ENDS.includes(str(p.event))) {
       settled = true;
       const work = out[out.reduce((n, item, i) => (item.kind === "work" ? i : n), -1)];
@@ -740,6 +755,11 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       rec.kind === "approval"
     ) {
       const text = str(p.text, p.message, p.question, p.input, p.reason, displayRaw(p));
+      if (rec.kind === "user") {
+        const normalized = ownerWordsOfWorkerPrompt(text).trim();
+        awaitingSwitchReplay = false;
+        if (normalized) lastShownUserText = normalized;
+      }
       const sender = rec.kind === "user" ? classifyUserRecordSender(p) : undefined;
       const briefing = rec.kind === "user" ? extractCoordinatorBriefing(text) : undefined;
       out.push({
@@ -750,6 +770,18 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
         ...(sender ? { sender } : {}),
         ...(briefing ? { briefing } : {}),
         ...(rec.kind === "approval" ? { approval: approvalOf(rec.sessionId, p) } : {}),
+        ...(rec.kind === "error"
+          ? {
+              errorInfo: {
+                ...(str(p.failure) ? { failure: str(p.failure) } : {}),
+                ...(str(p.code) ? { code: str(p.code) } : {}),
+                ...(str(p.resetsAt) ? { resetsAt: str(p.resetsAt) } : {}),
+                ...(str(p.provider, p.providerId) ? { provider: str(p.provider, p.providerId) } : {}),
+                ...(str(p.model) ? { model: str(p.model) } : {}),
+                rawMessage: text,
+              },
+            }
+          : {}),
         text: rec.kind === "user" ? ownerWordsOfWorkerPrompt(text) : text,
       });
     }
@@ -759,7 +791,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
   for (const item of out) {
     if (item.kind === "assistant") {
       const liveAssistant = active && !settled && item === out.at(-1);
-      item.text = ownerWordsOfReply(item.text, liveAssistant);
+      item.text = ownerWordsOfReply(stripStandaloneAntigravityQuotaNotice(item.text), liveAssistant);
       if (liveAssistant) item.streaming = true;
       if (!item.text.trim()) continue;
     }

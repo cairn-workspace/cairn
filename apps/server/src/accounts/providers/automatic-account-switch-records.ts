@@ -9,6 +9,8 @@ import {
   accountVendorOfHarnessRuntime,
   type MachineCapabilities,
   parseStoredCapabilities,
+  type WorkerCompactionRecord,
+  workerCompactionRecordSchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { machine, session } from '../../db/schema.js';
@@ -30,7 +32,30 @@ export async function appendAccountSwitchStreamRecord(
 ): Promise<void> {
   const clean = accountSwitchRecordSchema.parse(record);
   const epochRecords = store.readAll(sessionId).filter((r) => r.runEpoch === settledEpoch);
-  const lastSeq = epochRecords.reduce((max, r) => (r.oarSeq > max ? r.oarSeq : max), -1);
+  const lastSeq = epochRecords.reduce((max, r) => Math.max(r.oarSeq, max), -1);
+  await store.appendServerOwned({
+    sessionId,
+    runEpoch: settledEpoch,
+    records: [
+      {
+        oarSeq: lastSeq + 1,
+        at: nowMs(),
+        kind: 'lifecycle',
+        payload: clean,
+      },
+    ],
+  });
+}
+
+export async function appendWorkerCompactionStreamRecord(
+  store: OarStreamStore,
+  sessionId: string,
+  settledEpoch: number,
+  record: WorkerCompactionRecord,
+): Promise<void> {
+  const clean = workerCompactionRecordSchema.parse(record);
+  const epochRecords = store.readAll(sessionId).filter((r) => r.runEpoch === settledEpoch);
+  const lastSeq = epochRecords.reduce((max, r) => Math.max(r.oarSeq, max), -1);
   await store.appendServerOwned({
     sessionId,
     runEpoch: settledEpoch,

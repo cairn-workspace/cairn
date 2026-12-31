@@ -730,6 +730,47 @@ export function endMergeOfStoppedSession(deps: OarWorkerDispatchDeps, sessionId:
   }
 }
 
+export function isPendingShipAlreadyLandedInEpoch(input: {
+  db: Db;
+  store: OarStreamStore;
+  sessionId: string;
+  runEpoch: number;
+}): boolean {
+  const row = input.db.select().from(session).where(eq(session.id, input.sessionId)).get();
+  if (row?.ship?.state !== 'shipping') return false;
+  const metadata = input.store.readSessionMetadata(input.sessionId);
+  const pendingShip = metadata?.pendingShip ?? null;
+  if (pendingShip === null) return false;
+  const shipFollowup = input.db
+    .select({ state: oarSessionFollowup.state, targetEpoch: oarSessionFollowup.targetEpoch })
+    .from(oarSessionFollowup)
+    .where(
+      and(
+        eq(oarSessionFollowup.sessionId, input.sessionId),
+        eq(oarSessionFollowup.clientMessageId, shipClientMessageId(pendingShip.shipId)),
+      ),
+    )
+    .get();
+  const shipRunEpoch =
+    (shipFollowup?.state === 'resuming' || shipFollowup?.state === 'delivered') &&
+    shipFollowup.targetEpoch !== null
+      ? shipFollowup.targetEpoch
+      : null;
+  if (shipRunEpoch === null || input.runEpoch !== shipRunEpoch) return false;
+  const receipt = latestEpochReceipt(input.store.readAll(input.sessionId), input.runEpoch);
+  if (receipt === null) return false;
+  const changedExtras = (receipt.additionalReceipts ?? []).filter(
+    (extra) => extra.reason !== 'no_changes' && (extra.ahead > 0 || extra.ship !== undefined),
+  );
+  if (changedExtras.length > 0) {
+    const primaryChanged =
+      receipt.reason !== 'no_changes' && (receipt.ahead > 0 || receipt.ship !== undefined);
+    if (primaryChanged && receipt.ship?.state !== 'shipped') return false;
+    return changedExtras.every((extra) => extra.ship?.state === 'shipped');
+  }
+  return receipt.ship?.state === 'shipped';
+}
+
 export function settleOarSessionShipIfPending(input: {
   db: Db;
   store: OarStreamStore;
