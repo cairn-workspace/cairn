@@ -1,3 +1,4 @@
+import { join, resolve } from 'node:path';
 import { expect, test } from 'vitest';
 import {
   collectLegacyHostKeys,
@@ -118,4 +119,112 @@ test('probeHostKey returns null when no hardware id can be read', () => {
   expect(probeHostKey(sources({ run: () => null }))).toBeNull();
   expect(probeHostKey(sources({ platform: 'linux' }))).toBeNull();
   expect(probeHostIdentity('/runner/home', sources({ run: () => null }))).toBeNull();
+});
+
+test('standardLegacyRunnerHomes resolves linux xdgConfigHome, win32 appData, and filters empty extraHomes', () => {
+  expect(
+    standardLegacyRunnerHomes({
+      home: '/srv/runner',
+      platform: 'linux',
+      userHome: '/home/owner',
+      xdgConfigHome: '/custom/xdg',
+      extraHomes: ['', '/extra/runner'],
+    }),
+  ).toEqual([
+    resolve('/srv/runner'),
+    resolve(join('/home/owner', '.cairn')),
+    resolve(join('/custom/xdg', 'Cairn', 'runner')),
+    resolve(join('/custom/xdg', 'Cairn', 'runner-home')),
+    resolve('/extra/runner'),
+  ]);
+
+  expect(
+    standardLegacyRunnerHomes({
+      home: '/srv/runner',
+      platform: 'linux',
+      userHome: '/home/owner',
+      xdgConfigHome: '',
+    }),
+  ).toEqual([
+    resolve('/srv/runner'),
+    resolve(join('/home/owner', '.cairn')),
+    resolve(join('/home/owner', '.config', 'Cairn', 'runner')),
+    resolve(join('/home/owner', '.config', 'Cairn', 'runner-home')),
+  ]);
+
+  expect(
+    standardLegacyRunnerHomes({
+      home: '/srv/runner',
+      platform: 'win32',
+      userHome: '/Users/owner',
+      appData: '/custom/roaming',
+    }),
+  ).toEqual([
+    resolve('/srv/runner'),
+    resolve(join('/Users/owner', '.cairn')),
+    resolve(join('/custom/roaming', 'Cairn', 'runner')),
+    resolve(join('/custom/roaming', 'Cairn', 'runner-home')),
+  ]);
+
+  expect(
+    standardLegacyRunnerHomes({
+      home: '/srv/runner',
+      platform: 'win32',
+      userHome: '/Users/owner',
+      appData: '',
+    }),
+  ).toEqual([
+    resolve('/srv/runner'),
+    resolve(join('/Users/owner', '.cairn')),
+    resolve(join('/Users/owner', 'AppData', 'Roaming', 'Cairn', 'runner')),
+    resolve(join('/Users/owner', 'AppData', 'Roaming', 'Cairn', 'runner-home')),
+  ]);
+
+  expect(
+    standardLegacyRunnerHomes({
+      home: '/srv/runner',
+      platform: 'freebsd',
+      userHome: '/home/owner',
+    }),
+  ).toEqual([resolve('/srv/runner'), resolve(join('/home/owner', '.cairn'))]);
+});
+
+test('probeHostIdentity forwards xdgConfigHome from explicit and default node sources on linux', () => {
+  const hwId = 'linux-machine-42';
+  const linuxSources = sources({
+    platform: 'linux',
+    userHome: '/home/owner',
+    xdgConfigHome: '/custom/xdg',
+    readFile: (path) => (path === '/etc/machine-id' ? hwId : null),
+  });
+  const identity = probeHostIdentity('/srv/runner', linuxSources);
+  expect(identity?.legacyHostKeys).toContain(
+    legacyHostKeyOf({ hardwareId: hwId, home: join('/custom/xdg', 'Cairn', 'runner') }),
+  );
+
+  if (process.platform === 'linux') {
+    const prevXdg = process.env.XDG_CONFIG_HOME;
+    process.env.XDG_CONFIG_HOME = '/tmp/cairn-xdg-probe-test';
+    try {
+      const realIdentity = probeHostIdentity('/tmp/cairn-probe-home');
+      if (realIdentity !== null) {
+        const defaultIdentity = probeHostIdentity('/tmp/cairn-probe-home', {
+          ...linuxSources,
+          readFile: (path) => (path === '/etc/machine-id' ? 'different' : null),
+        });
+        expect(defaultIdentity).not.toBeNull();
+        const prevEmpty = process.env.XDG_CONFIG_HOME;
+        process.env.XDG_CONFIG_HOME = '/tmp/cairn-xdg-probe-other';
+        const otherIdentity = probeHostIdentity('/tmp/cairn-probe-home');
+        process.env.XDG_CONFIG_HOME = prevEmpty;
+        expect(realIdentity.legacyHostKeys).not.toEqual(otherIdentity?.legacyHostKeys);
+      }
+    } finally {
+      if (prevXdg === undefined) {
+        delete process.env.XDG_CONFIG_HOME;
+      } else {
+        process.env.XDG_CONFIG_HOME = prevXdg;
+      }
+    }
+  }
 });
