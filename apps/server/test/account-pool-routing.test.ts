@@ -708,7 +708,6 @@ describe('pacedRemainingEffectiveCapacity', () => {
     db.insert(team)
       .values({
         id: 'team-resv',
-        slug: 'team-resv',
         name: 'Team Resv',
         createdAt: NOW,
         plan: 'free',
