@@ -5,8 +5,8 @@ import {
   linkedTaskRefForSession,
   listCoordinatorTasks,
   taskMatchesQuery,
-} from '../src/services/coordinator/coordinator-task-list.js';
-import { handleListTasks } from '../src/services/coordinator/oar-coordinator-mcp-query.js';
+} from '../src/runtime/coordinator/coordinator-task-list.js';
+import { handleListTasks } from '../src/runtime/coordinator/oar-coordinator-mcp-query.js';
 import { bootServer, seedResearchProject } from './helpers.js';
 
 describe('taskMatchesQuery', () => {

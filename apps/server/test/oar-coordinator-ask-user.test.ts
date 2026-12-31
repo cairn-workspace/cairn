@@ -7,17 +7,17 @@ import { attachment, chiefMessage, coordinatorInput } from '../src/db/schema.js'
 import { HttpError } from '../src/lib/errors.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { ownerReferencedAttachmentIdsInThread } from '../src/services/coordinator/coordinator-attachment-tool.js';
+import { ownerReferencedAttachmentIdsInThread } from '../src/runtime/coordinator/coordinator-attachment-tool.js';
 import {
   ASK_PARKED_REASON,
   cancelQuestion,
-} from '../src/services/coordinator/coordinator-question-store.js';
+} from '../src/runtime/coordinator/coordinator-question-store.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
   type CoordinatorMcpDeps,
-} from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { answerChiefQuestion } from '../src/services/coordinator/service.js';
+} from '../src/runtime/coordinator/oar-coordinator-mcp.js';
+import { answerChiefQuestion } from '../src/runtime/coordinator/service.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { postProject } from './helpers.js';
 

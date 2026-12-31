@@ -13,7 +13,7 @@ import {
   isRunnerVendorAccountUsable,
   resolveNextRunnerVendorAccount,
 } from '../src/machines/runner-account-eligibility.js';
-import { earliestResumeAt } from '../src/services/coordinator/coordinator-account.js';
+import { earliestResumeAt } from '../src/runtime/coordinator/coordinator-account.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const NOW = Date.parse('2026-12-30T07:05:30.000Z');

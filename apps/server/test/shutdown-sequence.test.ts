@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import {
   isStepHeldBySmartBatch,
   registerHeldWorkerWake,
-} from '../src/services/coordinator/holding-updates.js';
+} from '../src/runtime/coordinator/holding-updates.js';
 import {
   clearShutdownHoldingState,
   runShutdownSteps,

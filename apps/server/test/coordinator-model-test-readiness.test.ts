@@ -16,11 +16,11 @@ import { testSubscriptionModel } from '../src/accounts/providers/subscription-mo
 import { chief, chiefMessage, chiefThread } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { acceptRunnerReply, type RunnerReplyHub } from '../src/machines/runner-replies.js';
-import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
-import { startCoordinator } from '../src/services/coordinator/index.js';
-import { COORDINATOR_CORE_TOOL_NAMES } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { sendChiefMessage } from '../src/services/coordinator/service.js';
+import { setCoordinatorWake } from '../src/runtime/coordinator/coordinator-context.js';
+import { startCoordinator } from '../src/runtime/coordinator/index.js';
+import { COORDINATOR_CORE_TOOL_NAMES } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
+import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { sendChiefMessage } from '../src/runtime/coordinator/service.js';
 import { bootServer, insertMachine, seedRoute } from './helpers.js';
 
 const MODEL = 'person-deepseek-v4-1-flash-261017';

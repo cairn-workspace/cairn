@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief } from '../src/db/schema.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/service.js';
 import { executeAutomationsTool } from '../src/state/schedules/automations-tool.js';
 import { createSchedule, updateSchedule } from '../src/state/schedules/schedules.js';
 import { bootServer } from './helpers.js';

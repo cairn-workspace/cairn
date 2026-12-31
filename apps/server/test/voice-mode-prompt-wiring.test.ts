@@ -1,6 +1,6 @@
 import { VOICE_MODE_PROMPT } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
-import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+import { defaultAppendSystemPromptLoader } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
 import { bootServer } from './helpers.js';
 
 describe('VOICE_MODE_PROMPT server wiring (#6936)', () => {

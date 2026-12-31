@@ -2,10 +2,10 @@ import { WAITING_HOLD_OAR_STATUSES } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { machine, session, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
+import type { ChiefDeps } from '../runtime/coordinator/service.js';
 import { writeSessionStatus } from '../runtime/oar/session-writers.js';
 import type { TodoDeps } from '../runtime/tasks/todo-read.js';
 import { getTodo } from '../runtime/tasks/todo-read.js';
-import type { ChiefDeps } from '../services/coordinator/service.js';
 
 export function publishLinkedTodo(deps: TodoDeps, sessionId: string): void {
   const linked = deps.db

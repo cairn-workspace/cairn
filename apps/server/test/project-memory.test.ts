@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, coordinatorInput } from '../src/db/schema.js';
-import { steeredMessageScopes } from '../src/services/coordinator/coordinator-turns.js';
+import { steeredMessageScopes } from '../src/runtime/coordinator/coordinator-turns.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { postProject } from './helpers.js';
 

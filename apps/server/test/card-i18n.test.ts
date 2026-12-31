@@ -5,7 +5,7 @@ import { chief, chiefMessage, chiefThread, project as projectTable } from '../sr
 import { answerProposal } from '../src/runtime/actions/action-proposals.js';
 import { executeAction } from '../src/runtime/actions/action-registry.js';
 import { endingText, proposeAction } from '../src/runtime/actions/proposal-store.js';
-import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { askQuestionContentOf } from '../src/runtime/coordinator/coordinator-question-store.js';
 import { bootServer } from './helpers.js';
 
 const HAN = /[\p{Script=Han}]/u;

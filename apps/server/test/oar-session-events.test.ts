@@ -8,7 +8,7 @@ import {
 } from '../src/db/schema.js';
 import { createPairedDevice } from '../src/machines/paired-devices.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import {
   bootServer,
   insertMachine,

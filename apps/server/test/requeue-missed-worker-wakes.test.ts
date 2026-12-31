@@ -6,7 +6,7 @@ import {
   failedTurnsSinceLastRun,
   requeueMissedWorkerWakes,
   TURN_ERROR_ID_PREFIX,
-} from '../src/services/coordinator/retry.js';
+} from '../src/runtime/coordinator/retry.js';
 import { openMemoryDb } from './test-db.js';
 
 function seedThread(db: Db): string {

@@ -13,7 +13,7 @@ import type { Db } from '../../db/client.js';
 import { project, provider } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { readMemoryDocument } from '../../memory/memory-files.js';
-import { runCoordinatorOneShot } from '../../services/coordinator/coordinator-oneshot.js';
+import { runCoordinatorOneShot } from '../../runtime/coordinator/coordinator-oneshot.js';
 import {
   canonicalPositioningModelId,
   computeOrganizeInputFingerprint,

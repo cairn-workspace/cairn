@@ -4,7 +4,7 @@ import { chiefThread, coordinatorInput, team } from '../src/db/schema.js';
 import {
   consumeCoordinatorInput,
   releasePendingInitialInputs,
-} from '../src/services/coordinator/coordinator-inputs.js';
+} from '../src/runtime/coordinator/coordinator-inputs.js';
 import { openMemoryDb } from './test-db.js';
 
 const THREAD = 'chief-thread-late-receipt';

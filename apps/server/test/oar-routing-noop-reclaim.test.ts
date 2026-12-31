@@ -20,16 +20,13 @@ import { sha256Hex } from '../src/lib/crypto.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
 import { isStrictNoop } from '../src/lib/noop.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
+import { promoteSilentResultReply } from '../src/runtime/coordinator/steps.js';
 import {
   forwardOarApproval,
   forwardOarQuestion,
 } from '../src/runtime/oar/oar-control-plane-hooks.js';
 import { dispatchOarWorker } from '../src/runtime/oar/oar-worker-dispatch.js';
-import {
-  coordinatorThreadRow,
-  ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
-import { promoteSilentResultReply } from '../src/services/coordinator/steps.js';
 import { deleteProject } from '../src/state/projects/projects.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 

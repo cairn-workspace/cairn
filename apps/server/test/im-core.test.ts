@@ -37,12 +37,12 @@ import {
   runEffectRow,
 } from '../src/runtime/actions/external-effects.js';
 import { endingText, proposeAction } from '../src/runtime/actions/proposal-store.js';
-import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { askQuestionContentOf } from '../src/runtime/coordinator/coordinator-question-store.js';
 import {
   announceQuestion,
   answerQuestion,
   createOrGetQuestion,
-} from '../src/services/coordinator/coordinator-questions.js';
+} from '../src/runtime/coordinator/coordinator-questions.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 let s: TestServer;

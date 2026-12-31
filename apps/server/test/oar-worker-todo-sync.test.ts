@@ -12,6 +12,8 @@ import {
 import { readMemoryDocument } from '../src/memory/memory-files.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { attachOarWorkerFile } from '../src/runtime/conversations/agent-attachments.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
+import { renderWakeState } from '../src/runtime/coordinator/wake-state.js';
 import { forwardOarQuestion } from '../src/runtime/oar/oar-control-plane-hooks.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { drainOarSessionFollowups } from '../src/runtime/oar/oar-worker-dispatch.js';
@@ -27,8 +29,6 @@ import {
   OAR_WORKER_RESULT_MAX_CHARS,
   receiptLandedOnBase,
 } from '../src/runtime/oar/worker-todo-sync-state.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import { renderWakeState } from '../src/services/coordinator/wake-state.js';
 import {
   bootServer,
   insertMachine,
@@ -692,7 +692,7 @@ ${handBackText}`,
 
   test('message_task followup_resume reopens done todo to building so epoch-2 proof surfaces and wakes Coordinator again', async () => {
     const { buildCoordinatorMcpTools } = await import(
-      '../src/services/coordinator/oar-coordinator-mcp.js'
+      '../src/runtime/coordinator/oar-coordinator-mcp.js'
     );
     const { oarStreamStoreOf } = await import('../src/routes/oar-streams.js');
     const s = bootServer({ authToken: 'owner-token-worker-steer-proof' });

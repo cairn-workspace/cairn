@@ -4,7 +4,7 @@ import {
   buildNativeToolAuditCard,
   isNativeNonMcpToolCall,
   NATIVE_TOOL_AUDIT_CALL_ID_PREFIX,
-} from '../src/services/coordinator/oar-coordinator-supervisor/native-tool-audit.js';
+} from '../src/runtime/coordinator/oar-coordinator-supervisor/native-tool-audit.js';
 
 const neverInline = () => false;
 

@@ -27,8 +27,8 @@ import type {
 } from '../src/integrations/im/types.js';
 import { hashCredential } from '../src/lib/hash.js';
 import { nowMs } from '../src/lib/ids.js';
-import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
-import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
+import { askQuestionContentOf } from '../src/runtime/coordinator/coordinator-question-store.js';
+import { createOrGetQuestion } from '../src/runtime/coordinator/coordinator-questions.js';
 import { bootServer } from './helpers.js';
 
 function fakeImEnv(): ImEnv {

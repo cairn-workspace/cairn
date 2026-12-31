@@ -4,7 +4,7 @@ import {
   DEFAULT_COORDINATOR_REANCHOR_NOTE,
 } from '../src/prompts/coordinator.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { bootServer } from './helpers.js';
 
 describe('Coordinator routing rule single-source invariants', () => {

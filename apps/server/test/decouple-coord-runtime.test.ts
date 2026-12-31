@@ -13,12 +13,12 @@ import { probeProvider } from '../src/accounts/providers/provider-probe.js';
 import {
   compactionSummaryText,
   runDirectOneShot,
-} from '../src/services/coordinator/coordinator-oneshot.js';
+} from '../src/runtime/coordinator/coordinator-oneshot.js';
 import {
   fairSectionBudgets,
   HANDOFF_SECTION_BUDGETS,
   historyExcerpt,
-} from '../src/services/coordinator/handoff-text.js';
+} from '../src/runtime/coordinator/handoff-text.js';
 
 const serverRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -34,8 +34,8 @@ const decoupledFiles = [
   'src/state/projects/source-tiers.ts',
   'src/accounts/providers/provider-test.ts',
   'src/accounts/providers/provider-catalog.ts',
-  'src/services/coordinator/handoff-text.ts',
-  'src/services/coordinator/coordinator-oneshot.ts',
+  'src/runtime/coordinator/handoff-text.ts',
+  'src/runtime/coordinator/coordinator-oneshot.ts',
   'src/accounts/providers/provider-probe.ts',
   'build.mjs',
 ];

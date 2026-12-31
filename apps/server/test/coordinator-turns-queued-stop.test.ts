@@ -3,8 +3,8 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, coordinatorInput } from '../src/db/schema.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
-import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
-import { stopChiefTurn } from '../src/services/coordinator/coordinator-turns.js';
+import { askQuestionContentOf } from '../src/runtime/coordinator/coordinator-question-store.js';
+import { stopChiefTurn } from '../src/runtime/coordinator/coordinator-turns.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

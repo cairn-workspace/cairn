@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, notification, project } from '../src/db/schema.js';
+import { askQuestionContentOf } from '../src/runtime/coordinator/coordinator-question-store.js';
 import {
   buildOarAppendSystemPrompt,
   forwardOarApproval,
@@ -13,7 +14,6 @@ import {
   settleOarApproval,
 } from '../src/runtime/oar/oar-control-plane-hooks.js';
 import { recordClientPresence } from '../src/runtime/tasks/thread-presence.js';
-import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import { projectTurnContextTraced } from '../src/state/projects/project-instructions.js';
 import { bootServer } from './helpers.js';
 

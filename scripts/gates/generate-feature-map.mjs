@@ -448,7 +448,7 @@ function loadToolNameRegistry(cwd) {
 }
 
 export function scanCoordinatorTools(cwd) {
-  const rel = 'apps/server/src/services/coordinator/oar-coordinator-mcp.ts';
+  const rel = 'apps/server/src/runtime/coordinator/oar-coordinator-mcp.ts';
   const raw = readTextIfExists(path.join(cwd, rel));
   if (!raw) return [];
   const source = stripComments(raw);
@@ -596,21 +596,21 @@ export function extractInventory(cwd) {
 }
 
 const VERIFIED_FEATURE_CODE_ANCHORS = {
-  'agent-computer': ['apps/server/src/services/coordinator/oar-coordinator-mcp.ts'],
+  'agent-computer': ['apps/server/src/runtime/coordinator/oar-coordinator-mcp.ts'],
   composer: ['apps/server/src/runtime/conversations/composer-drafts.ts'],
   'coordinator-context': [
-    'apps/server/src/services/coordinator/oar-coordinator-supervisor.ts',
-    'apps/server/src/services/coordinator/prompts.ts',
+    'apps/server/src/runtime/coordinator/oar-coordinator-supervisor.ts',
+    'apps/server/src/runtime/coordinator/prompts.ts',
   ],
   'coordinator-dispatch': [
-    'apps/server/src/services/coordinator/oar-coordinator-mcp.ts',
+    'apps/server/src/runtime/coordinator/oar-coordinator-mcp.ts',
     'apps/server/src/runtime/oar/oar-worker-dispatch.ts',
   ],
   'design-surface': [
     'apps/server/src/routes/artifacts.ts',
     'apps/server/src/runtime/tasks/artifact-list.ts',
     'apps/server/src/runtime/tasks/artifact-versions.ts',
-    'apps/server/src/services/coordinator/prompts.ts',
+    'apps/server/src/runtime/coordinator/prompts.ts',
   ],
   'git-hosting': ['apps/server/src/state/projects/git.ts'],
   'local-scripts-api': ['apps/server/src/system/local-api.ts'],
@@ -635,7 +635,7 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
   ],
   'research-loop': [
     'apps/server/src/runtime/oar/agent-turn-kernel.ts',
-    'apps/server/src/services/coordinator/report-turn.ts',
+    'apps/server/src/runtime/coordinator/report-turn.ts',
   ],
   routing: ['apps/server/src/accounts/providers/routing-rules.ts'],
   search: [
@@ -655,7 +655,7 @@ const VERIFIED_FEATURE_CODE_ANCHORS = {
     'apps/server/src/lib/cloudflare-access.ts',
     'apps/server/src/lib/clerk-auth.ts',
   ],
-  'token-usage': ['apps/server/src/services/coordinator/oar-coordinator-supervisor.ts'],
+  'token-usage': ['apps/server/src/runtime/coordinator/oar-coordinator-supervisor.ts'],
 };
 
 export function generateFeatureMap(cwd) {

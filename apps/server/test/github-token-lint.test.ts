@@ -15,7 +15,7 @@ function lint(path: string) {
 
 function lintFixture(input: string) {
   const directory = makeTestTempDir('identity-fixture-');
-  const fixture = join(root, 'apps/server/src/services', basename(directory));
+  const fixture = join(root, 'apps/server/src/runtime', basename(directory));
   symlinkSync(directory, fixture, 'dir');
   try {
     const path = join(directory, 'write.ts');

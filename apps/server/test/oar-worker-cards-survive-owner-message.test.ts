@@ -11,6 +11,13 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import {
+  ASK_CLOSED_BY_MESSAGE_REASON,
+  askQuestionContentOf,
+  cancelPendingQuestions,
+  parkPendingOarQuestionsForSession,
+} from '../src/runtime/coordinator/coordinator-question-store.js';
+import { createOrGetQuestion } from '../src/runtime/coordinator/coordinator-questions.js';
+import {
   forwardOarApproval,
   forwardOarQuestion,
   oarQuestionRefOf,
@@ -24,13 +31,6 @@ import { parkOarWorkerTodoForQuestion } from '../src/runtime/oar/oar-worker-todo
 import { stopActiveStepsForArchive } from '../src/runtime/tasks/build-stop.js';
 import { listTasks } from '../src/runtime/tasks/tasks.js';
 import { createTodo } from '../src/runtime/tasks/todos.js';
-import {
-  ASK_CLOSED_BY_MESSAGE_REASON,
-  askQuestionContentOf,
-  cancelPendingQuestions,
-  parkPendingOarQuestionsForSession,
-} from '../src/services/coordinator/coordinator-question-store.js';
-import { createOrGetQuestion } from '../src/services/coordinator/coordinator-questions.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { insertMachine, req } from './helpers.js';
 

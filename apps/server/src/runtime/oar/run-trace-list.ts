@@ -21,7 +21,7 @@ import {
   todo,
 } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { CHIEF_STOP_ROW_ID_PREFIX } from '../../services/coordinator/coordinator-turns.js';
+import { CHIEF_STOP_ROW_ID_PREFIX } from '../coordinator/coordinator-turns.js';
 import { type TeamSession, type TeamThread, teamThread } from './run-target.js';
 import { plainObject } from './run-timeline.js';
 import { firstLineOf, redactedFirstLine } from './run-timeline-shared.js';

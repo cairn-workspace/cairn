@@ -10,9 +10,9 @@ import {
   dispatchAgentToolOp,
   SETTINGS_SNAPSHOT_TOOL_NAME,
   updateAgentToolGroups,
-} from '../src/services/coordinator/agent-settings-control-plane.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+} from '../src/runtime/coordinator/agent-settings-control-plane.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
+import { defaultAppendSystemPromptLoader } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
 import { bootServer, req } from './helpers.js';
 
 const servers: Array<ReturnType<typeof bootServer>> = [];

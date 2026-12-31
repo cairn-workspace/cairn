@@ -10,16 +10,16 @@ import {
 import { TOOL_NAMES } from '@cairn/shared';
 import pino from 'pino';
 import { afterEach, describe, expect, test } from 'vitest';
-import { resolveCoordinatorRuntimeInfo } from '../src/services/coordinator/agent-settings-control-plane.js';
+import { resolveCoordinatorRuntimeInfo } from '../src/runtime/coordinator/agent-settings-control-plane.js';
 import {
   assertCoordinatorAccountLaunchEnv,
   selectCoordinatorAccount,
-} from '../src/services/coordinator/coordinator-account.js';
-import { startCoordinator } from '../src/services/coordinator/index.js';
-import { COORDINATOR_CORE_TOOL_NAMES } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { handleGetRuntimeInfo } from '../src/services/coordinator/oar-coordinator-mcp-query.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+} from '../src/runtime/coordinator/coordinator-account.js';
+import { startCoordinator } from '../src/runtime/coordinator/index.js';
+import { COORDINATOR_CORE_TOOL_NAMES } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
+import { handleGetRuntimeInfo } from '../src/runtime/coordinator/oar-coordinator-mcp-query.js';
+import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { defaultAppendSystemPromptLoader } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

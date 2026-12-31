@@ -66,10 +66,10 @@ stateDiagram-v2
 
 | 子域 | 服务端模块 | 不变量 |
 |---|---|---|
-| Coordinator 回合与 MCP | `apps/server/src/services/coordinator/coordinator-turns.ts`、`oar-coordinator-mcp.ts`、`oar-coordinator-mcp-dispatch.ts` | 所有控制面操作走强类型 MCP Schema，不绕过确认卡 |
+| Coordinator 回合与 MCP | `apps/server/src/runtime/coordinator/coordinator-turns.ts`、`oar-coordinator-mcp.ts`、`oar-coordinator-mcp-dispatch.ts` | 所有控制面操作走强类型 MCP Schema，不绕过确认卡 |
 | Worker 派发与同步 | `apps/server/src/runtime/oar/oar-worker-dispatch.ts`、`oar-worker-todo-sync.ts`、`worker-todo-sync-lifecycle.ts` | 每个任务只允许一个活跃 Worker 会话（`latestBuildId`）；每拍清理旧会话（`superseded-session.ts`） |
-| 唤醒合并 | `apps/server/src/runtime/oar/oar-worker-wake-coalesce.ts`、`apps/server/src/services/coordinator/wakes.ts` | 高频 Worker 状态变化合并为单次唤醒，避免抖动打断主对话 |
-| 提问与交回 | `apps/server/src/services/coordinator/coordinator-questions.ts`、`apps/server/src/runtime/oar/worker-hand-back.ts` | 阻塞升级为结构化卡片；答复统一经 `answerChiefQuestion` 回流 |
+| 唤醒合并 | `apps/server/src/runtime/oar/oar-worker-wake-coalesce.ts`、`apps/server/src/runtime/coordinator/wakes.ts` | 高频 Worker 状态变化合并为单次唤醒，避免抖动打断主对话 |
+| 提问与交回 | `apps/server/src/runtime/coordinator/coordinator-questions.ts`、`apps/server/src/runtime/oar/worker-hand-back.ts` | 阻塞升级为结构化卡片；答复统一经 `answerChiefQuestion` 回流 |
 | 重试与挂起 | `apps/server/src/runtime/tasks/retry-policy.ts`、`retry-parking.ts`、`stranded-todo-repair.ts` | 同一原因在未干活前失败受 `RETRY_STREAK_LIMIT` 限制（确定性失败只试一次） |
 | 助手子 Agent | `apps/server/src/runtime/oar/hierarchical-workers.ts` | 严格 depth-1，继承父级 `runEpoch`，受 `DEFAULT_MAX_RUNNING_HELPERS` 限流与 FIFO 排队 |
 

@@ -8,12 +8,12 @@ import {
 } from '@cairn/oar-runtime';
 import { OAR_MANAGED_HARNESSES } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import {
   createCoordinatorLifecycleStore,
   createCoordinatorRuntimeRegistry,
   openCoordinatorOarSession,
-} from '../src/services/coordinator/oar-coordinator-runtime.js';
+} from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import {
   FAKE_ACCEPTED,
   FAKE_COMPACTED,

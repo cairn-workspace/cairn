@@ -10,9 +10,9 @@ import {
   tokenUsage as tokenUsageTable,
 } from '../src/db/schema.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { buildPiAgentCredential } from '../src/runtime/oar/oar-pi-agent-dir.js';
 import { allowedPiProviderIds } from '../src/runtime/oar/oar-worker-dispatch.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-s234';

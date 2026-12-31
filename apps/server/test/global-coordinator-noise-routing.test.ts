@@ -5,10 +5,7 @@ import { emitConfirmedAccountSwitchNotice } from '../src/accounts/providers/auto
 import { applyOarQuotaWait } from '../src/accounts/providers/quota-wait.js';
 import { chiefMessage, chiefThread, machine, project, session, todo } from '../src/db/schema.js';
 import { sweepOfflineRunners } from '../src/machines/runner-offline.js';
-import {
-  coordinatorThreadRow,
-  ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { bootServer } from './helpers.js';
 
 const NOW = 1_767_000_000_000;

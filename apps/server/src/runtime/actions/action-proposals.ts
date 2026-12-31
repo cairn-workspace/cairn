@@ -33,13 +33,6 @@ import {
   redispatchMeteredWorker,
 } from '../../runtime/oar/oar-worker-dispatch.js';
 import {
-  askQuestionContentOf,
-  proposalIdOfCard,
-  publishQuestion,
-} from '../../services/coordinator/coordinator-question-store.js';
-import { isPersonDecider } from '../../services/coordinator/person-decider.js';
-import { type ChiefDeps, enqueueChiefStep } from '../../services/coordinator/service.js';
-import {
   deleteProjectInTx,
   finalizeProjectDelete,
   type LiveProjectTaskApp,
@@ -47,6 +40,13 @@ import {
 } from '../../state/projects/projects.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import { localeOfTeam } from '../../system/user-locale.js';
+import {
+  askQuestionContentOf,
+  proposalIdOfCard,
+  publishQuestion,
+} from '../coordinator/coordinator-question-store.js';
+import { isPersonDecider } from '../coordinator/person-decider.js';
+import { type ChiefDeps, enqueueChiefStep } from '../coordinator/service.js';
 import {
   cardDigest,
   cardRow,

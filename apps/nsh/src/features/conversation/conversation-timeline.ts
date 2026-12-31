@@ -141,3 +141,65 @@ export function buildConversationReadLines(input: {
       : [{ from: "agent", text: readableReply(extractMessageText(visibleReply(m.content))) }];
   });
 }
+
+export function groupModelSwitchMarksByAnchor<T extends { viewKey: string; afterMessageId: string | null }>(
+  marks: readonly T[],
+  viewKey: string,
+  allMessages: readonly CairnMessage[],
+  isNoise: (message: CairnMessage) => boolean,
+): Map<string | null, T[]> {
+  const lastNonNoiseBefore = new Map<string, string | null>();
+  const visibleIds = new Set<string>();
+  let prevVisible: string | null = null;
+  for (let i = 0; i < allMessages.length; i++) {
+    const msg = allMessages[i];
+    lastNonNoiseBefore.set(msg.id, prevVisible);
+    if (!isNoise(msg)) {
+      visibleIds.add(msg.id);
+      prevVisible = msg.id;
+    }
+  }
+  const grouped = new Map<string | null, T[]>();
+  for (const mark of marks) {
+    if (mark.viewKey !== viewKey) continue;
+    const anchor =
+      mark.afterMessageId === null
+        ? null
+        : lastNonNoiseBefore.has(mark.afterMessageId)
+          ? visibleIds.has(mark.afterMessageId)
+            ? mark.afterMessageId
+            : (lastNonNoiseBefore.get(mark.afterMessageId) ?? null)
+          : null;
+    const list = grouped.get(anchor);
+    if (list) list.push(mark);
+    else grouped.set(anchor, [mark]);
+  }
+  return grouped;
+}
+
+export function resolveComposerPlaceholderKey(input: {
+  talkActive: boolean;
+  talkPhase: string;
+  talkCanCutIn: boolean;
+  voiceActive: boolean;
+  isWorker: boolean;
+  narrow: boolean;
+}):
+  | "voiceControls.talkCutInPlaceholder"
+  | "voiceControls.talkButtonBreakInPlaceholder"
+  | "convPane.placeholderListening"
+  | "convPane.placeholderWorkerCompact"
+  | "convPane.placeholderWorker"
+  | "convPane.placeholderCompact"
+  | "convPane.placeholderDefault"
+  | null {
+  if (input.talkActive) {
+    if (input.talkPhase === "speaking") {
+      return input.talkCanCutIn ? "voiceControls.talkCutInPlaceholder" : "voiceControls.talkButtonBreakInPlaceholder";
+    }
+    return input.talkPhase === "listening" && input.voiceActive ? "convPane.placeholderListening" : null;
+  }
+  if (input.voiceActive) return "convPane.placeholderListening";
+  if (input.isWorker) return input.narrow ? "convPane.placeholderWorkerCompact" : "convPane.placeholderWorker";
+  return input.narrow ? "convPane.placeholderCompact" : "convPane.placeholderDefault";
+}

@@ -23,6 +23,7 @@ import {
 import { machine, session, team, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
+import { bindTeamThreadsToAccount } from '../runtime/coordinator/thread-account.js';
 import { handoffOarSession } from '../runtime/oar/oar-session-handoff.js';
 import {
   buildOarWorkerEventPlan,
@@ -36,7 +37,6 @@ import {
   oarWorkerDispatchOf,
 } from '../runtime/oar/oar-worker-dispatch-context.js';
 import { writeSessionStatus } from '../runtime/oar/session-writers.js';
-import { bindTeamThreadsToAccount } from '../services/coordinator/thread-account.js';
 import type { AppContext } from '../system/context.js';
 import type { MachinePresenceFacet } from '../system/events.js';
 import {

@@ -3,7 +3,7 @@ import { releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { chiefMessage, chiefThread } from '../src/db/schema.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { newestMessagePage } from '../src/runtime/conversations/message-page.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { bootServer } from './helpers.js';
 
 const dirs: string[] = [];

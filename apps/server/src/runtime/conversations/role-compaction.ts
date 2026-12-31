@@ -1,5 +1,5 @@
 import { type CompactionRole, redactSecrets } from '@cairn/shared';
-import { historyExcerpt } from '../../services/coordinator/handoff-text.js';
+import { historyExcerpt } from '../coordinator/handoff-text.js';
 import { formatShadowIncrementalTurns, type ShadowIncrementalTurn } from './shadow-compaction.js';
 
 /**

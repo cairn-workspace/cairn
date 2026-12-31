@@ -12,7 +12,7 @@ import type {
   Session,
   SessionCapabilities,
 } from '@botiverse/oar';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
 
 export const DEFAULT_FAKE_CAPABILITIES: SessionCapabilities = {
   queue: { durable: false },

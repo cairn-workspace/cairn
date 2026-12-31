@@ -12,7 +12,7 @@ import type { Db } from '../db/client.js';
 import { actionJournal, actionProposal, computerCall, machine, secret } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
-import { isPersonDecider } from '../services/coordinator/person-decider.js';
+import { isPersonDecider } from '../runtime/coordinator/person-decider.js';
 
 interface ComputerThread {
   teamId: string;

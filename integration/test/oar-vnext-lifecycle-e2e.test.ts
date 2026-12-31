@@ -40,12 +40,12 @@ import {
   session as sessionTable,
 } from '../../apps/server/src/db/schema.js';
 import { oarWorkerDispatchOf } from '../../apps/server/src/routes/oar-streams.js';
+import { askQuestionContentOf } from '../../apps/server/src/runtime/coordinator/coordinator-question-store.js';
 import {
   dispatchOarWorker,
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
 } from '../../apps/server/src/runtime/oar/oar-worker-dispatch.js';
-import { askQuestionContentOf } from '../../apps/server/src/services/coordinator/coordinator-question-store.js';
 import type { OarStreamRecordPart } from '../../packages/oar-runtime/src/engine/stream-mapper.js';
 import { makeTestTempDir } from '../../scripts/testing/test-tmpdir.mjs';
 import { bootRealServer, type RealServer, waitFor } from './helpers.js';

@@ -17,6 +17,7 @@ import { HttpError } from '../src/lib/errors.js';
 import { nowMs } from '../src/lib/ids.js';
 import { moveMachineVendorSessions } from '../src/machines/machine-accounts.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { renderWakeState } from '../src/runtime/coordinator/wake-state.js';
 import { handoffOarSession } from '../src/runtime/oar/oar-session-handoff.js';
 import {
   redispatchMeteredWorker,
@@ -25,7 +26,6 @@ import {
 } from '../src/runtime/oar/oar-worker-dispatch.js';
 import { sendBuildSteer } from '../src/runtime/tasks/build-steer.js';
 import { startOarSessionShip } from '../src/runtime/tasks/task-ship.js';
-import { renderWakeState } from '../src/services/coordinator/wake-state.js';
 import { bootServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
@@ -2027,7 +2027,7 @@ describe('s133: project shipInstruction & startOarSessionShip', () => {
   it('Coordinator ship_task tool triggers startOarSessionShip, reopens todo & Chief watch, and wakes Coordinator with 1-sentence shipped prompt', async () => {
     const srv = bootServer();
     const { chief, chiefThread, coordinatorInput } = await import('../src/db/schema.js');
-    const { ensureChief } = await import('../src/services/coordinator/coordinator-store.js');
+    const { ensureChief } = await import('../src/runtime/coordinator/coordinator-store.js');
     const { machineId, rawToken, sent, unsubscribe } = seedMachine(srv, 'mach_coord_ship_1');
     try {
       const at = nowMs();
@@ -2217,7 +2217,7 @@ describe('s133: project shipInstruction & startOarSessionShip', () => {
   it('Coordinator ship_task with the runner offline queues the ship follow-up and dispatches when the runner is back', async () => {
     const srv = bootServer();
     const { chiefThread, oarSessionFollowup } = await import('../src/db/schema.js');
-    const { ensureChief } = await import('../src/services/coordinator/coordinator-store.js');
+    const { ensureChief } = await import('../src/runtime/coordinator/coordinator-store.js');
     const { machineId, unsubscribe } = seedMachine(srv, 'mach_coord_ship_offline');
     let reconnect = () => {};
     try {

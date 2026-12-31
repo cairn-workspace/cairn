@@ -30,11 +30,11 @@ import { saveTaskModel } from '../../runtime/conversations/conversation-model-st
 import { composeRoleHandoffBrief } from '../../runtime/conversations/role-compaction.js';
 import { getTodo } from '../../runtime/tasks/todo-read.js';
 import { writeTodoPhase } from '../../runtime/tasks/todo-writers.js';
+import type { TeamStreamHub } from '../../system/events.js';
 import {
   type OarOneShotExecutor,
   runCoordinatorOneShot,
-} from '../../services/coordinator/coordinator-oneshot.js';
-import type { TeamStreamHub } from '../../system/events.js';
+} from '../coordinator/coordinator-oneshot.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import {
   buildOarWorkerEventPlan,

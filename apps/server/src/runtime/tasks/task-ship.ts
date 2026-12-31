@@ -25,7 +25,6 @@ import {
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
 } from '../../runtime/oar/oar-worker-dispatch.js';
-import type { ChiefDeps } from '../../services/coordinator/coordinator-store.js';
 import { repositoriesOfProjectRow } from '../../state/projects/git.js';
 import {
   clearMainCatchUp,
@@ -36,6 +35,7 @@ import {
   testMerge,
 } from '../../state/projects/main-catch-up.js';
 import type { TeamStreamHub } from '../../system/events.js';
+import type { ChiefDeps } from '../coordinator/coordinator-store.js';
 import { writeTodoPhase } from './todo-writers.js';
 
 const DEAD_SHIPPING_STATUSES: ReadonlySet<string> = new Set(['needs_attention', 'interrupted']);

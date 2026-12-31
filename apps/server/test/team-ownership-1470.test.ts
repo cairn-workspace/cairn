@@ -12,7 +12,7 @@ import {
   tokenUsage,
 } from '../src/db/schema.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
-import { getChiefEnvelope } from '../src/services/coordinator/service.js';
+import { getChiefEnvelope } from '../src/runtime/coordinator/service.js';
 import { projectRepoRef, toProjectRecord } from '../src/state/projects/git.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 

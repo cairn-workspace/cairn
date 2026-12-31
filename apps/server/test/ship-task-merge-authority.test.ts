@@ -3,12 +3,9 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, coordinatorInput, session, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import {
-  coordinatorThreadRow,
-  ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
-import { sendChiefMessage } from '../src/services/coordinator/service.js';
-import { renderWakeState, wakeStateToken } from '../src/services/coordinator/wake-state.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
+import { sendChiefMessage } from '../src/runtime/coordinator/service.js';
+import { renderWakeState, wakeStateToken } from '../src/runtime/coordinator/wake-state.js';
 import { seedRoute } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 import { board } from './task-merge-harness.js';

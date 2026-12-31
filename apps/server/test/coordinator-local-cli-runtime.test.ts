@@ -3,10 +3,10 @@ import { accountVendorOfHarnessRuntime, MANAGED_UPDATE_RUNTIMES } from '@cairn/s
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import { defaultCoordinatorChoice } from '../src/accounts/providers/routing-defaults.js';
 import { chief, chiefMessage, chiefThread, machine as machineTable } from '../src/db/schema.js';
-import { coordinatorRuntimeBlock } from '../src/services/coordinator/host-runtime-block.js';
-import { startCoordinator } from '../src/services/coordinator/index.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { sendChiefMessage } from '../src/services/coordinator/service.js';
+import { coordinatorRuntimeBlock } from '../src/runtime/coordinator/host-runtime-block.js';
+import { startCoordinator } from '../src/runtime/coordinator/index.js';
+import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { sendChiefMessage } from '../src/runtime/coordinator/service.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

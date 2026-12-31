@@ -12,7 +12,7 @@ import {
   session,
   todo,
 } from '../src/db/schema.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/service.js';
 import { ensureAutomationChiefThread } from '../src/state/schedules/automation-conversation.js';
 import { admitAutomationTrigger } from '../src/state/schedules/automation-pipeline.js';
 import { createScheduler } from '../src/state/schedules/scheduler.js';

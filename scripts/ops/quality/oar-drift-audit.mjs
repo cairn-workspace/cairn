@@ -107,7 +107,7 @@ const READ_ROOTS = [
   'apps/daemon/src/',
   'apps/server/src/routes/oar-streams/',
   'apps/server/src/runtime/oar/',
-  'apps/server/src/services/coordinator/oar-',
+  'apps/server/src/runtime/coordinator/oar-',
 ];
 
 function propertyNames(node, names = new Set()) {
@@ -382,7 +382,7 @@ export function scanCairnOarUsage(rootDir, universe) {
       relPath.startsWith('packages/oar-runtime/src/') ||
       relPath.startsWith('apps/daemon/src/engine/oar/') ||
       relPath.startsWith('apps/server/src/runtime/oar/') ||
-      relPath.startsWith('apps/server/src/services/coordinator/oar-');
+      relPath.startsWith('apps/server/src/runtime/coordinator/oar-');
 
     const readsOar = READ_ROOTS.some((root) => relPath.startsWith(root));
     const recordRead = (name) => {

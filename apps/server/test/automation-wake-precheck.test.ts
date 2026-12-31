@@ -10,8 +10,8 @@ import {
   schedule,
   todo,
 } from '../src/db/schema.js';
-import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
-import { settleChiefActiveRun } from '../src/services/coordinator/coordinator-turns.js';
+import { consumeCoordinatorInput } from '../src/runtime/coordinator/coordinator-inputs.js';
+import { settleChiefActiveRun } from '../src/runtime/coordinator/coordinator-turns.js';
 import { admitAutomationTrigger } from '../src/state/schedules/automation-pipeline.js';
 import { createScheduleRunner } from '../src/state/schedules/scheduler-fire.js';
 import {

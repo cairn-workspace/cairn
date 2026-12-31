@@ -15,7 +15,7 @@ import {
   COORDINATOR_ATTACHMENT_IMAGE_MAX_EDGE,
   COORDINATOR_ATTACHMENT_TEXT_MAX_BYTES,
   ownerReferencedAttachmentIdsInThread,
-} from '../src/services/coordinator/coordinator-attachment-tool.js';
+} from '../src/runtime/coordinator/coordinator-attachment-tool.js';
 import { bootServer, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
@@ -517,7 +517,7 @@ describe('coordinator attachment tool', () => {
     expect(regex.test('attXa+b*(c?^$){1}|\\d')).toBe(false);
 
     const source = readFileSync(
-      resolve(import.meta.dirname, '../src/services/coordinator/coordinator-attachment-tool.ts'),
+      resolve(import.meta.dirname, '../src/runtime/coordinator/coordinator-attachment-tool.ts'),
       'utf8',
     );
     expect(source).not.toMatch(/function\s+escapeRegExp\b/);

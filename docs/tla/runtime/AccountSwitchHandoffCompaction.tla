@@ -4,7 +4,7 @@
 \*   packages/oar-runtime/src/engine/adapter-helpers.ts (forkOarRuntimeSession)
 \*   apps/server/src/runtime/conversations/shadow-compaction.ts
 \*   apps/server/src/runtime/conversations/role-compaction.ts
-\*   apps/server/src/services/coordinator/oar-coordinator-supervisor/compaction.ts
+\*   apps/server/src/runtime/coordinator/oar-coordinator-supervisor/compaction.ts
 \*   apps/server/src/runtime/oar/worker-compaction.ts
 \*   apps/server/src/runtime/oar/oar-session-handoff.ts
 \*   packages/oar-runtime/src/adapter.ts

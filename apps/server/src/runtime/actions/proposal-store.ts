@@ -21,13 +21,13 @@ import {
   chiefMessage,
 } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import type { ProjectTx } from '../../state/projects/projects.js';
+import { localeOfTeam } from '../../system/user-locale.js';
 import {
   ACTION_PROPOSAL_CARD_MARKER,
   APPROVAL_CARD_ID_PREFIX,
   askQuestionContentOf,
-} from '../../services/coordinator/coordinator-question-store.js';
-import type { ProjectTx } from '../../state/projects/projects.js';
-import { localeOfTeam } from '../../system/user-locale.js';
+} from '../coordinator/coordinator-question-store.js';
 
 export type Decision = ApprovalDecision;
 

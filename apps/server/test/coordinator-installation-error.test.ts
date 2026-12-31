@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   checkCoordinatorNativeOpen,
   createCoordinatorRuntimeRegistry,
-} from '../src/services/coordinator/oar-coordinator-runtime.js';
+} from '../src/runtime/coordinator/oar-coordinator-runtime.js';
 
 describe('Coordinator installation probe error surfacing', () => {
   it('surfaces installationSnapshot.code, reason, and command when unsupported', async () => {

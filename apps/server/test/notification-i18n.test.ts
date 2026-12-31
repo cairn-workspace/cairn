@@ -21,8 +21,8 @@ import {
   notifyTodo,
 } from '../src/integrations/notifications/notifications.js';
 import { buildPushPayload } from '../src/integrations/notifications/push.js';
-import { questionNoticeText } from '../src/services/coordinator/coordinator-question-store.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
+import { questionNoticeText } from '../src/runtime/coordinator/coordinator-question-store.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/service.js';
 import { formatScheduleFailureNotice } from '../src/state/schedules/schedules.js';
 import { bootServer, postProject, req } from './helpers.js';
 

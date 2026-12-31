@@ -26,12 +26,12 @@ import {
   todo,
 } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { existingCoordinatorThread } from '../../services/coordinator/coordinator-rows.js';
+import { existingCoordinatorThread } from '../../runtime/coordinator/coordinator-rows.js';
 import {
   coordinatorThreadRow,
   ensureChief,
   insertCoordinatorThread,
-} from '../../services/coordinator/coordinator-store.js';
+} from '../../runtime/coordinator/coordinator-store.js';
 import type { MachinePresenceFacet, TeamStreamHub } from '../../system/events.js';
 import {
   applyQuotaHoldToAccount,

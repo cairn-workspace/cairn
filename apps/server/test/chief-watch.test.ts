@@ -2,12 +2,12 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { coordinatorInput, todo as todoTable } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { getTodo } from '../src/runtime/tasks/todos.js';
 import {
   addChiefWatch,
   getChiefEnvelope,
   triggerChiefWakes,
-} from '../src/services/coordinator/service.js';
+} from '../src/runtime/coordinator/service.js';
+import { getTodo } from '../src/runtime/tasks/todos.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

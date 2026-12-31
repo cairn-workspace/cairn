@@ -14,12 +14,12 @@ import {
 import { newMcpOAuthState } from '../src/integrations/mcp-servers.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
-import { listCoordinatorTasks } from '../src/services/coordinator/coordinator-task-list.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { listCoordinatorTasks } from '../src/runtime/coordinator/coordinator-task-list.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import {
   createCoordinatorDispatchRuntime,
   handleDispatchTask,
-} from '../src/services/coordinator/oar-coordinator-mcp-dispatch.js';
+} from '../src/runtime/coordinator/oar-coordinator-mcp-dispatch.js';
 import { fakeMcp, insertConnector } from './fake-mcp-connector.js';
 import { bootServer, insertMachine, postProject, type TestServer } from './helpers.js';
 

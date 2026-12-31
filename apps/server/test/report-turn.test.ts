@@ -5,7 +5,7 @@ import {
   refuseRestrictedTurnTool,
   restrictedTurnKind,
   turnForcesOutboundApproval,
-} from '../src/services/coordinator/report-turn.js';
+} from '../src/runtime/coordinator/report-turn.js';
 import { openMemoryDb } from './test-db.js';
 
 const MAIL_PROMPT = '[wake:mail] provenance=mail:msg-1\nnew mail';

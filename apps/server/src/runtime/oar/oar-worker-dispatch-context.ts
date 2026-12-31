@@ -51,10 +51,8 @@ type OptionalOneShotSupervisor = {
   readonly oarCoordinatorSupervisor?:
     | {
         runOneShot(
-          req: import('../../services/coordinator/coordinator-oneshot.js').OarOneShotRequest,
-        ): Promise<
-          import('../../services/coordinator/coordinator-oneshot.js').OarOneShotOutput | null
-        >;
+          req: import('../coordinator/coordinator-oneshot.js').OarOneShotRequest,
+        ): Promise<import('../coordinator/coordinator-oneshot.js').OarOneShotOutput | null>;
       }
     | undefined;
 };

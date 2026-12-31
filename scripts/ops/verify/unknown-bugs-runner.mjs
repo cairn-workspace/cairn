@@ -111,6 +111,14 @@ export async function runSeededVerification(_repoRoot) {
   return results;
 }
 
+export function evaluateSuiteExitCode(out) {
+  if (!out) return 1;
+  if (Array.isArray(out.executionErrors) && out.executionErrors.length > 0) return 1;
+  if (out.assumptionMatrix?.executed && out.assumptionMatrix.totalCases === 0) return 1;
+  if ((out.assumptionMatrix?.findings ?? 0) > 0) return 1;
+  return 0;
+}
+
 export async function runUnattendedSuite({
   repoRoot = process.cwd(),
   ledgerPath = DEFAULT_LEDGER_PATH,
@@ -118,7 +126,12 @@ export async function runUnattendedSuite({
   includeHostLogs = true,
   recordLedger = true,
   includeSeedCheck = false,
+  deps = {},
 } = {}) {
+  const startStack = deps.startEphemeralVerifyStack ?? startEphemeralVerifyStack;
+  const runMatrix = deps.runRealAssumptionMatrix ?? runRealAssumptionMatrix;
+  const runDiffs = deps.runRealDifferentialRuns ?? runRealDifferentialRuns;
+  const runSweep = deps.runClassSweep ?? runClassSweep;
   const home = homedir();
   const sinceMs = Date.now() - 24 * 60 * 60 * 1000;
   const shouldRun = (name) => !onlySource || onlySource === name;
@@ -132,21 +145,63 @@ export async function runUnattendedSuite({
   let diffRuns = [];
   let diffFindings = [];
   let sweepResult = { rulesChecked: 0, findings: [] };
+  const executionErrors = [];
 
   let stack = null;
   try {
     if (needsStack) {
-      stack = await startEphemeralVerifyStack({ repoRoot });
+      stack = await startStack({ repoRoot });
     }
 
     if (shouldRun('assumption_matrix') && stack) {
-      matrixResult = await runRealAssumptionMatrix({ stack });
+      try {
+        matrixResult = await runMatrix({ stack });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        executionErrors.push(`assumption_matrix: ${message}`);
+        matrixResult = {
+          totalCases: 0,
+          realVerifyStack: false,
+          findings: [
+            {
+              fingerprint: 'assumption-matrix-execution-error',
+              source: 'assumption_matrix',
+              error: message,
+            },
+          ],
+        };
+      }
+      if (matrixResult.totalCases <= 0 && executionErrors.length === 0) {
+        const message = 'assumption_matrix executed 0 cases';
+        executionErrors.push(message);
+        matrixResult = {
+          ...matrixResult,
+          findings: [
+            ...(matrixResult.findings ?? []),
+            {
+              fingerprint: 'assumption-matrix-zero-cases',
+              source: 'assumption_matrix',
+              error: message,
+            },
+          ],
+        };
+      }
     }
 
     if (shouldRun('differential_runs') && stack) {
-      const diffRes = await runRealDifferentialRuns({ repoRoot, stack });
-      diffRuns = diffRes.runs;
-      diffFindings = diffRes.diffs;
+      try {
+        const diffRes = await runDiffs({ repoRoot, stack });
+        diffRuns = diffRes.runs;
+        diffFindings = diffRes.diffs;
+        for (const run of diffRuns) {
+          if (run.exitCode !== 0 || run.status !== 'completed') {
+            executionErrors.push(`differential_runs[${run.label}]: ${run.payload}`);
+          }
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        executionErrors.push(`differential_runs: ${message}`);
+      }
     }
 
     if (shouldRun('log_intake')) {
@@ -168,7 +223,7 @@ export async function runUnattendedSuite({
   }
 
   if (shouldRun('class_sweep')) {
-    sweepResult = runClassSweep({ repoRoot });
+    sweepResult = runSweep({ repoRoot });
   }
 
   const seeded = includeSeedCheck ? await runSeededVerification(repoRoot) : null;
@@ -221,12 +276,15 @@ export async function runUnattendedSuite({
 
   const summary = summarizeUnknownBugsSources(readUnknownBugLedger(ledgerPath));
   return {
+    ok: executionErrors.length === 0 && matrixResult.findings.length === 0,
+    executionErrors,
     logIntake: {
       events: logEvents.length,
       uniqueCauses: uniqueLogFps.length,
       samples: logEvents.slice(0, 5).map((e) => ({ level: e.level, message: e.message })),
     },
     assumptionMatrix: {
+      executed: shouldRun('assumption_matrix'),
       totalCases: matrixResult.totalCases,
       realVerifyStack: matrixResult.realVerifyStack,
       findings: matrixResult.findings.length,
@@ -281,8 +339,14 @@ async function main() {
     console.log(JSON.stringify(out, null, 2));
   } else {
     console.log(
-      `[unknown-bugs] log_intake=${out.logIntake.uniqueCauses} matrix=${out.assumptionMatrix.findings}/${out.assumptionMatrix.totalCases} diff=${out.differentialRuns.diffs} sweep=${out.classSweep.findings}`,
+      `[unknown-bugs] log_intake=${out.logIntake.uniqueCauses} matrix=${out.assumptionMatrix.findings}/${out.assumptionMatrix.totalCases} diff=${out.differentialRuns.diffs} sweep=${out.classSweep.findings} errors=${out.executionErrors.length}`,
     );
+  }
+  if (evaluateSuiteExitCode(out) !== 0) {
+    if (out.executionErrors.length > 0) {
+      console.error(`[unknown-bugs] execution errors: ${out.executionErrors.join(' | ')}`);
+    }
+    process.exitCode = 1;
   }
 }
 

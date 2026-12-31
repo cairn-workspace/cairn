@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { createProvider } from '../src/accounts/providers/providers.js';
 import { chiefMessage, chiefThread, routingRule } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
-import { sendChiefMessage } from '../src/services/coordinator/service.js';
+import { sendChiefMessage } from '../src/runtime/coordinator/service.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { req } from './helpers.js';
 

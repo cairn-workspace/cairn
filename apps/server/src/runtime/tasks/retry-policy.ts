@@ -21,7 +21,7 @@ import type { Db } from '../../db/client.js';
 import { session, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
-import { hasPendingTaskCard } from '../../services/coordinator/coordinator-question-store.js';
+import { hasPendingTaskCard } from '../coordinator/coordinator-question-store.js';
 import { isLiveOarSessionStatus, workerSessionForTodo } from './queued-send.js';
 
 export { RETRY_PARKED_MARK };

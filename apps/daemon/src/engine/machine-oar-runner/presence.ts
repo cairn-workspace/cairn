@@ -132,6 +132,12 @@ export function createPresenceController(options: {
   const presenceRequestSignal = (attemptSignal: AbortSignal): AbortSignal =>
     AbortSignal.any([options.signal, attemptSignal, AbortSignal.timeout(presenceTimeoutMs)]);
 
+  const isAttemptCancelled = (connectionId: string, attemptSignal: AbortSignal): boolean =>
+    options.signal.aborted ||
+    serverShutdown ||
+    attemptSignal.aborted ||
+    activeConnectionId !== connectionId;
+
   const stopPresenceTimer = (): void => {
     if (presenceTimer === undefined) return;
     clearInterval(presenceTimer);
@@ -389,6 +395,9 @@ export function createPresenceController(options: {
       const localFingerprint = computeLocalSkillsMcpFingerprint(fingerprintOpts);
       const localChanged =
         lastLocalFingerprint !== null && localFingerprint !== lastLocalFingerprint;
+      if (isAttemptCancelled(connectionId, attemptController.signal)) {
+        return;
+      }
       const mcpReports = mcpChecker.unreported();
       if (
         options.client.syncSkillsAndMcp &&
@@ -464,10 +473,16 @@ export function createPresenceController(options: {
           }
           lastLocalFingerprint = computeLocalSkillsMcpFingerprint(fingerprintOpts);
         } catch (error: unknown) {
+          if (isAttemptCancelled(connectionId, attemptController.signal)) {
+            return;
+          }
           options.logger.machine(`skills/mcp sync failed: ${messageOf(error)}`);
         }
       } else if (lastLocalFingerprint === null) {
         lastLocalFingerprint = localFingerprint;
+      }
+      if (isAttemptCancelled(connectionId, attemptController.signal)) {
+        return;
       }
       const updater = options.selfUpdate?.updater;
       updater?.markBooted();
@@ -500,12 +515,7 @@ export function createPresenceController(options: {
         }
       }
     } catch (error) {
-      if (
-        !options.signal.aborted &&
-        !serverShutdown &&
-        !attemptController.signal.aborted &&
-        activeConnectionId === connectionId
-      ) {
+      if (!isAttemptCancelled(connectionId, attemptController.signal)) {
         options.selfUpdate?.updater.recordPresenceResult(false);
         options.logger.machine(`presence heartbeat failed: ${messageOf(error)}`);
       }

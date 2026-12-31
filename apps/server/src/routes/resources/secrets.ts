@@ -14,7 +14,7 @@ import {
   updateSecret,
 } from '../../integrations/secrets.js';
 import { notFound } from '../../lib/errors.js';
-import { settleInteractionCard } from '../../services/coordinator/interaction-card-settlement.js';
+import { settleInteractionCard } from '../../runtime/coordinator/interaction-card-settlement.js';
 import type { AppContext } from '../../system/context.js';
 import { patchSecretBodySchema, requireTeam, svcOf, zodJson } from '../helpers.js';
 import { composioDepsOf } from './deps.js';

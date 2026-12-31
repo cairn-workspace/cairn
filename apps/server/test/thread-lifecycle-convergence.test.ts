@@ -16,6 +16,25 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import {
+  readQuestion,
+  writeQuestion,
+} from '../src/runtime/coordinator/coordinator-question-store.js';
+import { createCoordinatorStepHelpers } from '../src/runtime/coordinator/coordinator-step-helpers.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
+import {
+  clearSmartPresenceAndHolding,
+  getThreadHoldingUpdates,
+} from '../src/runtime/coordinator/holding-updates.js';
+import { classifyBatchItemsFromDb } from '../src/runtime/coordinator/holding-updates-summary.js';
+import { supersedePriorFailedTodos } from '../src/runtime/coordinator/oar-coordinator-mcp-todo-link.js';
+import { getChiefEnvelope } from '../src/runtime/coordinator/status.js';
+import {
+  appendChiefWatch,
+  filterActiveWatches,
+  pruneStaleChiefWatches,
+  restoreChiefWatchForWorkerSession,
+} from '../src/runtime/coordinator/watch-store.js';
 import { OAR_QUESTION_SESSION_PREFIX } from '../src/runtime/oar/oar-card-markers.js';
 import { enqueueCoalescedWorkerWake } from '../src/runtime/oar/oar-worker-wake-coalesce.js';
 import { settleOarWorkerTodoStopped } from '../src/runtime/oar/worker-todo-sync-prompts.js';
@@ -27,25 +46,6 @@ import {
   setTodoArchived,
   setTodoPhase,
 } from '../src/runtime/tasks/todos.js';
-import {
-  readQuestion,
-  writeQuestion,
-} from '../src/services/coordinator/coordinator-question-store.js';
-import { createCoordinatorStepHelpers } from '../src/services/coordinator/coordinator-step-helpers.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import {
-  clearSmartPresenceAndHolding,
-  getThreadHoldingUpdates,
-} from '../src/services/coordinator/holding-updates.js';
-import { classifyBatchItemsFromDb } from '../src/services/coordinator/holding-updates-summary.js';
-import { supersedePriorFailedTodos } from '../src/services/coordinator/oar-coordinator-mcp-todo-link.js';
-import { getChiefEnvelope } from '../src/services/coordinator/status.js';
-import {
-  appendChiefWatch,
-  filterActiveWatches,
-  pruneStaleChiefWatches,
-  restoreChiefWatchForWorkerSession,
-} from '../src/services/coordinator/watch-store.js';
 import { ARCHIVED_SCHEDULE_PAUSE_REASON } from '../src/state/schedules/schedules.js';
 import type { AppContext } from '../src/system/context.js';
 import { bootServer, insertMachine, postProject } from './helpers.js';

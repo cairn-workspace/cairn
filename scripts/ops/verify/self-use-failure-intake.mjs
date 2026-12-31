@@ -1,8 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { buildCreateIssueInput } from '../landing/issue-create.mjs';
 import { redactString } from './agent-passage.mjs';
 
-export const DEFAULT_REPO = 'xiechimon/cairn';
+export const DEFAULT_REPO = 'cairn-workspace/cairn';
+export const DEFAULT_AUTO_FAILURE_ISSUE_TYPE = 'Bug';
+export const DEFAULT_AUTO_FAILURE_PRIORITY = 'P2';
 export const AUTO_FAILURE_LABEL = 'auto:failure';
 export const AUTO_FAILURE_LABEL_COLOR = 'B60205';
 export const AUTO_FAILURE_LABEL_DESCRIPTION = 'Auto-tracked failure from self-use-scorecard';
@@ -476,12 +479,68 @@ function computeNextCumulativeCount(cause, prevCount, prevLastSeenMs) {
   return Math.max(cause.count, prevCount + newOccurrences);
 }
 
-export function createGhIssueClient(repo = DEFAULT_REPO) {
-  const runGh = (args) =>
-    execFileSync('gh', args, {
+export function deriveFailurePriority(cause) {
+  if (!cause) return DEFAULT_AUTO_FAILURE_PRIORITY;
+  if (cause.kind === 'slo_breach') return 'P1';
+  const text = [cause.summary ?? '', ...(cause.rawExamples ?? [])].join(' ');
+  if (/(?:server_crash|memory_growth_unbounded|orphan_process|\bcrash\b)/i.test(text)) {
+    return 'P1';
+  }
+  return DEFAULT_AUTO_FAILURE_PRIORITY;
+}
+
+export function createGhIssueClient(repo = DEFAULT_REPO, { runGh: customRunGh = null } = {}) {
+  const runGh = (args, options = {}) => {
+    if (customRunGh) return String(customRunGh(args, options) ?? '').trim();
+    const hasInput = options.input !== undefined;
+    return execFileSync('gh', args, {
       encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [hasInput ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+      ...(hasInput ? { input: options.input } : {}),
     }).trim();
+  };
+  let cachedMetadata = null;
+
+  const runGraphql = (query, variables = {}) => {
+    const raw = runGh(['api', 'graphql', '--input', '-'], {
+      input: JSON.stringify({ query, variables }),
+    });
+    const parsed = raw.length > 0 ? JSON.parse(raw) : {};
+    if (parsed.errors?.length) {
+      throw new Error(parsed.errors.map((e) => e.message).join('; '));
+    }
+    return parsed.data;
+  };
+
+  const loadIssueMetadata = () => {
+    if (cachedMetadata) return cachedMetadata;
+    const [owner, name] = repo.split('/');
+    const data = runGraphql(
+      `query($owner: String!, $name: String!) {
+        repository(owner: $owner, name: $name) {
+          id
+          issueTypes(first: 20) { nodes { id name } }
+          labels(first: 100) { nodes { id name } }
+        }
+        organization(login: $owner) {
+          issueFields(first: 20) {
+            nodes {
+              ... on IssueFieldSingleSelect { id name options { id name } }
+            }
+          }
+        }
+      }`,
+      { owner, name },
+    );
+    cachedMetadata = {
+      repositoryId: data.repository.id,
+      issueTypes: data.repository.issueTypes.nodes,
+      labels: data.repository.labels.nodes,
+      issueFields: data.organization.issueFields.nodes,
+      parentIssueId: null,
+    };
+    return cachedMetadata;
+  };
 
   return {
     ensureLabel(
@@ -489,6 +548,7 @@ export function createGhIssueClient(repo = DEFAULT_REPO) {
       color = AUTO_FAILURE_LABEL_COLOR,
       description = AUTO_FAILURE_LABEL_DESCRIPTION,
     ) {
+      cachedMetadata = null;
       runGh([
         'label',
         'create',
@@ -538,14 +598,32 @@ export function createGhIssueClient(repo = DEFAULT_REPO) {
       return closed;
     },
 
-    createIssue({ title, body, labels = [AUTO_FAILURE_LABEL] }) {
-      const args = ['issue', 'create', '--repo', repo, '--title', title, '--body', body];
-      if (Array.isArray(labels) && labels.length > 0) args.push('--label', labels.join(','));
-      const url = runGh(args);
-      const numMatch = url.match(/\/issues\/(\d+)$/);
+    createIssue({
+      title,
+      body,
+      labels = [AUTO_FAILURE_LABEL],
+      type = DEFAULT_AUTO_FAILURE_ISSUE_TYPE,
+      priority = DEFAULT_AUTO_FAILURE_PRIORITY,
+    }) {
+      const metadata = loadIssueMetadata();
+      const createInput = buildCreateIssueInput({
+        input: { repo, title, type, priority, labels },
+        metadata,
+        bodyText: body,
+      });
+      const result = runGraphql(
+        `mutation($input: CreateIssueInput!) {
+          createIssue(input: $input) {
+            issue { number url }
+          }
+        }`,
+        { input: createInput },
+      );
       return {
-        number: numMatch ? Number.parseInt(numMatch[1], 10) : null,
-        url,
+        number: result?.createIssue?.issue?.number ?? null,
+        url: result?.createIssue?.issue?.url ?? null,
+        type,
+        priority,
       };
     },
 
@@ -699,12 +777,16 @@ export function syncFailureIssues({
         evidenceCommand,
         regressionOf: filing.regressionOf,
       });
+      const type = DEFAULT_AUTO_FAILURE_ISSUE_TYPE;
+      const priority = deriveFailurePriority(cause);
       const createdRes = dryRun
-        ? { number: null, url: null }
-        : issueClient.createIssue({ title, body, labels: [AUTO_FAILURE_LABEL] });
+        ? { number: null, url: null, type, priority }
+        : issueClient.createIssue({ title, body, labels: [AUTO_FAILURE_LABEL], type, priority });
       created.push({
         number: createdRes?.number ?? null,
         url: createdRes?.url ?? null,
+        type,
+        priority,
         fingerprint: cause.fingerprint,
         kind: cause.kind,
         count: cause.count,

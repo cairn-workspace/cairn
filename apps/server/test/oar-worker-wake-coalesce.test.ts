@@ -1,11 +1,11 @@
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefThread, coordinatorInput } from '../src/db/schema.js';
+import { claimPendingChiefStep } from '../src/runtime/coordinator/coordinator-steps.js';
 import {
   enqueueCoalescedWorkerWake,
   foldWatchWakes,
 } from '../src/runtime/oar/oar-worker-wake-coalesce.js';
-import { claimPendingChiefStep } from '../src/services/coordinator/coordinator-steps.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();
@@ -187,7 +187,7 @@ describe('oar worker wake coalesce', () => {
 
     // Simulate turn 1 finishing: consume its input.
     const { consumeCoordinatorInput } = await import(
-      '../src/services/coordinator/coordinator-inputs.js'
+      '../src/runtime/coordinator/coordinator-inputs.js'
     );
     consumeCoordinatorInput(H.s.db, turn1.id);
 

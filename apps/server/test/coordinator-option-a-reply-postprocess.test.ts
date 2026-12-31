@@ -15,12 +15,12 @@ import {
   SUGGESTED_REPLIES_PROMPT,
   TURN_CLOSING_PROMPT,
 } from '../src/prompts/coordinator.js';
-import { createReplyToOwnerTool } from '../src/services/coordinator/communication-tools.js';
-import { startCoordinator } from '../src/services/coordinator/index.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { sendChiefMessage } from '../src/services/coordinator/service.js';
-import { enqueueChiefStep } from '../src/services/coordinator/steps.js';
-import { readTurnOutcome, recordTurnOutcome } from '../src/services/coordinator/turn-outcome.js';
+import { createReplyToOwnerTool } from '../src/runtime/coordinator/communication-tools.js';
+import { startCoordinator } from '../src/runtime/coordinator/index.js';
+import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { sendChiefMessage } from '../src/runtime/coordinator/service.js';
+import { enqueueChiefStep } from '../src/runtime/coordinator/steps.js';
+import { readTurnOutcome, recordTurnOutcome } from '../src/runtime/coordinator/turn-outcome.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { seedRoute } from './helpers.js';
 

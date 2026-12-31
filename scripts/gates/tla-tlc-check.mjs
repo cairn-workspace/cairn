@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   existsSync,
@@ -23,6 +23,200 @@ export const TLA_TOOLS_SHA256 = '936a262061c914694dfd669a543be24573c45d5aa0ff20a
 
 const VIOLATION_RE = /is violated|Temporal properties were violated/i;
 const DEFAULT_ROOT = resolve(import.meta.dirname, '../..');
+const DEFAULT_RUNTIME_REL_PREFIX = 'docs/tla/runtime/';
+const STDLIB_TLA_MODULES = new Set([
+  'Naturals',
+  'Integers',
+  'Reals',
+  'Sequences',
+  'FiniteSets',
+  'Bags',
+  'TLC',
+  'Randomization',
+  'Json',
+  'IOUtils',
+  'Toolbox',
+]);
+
+function normalizeRepoPath(rawPath) {
+  return String(rawPath ?? '')
+    .trim()
+    .replaceAll('\\', '/')
+    .replace(/^\.\//, '');
+}
+
+export function stripTlaComments(source) {
+  let out = '';
+  let i = 0;
+  let blockDepth = 0;
+  let inLineComment = false;
+  while (i < source.length) {
+    const ch = source[i];
+    const next = source[i + 1];
+    if (inLineComment) {
+      if (ch === '\n') {
+        inLineComment = false;
+        out += '\n';
+      } else {
+        out += ' ';
+      }
+      i += 1;
+      continue;
+    }
+    if (blockDepth > 0) {
+      if (ch === '(' && next === '*') {
+        blockDepth += 1;
+        out += '  ';
+        i += 2;
+        continue;
+      }
+      if (ch === '*' && next === ')') {
+        blockDepth -= 1;
+        out += '  ';
+        i += 2;
+        continue;
+      }
+      out += ch === '\n' ? '\n' : ' ';
+      i += 1;
+      continue;
+    }
+    if (ch === '\\' && next === '*') {
+      inLineComment = true;
+      out += '  ';
+      i += 2;
+      continue;
+    }
+    if (ch === '(' && next === '*') {
+      blockDepth = 1;
+      out += '  ';
+      i += 2;
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+export function parseTlaModuleDependencies(specText) {
+  const cleaned = stripTlaComments(String(specText ?? ''));
+  const deps = new Set();
+
+  for (const match of cleaned.matchAll(
+    /\bEXTENDS\s+([A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)*)/g,
+  )) {
+    for (const part of match[1].split(',')) {
+      const mod = part.trim();
+      if (mod && !STDLIB_TLA_MODULES.has(mod)) deps.add(mod);
+    }
+  }
+
+  for (const match of cleaned.matchAll(/\b(?:LOCAL\s+)?INSTANCE\s+([A-Za-z_][A-Za-z0-9_]*)/g)) {
+    const mod = match[1].trim();
+    if (mod && !STDLIB_TLA_MODULES.has(mod)) deps.add(mod);
+  }
+
+  return [...deps].sort((a, b) => a.localeCompare(b));
+}
+
+export function buildReverseDependencyGraph(runtimeDir) {
+  const entries = readdirSync(runtimeDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.tla'))
+    .map((entry) => entry.name)
+    .sort((a, b) => a.localeCompare(b));
+  const reverse = new Map();
+  for (const file of entries) {
+    const spec = file.slice(0, -4);
+    if (!reverse.has(spec)) reverse.set(spec, new Set());
+    const text = readFileSync(join(runtimeDir, file), 'utf8');
+    for (const dep of parseTlaModuleDependencies(text)) {
+      let dependents = reverse.get(dep);
+      if (!dependents) {
+        dependents = new Set();
+        reverse.set(dep, dependents);
+      }
+      dependents.add(spec);
+    }
+  }
+  return reverse;
+}
+
+export function selectTlaChecks({
+  runtimeDir,
+  allChecks,
+  changedFiles,
+  full = false,
+  runtimeRelPrefix = DEFAULT_RUNTIME_REL_PREFIX,
+}) {
+  const fullResult = (reason) => ({
+    mode: 'full',
+    reason,
+    checks: allChecks,
+    changedSpecs: [],
+    closureSpecs: [],
+  });
+
+  if (full) return fullResult('full check requested');
+  if (!Array.isArray(changedFiles) || changedFiles.length === 0) {
+    return fullResult('no changed files provided');
+  }
+
+  const normalizedPrefix = normalizeRepoPath(runtimeRelPrefix).replace(/\/*$/, '/');
+  const knownSpecs = new Set(allChecks.map((check) => check.spec));
+  const changedSpecs = new Set();
+
+  for (const raw of changedFiles) {
+    const rel = normalizeRepoPath(raw);
+    if (!rel) continue;
+    if (/^scripts\/gates\/tla-tlc-check\./.test(rel) || rel === '.github/workflows/ci.yml') {
+      return fullResult(`harness or workflow changed: ${rel}`);
+    }
+    if (!rel.startsWith(normalizedPrefix)) continue;
+    const file = rel.slice(normalizedPrefix.length);
+    if (file.includes('/') || (!file.endsWith('.tla') && !file.endsWith('.cfg'))) {
+      return fullResult(`non-spec file changed under ${normalizedPrefix}: ${rel}`);
+    }
+    const stem = file.slice(0, -4);
+    const dot = stem.indexOf('.');
+    const spec = file.endsWith('.tla') ? stem : dot === -1 ? stem : stem.slice(0, dot);
+    if (!knownSpecs.has(spec)) {
+      return fullResult(`deleted or unknown spec changed: ${rel}`);
+    }
+    changedSpecs.add(spec);
+  }
+
+  if (changedSpecs.size === 0) {
+    return fullResult('no runtime spec files changed directly (e.g. non-runtime TLA change)');
+  }
+
+  const reverseGraph = buildReverseDependencyGraph(runtimeDir);
+  const closure = new Set(changedSpecs);
+  const queue = [...changedSpecs];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    const dependents = reverseGraph.get(current);
+    if (!dependents) continue;
+    for (const dep of dependents) {
+      if (!closure.has(dep) && knownSpecs.has(dep)) {
+        closure.add(dep);
+        queue.push(dep);
+      }
+    }
+  }
+
+  const selected = allChecks.filter((check) => closure.has(check.spec));
+  if (selected.length === 0) {
+    return fullResult('incremental selection resolved to zero cfgs');
+  }
+
+  return {
+    mode: 'incremental',
+    reason: `changed specs: ${[...changedSpecs].sort().join(', ')}; closure size: ${closure.size}`,
+    checks: selected,
+    changedSpecs: [...changedSpecs].sort(),
+    closureSpecs: [...closure].sort(),
+  };
+}
 
 export function classifyTlcResult({ isMut, status, output = '' }) {
   if (!isMut) {
@@ -141,6 +335,9 @@ export function parseArgs(argv) {
     java: process.env.JAVA_BIN || 'java',
     concurrency: 4,
     download: false,
+    baseSha: '',
+    changedEnv: '',
+    full: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -154,15 +351,62 @@ export function parseArgs(argv) {
       }
       opts.concurrency = parsed;
     } else if (arg === '--download') opts.download = true;
+    else if (arg === '--base-sha') opts.baseSha = argv[++i] ?? '';
+    else if (arg === '--changed-env') opts.changedEnv = argv[++i] ?? '';
+    else if (arg === '--full') opts.full = true;
     else throw new Error(`Unknown argument: ${arg}`);
   }
   return opts;
 }
 
+function readChangedFilesForSelection(opts) {
+  if (opts.full) return { full: true, changedFiles: [] };
+  if (opts.changedEnv) {
+    const raw = process.env[opts.changedEnv] ?? '';
+    return {
+      full: false,
+      changedFiles: raw
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean),
+    };
+  }
+  if (opts.baseSha) {
+    try {
+      const raw = execFileSync('git', ['diff', '--name-only', opts.baseSha, 'HEAD'], {
+        cwd: DEFAULT_ROOT,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      return {
+        full: false,
+        changedFiles: raw
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean),
+      };
+    } catch {
+      return { full: true, changedFiles: [] };
+    }
+  }
+  return { full: true, changedFiles: [] };
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const jarPath = await ensureTlaToolsJar(opts.jar, { download: opts.download });
-  const checks = discoverTlaChecks(opts.dir);
+  const allChecks = discoverTlaChecks(opts.dir);
+  const { full, changedFiles } = readChangedFilesForSelection(opts);
+  const selection = selectTlaChecks({
+    runtimeDir: opts.dir,
+    allChecks,
+    changedFiles,
+    full,
+  });
+  const checks = selection.checks;
+  console.log(
+    `[tla-tlc-check] Mode=${selection.mode} (${selection.reason}; ${checks.length}/${allChecks.length} cfgs)`,
+  );
   const start = Date.now();
   const results = [];
   let cursor = 0;

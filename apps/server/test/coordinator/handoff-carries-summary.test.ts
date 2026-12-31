@@ -5,7 +5,7 @@ import {
   compactionMarkerId,
   saveCompactionSummary,
 } from '../../src/runtime/conversations/compaction-state.js';
-import { buildColdStartHandoff } from '../../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+import { buildColdStartHandoff } from '../../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
 import { H, registerChiefHarness } from '../chief-harness.js';
 
 registerChiefHarness();

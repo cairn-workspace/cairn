@@ -34,6 +34,8 @@ import {
   oarMeteredDispatchAction,
 } from '../../runtime/actions/action-registry.js';
 import { proposalCardId, proposeAction } from '../../runtime/actions/proposal-store.js';
+import { earliestResumeAt } from '../../runtime/coordinator/coordinator-account.js';
+import { announceQuestion } from '../../runtime/coordinator/coordinator-questions.js';
 import {
   oarLifecycleTargetOf,
   resolveOarTargetThread,
@@ -50,8 +52,6 @@ import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
 import { isSupersededWorkerSession } from '../../runtime/oar/superseded-session.js';
 import { isEndedOarSessionStatus } from '../../runtime/tasks/queued-send.js';
 import { getTodo } from '../../runtime/tasks/todo-read.js';
-import { earliestResumeAt } from '../../services/coordinator/coordinator-account.js';
-import { announceQuestion } from '../../services/coordinator/coordinator-questions.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import { localeOfTeam } from '../../system/user-locale.js';
 import {

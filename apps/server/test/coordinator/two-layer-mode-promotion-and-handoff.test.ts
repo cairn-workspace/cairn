@@ -3,13 +3,13 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { attachment, message, session, todo, tokenUsage } from '../../src/db/schema.js';
 import { oarStreamStoreOf } from '../../src/routes/oar-streams.js';
-import { getTodo } from '../../src/runtime/tasks/todo-read.js';
 import {
   createCoordinatorDispatchRuntime,
   handleDispatchTask,
-} from '../../src/services/coordinator/oar-coordinator-mcp-dispatch.js';
-import { handleMessageTask } from '../../src/services/coordinator/oar-coordinator-mcp-task-control.js';
-import { settleWakePrompt } from '../../src/services/coordinator/prompts.js';
+} from '../../src/runtime/coordinator/oar-coordinator-mcp-dispatch.js';
+import { handleMessageTask } from '../../src/runtime/coordinator/oar-coordinator-mcp-task-control.js';
+import { settleWakePrompt } from '../../src/runtime/coordinator/prompts.js';
+import { getTodo } from '../../src/runtime/tasks/todo-read.js';
 import { bootServer, insertMachine, postProject } from '../helpers.js';
 
 describe('two-layer mode, lookup->execute promotion, wake weight, and sourceTodoId handoff (#8468)', () => {

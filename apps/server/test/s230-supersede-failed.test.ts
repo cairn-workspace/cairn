@@ -1,9 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { todo } from '../src/db/schema.js';
+import { supersedePriorFailedTodos } from '../src/runtime/coordinator/oar-coordinator-mcp-todo-link.js';
 import { listTasks } from '../src/runtime/tasks/tasks.js';
 import { createTodo } from '../src/runtime/tasks/todos.js';
-import { supersedePriorFailedTodos } from '../src/services/coordinator/oar-coordinator-mcp-todo-link.js';
 import { bootServer, postProject } from './helpers.js';
 
 describe('s230 supersedePriorFailedTodos', () => {

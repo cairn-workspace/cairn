@@ -36,24 +36,22 @@ import {
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { sweepOfflineRunners } from '../src/machines/runner-offline.js';
 import { createOarStreamRoutes, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
-import { disposeWarmWorkersWithoutRunner } from '../src/runtime/oar/oar-worker-dispatch.js';
-import { updateAgentToolGroups } from '../src/services/coordinator/agent-settings-control-plane.js';
-import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
-import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
-import { startCoordinator } from '../src/services/coordinator/index.js';
+import { updateAgentToolGroups } from '../src/runtime/coordinator/agent-settings-control-plane.js';
+import { consumeCoordinatorInput } from '../src/runtime/coordinator/coordinator-inputs.js';
+import { setCoordinatorSignal } from '../src/runtime/coordinator/coordinator-signal.js';
+import { startCoordinator } from '../src/runtime/coordinator/index.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
   mountCoordinatorMcpServers,
   resolveCairnOarMcpBridgeScript,
-} from '../src/services/coordinator/oar-coordinator-mcp.js';
+} from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import {
   createCoordinatorLifecycleStore,
   createCoordinatorRuntimeRegistry,
   openCoordinatorOarSession,
-} from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+} from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
 import {
   enqueueChiefStep,
   extractText,
@@ -61,11 +59,13 @@ import {
   scheduleChiefThreadTurn,
   sendChiefMessage,
   sendChiefMessageFromComposer,
-} from '../src/services/coordinator/service.js';
+} from '../src/runtime/coordinator/service.js';
 import {
   FAILURE_WAKE_FALLBACK_NOTICE,
   readTurnOutcomeKind,
-} from '../src/services/coordinator/turn-outcome.js';
+} from '../src/runtime/coordinator/turn-outcome.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
+import { disposeWarmWorkersWithoutRunner } from '../src/runtime/oar/oar-worker-dispatch.js';
 import { latestAutomationRun } from '../src/state/schedules/automation-pipeline.js';
 import { createScheduler } from '../src/state/schedules/scheduler.js';
 import { createSchedule } from '../src/state/schedules/schedules.js';

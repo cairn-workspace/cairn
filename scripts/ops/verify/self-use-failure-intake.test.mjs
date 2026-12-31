@@ -3,6 +3,9 @@ import { describe, it } from 'node:test';
 import {
   AUTO_FAILURE_LABEL,
   computeFingerprint,
+  createGhIssueClient,
+  DEFAULT_AUTO_FAILURE_ISSUE_TYPE,
+  DEFAULT_REPO,
   extractFailureCauses,
   formatFailureIntakeLines,
   isExternalBillingFailure,
@@ -37,20 +40,22 @@ function createFakeClient(initialOpenIssues = []) {
     listClosedIssues() {
       return issues.filter((i) => i.state === 'closed').map((i) => ({ ...i }));
     },
-    createIssue({ title, body, labels }) {
+    createIssue({ title, body, labels, type, priority }) {
       const number = nextNumber++;
-      const url = `https://github.com/xiechimon/cairn/issues/${number}`;
+      const url = `https://github.com/cairn-workspace/cairn/issues/${number}`;
       issues.push({
         number,
         title,
         body,
         labels,
+        type,
+        priority,
         url,
         state: 'open',
         updatedAt: new Date().toISOString(),
       });
-      calls.createIssue.push({ number, title, body, labels });
-      return { number, url };
+      calls.createIssue.push({ number, title, body, labels, type, priority });
+      return { number, url, type, priority };
     },
     updateIssue(number, patch) {
       calls.updateIssue.push({ number, ...patch });
@@ -496,5 +501,100 @@ describe('failure intake regression semantics (Sentry model)', () => {
     const recovered = syncFailureIssues({ summary: sloSummary([]), nowMs: NOW + 2000, client });
     assert.equal(recovered.closed.length, 1);
     assert.equal(client.issues[0].state, 'closed');
+  });
+});
+
+describe('syncSoakFailureIssues native Bug type, Priority, and default repo (#8845)', () => {
+  it('defaults DEFAULT_REPO to cairn-workspace/cairn and sets Bug type and Priority on soak auto-issues', () => {
+    assert.equal(DEFAULT_REPO, 'cairn-workspace/cairn');
+    assert.equal(DEFAULT_AUTO_FAILURE_ISSUE_TYPE, 'Bug');
+    const client = createFakeClient();
+    const report = {
+      startedAt: '2026-12-30T00:00:00.000Z',
+      finishedAt: '2026-12-30T00:05:00.000Z',
+      seed: 42,
+      stepsCompleted: 12,
+      verdict: 'fail',
+      findings: [
+        {
+          invariant: 'server_crash',
+          step: 3,
+          detail: 'crash: server exited unexpectedly',
+          reproCommand:
+            'node scripts/ops/verify/agent-soak-fuzz.mjs --verify-stack --seed 42 --max-steps 3',
+        },
+      ],
+    };
+    const res = syncSoakFailureIssues({ report, client, dryRun: false });
+    assert.equal(res.repo, 'cairn-workspace/cairn');
+    assert.equal(client.calls.createIssue.length, 1);
+    assert.equal(client.calls.createIssue[0].type, 'Bug');
+    assert.equal(client.calls.createIssue[0].priority, 'P1');
+    assert.equal(res.created[0].type, 'Bug');
+    assert.equal(res.created[0].priority, 'P1');
+  });
+
+  it('createGhIssueClient creates issues via GraphQL with issueTypeId and Priority issueFields', () => {
+    const ghCalls = [];
+    const client = createGhIssueClient('cairn-workspace/cairn', {
+      runGh: (args, options = {}) => {
+        ghCalls.push({ args, input: options.input ? JSON.parse(options.input) : null });
+        if (args[0] === 'api' && args[1] === 'graphql') {
+          const payload = JSON.parse(options.input);
+          if (payload.query.includes('issueTypes')) {
+            return JSON.stringify({
+              data: {
+                repository: {
+                  id: 'R_1',
+                  issueTypes: { nodes: [{ id: 'IT_BUG', name: 'Bug' }] },
+                  labels: { nodes: [{ id: 'L_AF', name: AUTO_FAILURE_LABEL }] },
+                },
+                organization: {
+                  issueFields: {
+                    nodes: [
+                      {
+                        id: 'F_PRI',
+                        name: 'Priority',
+                        options: [
+                          { id: 'OPT_P1', name: 'P1' },
+                          { id: 'OPT_P2', name: 'P2' },
+                        ],
+                      },
+                    ],
+                  },
+                },
+              },
+            });
+          }
+          return JSON.stringify({
+            data: {
+              createIssue: {
+                issue: {
+                  number: 9001,
+                  url: 'https://github.com/cairn-workspace/cairn/issues/9001',
+                },
+              },
+            },
+          });
+        }
+        return '';
+      },
+    });
+    const created = client.createIssue({
+      title: '[auto:failure][soak_failure] server crash',
+      body: 'body',
+      labels: [AUTO_FAILURE_LABEL],
+      type: 'Bug',
+      priority: 'P1',
+    });
+    assert.equal(created.number, 9001);
+    assert.equal(created.url, 'https://github.com/cairn-workspace/cairn/issues/9001');
+    const mutationCall = ghCalls.find((c) => c.input?.query?.includes('createIssue'));
+    assert.ok(mutationCall);
+    assert.equal(mutationCall.input.variables.input.issueTypeId, 'IT_BUG');
+    assert.deepEqual(mutationCall.input.variables.input.issueFields, [
+      { fieldId: 'F_PRI', singleSelectOptionId: 'OPT_P1' },
+    ]);
+    assert.deepEqual(mutationCall.input.variables.input.labelIds, ['L_AF']);
   });
 });

@@ -4,7 +4,7 @@ import {
   patchAgentToolGroupsBodySchema,
   readAgentToolSettings,
   updateAgentToolGroups,
-} from '../../services/coordinator/agent-settings-control-plane.js';
+} from '../../runtime/coordinator/agent-settings-control-plane.js';
 import type { AppContext } from '../../system/context.js';
 import { requireTeam, zodJson } from '../helpers.js';
 

@@ -23,8 +23,8 @@ const PROTECTED_FILES: ReadonlySet<string> = new Set([
   'apps/nsh/src/components/InlineComposer.tsx',
   'apps/nsh/src/ui/composer-editor.tsx',
   'apps/nsh/src/lib/composer-layout.ts',
-  'apps/server/src/services/coordinator/oar-coordinator-supervisor/prompts.ts',
-  'apps/server/src/services/coordinator/coordinator-inputs.ts',
+  'apps/server/src/runtime/coordinator/oar-coordinator-supervisor/prompts.ts',
+  'apps/server/src/runtime/coordinator/coordinator-inputs.ts',
   'apps/server/src/runtime/oar/oar-control-plane-hooks.ts',
 ]);
 

@@ -7,15 +7,15 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { chief, chiefThread, machine } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { markPresence } from '../src/machines/machine-presence.js';
-import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
-import { warnTeamsWithoutCoordinatorRule } from '../src/services/coordinator/boot-guard.js';
-import { setCoordinatorPrewarm } from '../src/services/coordinator/coordinator-mode.js';
+import { warnTeamsWithoutCoordinatorRule } from '../src/runtime/coordinator/boot-guard.js';
+import { setCoordinatorPrewarm } from '../src/runtime/coordinator/coordinator-mode.js';
 import {
   createCoordinatorLifecycleStore,
   createCoordinatorRuntimeRegistry,
   openCoordinatorOarSession,
-} from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
+} from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { FAKE_ACCEPTED, makeFakeSession } from './fake-oar-session.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 

@@ -86,24 +86,24 @@ import {
 } from './runtime/actions/external-effects.js';
 import { attachTeamStreamSockets } from './runtime/conversations/team-stream-socket.js';
 import { backfillTranscriptOrigins } from './runtime/conversations/transcript-origin-backfill.js';
-import { rebaseOarInputToUncached } from './runtime/oar/oar-input-rebase.js';
-import { reconcileLandedWaitingMergeTodos } from './runtime/oar/oar-worker-todo-sync.js';
-import { drainThenReleaseStreams } from './runtime/oar/stream-drain.js';
-import { backfillReplyDiagrams } from './runtime/tasks/reply-diagrams.js';
-import { createCoordinatorAutoDreamResolver } from './services/coordinator/autodream-model-runner.js';
-import { warnTeamsWithoutCoordinatorRule } from './services/coordinator/boot-guard.js';
+import { createCoordinatorAutoDreamResolver } from './runtime/coordinator/autodream-model-runner.js';
+import { warnTeamsWithoutCoordinatorRule } from './runtime/coordinator/boot-guard.js';
 import {
   setCoordinatorCacheAudit,
   setCoordinatorModelChange,
   setCoordinatorPrewarm,
   setCoordinatorWake,
-} from './services/coordinator/coordinator-context.js';
-import { coordinatorMachineDeps } from './services/coordinator/coordinator-machine-deps.js';
-import { closeQuestionsOwnerWrotePast } from './services/coordinator/coordinator-question-store.js';
-import { sweepCoordinatorQuotaRetries } from './services/coordinator/coordinator-quota-resume.js';
-import { setCoordinatorSignal } from './services/coordinator/coordinator-signal.js';
-import { coordinatorStoreDir, startCoordinator } from './services/coordinator/index.js';
-import { backfillInfoReportVersions } from './services/coordinator/info-handoff.js';
+} from './runtime/coordinator/coordinator-context.js';
+import { coordinatorMachineDeps } from './runtime/coordinator/coordinator-machine-deps.js';
+import { closeQuestionsOwnerWrotePast } from './runtime/coordinator/coordinator-question-store.js';
+import { sweepCoordinatorQuotaRetries } from './runtime/coordinator/coordinator-quota-resume.js';
+import { setCoordinatorSignal } from './runtime/coordinator/coordinator-signal.js';
+import { coordinatorStoreDir, startCoordinator } from './runtime/coordinator/index.js';
+import { backfillInfoReportVersions } from './runtime/coordinator/info-handoff.js';
+import { rebaseOarInputToUncached } from './runtime/oar/oar-input-rebase.js';
+import { reconcileLandedWaitingMergeTodos } from './runtime/oar/oar-worker-todo-sync.js';
+import { drainThenReleaseStreams } from './runtime/oar/stream-drain.js';
+import { backfillReplyDiagrams } from './runtime/tasks/reply-diagrams.js';
 import { killInFlightPick } from './state/projects/fs-pick.js';
 import { createScheduler } from './state/schedules/scheduler.js';
 import { createApp } from './system/app.js';

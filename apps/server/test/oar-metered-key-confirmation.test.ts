@@ -13,12 +13,12 @@ import {
   session as sessionTable,
 } from '../src/db/schema.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { askQuestionContentOf } from '../src/runtime/coordinator/coordinator-question-store.js';
 import { syncCoordinatorPiAgentDir } from '../src/runtime/oar/oar-pi-agent-dir.js';
 import {
   coordinatorPiProviderIds,
   resolveMeteredFallback,
 } from '../src/runtime/oar/oar-worker-dispatch.js';
-import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import {
   bootServer,
   insertMachine,

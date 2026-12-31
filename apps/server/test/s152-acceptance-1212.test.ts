@@ -21,9 +21,9 @@ import {
 import { hashCredential } from '../src/lib/hash.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { resolveCoordinatorReplyFileSource } from '../src/runtime/coordinator/index.js';
+import { renderWakeState } from '../src/runtime/coordinator/wake-state.js';
 import { syncOarWorkerTodoStatus } from '../src/runtime/oar/oar-worker-todo-sync.js';
-import { resolveCoordinatorReplyFileSource } from '../src/services/coordinator/index.js';
-import { renderWakeState } from '../src/services/coordinator/wake-state.js';
 import * as ownership from '../src/system/owner.js';
 import { bootServer, insertMachine, redeemTestPairing } from './helpers.js';
 

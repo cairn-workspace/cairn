@@ -26,7 +26,7 @@ import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { proposalCardId } from '../runtime/actions/action-proposals.js';
 import { executeAction } from '../runtime/actions/action-registry.js';
-import { announceQuestion } from '../services/coordinator/coordinator-questions.js';
+import { announceQuestion } from '../runtime/coordinator/coordinator-questions.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../system/events.js';
 import { localeOfTeam } from '../system/user-locale.js';
 import type { BrokerUrlSafetyOptions, DnsLookupFn } from './connector-url-safety.js';

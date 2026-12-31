@@ -4,7 +4,7 @@ import {
   isBlockedIpAddress,
   WEB_FETCH_USER_AGENT,
 } from '../src/integrations/web-fetch.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { bootServer } from './helpers.js';
 
 describe('web_fetch SSRF, privacy, and Coordinator shared lookup tools', () => {

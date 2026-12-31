@@ -15,7 +15,7 @@ import {
 import {
   buildCoordinatorDiagnostics,
   type CoordinatorDiagnostics,
-} from '../src/services/coordinator/coordinator-diagnostics.js';
+} from '../src/runtime/coordinator/coordinator-diagnostics.js';
 import { readServerVersionInfo } from '../src/system/server-version.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 

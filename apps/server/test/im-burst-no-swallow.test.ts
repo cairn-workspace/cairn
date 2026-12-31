@@ -13,8 +13,8 @@ import type {
 import {
   consumeCoordinatorInput,
   coordinatorTurnRow,
-} from '../src/services/coordinator/coordinator-inputs.js';
-import { claimPendingChiefStep } from '../src/services/coordinator/coordinator-steps.js';
+} from '../src/runtime/coordinator/coordinator-inputs.js';
+import { claimPendingChiefStep } from '../src/runtime/coordinator/coordinator-steps.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 let s: TestServer;
