@@ -115,10 +115,10 @@ EnterStage ==
 LeaveStage ==
   /\ active
   /\ active' = FALSE
-  /\ dock' = "full"
+  /\ dock' = IF Mut = "leave_keeps_compact" THEN dock ELSE "full"
   /\ expandOnHover' = TRUE
   /\ hoverExpandedClickOnly' = FALSE
-  /\ tailOpen' = FALSE
+  /\ tailOpen' = IF Mut = "leave_keeps_tail" THEN tailOpen ELSE FALSE
   /\ popoverOpen' = FALSE
   /\ inputFocused' = FALSE
   /\ hovering' = FALSE

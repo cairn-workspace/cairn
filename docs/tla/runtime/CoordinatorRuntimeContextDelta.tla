@@ -69,7 +69,8 @@ SwitchAccount(a) ==
           /\ deltaAccount' = a
           /\ deltaModel' = activeModel
           /\ deltaEpoch' = epoch + 1
-  /\ UNCHANGED <<activeModel, deliveredEpoch, sessionAccount, sessionModel, inTurn, turnEpoch, turnAccount, retryCarry>>
+  /\ deliveredEpoch' = IF Mut = "advanceDeliveredOnSwitch" THEN epoch + 1 ELSE deliveredEpoch
+  /\ UNCHANGED <<activeModel, sessionAccount, sessionModel, inTurn, turnEpoch, turnAccount, retryCarry>>
 
 SwitchModel(m) ==
   /\ m \in Models
