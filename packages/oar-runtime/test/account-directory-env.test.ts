@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { accountVendorSignsInOncePerRunner, OAR_RUNNER_ACCOUNT_VENDORS } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
+import { primaryStoreDotDirFor } from '../src/harnesses/account-directory-env.js';
 import {
   accountDirectoryEnvFor,
   accountDirectoryEnvKeysFor,
@@ -15,6 +16,7 @@ import {
 import {
   isOarHarnessRuntimeId,
   OAR_CREDENTIAL_STORE_PATCHES,
+  OAR_HARNESS_RUNTIME_IDS,
   resolveOarHarnessRuntime,
 } from '../src/harnesses/harness-registry.js';
 
@@ -119,5 +121,53 @@ describe('OAR-derived account directory environments', () => {
       expect(accountVendorSignsInOncePerRunner(singleAccountVendor)).toBe(true);
       expect(accountEnvFor(home, singleAccountVendor, 'acct-1')).toEqual({});
     }
+  });
+});
+
+describe('account-directory-env edge cases and cross-OS probe scope', () => {
+  test('returns null/empty/false for unknown vendors and resolves primaryStoreDotDirFor across runtimes', () => {
+    expect(accountDirectoryEnvFor('nonexistent-vendor')).toBeNull();
+    expect(accountDirectoryEnvKeysFor('nonexistent-vendor')).toEqual([]);
+    expect(vendorHasAccountDirectoryEnv('nonexistent-vendor')).toBe(false);
+    expect(primaryStoreDotDirFor('nonexistent-vendor')).toBeNull();
+
+    let sawDotDir = false;
+    for (const runtimeId of OAR_HARNESS_RUNTIME_IDS) {
+      const dotDir = primaryStoreDotDirFor(runtimeId);
+      if (dotDir !== null) {
+        sawDotDir = true;
+        expect(dotDir.hostDotDir.trim().length).toBeGreaterThan(0);
+        expect(dotDir.hostDotDir).not.toBe('.');
+        expect(typeof dotDir.nestedUnderAccountDir).toBe('boolean');
+      }
+    }
+    expect(sawDotDir).toBe(true);
+  });
+
+  test('computes probeEnvScopeKeyFromEnv across undefined, empty, POSIX, and Windows envs', () => {
+    expect(probeEnvScopeKeyFromEnv(undefined)).toBeUndefined();
+    expect(probeEnvScopeKeyFromEnv({})).toBe('env:custom');
+
+    const vendorWithEnv = OAR_HARNESS_RUNTIME_IDS.find(
+      (id) => accountDirectoryEnvKeysFor(id).length > 0,
+    );
+    expect(vendorWithEnv).toBeDefined();
+    if (!vendorWithEnv) throw new Error('expected vendor with directory env');
+    const key = accountDirectoryEnvKeysFor(vendorWithEnv)[0];
+    expect(key).toBeDefined();
+    if (!key) throw new Error('expected directory env key');
+
+    expect(probeEnvScopeKeyFromEnv({ [key]: '/tmp/profile-a' }, vendorWithEnv, 'linux')).toBe(
+      'env:/tmp/profile-a',
+    );
+    expect(
+      probeEnvScopeKeyFromEnv({ [key.toLowerCase()]: 'C:\\profiles\\a' }, vendorWithEnv, 'win32'),
+    ).toBe('env:C:\\profiles\\a');
+    expect(
+      probeEnvScopeKeyFromEnv({ [key.toLowerCase()]: '/tmp/lower' }, vendorWithEnv, 'linux'),
+    ).toBe('env:custom');
+    expect(probeEnvScopeKeyFromEnv({ [key]: '/tmp/global-match' }, undefined, 'darwin')).toBe(
+      'env:/tmp/global-match',
+    );
   });
 });
