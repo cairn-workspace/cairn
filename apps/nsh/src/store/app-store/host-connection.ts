@@ -547,7 +547,7 @@ function normalizeOrigin(url: string | null | undefined): string {
 
 export async function reattachLocalHost(
   staleHost?: HostConfig,
-  deps?: { start?: () => Promise<HostConfig> },
+  deps?: { start?: () => Promise<HostConfig>; force?: boolean },
 ): Promise<HostConfig | null> {
   if (signingOutLocalHost) return null;
   const current = hostConfig();
@@ -560,6 +560,7 @@ export async function reattachLocalHost(
   }
   if (
     !deps?.start &&
+    !deps?.force &&
     lastSameOriginProbe !== null &&
     lastSameOriginProbe.origin === targetOrigin &&
     Date.now() - lastSameOriginProbe.at < SAME_ORIGIN_REATTACH_COOLDOWN_MS

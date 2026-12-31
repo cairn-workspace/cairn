@@ -54,6 +54,10 @@ export const enUSConversation: Record<keyof typeof zhCNConversation, string> = {
   "connectionNotice.reconnecting": "{reason}, reconnecting",
   "connectionNotice.relogin": "Sign in again",
   "connectionNotice.retry": "Retry",
+  "backendUpdateNotice.pending": "New backend ready — switches automatically when current tasks finish",
+  "backendUpdateNotice.switchNow": "Switch now",
+  "backendUpdateNotice.switching": "Switching…",
+  "backendUpdateNotice.switchFailed": "Failed to switch backend: {message}",
 
   "btw.title": "Side Chat",
   "btw.placeholder": "Ask a follow-up without changing the main thread…",

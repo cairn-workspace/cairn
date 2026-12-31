@@ -42,6 +42,7 @@ import { resetModifierKeys, syncModifierKey } from "./src/lib/modifier-keys";
 import { handleWindowKeyDown, pasteToActiveShortcutTarget, registerWindowModShortcutFallbacks } from "./src/lib/window-shortcuts";
 import { WINDOW_BACKDROP } from "./src/ui/surface-tokens";
 import { desktopWindowTitleBar } from "./src/ui/window-title-bar";
+import { BackendUpdateNotice } from "./src/features/shell/BackendUpdateNotice";
 import { ConnectionNotice } from "./src/features/shell/ConnectionNotice";
 import { PopoverRoot } from "./src/ui/anchored-popover";
 import { NoticeCorner, ToastBanner } from "./src/features/shell/ToastBanner";
@@ -470,6 +471,7 @@ function Workspace() {
       <NoticeCorner {...noticePlace()}>
         <If when={inWorkspace()}>
           <ConnectionNotice />
+          <BackendUpdateNotice />
           <UpdatedNotice />
         </If>
         <If when={isPhone || !settingsOpen()}>

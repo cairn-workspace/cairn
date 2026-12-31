@@ -38,6 +38,12 @@ export interface DesktopHostShutdownIfIdleResult {
   readonly restartPendingOnIdle: boolean;
 }
 
+export interface DesktopHostLifecycleEvent {
+  readonly hostState: DesktopHostLifecycleState;
+  readonly inFlightCount: number;
+  readonly restartPendingOnIdle: boolean;
+}
+
 export type ParentWatcherFactory = (options: {
   readonly pid: number;
   readonly onDead: () => void;
@@ -55,6 +61,7 @@ export interface DesktopHostLifecycleOptions {
   readonly isServerRunning: () => boolean;
   readonly isRunnerRunning: () => boolean;
   readonly onShutdown: () => void | Promise<void>;
+  readonly onLifecycleChange?: (event: DesktopHostLifecycleEvent) => void;
   readonly watchParent?: ParentWatcherFactory;
 }
 
@@ -120,6 +127,27 @@ export function createDesktopHostLifecycle(
   let stopParentWatch: (() => void) | null = null;
   let drainTimer: ReturnType<typeof setInterval> | null = null;
   let shutdownTriggered = false;
+  let lastEmittedKey = '';
+
+  const emitLifecycle = (inFlightCount: number): void => {
+    if (!options.onLifecycleChange) return;
+    const key = `${hostState}:${restartPendingOnIdle ? 1 : 0}:${inFlightCount}`;
+    if (key === lastEmittedKey) return;
+    lastEmittedKey = key;
+    options.onLifecycleChange({
+      hostState,
+      inFlightCount,
+      restartPendingOnIdle,
+    });
+  };
+
+  const armDrainTimer = (): void => {
+    if (drainTimer !== null || shutdownTriggered) return;
+    drainTimer = setInterval(() => {
+      void pollDrainOnce();
+    }, drainPollMs);
+    drainTimer.unref?.();
+  };
 
   const clearDrainTimer = (): void => {
     if (drainTimer !== null) {
@@ -142,6 +170,7 @@ export function createDesktopHostLifecycle(
     restartPendingOnIdle = false;
     clearDrainTimer();
     clearParentWatch();
+    emitLifecycle(0);
     void Promise.resolve(options.onShutdown()).catch(() => {});
   };
 
@@ -157,13 +186,18 @@ export function createDesktopHostLifecycle(
   };
 
   const pollDrainOnce = async (): Promise<boolean> => {
-    if (hostState !== 'parent_exited_draining' || shutdownTriggered) return false;
+    if ((hostState !== 'parent_exited_draining' && !restartPendingOnIdle) || shutdownTriggered) {
+      return false;
+    }
     const counts = await readCounts();
-    if (hostState !== 'parent_exited_draining' || shutdownTriggered) return false;
+    if ((hostState !== 'parent_exited_draining' && !restartPendingOnIdle) || shutdownTriggered) {
+      return false;
+    }
     if (counts.total === 0) {
       triggerShutdown();
       return true;
     }
+    emitLifecycle(counts.total);
     return false;
   };
 
@@ -180,12 +214,8 @@ export function createDesktopHostLifecycle(
       return;
     }
     hostState = 'parent_exited_draining';
-    if (drainTimer === null) {
-      drainTimer = setInterval(() => {
-        void pollDrainOnce();
-      }, drainPollMs);
-      drainTimer.unref?.();
-    }
+    emitLifecycle(counts.total);
+    armDrainTimer();
   };
 
   const armParentWatch = (nextParentPid: number | null): void => {
@@ -239,6 +269,8 @@ export function createDesktopHostLifecycle(
           input.entryPath.trim() !== options.entryPath);
       const counts = await readCounts();
       restartPendingOnIdle = versionMismatch && counts.total > 0;
+      if (restartPendingOnIdle) armDrainTimer();
+      emitLifecycle(counts.total);
       return {
         ok: true,
         hostState,
@@ -257,7 +289,11 @@ export function createDesktopHostLifecycle(
         triggerShutdown();
         return { ok: true, shuttingDown: true, inFlightCount: 0, restartPendingOnIdle: false };
       }
-      if (input?.markPendingIfBusy !== false) restartPendingOnIdle = true;
+      if (input?.markPendingIfBusy !== false) {
+        restartPendingOnIdle = true;
+        armDrainTimer();
+      }
+      emitLifecycle(counts.total);
       return { ok: false, shuttingDown: false, inFlightCount: counts.total, restartPendingOnIdle };
     },
     handleParentDead,

@@ -10,8 +10,10 @@ import {
   discoverLanHosts,
   fetchHostAwake,
   fetchHostBootState,
+  fetchHostLifecycleState,
   fetchHostTrayState,
   fetchMacosUnlockStatus,
+  type HostLifecycleState,
   type HostTrayState,
   type LocalAwakeMode,
   type LocalRunnerState,
@@ -21,6 +23,7 @@ import {
   setBootStateListener,
   setHostAwake,
   setHostRunnerEnabled,
+  stopThisComputer,
   subscribeHostEvents,
   updateHostPresenceWindow,
 } from "../../api/this-computer";
@@ -45,6 +48,9 @@ import {
 
 export const hostBootState = signal<BootState | null>(null);
 export const hostTrayState = signal<HostTrayState | null>(null);
+export const hostRestartPendingOnIdle = signal(false);
+export const hostInFlightCount = signal(0);
+export const hostSwitchingNow = signal(false);
 function handleBootStateUpdate(boot: BootState): void {
   hostBootState.set(boot);
   const current = hostConfig();
@@ -413,6 +419,55 @@ export function stopHostEventStream() {
   eventStreamAbort = null;
 }
 
+export function applyHostLifecycleUpdate(data: Partial<HostLifecycleState>): void {
+  const wasPending = hostRestartPendingOnIdle();
+  if (typeof data.inFlightCount === "number" && Number.isFinite(data.inFlightCount)) {
+    hostInFlightCount.set(Math.max(0, Math.floor(data.inFlightCount)));
+  }
+  if (typeof data.restartPendingOnIdle === "boolean") {
+    hostRestartPendingOnIdle.set(data.restartPendingOnIdle);
+  }
+  if (data.hostState === "stopped" && wasPending) {
+    hostRestartPendingOnIdle.set(false);
+    hostInFlightCount.set(0);
+    void sessionBridge.reattachLocalHost?.(hostConfig() ?? undefined, { force: true });
+  }
+}
+
+export async function refreshHostLifecycleState(): Promise<HostLifecycleState | null> {
+  if (!localHostBridgeActive()) return null;
+  try {
+    const state = await fetchHostLifecycleState();
+    applyHostLifecycleUpdate(state);
+    return state;
+  } catch {
+    return null;
+  }
+}
+
+export async function switchLocalHostNow(): Promise<boolean> {
+  if (!localHostBridgeActive() || hostSwitchingNow()) return false;
+  hostSwitchingNow.set(true);
+  try {
+    stopHostEventStream();
+    await stopThisComputer();
+    const refreshed = await sessionBridge.reattachLocalHost?.(hostConfig() ?? undefined, { force: true });
+    if (refreshed) {
+      hostRestartPendingOnIdle.set(false);
+      hostInFlightCount.set(0);
+      return true;
+    }
+    showToast(t("backendUpdateNotice.switchFailed", { message: t("connectionNotice.defaultReason") }), { tone: "error" });
+    return false;
+  } catch (err) {
+    const msg = errorText(err);
+    showToast(t("backendUpdateNotice.switchFailed", { message: msg }), { tone: "error" });
+    return false;
+  } finally {
+    hostSwitchingNow.set(false);
+  }
+}
+
 export function startHostEventStream() {
   if (!localHostBridgeActive() || eventStreamRunning) return;
   eventStreamRunning = true;
@@ -420,12 +475,15 @@ export function startHostEventStream() {
   eventStreamAbort = controller;
   void refreshHostBootState();
   void refreshHostTrayState();
+  void refreshHostLifecycleState();
   void syncKeepAwakeStatus();
   void subscribeHostEvents((event, data) => {
     if (event === "boot" && data && typeof data === "object") {
       handleBootStateUpdate(data as BootState);
     } else if (event === "tray" && data && typeof data === "object") {
       hostTrayState.set(data as HostTrayState);
+    } else if (event === "lifecycle" && data && typeof data === "object") {
+      applyHostLifecycleUpdate(data as Partial<HostLifecycleState>);
     } else if (event === "awake" && data && typeof data === "object") {
       const payload = data as { mode?: LocalAwakeMode; active?: boolean };
       if (payload.mode === "off" || payload.mode === "when_runner_active" || payload.mode === "always") {
@@ -438,6 +496,11 @@ export function startHostEventStream() {
       if (eventStreamAbort === controller) {
         eventStreamAbort = null;
         eventStreamRunning = false;
+      }
+      if (!controller.signal.aborted && hostRestartPendingOnIdle()) {
+        hostRestartPendingOnIdle.set(false);
+        hostInFlightCount.set(0);
+        void sessionBridge.reattachLocalHost?.(hostConfig() ?? undefined, { force: true });
       }
     });
 }
@@ -462,6 +525,9 @@ export function resetLocalHostState() {
   stopHostEventStream();
   hostBootState.set(null);
   hostTrayState.set(null);
+  hostRestartPendingOnIdle.set(false);
+  hostInFlightCount.set(0);
+  hostSwitchingNow.set(false);
   localRunnerError.set(null);
   togglingLocalRunner.set(false);
   discoveredLanHosts.set([]);

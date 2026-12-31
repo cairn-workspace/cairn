@@ -38,6 +38,13 @@ pub(crate) enum ReattachOutcome {
     FreshLaunchRequired,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ShutdownIfIdleOutcome {
+    ShuttingDown,
+    BusyPendingDrain { in_flight_count: u64 },
+    Unreachable,
+}
+
 pub(crate) fn cli_data_dir_from_args(args: &[String]) -> Option<PathBuf> {
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
@@ -306,21 +313,24 @@ fn wait_for_pid_exit(pid: u32, timeout: Duration) {
     }
 }
 
-fn request_graceful_swap_and_invalidate(meta: &RuntimeMetadata, runtime_path: &Path) -> ReattachOutcome {
-    let shutdown_body = serde_json::json!({ "markPendingIfBusy": true });
-    if let Some((shutdown_status, shutdown_json)) = http_json_request(
-        &meta.url,
-        "POST",
-        "/host/shutdown-if-idle",
-        &meta.token,
-        Some(&shutdown_body),
-    ) && shutdown_status == 200
-        && shutdown_json.get("shuttingDown").and_then(|v| v.as_bool()) == Some(true)
-    {
-        wait_for_pid_exit(meta.pid, SWAP_WAIT_TIMEOUT);
+fn request_graceful_swap_or_defer(meta: &RuntimeMetadata, runtime_path: &Path) -> ReattachOutcome {
+    let address = LocalHostAddress::new(meta.url.clone(), meta.token.clone());
+    match request_shutdown_if_idle_status(&address) {
+        ShutdownIfIdleOutcome::ShuttingDown => {
+            wait_for_pid_exit(meta.pid, SWAP_WAIT_TIMEOUT);
+            let _ = fs::remove_file(runtime_path);
+            ReattachOutcome::FreshLaunchRequired
+        }
+        ShutdownIfIdleOutcome::BusyPendingDrain { .. } => ReattachOutcome::Attached {
+            pid: meta.pid,
+            address,
+            restart_pending_on_idle: true,
+        },
+        ShutdownIfIdleOutcome::Unreachable => {
+            let _ = fs::remove_file(runtime_path);
+            ReattachOutcome::FreshLaunchRequired
+        }
     }
-    let _ = fs::remove_file(runtime_path);
-    ReattachOutcome::FreshLaunchRequired
 }
 
 #[cfg(test)]
@@ -374,10 +384,6 @@ pub(crate) fn try_reattach_or_swap_in(
         (Some(expected), Some(reported)) => expected != reported,
         _ => false,
     };
-    if stale_path || app_version_mismatch || health_runtime_mismatch {
-        return request_graceful_swap_and_invalidate(&meta, &runtime_path);
-    }
-
     let mut attach_body = serde_json::Map::new();
     attach_body.insert("parentPid".into(), JsonValue::from(parent_pid));
     if let Some(version) = client_version {
@@ -410,8 +416,8 @@ pub(crate) fn try_reattach_or_swap_in(
         attach_json.get("restartRecommended").and_then(|v| v.as_bool()).unwrap_or(false);
     let restart_pending_on_idle =
         attach_json.get("restartPendingOnIdle").and_then(|v| v.as_bool()).unwrap_or(false);
-    if version_mismatch || restart_recommended {
-        return request_graceful_swap_and_invalidate(&meta, &runtime_path);
+    if stale_path || app_version_mismatch || health_runtime_mismatch || version_mismatch || restart_recommended {
+        return request_graceful_swap_or_defer(&meta, &runtime_path);
     }
 
     ReattachOutcome::Attached {
@@ -421,7 +427,7 @@ pub(crate) fn try_reattach_or_swap_in(
     }
 }
 
-pub(crate) fn request_shutdown_if_idle(address: &LocalHostAddress) -> bool {
+pub(crate) fn request_shutdown_if_idle_status(address: &LocalHostAddress) -> ShutdownIfIdleOutcome {
     let body = serde_json::json!({ "markPendingIfBusy": true });
     let Some((status, json)) = http_json_request(
         address.url(),
@@ -430,9 +436,25 @@ pub(crate) fn request_shutdown_if_idle(address: &LocalHostAddress) -> bool {
         address.token(),
         Some(&body),
     ) else {
-        return false;
+        return ShutdownIfIdleOutcome::Unreachable;
     };
-    status == 200 && json.get("shuttingDown").and_then(|v| v.as_bool()) == Some(true)
+    if status != 200 {
+        return ShutdownIfIdleOutcome::Unreachable;
+    }
+    if json.get("shuttingDown").and_then(|v| v.as_bool()) == Some(true) {
+        return ShutdownIfIdleOutcome::ShuttingDown;
+    }
+    let in_flight_count = json.get("inFlightCount").and_then(|v| v.as_u64()).unwrap_or(0);
+    let restart_pending =
+        json.get("restartPendingOnIdle").and_then(|v| v.as_bool()).unwrap_or(false);
+    if in_flight_count > 0 || restart_pending {
+        return ShutdownIfIdleOutcome::BusyPendingDrain { in_flight_count };
+    }
+    ShutdownIfIdleOutcome::Unreachable
+}
+
+pub(crate) fn request_shutdown_if_idle(address: &LocalHostAddress) -> bool {
+    matches!(request_shutdown_if_idle_status(address), ShutdownIfIdleOutcome::ShuttingDown)
 }
 
 #[cfg(test)]
@@ -612,10 +634,14 @@ mod tests {
         let file_busy = write_runtime(&dir, &url_busy, "tok-busy", pid);
         assert_eq!(
             try_reattach_basic(&dir, 2001, Some("2.0.0"), Some("/new/cli.mjs"), always_alive),
-            ReattachOutcome::FreshLaunchRequired
+            ReattachOutcome::Attached {
+                pid,
+                address: LocalHostAddress::new(url_busy.clone(), "tok-busy".into()),
+                restart_pending_on_idle: true,
+            }
         );
         handle_busy.join().unwrap();
-        assert!(!file_busy.exists());
+        assert!(file_busy.exists());
         assert_eq!(recorded_busy.lock().unwrap().len(), 3);
         assert_eq!(recorded_busy.lock().unwrap()[2].1, "/host/shutdown-if-idle");
         let _ = fs::remove_dir_all(&dir);
@@ -714,76 +740,77 @@ mod tests {
     }
 
     #[test]
-    fn rejects_busy_version_mismatched_and_stale_updater_entry_sidecars() {
-        let dir = make_temp_dir("reject-stale-sidecar");
+    fn defers_busy_stale_updater_sidecar_and_swaps_immediately_when_idle() {
+        let dir = make_temp_dir("drain-stale-sidecar");
         let pid = 999_999_992;
-        let (url_busy, _recorded_busy, handle_busy) = spawn_mock_host(
-            "tok-busy-mismatch",
+        let (url_busy, recorded_busy, handle_busy) = spawn_mock_host(
+            "tok-busy-stale",
             vec![
                 (200, serde_json::json!({ "ok": true, "pid": pid, "appDataDir": dir.to_string_lossy(), "inFlightCount": 2 })),
                 (200, serde_json::json!({ "ok": true, "versionMismatch": true, "restartPendingOnIdle": true, "restartRecommended": false })),
                 (200, serde_json::json!({ "ok": true, "shuttingDown": false, "inFlightCount": 2, "restartPendingOnIdle": true })),
             ],
         );
-        let file_busy = write_runtime(&dir, &url_busy, "tok-busy-mismatch", pid);
-        let outcome_busy = try_reattach_basic(
-            &dir,
-            2002,
-            Some("2.0.0"),
+        let file_busy = write_runtime(&dir, &url_busy, "tok-busy-stale", pid);
+        let outcome_busy = try_reattach_or_swap_in(
+            &dir, 2002, Some("2.0.0"),
             Some("/Applications/Cairn.app/Contents/Resources/local-host/runner/dist/cli.mjs"),
-            always_alive,
+            Some("/Applications/Cairn.app/.nsh-updater-old-34341-Contents/Resources/local-host/server"),
+            Some("0.1.10341"), always_alive,
         );
-        assert_eq!(outcome_busy, ReattachOutcome::FreshLaunchRequired);
-        assert!(!file_busy.exists());
-        let _ = handle_busy.join();
+        assert_eq!(outcome_busy, ReattachOutcome::Attached {
+            pid,
+            address: LocalHostAddress::new(url_busy.clone(), "tok-busy-stale".into()),
+            restart_pending_on_idle: true,
+        });
+        assert!(file_busy.exists());
+        handle_busy.join().unwrap();
+        assert_eq!(recorded_busy.lock().unwrap()[1].1, "/host/attach");
+        assert_eq!(recorded_busy.lock().unwrap()[2].1, "/host/shutdown-if-idle");
+
         let (url_stale, recorded_stale, handle_stale) = spawn_mock_host(
             "tok-stale-exe",
             vec![
                 (200, serde_json::json!({ "ok": true, "pid": pid, "appDataDir": dir.to_string_lossy(), "inFlightCount": 0 })),
+                (200, serde_json::json!({ "ok": true, "versionMismatch": false, "restartPendingOnIdle": false, "restartRecommended": false })),
                 (200, serde_json::json!({ "ok": true, "shuttingDown": true, "inFlightCount": 0 })),
             ],
         );
         let file_stale = write_runtime(&dir, &url_stale, "tok-stale-exe", pid);
         assert_eq!(
             try_reattach_or_swap_in(
-                &dir,
-                2003,
-                Some("1.0.0"),
+                &dir, 2003, Some("1.0.0"),
                 Some("/Applications/Cairn.app/Contents/Resources/local-host/runner/dist/cli.mjs"),
                 Some("/Applications/Cairn.app/.nsh-updater-old-34341-Contents/Resources/local-host/server"),
-                Some("0.1.10341"),
-                always_alive,
+                Some("0.1.10341"), always_alive,
             ),
             ReattachOutcome::FreshLaunchRequired
         );
         handle_stale.join().unwrap();
         assert!(!file_stale.exists());
-        assert_eq!(recorded_stale.lock().unwrap()[1].1, "/host/shutdown-if-idle");
+        assert_eq!(recorded_stale.lock().unwrap()[2].1, "/host/shutdown-if-idle");
 
         let (url_ver, recorded_ver, handle_ver) = spawn_mock_host(
             "tok-app-ver",
             vec![
                 (200, serde_json::json!({ "ok": true, "pid": pid, "appDataDir": dir.to_string_lossy(), "appVersion": "0.1.10340" })),
+                (200, serde_json::json!({ "ok": true, "versionMismatch": false, "restartPendingOnIdle": false, "restartRecommended": false })),
                 (200, serde_json::json!({ "ok": true, "shuttingDown": true, "inFlightCount": 0 })),
             ],
         );
         let file_ver = write_runtime(&dir, &url_ver, "tok-app-ver", pid);
         assert_eq!(
             try_reattach_or_swap_in(
-                &dir,
-                2004,
-                Some("1.0.0"),
+                &dir, 2004, Some("1.0.0"),
                 Some("/Applications/Cairn.app/Contents/Resources/local-host/runner/dist/cli.mjs"),
                 Some("/Applications/Cairn.app/Contents/Resources/local-host/node"),
-                Some("0.1.10341"),
-                always_alive,
+                Some("0.1.10341"), always_alive,
             ),
             ReattachOutcome::FreshLaunchRequired
         );
         handle_ver.join().unwrap();
         assert!(!file_ver.exists());
-        assert_eq!(recorded_ver.lock().unwrap()[1].1, "/host/shutdown-if-idle");
-
+        assert_eq!(recorded_ver.lock().unwrap()[2].1, "/host/shutdown-if-idle");
         let _ = fs::remove_dir_all(&dir);
     }
 }
