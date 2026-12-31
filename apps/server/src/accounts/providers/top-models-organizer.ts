@@ -34,8 +34,6 @@ import {
   writeTopModels,
 } from './top-models.js';
 
-export type { OrganizerQuotaHealth };
-
 export interface OrganizeTopModelsDeps {
   db: Db;
   box?: SecretBox;
