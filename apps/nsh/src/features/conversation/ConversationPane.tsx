@@ -166,6 +166,13 @@ import { ConversationFind, findBarRoom, isFindOpen, LatestButton } from "./Conve
 import { drawnPages } from "./ConversationMessageParts";
 import { buildAppsAfterByMessage, buildConversationFindBlocks, buildConversationReadLines, groupModelSwitchMarksByAnchor, placedWorkEqual, placedWorkMapEqual, resolveComposerPlaceholderKey } from "./conversation-timeline";
 import { createQuestionSession, QuestionPanel, type QuestionSession } from "./QuestionPanel";
+import {
+  ComposerModeHint,
+  createQuestionComposerBridge,
+  QuestionComposerAttachments,
+  QuestionComposerControls,
+  QuestionComposerLeading,
+} from "./QuestionComposerBridge";
 import { handKeyToCard } from "../settings/SecretCard";
 import { StartPage, startLift } from "../shell/StartPage";
 import { MEASURE } from "../../ui/typography-tokens";
@@ -829,6 +836,13 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const answerWithDraft = (session: QuestionSession) => {
     session.submit();
   };
+  const questionBridge = createQuestionComposerBridge({
+    activeQuestion,
+    chatEditor: () => composer,
+    chatHasDraft: () => draft().trim().length > 0 || scopedComposer.attachmentsCount() > 0 || Boolean(quotedSnippet()),
+    canBindTab: () => !overlayOpen() && suggestions.activeKey() === null,
+    shortcutTargetKind: "conversation",
+  });
 
   const sendDraft = async (mode?: MessageArrival): Promise<boolean> => {
     const waiting = asked();
@@ -892,12 +906,25 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       isOverlayOpen: blockingOverlayOpen,
       hasTextSelection: () => Boolean(selectionQuote()),
       clearTextSelection: () => selectionQuote.set(null),
-      isComposerFocused: () => isComposerFocused(),
-      focusComposer,
-      appendText: appendToComposer,
-      pasteFiles: (paste) => uploadPastedFiles(paste),
+      isComposerFocused: () =>
+        questionBridge.editingQuestion() ? Boolean(questionBridge.editor.editor.isFocused) : isComposerFocused(),
+      focusComposer: () => {
+        if (questionBridge.editingQuestion()) questionBridge.editor.editor.focus();
+        else focusComposer();
+      },
+      appendText: (text) => {
+        if (questionBridge.editingQuestion()) {
+          const existing = questionBridge.editor.text();
+          questionBridge.editor.setText(`${existing}${text}`);
+          questionBridge.editor.editor.focus();
+        } else {
+          appendToComposer(text);
+        }
+      },
+      pasteFiles: (paste) =>
+        questionBridge.editingQuestion() ? questionBridge.onPasteFiles(paste) : uploadPastedFiles(paste),
       activeQuestion: () => {
-        const session = activeQuestion();
+        const session = questionBridge.editingQuestion() ? activeQuestion() : null;
         const atts = session
           ? readyAttachmentTokensFor(pendingAttachmentsFor(askAttachmentScope(session.card.requestId, session.step())))
           : [];
@@ -1124,10 +1151,13 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                   <View class="pb-2">
                     <QuestionPanel
                       session={session()}
-                      live={activeQuestion() !== null}
+                      live={activeQuestion() !== null && questionBridge.editingQuestion()}
+                      composerFocused={questionBridge.editorFocused()}
                       inTaskView={surfaceMode() === "worker"}
                       queuedCount={queuedQuestionCount()}
                       onOpenTask={(todo) => openTask(todo)}
+                      onReturnToOptions={questionBridge.blurEditor}
+                      onActivateQuestionMode={questionBridge.activateQuestionMode}
                     />
                   </View>
                 </Reveal>
@@ -1138,62 +1168,146 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
               when={isPhone && voice.active() && !talk.active()}
               else={
                 isPhone ? (
-                  <PhoneComposer
-                    surfaceRef={(r) => { composerBarRef = r; }}
-                    session={composer}
-                    placeholder={composerPlaceholder()}
-                    onPasteFiles={scopedComposer.onPasteFiles}
-                    voice={voice}
-                    talk={talk}
-                    canTalk={canTalk()}
-                    canSend={canSend()}
-                    busy={sendingMessage()}
-                    running={isRunningNow()}
-                    attachmentsCount={scopedComposer.attachmentsCount()}
-                    hasQuote={Boolean(quotedSnippet())}
-                    hasQuestion={false}
-                    commandActive={suggestions.activeKey() === "command"}
-                    hideSend={false}
-                    stopLabel={t("convPane.stopRun")}
-                    onSend={() => void sendDraft()}
-                    onStop={() => void stopActiveRun()}
-                    header={<><ComposerQuoteChip /><If when={scopedComposer.attachmentsCount() > 0}><PendingAttachments files={scopedComposer.attachments()} scope={scopedComposer.scope()} /></If></>}
-                    leading={<ComposerPlusMenu quiet={false} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
-                    collapsedControls={<ModelPickerPopover iconOnly notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} />}
-                    expandedControls={<><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If></>}
-                  />
+                  <Each of={[questionBridge.editingQuestion() ? "question" : "chat"]} key={(slot) => slot}>
+                    {(slot) =>
+                      slot() === "question" && activeQuestion() ? (
+                        <PhoneComposer
+                          surfaceRef={(r) => { composerBarRef = r; }}
+                          session={questionBridge.editor}
+                          placeholder={questionBridge.placeholder()}
+                          onPasteFiles={questionBridge.onPasteFiles}
+                          canSend={false}
+                          busy={activeQuestion()!.busy()}
+                          running={false}
+                          attachmentsCount={questionBridge.attachments().length}
+                          hasQuote={false}
+                          hasQuestion={true}
+                          hideSend={true}
+                          onSend={questionBridge.submitQuestion}
+                          header={<QuestionComposerAttachments bridge={questionBridge} />}
+                          leading={
+                            <QuestionComposerLeading
+                              bridge={questionBridge}
+                              popupWidth={composerWidth()}
+                              composerRef={() => composerBarRef}
+                            />
+                          }
+                          collapsedControls={
+                            <QuestionComposerControls
+                              question={activeQuestion()!}
+                              onAnswer={questionBridge.submitQuestion}
+                            />
+                          }
+                          expandedControls={
+                            <QuestionComposerControls
+                              question={activeQuestion()!}
+                              onAnswer={questionBridge.submitQuestion}
+                            />
+                          }
+                        />
+                      ) : (
+                        <PhoneComposer
+                          surfaceRef={(r) => { composerBarRef = r; }}
+                          session={composer}
+                          placeholder={composerPlaceholder()}
+                          onPasteFiles={scopedComposer.onPasteFiles}
+                          voice={voice}
+                          talk={talk}
+                          canTalk={canTalk()}
+                          canSend={canSend()}
+                          busy={sendingMessage()}
+                          running={isRunningNow()}
+                          attachmentsCount={scopedComposer.attachmentsCount()}
+                          hasQuote={Boolean(quotedSnippet())}
+                          hasQuestion={false}
+                          commandActive={suggestions.activeKey() === "command"}
+                          hideSend={false}
+                          stopLabel={t("convPane.stopRun")}
+                          onSend={() => void sendDraft()}
+                          onStop={() => void stopActiveRun()}
+                          header={<><ComposerQuoteChip /><If when={scopedComposer.attachmentsCount() > 0}><PendingAttachments files={scopedComposer.attachments()} scope={scopedComposer.scope()} /></If></>}
+                          leading={<ComposerPlusMenu quiet={false} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
+                          collapsedControls={<ModelPickerPopover iconOnly notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} />}
+                          expandedControls={<><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If></>}
+                        />
+                      )
+                    }
+                  </Each>
                 ) : (
-                  <SharedComposerShell
-                    testID="composer-bar"
-                    inputTestID="composer-input"
-                    sendTestID="composer-send-btn"
-                    stopTestID="composer-stop-btn"
-                    micTestID="composer-mic-btn"
-                    talkTestID="composer-talk-btn"
-                    surfaceRef={(r) => { composerBarRef = r; }}
-                    session={composer}
-                    placeholder={composerPlaceholder()}
-                    onPasteFiles={scopedComposer.onPasteFiles}
-                    voice={voice}
-                    talk={talk}
-                    canTalk={canTalk()}
-                    canSend={canSend()}
-                    busy={sendingMessage()}
-                    running={isRunningNow()}
-                    singleRow={composerSingleRow()}
-                    hideSend={false}
-                    stopLabel={t("convPane.stopRun")}
-                    onSend={() => void sendDraft()}
-                    onQueueSend={() => void sendDraft("queue")}
-                    onStop={() => void stopActiveRun()}
-                    header={<><ComposerQuoteChip /><If when={scopedComposer.attachmentsCount() > 0}><PendingAttachments files={scopedComposer.attachments()} scope={scopedComposer.scope()} /></If></>}
-                    leading={<ComposerPlusMenu quiet={false} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
-                    controls={<><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If></>}
-                  />
+                  <Each of={[questionBridge.editingQuestion() ? "question" : "chat"]} key={(slot) => slot}>
+                    {(slot) =>
+                      slot() === "question" && activeQuestion() ? (
+                        <SharedComposerShell
+                          testID="composer-bar"
+                          inputTestID="question-input"
+                          sendTestID="composer-send-btn"
+                          surfaceRef={(r) => { composerBarRef = r; }}
+                          session={questionBridge.editor}
+                          placeholder={questionBridge.placeholder()}
+                          onPasteFiles={questionBridge.onPasteFiles}
+                          onFocusIn={questionBridge.onFocusIn}
+                          onFocusOut={questionBridge.onFocusOut}
+                          canSend={false}
+                          busy={activeQuestion()!.busy()}
+                          running={false}
+                          singleRow={questionBridge.singleRow(composerWidth())}
+                          hideSend={true}
+                          onSend={questionBridge.submitQuestion}
+                          header={<QuestionComposerAttachments bridge={questionBridge} />}
+                          leading={
+                            <QuestionComposerLeading
+                              bridge={questionBridge}
+                              popupWidth={composerWidth()}
+                              composerRef={() => composerBarRef}
+                            />
+                          }
+                          controls={
+                            <QuestionComposerControls
+                              question={activeQuestion()!}
+                              onAnswer={questionBridge.submitQuestion}
+                            />
+                          }
+                        />
+                      ) : (
+                        <SharedComposerShell
+                          testID="composer-bar"
+                          inputTestID="composer-input"
+                          sendTestID="composer-send-btn"
+                          stopTestID="composer-stop-btn"
+                          micTestID="composer-mic-btn"
+                          talkTestID="composer-talk-btn"
+                          surfaceRef={(r) => { composerBarRef = r; }}
+                          session={composer}
+                          placeholder={composerPlaceholder()}
+                          onPasteFiles={scopedComposer.onPasteFiles}
+                          voice={voice}
+                          talk={talk}
+                          canTalk={canTalk()}
+                          canSend={canSend()}
+                          busy={sendingMessage()}
+                          running={isRunningNow()}
+                          singleRow={composerSingleRow()}
+                          hideSend={false}
+                          stopLabel={t("convPane.stopRun")}
+                          onSend={() => void sendDraft()}
+                          onQueueSend={() => void sendDraft("queue")}
+                          onStop={() => void stopActiveRun()}
+                          header={<><ComposerQuoteChip /><If when={scopedComposer.attachmentsCount() > 0}><PendingAttachments files={scopedComposer.attachments()} scope={scopedComposer.scope()} /></If></>}
+                          leading={<ComposerPlusMenu quiet={false} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
+                          controls={<><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If></>}
+                        />
+                      )
+                    }
+                  </Each>
                 )
               }
             >
               <PhoneVoicePanel voice={voice} onSend={() => voice.finishAndSend(() => void sendDraft())} />
+            </If>
+            <If when={activeQuestion() !== null}>
+              <View class="pt-0.5 pl-1">
+                <ComposerModeHint bridge={questionBridge} />
+              </View>
             </If>
           </View>
         </View>

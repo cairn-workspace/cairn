@@ -6,7 +6,6 @@ import type { ParsedWorkerQuestionAnswer, QuestionAttachment } from "../../lib/p
 import { withLatinSpaces } from "../../lib/task-standing";
 import { Appear } from "../../ui/appear";
 import { Icon } from "../../ui/icons";
-import { SentMention } from "../../ui/mention-chip";
 import { INTERACTION_CURSOR, TEXT_SELECTION_CLASS } from "../../ui/surface-tokens";
 import { FindableText, type TrailingQuestionAttachments } from "./ConversationFind";
 import { AttachmentImage, AttachmentStack, ReplyFile } from "./MessageAttachments";
@@ -78,6 +77,7 @@ export function QuestionReceiptCard(props: {
   onOpenOrigin?: () => void;
   statusLabel: string;
   answered: boolean;
+  pending?: boolean;
   items: readonly {
     key: string;
     header?: string;
@@ -89,10 +89,9 @@ export function QuestionReceiptCard(props: {
     choices?: readonly string[];
     answerAttachments?: readonly string[];
   }[];
-  sharedAttachments?: readonly QuestionAttachment[];
 }) {
   return (
-    <Appear fresh>
+    <Appear fresh class="w-full">
     <View
       testID={props.testID}
       style={{ borderCurve: "continuous" }}
@@ -187,45 +186,27 @@ export function QuestionReceiptCard(props: {
                   />
                 </View>
               </View>
-              <View
-                style={{ borderCurve: "continuous" }}
-                class="gap-1 rounded-[10px] bg-foreground/[0.04] px-3 py-2"
-              >
-                <Text class="text-[11px] font-medium text-muted-foreground">
-                  {t("question.answerLabel")}
-                </Text>
-                <ReceiptAnswerContent
-                  text={item().answerText}
-                  choices={item().choices}
-                  attachments={item().answerAttachments}
-                  answered={props.answered}
-                />
-              </View>
+              <If when={!props.pending || (item().choices?.length ?? 0) > 0 || Boolean(item().answerText.trim()) || (item().answerAttachments?.length ?? 0) > 0}>
+                <View
+                  testID="question-receipt-answer-box"
+                  style={{ borderCurve: "continuous" }}
+                  class="gap-1 rounded-[10px] bg-foreground/[0.04] px-3 py-2"
+                >
+                  <Text class="text-[11px] font-medium text-muted-foreground">
+                    {t("question.answerLabel")}
+                  </Text>
+                  <ReceiptAnswerContent
+                    text={item().answerText}
+                    choices={item().choices}
+                    attachments={item().answerAttachments}
+                    answered={props.answered}
+                  />
+                </View>
+              </If>
             </View>
           )}
         </Each>
       </View>
-
-      <If when={(props.sharedAttachments?.length ?? 0) > 0}>
-        <View
-          testID="question-receipt-card-attachments"
-          class="flex-row flex-wrap items-center gap-1.5 border-t-[0.5px] border-hairline/60 bg-foreground/[0.015] px-3 py-2"
-        >
-          <Text class="shrink-0 text-[11px] font-medium text-muted-foreground">
-            {t("question.sharedAttachmentsLabel")}
-          </Text>
-          <Each of={props.sharedAttachments ?? []} key={(a) => a.attachmentId}>
-            {(att) => (
-              <SentMention
-                testID={`question-attachment-${att().attachmentId}`}
-                maxWidth={280}
-                mention={{ kind: "attachment", id: att().attachmentId, label: att().label }}
-                attachments={props.sharedAttachments}
-              />
-            )}
-          </Each>
-        </View>
-      </If>
     </View>
     </Appear>
   );

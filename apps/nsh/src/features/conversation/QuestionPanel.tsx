@@ -1,8 +1,7 @@
-import { cleanup, Clipboard, createMotion, effect, keymap, signal, Text, untracked, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { cleanup, createMotion, effect, keymap, signal, Text, untracked, View } from "nsh";
+import { Button } from "nsh/base";
 import { t } from "../../i18n";
 import type { CairnTodo } from "../../api/types";
-import { normalizePastedFileName } from "../../lib/attachment-naming";
 import { mentionsAsText } from "../../lib/mentions";
 import {
   answerFor,
@@ -24,22 +23,16 @@ import {
   reviseOptionOf,
   splitTaskHeading,
 } from "../../lib/pending-question";
-import {
-  readyAttachmentTokensFor,
-  takeQuestionAttachmentsForScope,
-} from "../../lib/question-answer-attachments";
+import { takeQuestionAttachmentsForScope } from "../../lib/question-answer-attachments";
 import {
   activeTodos,
   answerQuestion,
   dismissQuestion,
   mediaViewer,
   pendingAttachmentsFor,
-  pickAndUploadFiles,
-  pickAndUploadImages,
   setPendingAttachmentsFor,
   showToast,
   uploadDroppedUris,
-  uploadPastedFiles,
 } from "../../store/app-store";
 import {
   clearCollapsedQuestion,
@@ -47,16 +40,12 @@ import {
   setQuestionCollapsed,
 } from "../../store/app-store/ui-state";
 import { AppScroll } from "../../ui/app-scroll";
-import { SHEET_INPUT } from "../../ui/fields";
 import { FloatingSurface } from "../../ui/floating-primitives";
-import { SentMention } from "../../ui/mention-chip";
-import { Tag } from "../../ui/primitives";
-import { MenuButton } from "../../ui/menu-button";
 import { Icon } from "../../ui/icons";
 import { NativeTooltip } from "../../ui/native-tooltip";
+import { Tag } from "../../ui/primitives";
 import { openTask } from "../../ui/task-menu";
 import { FindableText, type TrailingQuestionAttachments } from "./ConversationFind";
-import { PendingAttachments } from "./MessageAttachments";
 import { QuestionReceiptCard } from "./QuestionReceipt";
 import { CardActionPill } from "../../ui/action-card";
 import { SheetButton } from "../../ui/settings-parts";
@@ -581,6 +570,7 @@ export function QuestionPanel(props: {
   onOpenTask?: (todo: CairnTodo) => void;
   onAnswer?: () => void;
   onReturnToOptions?: () => void;
+  onActivateQuestionMode?: () => void;
 }) {
   const open = () => !props.session.collapsed();
   const card = () => props.session.card;
@@ -589,14 +579,17 @@ export function QuestionPanel(props: {
   const expandedFor = signal<string | null>(null);
   const expandKey = () => `${card().requestId}:${props.session.step()}`;
   const expanded = () => expandedFor() === expandKey();
-  const promptAttachmentList = () =>
-    questionHasPerQuestionAttachments(card())
+  const promptAttachmentList = () => {
+    const base = questionHasPerQuestionAttachments(card())
       ? questionAttachmentsForPrompt(card(), props.session.step())
       : questionAttachmentsUncitedAcrossCard(card());
-  const sharedCardAttachments = () =>
-    total() > 1 && questionHasPerQuestionAttachments(card())
+    const shared = total() > 1 && questionHasPerQuestionAttachments(card())
       ? questionUnboundCardAttachments(card())
       : [];
+    if (shared.length === 0) return base;
+    const seen = new Set(base.map((a) => a.attachmentId));
+    return [...base, ...shared.filter((a) => !seen.has(a.attachmentId))];
+  };
   const promptAttachmentPool = () => {
     const own = prompt().attachments ?? [];
     if (own.length === 0) return card().attachments;
@@ -609,93 +602,23 @@ export function QuestionPanel(props: {
       expanded(),
       () => expandedFor.set(expandKey()),
     );
-  const inputFocused = signal(false);
-  let inputRef: { focus(): void; blur(): void } | undefined;
   const askScope = () => askAttachmentScope(card().requestId, props.session.step());
-  const stepPendingAttachments = () => pendingAttachmentsFor(askScope());
   const canAttach = () => !needsListedChoice(prompt());
   const isTyping = () => (props.typing ?? false) || props.session.draft().trim().length > 0;
-  const isInputFocused = () => Boolean(props.composerFocused) || inputFocused();
+  const isInputFocused = () => Boolean(props.composerFocused);
   const returnToOptions = () => {
-    inputFocused.set(false);
-    inputRef?.blur();
     props.onReturnToOptions?.();
   };
   effect(() => {
     if (props.session.reviseLabel() !== null && open()) {
-      queueMicrotask(() => inputRef?.focus());
+      queueMicrotask(() => props.onActivateQuestionMode?.());
     }
-  });
-  effect(() => {
-    if (!open() || !canAttach() || !inputFocused()) return;
-    cleanup(
-      keymap.bind(
-        {
-          "mod+v": () => {
-            void (async () => {
-              const reader = Clipboard as {
-                readText?: () => Promise<string | null | undefined>;
-                readImage?: () => Promise<
-                  { url?: string; uri?: string; data?: Uint8Array; mime?: string } | string | null | undefined
-                >;
-              };
-              const text = await reader.readText?.().catch(() => null);
-              if (text && text.length > 0) return;
-              const img = await reader.readImage?.().catch(() => null);
-              if (!img) return;
-              let mime = "image/png";
-              let data: Uint8Array | null = null;
-              if (typeof img === "string") {
-                const m = img.match(/^data:([^;,]+);base64,(.+)$/);
-                if (m) {
-                  mime = m[1]!;
-                  const bin = atob(m[2]!);
-                  data = new Uint8Array(bin.length);
-                  for (let i = 0; i < bin.length; i += 1) data[i] = bin.charCodeAt(i);
-                }
-              } else if (img.data) {
-                mime = img.mime ?? "image/png";
-                data = img.data;
-              } else if (img.url ?? img.uri) {
-                const ref = (img.url ?? img.uri)!;
-                const m = ref.match(/^data:([^;,]+);base64,(.+)$/);
-                if (m) {
-                  mime = m[1]!;
-                  const bin = atob(m[2]!);
-                  data = new Uint8Array(bin.length);
-                  for (let i = 0; i < bin.length; i += 1) data[i] = bin.charCodeAt(i);
-                } else if (typeof fetch === "function") {
-                  const res = await fetch(ref).catch(() => null);
-                  if (res?.ok) {
-                    data = new Uint8Array(await res.arrayBuffer());
-                    mime = res.headers.get("content-type")?.split(";")[0]?.trim() || img.mime || "image/png";
-                  }
-                }
-              }
-              if (data && data.byteLength > 0) {
-                const ext = mime.split("/")[1] ?? "png";
-                await uploadPastedFiles(
-                  { files: [{ name: normalizePastedFileName(`pasted.${ext}`, mime), mime, data }] },
-                  untracked(askScope),
-                );
-              }
-            })();
-          },
-        },
-        { when: "always", overFocused: true, passThrough: true },
-      ),
-    );
   });
   const submitCard = () => {
     if (props.onAnswer) props.onAnswer();
     else props.session.submit();
   };
   const approval = () => asksApproval(prompt());
-  const inputPlaceholder = () => {
-    if (props.session.reviseLabel()) return t("convPane.placeholderRevise");
-    if (approval()) return t("approval.placeholder");
-    return prompt().options.length > 0 ? t("convPane.placeholderQuestionOptions") : t("convPane.placeholderQuestion");
-  };
   const linkedTodo = () => linkedTodoOfCard(card(), activeTodos());
   const originWorker = () => {
     const origin = card().origin;
@@ -732,7 +655,7 @@ export function QuestionPanel(props: {
         if (open() && canAttach()) void uploadDroppedUris(e.uris, askScope());
       }}
     >
-    <FloatingSurface preset="question" testID="question-panel" class="w-full px-2 pb-2 pt-2.5">
+    <FloatingSurface preset="question" testID="question-panel" class="w-full px-2 pb-1.5 pt-2">
       <If when={props.live && open()}>
         <PanelKeys
           session={props.session}
@@ -886,7 +809,7 @@ export function QuestionPanel(props: {
       </View>
       <Reveal open={open()}>
         <AppScroll testID="question-body-scroll" fadeEdges style={{ maxHeight: 200 }}>
-        <View testID="question-text" class="px-2 pb-2.5 pt-2">
+        <View testID="question-text" class="px-2 pb-2 pt-1.5">
           <FindableText
             plain={withLatinSpaces(prompt().question)}
             attachments={promptAttachmentPool()}
@@ -937,28 +860,8 @@ export function QuestionPanel(props: {
           )}
         </If>
         </AppScroll>
-        <If when={sharedCardAttachments().length > 0}>
-          <View
-            testID="question-card-attachments"
-            class="mx-2 mb-1.5 flex-row flex-wrap items-center gap-1.5 border-t-[0.5px] border-hairline/70 pt-1.5"
-          >
-            <Text class="shrink-0 text-[11px] font-medium text-muted-foreground">
-              {t("question.sharedAttachmentsLabel")}
-            </Text>
-            <Each of={sharedCardAttachments()} key={(a) => a.attachmentId}>
-              {(att) => (
-                <SentMention
-                  testID={`question-attachment-${att().attachmentId}`}
-                  maxWidth={280}
-                  mention={{ kind: "attachment", id: att().attachmentId, label: att().label }}
-                  attachments={sharedCardAttachments()}
-                />
-              )}
-            </Each>
-          </View>
-        </If>
         <AppScroll testID="question-options-scroll" fadeEdges style={{ maxHeight: 220 }}>
-        <View class="pt-1">
+        <View class="pt-0.5">
         <Each of={prompt().options} key={(o) => o.label}>
           {(option, index) => {
             const isPicked = () =>
@@ -979,9 +882,12 @@ export function QuestionPanel(props: {
                 testID={`question-option-${index() + 1}`}
                 accessibilityLabel={option().label}
                 selected={isVisuallyActive()}
-                onPress={() => props.session.pick(index())}
+                onPress={() => {
+                  props.session.pick(index());
+                  if (prompt().multiSelect) props.onActivateQuestionMode?.();
+                }}
                 style={{ borderCurve: "continuous" }}
-                class={`min-h-9 flex-row items-center gap-2.5 rounded-[10px] px-2 py-1.5 active:bg-foreground/[0.14] ${
+                class={`min-h-8 flex-row items-center gap-2.5 rounded-[10px] px-2 py-1.5 active:bg-foreground/[0.14] ${
                   isVisuallyActive() ? FILL.selected : FILL.idle
                 }`}
               >
@@ -1018,55 +924,6 @@ export function QuestionPanel(props: {
         </Each>
         </View>
         </AppScroll>
-        <If when={open()}>
-          <View class="mt-2 gap-1.5 px-1">
-            <If when={canAttach() && stepPendingAttachments().length > 0}>
-              <PendingAttachments
-                files={stepPendingAttachments()}
-                scope={askScope()}
-                testID="question-pending-attachments"
-              />
-            </If>
-            <View class="flex-row items-center gap-1.5">
-              <If when={canAttach()}>
-                <MenuButton
-                  testID="question-attach-btn"
-                  accessibilityLabel={t("question.attachBtn")}
-                  items={() => [
-                    {
-                      label: t("question.attachImages"),
-                      symbol: "photo",
-                      onSelect: () => void pickAndUploadImages(askScope()),
-                    },
-                    {
-                      label: t("question.attachFiles"),
-                      symbol: "paperclip",
-                      onSelect: () => void pickAndUploadFiles(askScope()),
-                    },
-                  ]}
-                  class={`h-8 w-8 shrink-0 items-center justify-center rounded-full ${FILL.idle} active:bg-foreground/[0.14]`}
-                >
-                  <Icon name="paperclip" size={16} tone="muted" />
-                </MenuButton>
-              </If>
-              <Input
-                ref={(r) => {
-                  inputRef = r ?? undefined;
-                }}
-                testID="question-input"
-                accessibilityLabel={inputPlaceholder()}
-                value={props.session.draft()}
-                placeholder={inputPlaceholder()}
-                onChange={(e) => props.session.setDraft(e.value)}
-                onFocus={() => inputFocused.set(true)}
-                onBlur={() => inputFocused.set(false)}
-                onSubmit={submitCard}
-                class={`${SHEET_INPUT} min-w-0 flex-1`}
-              />
-              <QuestionActions session={props.session} onAnswer={submitCard} />
-            </View>
-          </View>
-        </If>
       </Reveal>
     </FloatingSurface>
     </View>
@@ -1165,8 +1022,15 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
   const expandedFor = signal<string | null>(null);
   const trailingFor = (idx: number) => {
     const key = `${props.card.requestId}:${idx}`;
+    const base = questionAttachmentsForPrompt(props.card, idx);
+    const shared =
+      idx === 0 && props.card.questions.length > 1 && questionHasPerQuestionAttachments(props.card)
+        ? questionUnboundCardAttachments(props.card)
+        : [];
+    const seen = new Set(base.map((a) => a.attachmentId));
+    const combined = shared.length === 0 ? base : [...base, ...shared.filter((a) => !seen.has(a.attachmentId))];
     return trailingQuestionAttachmentsOf(
-      questionAttachmentsForPrompt(props.card, idx),
+      combined,
       expandedFor() === key,
       () => expandedFor.set(key),
     );
@@ -1176,10 +1040,6 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
     const seen = new Set(own.map((a) => a.attachmentId));
     return [...own, ...props.card.attachments.filter((a) => !seen.has(a.attachmentId))];
   };
-  const sharedAtts = () =>
-    props.card.questions.length > 1 && questionHasPerQuestionAttachments(props.card)
-      ? questionUnboundCardAttachments(props.card)
-      : [];
   const origin = () => receiptOriginInfo(props.card);
   return (
     <If
@@ -1213,6 +1073,7 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
         onOpenOrigin={origin().todo ? () => openTask(origin().todo!) : undefined}
         statusLabel={receiptStatusLabel(props.card)}
         answered={props.card.status === "answered"}
+        pending={props.card.status === "pending"}
         items={props.card.questions.map((question, index) => {
           const ans = props.card.answers[index];
           const answered = props.card.status === "answered";
@@ -1224,11 +1085,10 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
             attachments: poolFor(question.attachments),
             trailingAttachments: trailingFor(index),
             choices: answered ? ans?.choices : undefined,
-            answerText: answered ? (ans?.text ?? "") : outcomeOf(props.card, index),
+            answerText: answered ? (ans?.text ?? "") : props.card.status === "pending" ? "" : outcomeOf(props.card, index),
             answerAttachments: answered ? ans?.attachments : undefined,
           };
         })}
-        sharedAttachments={sharedAtts()}
       />
     </If>
   );

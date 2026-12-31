@@ -100,7 +100,12 @@ export const enUSProviders: Record<keyof typeof zhCNProviders, string> = {
   "question.answerLabel": "Answer",
   "question.countBadge": "{count} questions",
   "question.receiptTitle": "Question answers",
-  "question.sharedAttachmentsLabel": "Related files",
+  "question.modeAnswering": "Answering question",
+  "question.modeChat": "Main chat",
+  "question.modeSwitchToChat": "Tab to switch to chat",
+  "question.modeSwitchToQuestion": "Tab to return to question",
+  "question.modeChatDraftSaved": "chat draft saved",
+  "question.modeQuestionDraftSaved": "question draft saved",
 
   "quotaRecap.windowUsed": "Used {tokens} tokens in {hours}h ({count} chats)",
   "quotaRecap.quotaLabel": "Quota",

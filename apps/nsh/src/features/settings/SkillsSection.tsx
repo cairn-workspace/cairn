@@ -3,6 +3,7 @@ import { LITERAL_TEXT } from "../../ui/literal-text";
 import { Clipboard, effect, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 import type { CairnArchivedSkill, CairnSkill } from "../../api/types";
+import { isPhone } from "../../lib/phone";
 import { t } from "../../i18n";
 import { isBootstrapPending } from "../../lib/async-list-state";
 import { groupSkillsBySource } from "../../lib/settings-presenters";
@@ -200,17 +201,17 @@ function ImportSkillSheet() {
 }
 
 export function SkillsSection() {
-  const selectedSkillKey = signal("");
   const docText = signal<string | null>(null);
   const docLoading = signal(false);
   const docError = signal<string | null>(null);
   const restoreAction = useFallibleAction<string>();
   const skillAction = useFallibleAction<string>();
   let docRequestSeq = 0;
+  let loadedDocForKey = "";
 
   const allSkills = () => bootstrapData()?.skills ?? [];
   const selectedSkill = () => {
-    const key = selectedSkillKey();
+    const key = settingsSkillId();
     if (!key) return null;
     return allSkills().find((s) => skillKey(s) === key) ?? null;
   };
@@ -255,13 +256,13 @@ export function SkillsSection() {
   };
 
   const openDetail = (skill: CairnSkill) => {
-    selectedSkillKey.set(skillKey(skill));
-    void loadSkillDoc(skill);
+    settingsSkillId.set(skillKey(skill));
   };
 
   const closeDetail = () => {
     docRequestSeq += 1;
-    selectedSkillKey.set("");
+    loadedDocForKey = "";
+    settingsSkillId.set("");
     docText.set(null);
     docError.set(null);
     docLoading.set(false);
@@ -271,16 +272,26 @@ export function SkillsSection() {
     if (bootstrapData()?.teamId) untracked(() => void loadArchivedSkills());
   });
   effect(() => {
-    if (settingsQuery().trim().length > 0 && untracked(selectedSkillKey)) {
+    if (settingsQuery().trim().length > 0 && untracked(settingsSkillId)) {
       untracked(closeDetail);
     }
   });
   effect(() => {
-    const wanted = settingsSkillId();
-    if (!wanted) return;
-    settingsSkillId.set("");
-    const skill = untracked(allSkills).find((candidate) => candidate.id === wanted);
-    if (skill) untracked(() => openDetail(skill));
+    const current = selectedSkill();
+    if (!current) {
+      if (loadedDocForKey) {
+        docRequestSeq += 1;
+        loadedDocForKey = "";
+        docText.set(null);
+        docError.set(null);
+        docLoading.set(false);
+      }
+      return;
+    }
+    const key = skillKey(current);
+    if (key === loadedDocForKey) return;
+    loadedDocForKey = key;
+    untracked(() => void loadSkillDoc(current));
   });
 
   return (
@@ -293,13 +304,15 @@ export function SkillsSection() {
           const off = () => skill().enabled === false;
           return (
             <View testID={`skill-detail-${key()}`} class="gap-4">
-              <View class="flex-row items-center gap-2.5">
-                <BackButton
-                  testID="skill-detail-back"
-                  label={t("skills.backLabel")}
-                  onPress={closeDetail}
-                />
-              </View>
+              <If when={isPhone}>
+                <View class="flex-row items-center gap-2.5">
+                  <BackButton
+                    testID="skill-detail-back"
+                    label={t("skills.backLabel")}
+                    onPress={closeDetail}
+                  />
+                </View>
+              </If>
 
               <SettingsGroup>
                 <View class="flex-row items-center gap-3 py-3">

@@ -129,7 +129,13 @@ test("Ask User keeps own input, shows coordinator vs worker origin badges, and p
   await app.waitFor("question-panel");
   await app.waitFor("question-origin-badge");
   await app.waitFor("question-input");
+  await app.waitFor("composer-mode-hint");
+  expect(app.shows("composer-send-btn")).toBe(false);
+  await app.keyboard.press("tab");
+  await app.waitFor("composer-input");
   expect(app.shows("composer-send-btn") || app.shows("composer-talk-btn")).toBe(true);
+  await app.keyboard.press("tab");
+  await app.waitFor("question-input");
   await settle();
   await app.screenshot("dist/nsh-screenshots/01-coordinator-origin-and-own-input.png").catch(() => undefined);
 

@@ -116,6 +116,13 @@ import { ComposerPlusMenu } from "../conversation/ConversationMenus";
 import { AssistantReply, LiveReply } from "../conversation/ConversationMessageParts";
 import { PendingAttachments, UserBubble } from "../conversation/MessageAttachments";
 import { createQuestionSession, QuestionPanel } from "../conversation/QuestionPanel";
+import {
+  ComposerModeHint,
+  createQuestionComposerBridge,
+  QuestionComposerAttachments,
+  QuestionComposerControls,
+  QuestionComposerLeading,
+} from "../conversation/QuestionComposerBridge";
 import { SharedComposerShell } from "../conversation/SharedComposerShell";
 
 const TAIL_MESSAGE_LIMIT = 14;
@@ -344,6 +351,14 @@ export function StageCoordinatorPortal() {
     running: () => targetRunning(),
     quiet: () => activeQuestion() !== null,
     pickModel: () => stageModelPickerOpen.set(true),
+  });
+  const questionBridge = createQuestionComposerBridge({
+    activeQuestion: () => (surface() && portalState().dock === "full" ? activeQuestion() : null),
+    chatEditor: () => composer,
+    chatHasDraft: () =>
+      draft().trim().length > 0 || pendingAttachments().length > 0 || Boolean(quotedSnippet()),
+    canBindTab: () => Boolean(surface()) && !blockingModalOpen() && suggestions.activeKey() === null,
+    shortcutTargetKind: "conversation",
   });
 
   const popoverOpen = () =>
@@ -683,12 +698,33 @@ export function StageCoordinatorPortal() {
         isOverlayOpen: blockingModalOpen,
         hasTextSelection: () => Boolean(selectionQuote()),
         clearTextSelection: () => selectionQuote.set(null),
-        isComposerFocused: isEditorFocusedInFullDock,
-        focusComposer: expandAndFocus,
-        appendText: appendStageText,
-        pasteFiles: (paste) => uploadStagePastedFiles(paste),
+        isComposerFocused: () =>
+          questionBridge.editingQuestion()
+            ? Boolean(questionBridge.editor.editor.isFocused)
+            : isEditorFocusedInFullDock(),
+        focusComposer: () => {
+          if (questionBridge.editingQuestion()) {
+            dispatch({ type: "expand-and-focus" });
+            inputFocused.set(true);
+            markActiveShortcutTarget("stage-portal");
+            queueMicrotask(() => questionBridge.editor.editor.focus());
+          } else {
+            expandAndFocus();
+          }
+        },
+        appendText: (text) => {
+          if (questionBridge.editingQuestion()) {
+            const existing = questionBridge.editor.text();
+            questionBridge.editor.setText(`${existing}${text}`);
+            questionBridge.editor.editor.focus();
+          } else {
+            appendStageText(text);
+          }
+        },
+        pasteFiles: (paste) =>
+          questionBridge.editingQuestion() ? questionBridge.onPasteFiles(paste) : uploadStagePastedFiles(paste),
         activeQuestion: () => {
-          const session = question();
+          const session = questionBridge.editingQuestion() ? question() : null;
           const atts = session
             ? readyAttachmentTokensFor(pendingAttachmentsFor(askAttachmentScope(session.card.requestId, session.step())))
             : [];
@@ -947,7 +983,10 @@ export function StageCoordinatorPortal() {
               <View class="pb-1.5">
                 <QuestionPanel
                   session={session()}
-                  live={true}
+                  live={questionBridge.editingQuestion()}
+                  composerFocused={questionBridge.editorFocused()}
+                  onReturnToOptions={questionBridge.blurEditor}
+                  onActivateQuestionMode={questionBridge.activateQuestionMode}
                 />
               </View>
             )}
@@ -1087,86 +1126,132 @@ export function StageCoordinatorPortal() {
               }}
               class="gap-0"
             >
-              <SharedComposerShell
-                testID="stage-portal-composer"
-                inputTestID="stage-portal-input"
-                sendTestID="stage-portal-send-btn"
-                stopTestID="stage-portal-stop-btn"
-                micTestID="stage-portal-mic-btn"
-                talkTestID="stage-portal-talk-btn"
-                surfaceRef={(r) => {
-                  composerBarRef = r;
-                }}
-                session={composer}
-                placeholder={composerPlaceholder()}
-                onPasteFiles={(paste) => uploadStagePastedFiles(paste)}
-                voice={voice}
-                talk={talk}
-                canTalk={canTalk()}
-                canSend={canSend()}
-                busy={sendingMessage()}
-                running={targetRunning()}
-                singleRow={composerSingleRow()}
-                hideSend={false}
-                overPage={activeOrWarmSurface().kind !== "media"}
-                stopLabel={t("convPane.stopRun")}
-                onSend={() => submitDraft()}
-                onStop={() => void stopActiveRun()}
-                header={
-                  <>
-                    <ComposerQuoteChip />
-                    <If when={pendingAttachments().length > 0}>
-                      <PendingAttachments files={pendingAttachments()} />
-                    </If>
-                  </>
-                }
-                leading={
-                  <ComposerPlusMenu
-                    quiet={false}
-                    popupWidth={composerWidth()}
-                    composer={() => composerBarRef}
-                    open={plusOpen}
-                    onOpenChange={(next) => plusOpen.set(next)}
-                    popoverTestID="stage-plus-popover"
-                    triggerTestID="stage-plus-btn"
-                  />
-                }
-                controls={
-                  <>
-                    <If when={!portalState().tailOpen && !isAnnotatingCurrent() && !question() && !popoverOpen() && targetMessages().length > 0}>
-                      <NativeTooltip
-                        text={t("stagePortal.openTailLabel")}
-                        keys={SHORTCUTS.toggleStageTail.keys}
-                        placement="top"
-                        testID="tooltip-stage-history"
-                      >
-                        <Button
-                          testID="stage-portal-history-btn"
-                          accessibilityLabel={t("stagePortal.openTailLabel")}
-                          onPress={toggleTail}
-                          class="h-7 shrink-0 flex-row items-center rounded-full px-2.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-                        >
-                          <Text
-                            class="text-[12px] font-medium text-muted-foreground"
-                            style={{ fontVariant: ["tabular-nums"], userSelect: "none" }}
-                          >
-                            {t("stagePortal.historyPill", { count: targetMessages().length })}
-                          </Text>
-                        </Button>
-                      </NativeTooltip>
-                    </If>
-                    <ModelPickerPopover
-                      open={stageModelPickerOpen}
-                      onOpenChange={(next) => stageModelPickerOpen.set(next)}
-                      popoverTestID="stage-model-picker-browser"
-                      triggerTestID="stage-model-picker-trigger"
+              <Each of={[questionBridge.editingQuestion() ? "question" : "chat"]} key={(slot) => slot}>
+                {(slot) =>
+                  slot() === "question" && activeQuestion() ? (
+                    <SharedComposerShell
+                      testID="stage-portal-composer"
+                      inputTestID="question-input"
+                      sendTestID="stage-portal-send-btn"
+                      surfaceRef={(r) => {
+                        composerBarRef = r;
+                      }}
+                      session={questionBridge.editor}
+                      placeholder={questionBridge.placeholder()}
+                      onPasteFiles={questionBridge.onPasteFiles}
+                      onFocusIn={questionBridge.onFocusIn}
+                      onFocusOut={questionBridge.onFocusOut}
+                      canSend={false}
+                      busy={activeQuestion()!.busy()}
+                      running={false}
+                      singleRow={questionBridge.singleRow(composerWidth())}
+                      hideSend={true}
+                      overPage={activeOrWarmSurface().kind !== "media"}
+                      onSend={questionBridge.submitQuestion}
+                      header={<QuestionComposerAttachments bridge={questionBridge} />}
+                      leading={
+                        <QuestionComposerLeading
+                          bridge={questionBridge}
+                          popupWidth={composerWidth()}
+                          composerRef={() => composerBarRef}
+                        />
+                      }
+                      controls={
+                        <QuestionComposerControls
+                          question={activeQuestion()!}
+                          onAnswer={questionBridge.submitQuestion}
+                        />
+                      }
                     />
-                    <If when={conversationContext()}>
-                      {(context) => <ContextRing context={context()} zoom={appZoom()} />}
-                    </If>
-                  </>
+                  ) : (
+                    <SharedComposerShell
+                      testID="stage-portal-composer"
+                      inputTestID="stage-portal-input"
+                      sendTestID="stage-portal-send-btn"
+                      stopTestID="stage-portal-stop-btn"
+                      micTestID="stage-portal-mic-btn"
+                      talkTestID="stage-portal-talk-btn"
+                      surfaceRef={(r) => {
+                        composerBarRef = r;
+                      }}
+                      session={composer}
+                      placeholder={composerPlaceholder()}
+                      onPasteFiles={(paste) => uploadStagePastedFiles(paste)}
+                      voice={voice}
+                      talk={talk}
+                      canTalk={canTalk()}
+                      canSend={canSend()}
+                      busy={sendingMessage()}
+                      running={targetRunning()}
+                      singleRow={composerSingleRow()}
+                      hideSend={false}
+                      overPage={activeOrWarmSurface().kind !== "media"}
+                      stopLabel={t("convPane.stopRun")}
+                      onSend={() => submitDraft()}
+                      onStop={() => void stopActiveRun()}
+                      header={
+                        <>
+                          <ComposerQuoteChip />
+                          <If when={pendingAttachments().length > 0}>
+                            <PendingAttachments files={pendingAttachments()} />
+                          </If>
+                        </>
+                      }
+                      leading={
+                        <ComposerPlusMenu
+                          quiet={false}
+                          popupWidth={composerWidth()}
+                          composer={() => composerBarRef}
+                          open={plusOpen}
+                          onOpenChange={(next) => plusOpen.set(next)}
+                          popoverTestID="stage-plus-popover"
+                          triggerTestID="stage-plus-btn"
+                        />
+                      }
+                      controls={
+                        <>
+                          <If when={!portalState().tailOpen && !isAnnotatingCurrent() && !question() && !popoverOpen() && targetMessages().length > 0}>
+                            <NativeTooltip
+                              text={t("stagePortal.openTailLabel")}
+                              keys={SHORTCUTS.toggleStageTail.keys}
+                              placement="top"
+                              testID="tooltip-stage-history"
+                            >
+                              <Button
+                                testID="stage-portal-history-btn"
+                                accessibilityLabel={t("stagePortal.openTailLabel")}
+                                onPress={toggleTail}
+                                class="h-7 shrink-0 flex-row items-center rounded-full px-2.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+                              >
+                                <Text
+                                  class="text-[12px] font-medium text-muted-foreground"
+                                  style={{ fontVariant: ["tabular-nums"], userSelect: "none" }}
+                                >
+                                  {t("stagePortal.historyPill", { count: targetMessages().length })}
+                                </Text>
+                              </Button>
+                            </NativeTooltip>
+                          </If>
+                          <ModelPickerPopover
+                            open={stageModelPickerOpen}
+                            onOpenChange={(next) => stageModelPickerOpen.set(next)}
+                            popoverTestID="stage-model-picker-browser"
+                            triggerTestID="stage-model-picker-trigger"
+                          />
+                          <If when={conversationContext()}>
+                            {(context) => <ContextRing context={context()} zoom={appZoom()} />}
+                          </If>
+                        </>
+                      }
+                    />
+                  )
                 }
-              />
+              </Each>
+              <If when={activeQuestion() !== null}>
+                <View class="pt-0.5 pl-1">
+                  <ComposerModeHint bridge={questionBridge} />
+                </View>
+              </If>
             </View>
           </If>
           </View>

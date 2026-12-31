@@ -663,12 +663,6 @@ export function UserBubble(props: {
         <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
           {origin.label}
         </Text>
-        <If when={hasBriefing()}>
-          <View
-            testID="coordinator-briefing-indicator"
-            class="h-[5px] w-[5px] rounded-full bg-status-waiting shrink-0"
-          />
-        </If>
         <If when={Boolean(origin.onPress)}>
           <Icon name="chevron-right" size={12} tone="muted" />
         </If>

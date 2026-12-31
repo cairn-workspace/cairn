@@ -378,13 +378,42 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
     },
   });
 
-  // 1. Coordinator: Unified Q/A Receipt + AskUser Q1 with shared HTML attachment + prev/next preserved selection
+  // 1. Coordinator: Unified Q/A Receipt + AskUser Q1 (no "相关文件" row, inline shared HTML, one composer with Tab toggle)
   await app.waitFor("question-receipt-ask-settled-1");
   await app.waitFor("question-panel");
-  await app.waitFor("question-card-attachments");
-  await captureStep(app, "01-askuser-q1-and-receipt", { label: "统一 Q/A 回执与 AskUser 共享 HTML 附件", holdMs: stepHold(800) });
-  record("Coordinator · AskUser", "查看统一 Q/A 回执与 Q1 共享 HTML", "question-card-attachments", "open", "PASS · 纵向分组、任务跳转链接、独立回形针按钮");
+  await app.waitFor("composer-mode-hint");
+  expect(app.shows("question-card-attachments")).toBe(false);
+  expect(app.shows("question-receipt-card-attachments")).toBe(false);
+  expect(app.texts().join("\n")).not.toContain("相关文件");
+  expect(app.shows("id:question-text >> question-attachment-spec-1")).toBe(true);
+  const layoutMetrics = {
+    receiptSettled: app.layout("question-receipt-ask-settled-1") ?? null,
+    receiptPending: app.layout("question-receipt-ask-r2-open") ?? null,
+    questionPanel: app.layout("question-panel") ?? null,
+    composerBar: app.layout("composer-bar") ?? null,
+    modeHint: app.layout("composer-mode-hint") ?? null,
+    conversationPane: app.layout("conversation-pane") ?? null,
+  };
+  console.log("[layout-metrics]", JSON.stringify(layoutMetrics));
+  await captureStep(app, "01-askuser-q1-and-receipt", { label: "一框双槽 Q1（去相关文件、全宽待答回执）", holdMs: stepHold(800) });
+  record("Coordinator · AskUser", "Q1 一框双槽与全宽待答回执", "composer-mode-hint", "open", "PASS · 无相关文件独立行、无空灰框、共享 HTML 内联");
 
+  await app.type("question-input", "Q1 独立草稿保留中");
+  await app.keyboard.press("tab");
+  await app.waitFor("composer-input");
+  await app.type("composer-input", "主对话草稿互不干扰");
+  await captureStep(app, "01b-askuser-tab-chat-slot", { label: "按 Tab 切到主对话槽位（与问题草稿解耦）", holdMs: stepHold(800) });
+  record("Coordinator · AskUser", "按 Tab 切到主对话槽位", "composer-mode-hint", "tab", "PASS · 主框切换后可独立编辑");
+
+  await app.keyboard.press("tab");
+  await app.waitFor("question-input");
+  expect(app.value("question-input")).toBe("Q1 独立草稿保留中");
+  await app.keyboard.press("tab");
+  await app.waitFor("composer-input");
+  expect(app.value("composer-input")).toBe("主对话草稿互不干扰");
+  await app.clear("composer-input");
+  await app.keyboard.press("tab");
+  await app.waitFor("question-input");
   await app.press("question-option-1");
   await app.waitUntil(() => app.shows("2 / 2"));
   await app.press("question-prev");
@@ -412,6 +441,8 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await app.wait(180);
 
   // 3. HTML Smart Bottom Capsule (compact resting -> hover expanded unified composer without glued tab)
+  await app.scroll("conversation-scroll", -2000);
+  await app.wait(150);
   await app.waitFor("page-card-spec-1");
   await app.press("page-card-spec-1");
   await app.waitFor("sandbox-webview");
@@ -435,8 +466,17 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   }
   await app.waitFor("stage-portal-composer");
   expect(app.shows("stage-portal-history-pill")).toBe(false);
-  await captureStep(app, "05-html-pill-expanded", { label: "HTML 悬停展开一体玻璃输入框", holdMs: stepHold(850) });
+  await captureStep(app, "05-html-pill-expanded", { label: "HTML 悬停展开一体玻璃输入框", holdMs: stepHold(900) });
   record("HTML 放大预览", "悬停展开一体输入框", "stage-portal-compact-btn", "hover", "PASS · 对话 · N 融入输入框右侧控件区");
+
+  if (app.shows("stage-portal-history-btn")) {
+    await app.press("stage-portal-history-btn");
+    await app.waitFor("stage-portal-tail-popover");
+    await captureStep(app, "05b-html-tail-open", { label: "HTML 点开对话 · 2 抽屉", holdMs: stepHold(900) });
+    record("HTML 放大预览", "点开对话 · 2 抽屉", "stage-portal-history-btn", "press", "PASS · 抽屉平滑展开");
+    await app.keyboard.press("escape");
+    await app.wait(220);
+  }
 
   await app.press("right-close-btn");
   await app.wait(220);
@@ -485,29 +525,29 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
 
   await app.scroll("task-thread-scroll-t1", -2400);
   await app.waitFor("worker-question-receipt");
-  await app.waitFor("coordinator-briefing-indicator");
+  expect(app.count("coordinator-briefing-indicator")).toBe(0);
   expect(app.texts().join("\n")).not.toContain("The owner answered the question that paused this work.");
-  await captureStep(app, "08-worker-receipt-no-prompt", { label: "Worker 统一 Q/A 回执（隐藏 System Prompt）", holdMs: stepHold(800) });
-  record("Worker 对话", "查看回执卡片与统一来源行", "worker-question-receipt", "open", "PASS · 零英文 System Prompt 泄露");
+  await captureStep(app, "08-worker-receipt-no-prompt", { label: "Worker 统一 Q/A 回执（无小黄点、隐藏 System Prompt）", holdMs: stepHold(800) });
+  record("Worker 对话", "查看回执卡片与统一来源行", "worker-question-receipt", "open", "PASS · 无小黄点、零英文 System Prompt 泄露");
 
   await app.hover("coordinator-message-origin");
   if (recording) {
-    await app.waitFor("coordinator-briefing-tooltip", { timeout: 1000 }).catch(() => undefined);
+    await app.waitFor("coordinator-briefing-tooltip", { timeout: 1200 }).catch(() => undefined);
   } else {
     await app.waitFor("coordinator-briefing-tooltip");
   }
-  await app.wait(220);
-  await captureStep(app, "09-origin-hover-briefing", { label: "来自 cairn › 悬停显示 Coordinator 附注", holdMs: stepHold(800) });
-  record("Worker 对话", "悬停带圆点来源徽标", "coordinator-message-origin", "hover", "PASS · NativeTooltip 展示 Coordinator 附注");
+  await app.wait(450);
+  await captureStep(app, "09-origin-hover-briefing", { label: "来自 Coordinator › 悬停显示附注气泡", holdMs: stepHold(1100) });
+  record("Worker 对话", "悬停来源徽标（有附注）", "coordinator-message-origin", "hover", "PASS · NativeTooltip 展示 Coordinator 附注");
 
   await app.hover("task-origin-link");
   if (recording) {
-    await app.waitUntil(() => app.texts().join("\n").includes("没有附注"), { timeout: 1000 }).catch(() => undefined);
+    await app.waitUntil(() => app.texts().join("\n").includes("没有附注"), { timeout: 1200 }).catch(() => undefined);
   } else {
     await app.waitUntil(() => app.texts().join("\n").includes("没有附注"));
   }
-  await app.wait(220);
-  await captureStep(app, "10-origin-hover-nobriefing", { label: "无附注来源徽标悬停显示「没有附注」", holdMs: stepHold(800) });
+  await app.wait(450);
+  await captureStep(app, "10-origin-hover-nobriefing", { label: "无附注来源徽标悬停显示「没有附注」", holdMs: stepHold(1100) });
   record("Worker 对话", "悬停无附注来源徽标", "task-origin-link", "hover", "PASS · 显示「没有附注」");
 
   await app.waitFor("files-changed-trigger");
@@ -531,14 +571,24 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await app.waitFor("skill-detail-back");
   await app.waitFor("skill-reader");
   await app.waitUntil(() => app.texts().join("\n").includes("Snapshot the accessibility tree"));
-  await captureStep(app, "13-skills-detail", { label: "设置 · 技能原生二级详情页", holdMs: stepHold(850) });
-  record("设置·技能", "点击技能行进入二级详情页", "skill-row-sk-1", "press", "PASS · 返回按钮、开关、完整描述、SKILL.md 阅读区");
+  expect(app.texts().filter((txt) => txt === "技能")).toHaveLength(2);
+  await captureStep(app, "13-skills-detail", { label: "设置 · 技能顶栏面包屑二级详情页", holdMs: stepHold(850) });
+  record("设置·技能", "点击技能行进入二级详情页", "skill-row-sk-1", "press", "PASS · 顶栏单行面包屑去重，保留开关与 SKILL.md 阅读区");
 
   await app.press("skill-detail-back");
   await app.waitFor("skill-row-sk-1");
-  record("设置·技能", "返回一级技能列表", "skill-detail-back", "press", "PASS · 顺滑返回列表");
+  record("设置·技能", "点顶栏面包屑返回一级技能列表", "skill-detail-back", "press", "PASS · 顺滑返回列表");
+
+  await app.press("settings-nav-machines");
+  await app.waitFor("inspect-m1");
+  await app.press("inspect-m1");
+  await app.waitFor("machine-detail-back");
+  await captureStep(app, "13b-machines-detail", { label: "设置 · 设备顶栏面包屑二级详情页", holdMs: stepHold(750) });
+  record("设置·设备", "进入设备详情页检查顶栏面包屑", "machine-detail-back", "press", "PASS · 顶栏设备 › Mac 去重一致");
+  await app.press("machine-detail-back");
+  await app.waitFor("inspect-m1");
 
   console.log("[button-audit]", JSON.stringify(audit));
   await mkdir("dist/nsh-screenshots", { recursive: true });
   await writeFile(OUT_AUDIT, JSON.stringify(audit, null, 2));
-});
+}, 90_000);

@@ -219,12 +219,12 @@ test("B2/B3/B4: coordinator briefing fuses origin link with collapse toggle, and
 
   await app.waitFor("worker-row-t-b2");
   await app.press("worker-row-t-b2");
-  await app.waitFor("coordinator-briefing-indicator");
+  await app.waitFor("coordinator-message-origin");
 
-  // Unified origin row in footer for both briefing and non-briefing messages.
+  // Unified origin row in footer for both briefing and non-briefing messages (no amber dot indicator).
   expect(app.count("coordinator-message-origin")).toBe(1);
   expect(app.count("task-origin-link")).toBe(1);
-  expect(app.count("coordinator-briefing-indicator")).toBe(1);
+  expect(app.count("coordinator-briefing-indicator")).toBe(0);
 
   // Hovering origin badge with briefing shows Coordinator 附注 tooltip with full lines.
   await app.hover("coordinator-message-origin");

@@ -260,11 +260,11 @@ test("captures all 8 real macOS Light-mode WorkTrace and Worker UI scenes", asyn
   await capture(app, "worker-coordinator-final");
 
   await app.press("scene-steer-briefing");
-  await app.waitFor("coordinator-briefing-indicator");
+  await app.waitFor("coordinator-message-origin");
   await app.wait(350);
   expect(app.count("user-bubble")).toBe(2);
   expect(app.count("coordinator-message-origin")).toBe(1);
-  expect(app.count("coordinator-briefing-indicator")).toBe(1);
+  expect(app.count("coordinator-briefing-indicator")).toBe(0);
   const steerTexts = app.texts().join("\n");
   expect(steerTexts).toContain("请先修复右侧任务列表的排序问题");
   expect(steerTexts).toContain("顺便把已完成和已归档拆成两个折叠分组");

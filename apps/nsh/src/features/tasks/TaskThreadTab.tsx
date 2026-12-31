@@ -122,6 +122,13 @@ import { LatestButton } from "../conversation/ConversationFind";
 import { ConversationSurface } from "../conversation/ConversationSurface";
 import { SubDialogComposerDock } from "../conversation/TranscriptOverlays";
 import { createQuestionSession, QuestionPanel, type QuestionSession } from "../conversation/QuestionPanel";
+import {
+  ComposerModeHint,
+  createQuestionComposerBridge,
+  QuestionComposerAttachments,
+  QuestionComposerControls,
+  QuestionComposerLeading,
+} from "../conversation/QuestionComposerBridge";
 import { ComposerSuggestionPanel, createComposerSuggestions } from "../conversation/ComposerSuggestions";
 import { ComposerPlusMenu } from "../conversation/ConversationMenus";
 import { FileDropOverlay } from "../conversation/FileDropOverlay";
@@ -341,6 +348,22 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const answerTaskQuestion = (session: QuestionSession) => {
     session.submit();
   };
+  const questionBridge = createQuestionComposerBridge({
+    activeQuestion: () => (props.active !== false && !archived() ? activeTaskQuestion() : null),
+    chatEditor: () => composer,
+    chatHasDraft: () =>
+      composer.text().trim().length > 0 || scopedComposer.attachmentsCount() > 0 || Boolean(quoted()),
+    canBindTab: () =>
+      props.active !== false &&
+      !archived() &&
+      !helper() &&
+      !settingsOpen() &&
+      !searchOpen() &&
+      !mediaViewer() &&
+      !onboardingOpen() &&
+      suggestions.activeKey() === null,
+    shortcutTargetKind: "task-thread",
+  });
 
   const dispatchThreadMessage = async (
     body: string,
@@ -867,10 +890,13 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                         <View class="pb-2">
                           <QuestionPanel
                             session={session()}
-                            live={props.active !== false && activeTaskQuestion() !== null}
+                            live={props.active !== false && activeTaskQuestion() !== null && questionBridge.editingQuestion()}
+                            composerFocused={questionBridge.editorFocused()}
                             inTaskView
                             shortcutTargetKind="task-thread"
                             queuedCount={taskQueuedCount()}
+                            onReturnToOptions={questionBridge.blurEditor}
+                            onActivateQuestionMode={questionBridge.activateQuestionMode}
                           />
                         </View>
                       </Reveal>
@@ -889,78 +915,118 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                   />
                   <View class="relative">
                     <View style={archived() ? { opacity: 0.42, pointerEvents: "none" } : undefined}>
-                      <SharedComposerShell
-                        testID="task-thread-composer-bar"
-                    inputTestID="task-thread-composer-input"
-                    sendTestID="task-thread-send-btn"
-                    stopTestID="task-thread-stop-btn"
-                    micTestID="task-thread-mic-btn"
-                    talkTestID="task-thread-talk-btn"
-                    surfaceRef={(r) => {
-                      composerBarRef = r;
-                    }}
-                    session={composer}
-                    placeholder={taskPlaceholder()}
-                    onPasteFiles={scopedComposer.onPasteFiles}
-                    voice={voice}
-                    talk={talk}
-                    canTalk={canTalk()}
-                    canSend={canSend()}
-                    busy={thread().sending || sendAction.pending()}
-                    running={running()}
-                    singleRow={composerSingleRow()}
-                    hideSend={false}
-                    stopLabel={tr("taskThread.stopLabel")}
-                    onSend={() => void sendDraft()}
-                    onQueueSend={() => void sendDraft("queue")}
-                    onStop={() => void stopTaskThreadRun(props.todoId)}
-                    header={
-                      <>
-                        <ComposerQuoteChip quote={quoted} onClear={() => quoted.set(null)} />
-                        <If when={scopedComposer.attachmentsCount() > 0}>
-                          <PendingAttachments
-                            files={scopedComposer.attachments()}
-                            scope={attachmentScope()}
-                            testID={`task-pending-attachments-${props.todoId}`}
-                          />
-                        </If>
-                      </>
-                    }
-                    controls={
-                      <TaskModelPicker
-                        todoId={props.todoId}
-                        notice={() => limitSignIn(taskAccount())}
-                      />
-                    }
-                    leading={
-                      <ComposerPlusMenu
-                        quiet={false}
-                        popupWidth={composerWidth()}
-                        composer={() => composerBarRef}
-                        popoverTestID="task-thread-plus-popover"
-                        triggerTestID="task-thread-menu-btn"
-                        onPickFiles={scopedComposer.pickFiles}
-                        onPickImages={scopedComposer.pickImages}
-                        extraActions={() => {
-                          const current = todo();
-                          if (!current) return [];
-                          return [
-                            {
-                              id: "open-details",
-                              label: tr("ui.taskMenu.openDetails"),
-                              icon: "external-link",
-                              run: () =>
-                                selectView({
-                                  kind: "worker",
-                                  todoId: current.id,
-                                  projectId: current.projectId ?? null,
-                                }),
-                            },
-                          ];
-                        }}
-                      />
-                    }
-                  />
+                      <Each of={[questionBridge.editingQuestion() ? "question" : "chat"]} key={(slot) => slot}>
+                        {(slot) =>
+                          slot() === "question" && activeTaskQuestion() ? (
+                            <SharedComposerShell
+                              testID="task-thread-composer-bar"
+                              inputTestID="question-input"
+                              sendTestID="task-thread-send-btn"
+                              surfaceRef={(r) => {
+                                composerBarRef = r;
+                              }}
+                              session={questionBridge.editor}
+                              placeholder={questionBridge.placeholder()}
+                              onPasteFiles={questionBridge.onPasteFiles}
+                              onFocusIn={questionBridge.onFocusIn}
+                              onFocusOut={questionBridge.onFocusOut}
+                              canSend={false}
+                              busy={activeTaskQuestion()!.busy()}
+                              running={false}
+                              singleRow={questionBridge.singleRow(composerWidth())}
+                              hideSend={true}
+                              onSend={questionBridge.submitQuestion}
+                              header={<QuestionComposerAttachments bridge={questionBridge} />}
+                              leading={
+                                <QuestionComposerLeading
+                                  bridge={questionBridge}
+                                  popupWidth={composerWidth()}
+                                  composerRef={() => composerBarRef}
+                                />
+                              }
+                              controls={
+                                <QuestionComposerControls
+                                  question={activeTaskQuestion()!}
+                                  onAnswer={questionBridge.submitQuestion}
+                                />
+                              }
+                            />
+                          ) : (
+                            <SharedComposerShell
+                              testID="task-thread-composer-bar"
+                              inputTestID="task-thread-composer-input"
+                              sendTestID="task-thread-send-btn"
+                              stopTestID="task-thread-stop-btn"
+                              micTestID="task-thread-mic-btn"
+                              talkTestID="task-thread-talk-btn"
+                              surfaceRef={(r) => {
+                                composerBarRef = r;
+                              }}
+                              session={composer}
+                              placeholder={taskPlaceholder()}
+                              onPasteFiles={scopedComposer.onPasteFiles}
+                              voice={voice}
+                              talk={talk}
+                              canTalk={canTalk()}
+                              canSend={canSend()}
+                              busy={thread().sending || sendAction.pending()}
+                              running={running()}
+                              singleRow={composerSingleRow()}
+                              hideSend={false}
+                              stopLabel={tr("taskThread.stopLabel")}
+                              onSend={() => void sendDraft()}
+                              onQueueSend={() => void sendDraft("queue")}
+                              onStop={() => void stopTaskThreadRun(props.todoId)}
+                              header={
+                                <>
+                                  <ComposerQuoteChip quote={quoted} onClear={() => quoted.set(null)} />
+                                  <If when={scopedComposer.attachmentsCount() > 0}>
+                                    <PendingAttachments
+                                      files={scopedComposer.attachments()}
+                                      scope={attachmentScope()}
+                                      testID={`task-pending-attachments-${props.todoId}`}
+                                    />
+                                  </If>
+                                </>
+                              }
+                              controls={
+                                <TaskModelPicker
+                                  todoId={props.todoId}
+                                  notice={() => limitSignIn(taskAccount())}
+                                />
+                              }
+                              leading={
+                                <ComposerPlusMenu
+                                  quiet={false}
+                                  popupWidth={composerWidth()}
+                                  composer={() => composerBarRef}
+                                  popoverTestID="task-thread-plus-popover"
+                                  triggerTestID="task-thread-menu-btn"
+                                  onPickFiles={scopedComposer.pickFiles}
+                                  onPickImages={scopedComposer.pickImages}
+                                  extraActions={() => {
+                                    const current = todo();
+                                    if (!current) return [];
+                                    return [
+                                      {
+                                        id: "open-details",
+                                        label: tr("ui.taskMenu.openDetails"),
+                                        icon: "external-link",
+                                        run: () =>
+                                          selectView({
+                                            kind: "worker",
+                                            todoId: current.id,
+                                            projectId: current.projectId ?? null,
+                                          }),
+                                      },
+                                    ];
+                                  }}
+                                />
+                              }
+                            />
+                          )
+                        }
+                      </Each>
                     </View>
                     <If when={archived()}>
                       <View
@@ -990,6 +1056,11 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       </View>
                     </If>
                   </View>
+                  <If when={!archived() && activeTaskQuestion() !== null}>
+                    <View class="pt-0.5 pl-1">
+                      <ComposerModeHint bridge={questionBridge} />
+                    </View>
+                  </If>
                 </SubDialogComposerDock>
               </If>
               <If when={Boolean(helper())}>
