@@ -578,28 +578,37 @@ ${handBackText}`,
   test('preserves kebab-case deliverable names and avoids nested brackets when redacting secret-shaped filenames', async () => {
     const s = bootServer({ authToken: 'owner-token-worker-todo-sync' });
     disposables.push(() => s.dispose());
-    seedCoordinatorThread(s);
-    const machineId = insertMachine(s, { name: 'sync-redact-attach' });
-    const token = machineToken(s, machineId);
-    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
-    disposables.push(release);
-    const store = makeStore(s);
+    insertMachine(s, { name: 'sync-redact-attach' });
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.homeDir, 'streams') });
+    const research = seedResearchProject(s.db, s.team.id);
+    const chiefRow = ensureChief({ db: s.db, hub: s.hub, user: s.user }, s.team.id);
     const now = Date.now();
-    const workerSession = createOarSessionRow(s.db, {
+    s.db
+      .insert(chiefThread)
+      .values({
+        id: THREAD_ID,
+        chiefId: chiefRow.id,
+        userId: s.user.id,
+        teamId: s.team.id,
+        title: 'Coordinator',
+        sessionRuntime: 'pi',
+        sessionId: '',
+        sessionOpenedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    const workerSession = await store.createSession({
       teamId: s.team.id,
-      machineId,
       kind: 'worker',
-      parentChiefThreadId: THREAD_ID,
-      title: 'Redact attach test',
-      state: 'completed',
-      prompt: 'Make HTML previews',
-      createdAt: now,
+      runtime: 'pi',
     });
     s.db
-      .insert(todo)
+      .insert(todoTable)
       .values({
         id: 'todo-deliverable-redact',
         teamId: s.team.id,
+        projectId: research.id,
         title: 'Redact attach test',
         spec: 'Make HTML previews',
         phase: 'building',
@@ -643,7 +652,6 @@ ${handBackText}`,
       },
       'completed',
     );
-    expect(token).toBeTruthy();
     const kebabMsg = s.db
       .select()
       .from(chiefMessage)
