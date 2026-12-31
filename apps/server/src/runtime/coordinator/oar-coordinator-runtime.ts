@@ -13,6 +13,7 @@ import {
   classifyOarSessionError,
   createAcpOarRuntime,
   createHomeAcpRuntime,
+  createNativeOarQuotaTurnNormalizer,
   createOarHarnessRegistry,
   createOarRuntimeClientFor,
   createOarSessionLifecycle,
@@ -58,6 +59,7 @@ import {
   type HarnessRuntime,
   type OarManagedHarnessRuntime,
   type OarSessionStatus,
+  type QuotaGroup,
 } from '@cairn/shared';
 import { chmodPosixSync } from '@cairn/shared/posix-fs';
 import { eq } from 'drizzle-orm';
@@ -240,6 +242,7 @@ export interface ExtractedProviderFailure {
   readonly reason?: string | null;
   readonly resetsAt?: string | number | null;
   readonly rateLimitType?: string | null;
+  readonly quotaGroup?: QuotaGroup | null;
   readonly appealUrl?: string | null;
   readonly verificationUrl?: string | null;
 }
@@ -273,6 +276,11 @@ export function extractProviderFailureFromRawEvent(
           typeof resetsAtRaw === 'string' || typeof resetsAtRaw === 'number'
             ? resetsAtRaw
             : undefined;
+        const quotaGroupRaw = stringField(outcome, 'quotaGroup');
+        const quotaGroup =
+          quotaGroupRaw === '3p' || quotaGroupRaw === 'gemini' || quotaGroupRaw === 'free'
+            ? quotaGroupRaw
+            : undefined;
         return {
           failure: stringField(outcome, 'failure') ?? 'provider',
           ...(credential !== undefined ? { credential } : {}),
@@ -286,6 +294,7 @@ export function extractProviderFailureFromRawEvent(
           ...(stringField(outcome, 'rateLimitType') !== undefined
             ? { rateLimitType: stringField(outcome, 'rateLimitType') }
             : {}),
+          ...(quotaGroup !== undefined ? { quotaGroup } : {}),
           ...(stringField(outcome, 'appealUrl') !== undefined
             ? { appealUrl: stringField(outcome, 'appealUrl') }
             : {}),
@@ -930,6 +939,11 @@ export async function openCoordinatorOarSession(
   });
 
   let latestForkAnchor: string | null = null;
+  let activeModel = opts.model;
+  const quotaNormalizer = createNativeOarQuotaTurnNormalizer({
+    vendor: opts.runtime,
+    getModel: () => activeModel,
+  });
   const unsubscribe = activeSession.rawEvents(
     (record) => {
       try {
@@ -944,12 +958,14 @@ export async function openCoordinatorOarSession(
             }
           }
         }
-        enqueueParts(mapOarRawEvent(record));
-        const providerFailure = extractProviderFailureFromRawEvent(record);
+        const normalized = quotaNormalizer.processRawEvent(record);
+        if (normalized === null) return;
+        enqueueParts(mapOarRawEvent(normalized));
+        const providerFailure = extractProviderFailureFromRawEvent(normalized);
         if (providerFailure) {
           opts.onProviderFailure?.(providerFailure);
         }
-        opts.onRawEvent?.(record);
+        opts.onRawEvent?.(normalized);
       } catch (error) {
         pump.fail(error);
       }
@@ -1028,9 +1044,22 @@ export async function openCoordinatorOarSession(
     },
     ...(configureFn !== undefined ? { configure: configureFn } : {}),
     ...(activeSession.setModel !== undefined
-      ? { setModel: activeSession.setModel.bind(activeSession) }
+      ? (() => {
+          const boundSetModel = activeSession.setModel.bind(activeSession);
+          return {
+            setModel: (model: string) => {
+              activeModel = model;
+              return boundSetModel(model);
+            },
+          };
+        })()
       : configureFn !== undefined
-        ? { setModel: (model: string) => configureFn({ model }) }
+        ? {
+            setModel: (model: string) => {
+              activeModel = model;
+              return configureFn({ model });
+            },
+          }
         : {}),
     ...(activeSession.setEffort !== undefined
       ? { setEffort: activeSession.setEffort.bind(activeSession) }

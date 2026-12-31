@@ -229,6 +229,7 @@ function extractCodexObservedQuota(native: Record<string, unknown>): ObservedAcc
 export function extractObservedAccountQuota(
   runtime: HarnessRuntime | string,
   record: RawEvent,
+  options?: { readonly model?: string | undefined },
 ): ObservedAccountQuota | null {
   if (record.kind !== 'frame') return null;
   const body = asRecord(record.body);
@@ -236,7 +237,7 @@ export function extractObservedAccountQuota(
   const type = asTrimmedText(body.type, 128);
   if (type === undefined) return null;
   if (runtime === 'antigravity') {
-    return extractAntigravityObservedQuota(type, body, record.receivedAt);
+    return extractAntigravityObservedQuota(type, body, record.receivedAt, options?.model);
   }
   const native = asRecord(body.native);
   if (native === null) return null;
