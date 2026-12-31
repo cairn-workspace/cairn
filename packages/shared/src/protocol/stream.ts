@@ -8,6 +8,7 @@ import {
   recordId,
   sessionProcessStateSchema,
 } from './common.js';
+import { contextUsageSummarySchema } from './context-breakdown.js';
 import { streamViewCheckpointSchema } from './stream-checkpoint.js';
 
 export const STREAM_RECORD_FORMAT_VERSION = 1;
@@ -535,6 +536,7 @@ export const oarSessionSchema = z.object({
   ship: taskShipSchema.nullable().optional(),
   serviceTier: serviceTierSchema.optional(),
   fastMode: z.boolean().optional(),
+  context: contextUsageSummarySchema.nullable().optional(),
 });
 export type OarSession = z.infer<typeof oarSessionSchema>;
 

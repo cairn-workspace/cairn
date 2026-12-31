@@ -29,6 +29,7 @@ import {
   providerIdOfModel,
 } from '../../../runtime/oar/oar-worker-dispatch.js';
 import { readAgentToolGroups } from '../agent-settings-control-plane.js';
+import { recordContextTokenSnapshot, recordSessionInjections } from '../context-inspection.js';
 import {
   assertCoordinatorAccountLaunchEnv,
   selectCoordinatorAccount,
@@ -691,6 +692,7 @@ export async function openManagedSession(
       },
       'opened OAR coordinator session',
     );
+    recordSessionInjections(state.deps.streamsDir, sessionId, appendSystemPrompt, mcpMount.tools);
     return activeManaged;
   } catch (error) {
     clearSessionMemoryPrefix(input.threadId, state.deps.db);
@@ -841,6 +843,12 @@ export async function reopenFreshSession(
     throw error;
   }
   recordNativeSessionAccount(state.deps.store, managed.sessionId, managed.accountId);
+  recordSessionInjections(
+    state.deps.streamsDir,
+    managed.sessionId,
+    appendSystemPrompt,
+    managed.mcpMount.tools,
+  );
   managed.compactDue = false;
   oweHandoff(state, managed);
 }
@@ -975,6 +983,7 @@ export function recordCoordinatorUsage(
     typeof payload.context?.contextWindow === 'number' ? payload.context.contextWindow : null;
   if (ctxTokens !== undefined) {
     managed.lastContextTokens = ctxTokens;
+    recordContextTokenSnapshot(state.deps.streamsDir, managed.sessionId, ctxTokens);
   }
   if (rawTokens) {
     managed.lastTurnCacheRead = deltaCr;

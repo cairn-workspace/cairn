@@ -47,6 +47,8 @@ const INFERRED_ROUTES = [
   'GET /api/todos/{id}/recap',
   'GET /api/oar/sessions',
   'GET /api/oar/sessions/{id}',
+  'GET /api/oar/sessions/{id}/context-breakdown',
+  'GET /api/teams/{id}/chief/threads/{tid}/context-breakdown',
   'GET /api/oar/sessions/{id}/events',
   'GET /api/oar/sessions/{id}/records',
   'GET /api/oar/sessions/{id}/records/{globalSeq}',

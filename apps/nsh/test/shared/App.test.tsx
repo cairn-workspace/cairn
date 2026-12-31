@@ -1128,9 +1128,9 @@ test("the model picker lists only usable providers, puts recently used models on
   await app.keyboard.press("escape");
 
   await app.press("context-ring-trigger");
-  await app.waitFor("上下文已用 4%");
+  await app.waitFor("已使用 4%");
   expect(app.menu()).toBe(null);
-  expect(app.texts()).toContain("39.5K / 960K");
+  expect(app.texts()).toContain("4万 / 96万");
   expect(app.texts().join(" ")).toContain("会自动压缩");
   await app.keyboard.press("escape");
 });

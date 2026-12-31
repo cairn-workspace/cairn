@@ -13,7 +13,7 @@ import {
   type ViewRef,
 } from "nsh";
 import { openMacPermissionPane } from "../../api/auth-and-machines";
-import { fetchComposerDraft, saveComposerDraft } from "../../api/cairn-client";
+import { fetchComposerDraft, fetchOarContextBreakdown, saveComposerDraft } from "../../api/cairn-client";
 import type { MessageArrival } from "../../api/types";
 import { parseSideChatCommand } from "../../lib/btw-command";
 import { hasMarkdownList } from "../../lib/composer-doc";
@@ -71,6 +71,7 @@ import {
   allTodos,
   answerQuestion,
   answerTaskApproval,
+  appZoom,
   bootstrapData,
   dismissQuestion,
   ensureTodoDetail,
@@ -95,6 +96,7 @@ import {
   settledQuestions,
   showToast,
   stopTaskThreadRun,
+  taskContextOf,
   taskModelChoiceOf,
   outboxForWorker,
   retryOfflineMessage,
@@ -106,7 +108,7 @@ import {
 import { createComposerEditor } from "../../ui/composer-editor";
 import { GlassFill } from "../../ui/glass-fill";
 import { Icon } from "../../ui/icons";
-import { MacButton } from "../../ui/primitives";
+import { ContextRing, MacButton } from "../../ui/primitives";
 import { NativeTooltip } from "../../ui/native-tooltip";
 import { EmptyState } from "../../ui/search-field";
 import { Reveal } from "../../ui/reveal";
@@ -611,6 +613,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   cleanup(scroller.dispose);
 
   const taskChoice = () => taskModelChoiceOf(props.todoId);
+  const taskContext = () => taskContextOf(props.todoId);
   const taskMeta = () => modelMetaOf(taskChoice());
   const canTalk = () => !archived() && !running() && !canSend() && voice.available();
   const taskPlaceholder = () => {
@@ -630,7 +633,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       placeholder: taskPlaceholder(),
       composerWidth: composerWidth(),
       controlsWidth: composerBottomControlsWidth({
-        hasContextRing: false,
+        hasContextRing: Boolean(taskContext()),
         hasVoiceButton: voice.available(),
         question: null,
         modelLabel: taskChoice()?.label || tr("composer.selectModel"),
@@ -910,10 +913,27 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       </>
                     }
                     controls={
-                      <TaskModelPicker
-                        todoId={props.todoId}
-                        notice={() => limitSignIn(taskAccount())}
-                      />
+                      <>
+                        <TaskModelPicker
+                          todoId={props.todoId}
+                          notice={() => limitSignIn(taskAccount())}
+                        />
+                        <If when={taskContext()}>
+                          {(context) => (
+                            <ContextRing
+                              context={context()}
+                              zoom={appZoom()}
+                              cacheKey={todo()?.oarSessionId ?? props.todoId}
+                              loadBreakdown={() => {
+                                const host = hostConfig();
+                                const sid = todo()?.oarSessionId;
+                                if (!host || !sid) return Promise.resolve(null);
+                                return fetchOarContextBreakdown(host, sid);
+                              }}
+                            />
+                          )}
+                        </If>
+                      </>
                     }
                     leading={
                       <NativeTooltip

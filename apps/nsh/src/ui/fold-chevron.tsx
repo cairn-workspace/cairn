@@ -3,7 +3,12 @@ import { Icon, type IconSize } from "./icons";
 
 export const FOLD_TURN_MS = 180;
 
-export function FoldChevron(props: { open: boolean; ms?: number; size?: IconSize }) {
+export function FoldChevron(props: {
+  open: boolean;
+  ms?: number;
+  size?: IconSize;
+  icon?: "chevron-right" | "forward";
+}) {
   return (
     <View
       testID="fold-chevron"
@@ -14,7 +19,7 @@ export function FoldChevron(props: { open: boolean; ms?: number; size?: IconSize
         transitionTimingFunction: "ease",
       }}
     >
-      <Icon name="chevron-right" size={props.size ?? 16} tone="muted" />
+      <Icon name={props.icon ?? "chevron-right"} size={props.size ?? 16} tone="muted" />
     </View>
   );
 }
