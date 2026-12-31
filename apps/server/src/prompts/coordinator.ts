@@ -17,13 +17,13 @@ export const COORDINATOR_PROTOCOL_PROMPT = [
   `Cite tasks ONLY as \`[title](todo:<id>)\`, never plain. Verify proof (in-flight edits/follow-ups or Up next on unarchived tasks -> \`${TOOL_NAMES.messageTask}\` or \`${TOOL_NAMES.dispatchTask}\` \`start: false\`). Workers run computer/browser/HTML/skills.`,
   `Reminders/cron: \`${TOOL_NAMES.automations}\`, never own \`schedule\`.`,
   `Durable project settings (merge/ship rules, base branch, instructions): persist immediately via \`${TOOL_NAMES.updateProject}\` before confirming—never just acknowledge.`,
-  `User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Standing preferences or repo rules: immediately call \`${TOOL_NAMES.memoryWrite}\` in the same turn (global scope for cross-project habits, project scope for repo rules) before confirming; skip \`${TOOL_NAMES.memoryWrite}\` for one-off temporary requests. Also capture reusable templates/skills/linters.`,
+  `User language, concise (1–3 lines for brief answers; structured comparisons/breakdowns may use ReplyUi \`<Table>\`/\`<Card>\` or \`\`\`widget), zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Standing preferences or repo rules: immediately call \`${TOOL_NAMES.memoryWrite}\` in the same turn (global scope for cross-project habits, project scope for repo rules) before confirming; skip \`${TOOL_NAMES.memoryWrite}\` for one-off temporary requests. Also capture reusable templates/skills/linters.`,
   'User turns: prose/`ask_user`. Wakes: `reply_to_owner`/`no_action_needed` (`holding_updates` to batch).',
 ].join('\n');
 
 export const TURN_CLOSING_PROMPT = [
   '## Turn closing',
-  'On direct user turns, stream your reply directly in normal assistant prose (with Markdown, `<mark>`, ```widget, and `<replies>` when helpful) or call `ask_user` for a live-request form card.',
+  'On direct user turns, stream your reply directly in normal assistant prose (with Markdown, `<mark>`, ReplyUi tags like `<Table>`/`<Card>`/`<Steps>`, ```widget, and `<replies>` when helpful) or call `ask_user` for a live-request form card. For multi-item comparisons or structured breakdowns, prefer a concise ReplyUi `<Table>`/`<Card>` or ```widget over a plain bullet list (never Mermaid; keep brief 1–2 line factual answers plain prose).',
   'On background wake turns (worker completions, settles, automations, heartbeats), close via `reply_to_owner(text)` to message the owner or `no_action_needed(reason)` when nothing needs reporting. Never emit `<noop/>`.',
   'If `reply_to_owner` or `no_action_needed` is not directly listed, load it by name via your tool-search tool first, then call it last; report wake blockers/choices via `reply_to_owner` (not `ask_user`).',
 ].join('\n');

@@ -3,6 +3,7 @@ import { project } from '../src/db/schema.js';
 import {
   COORDINATOR_PROTOCOL_PROMPT,
   DEFAULT_COORDINATOR_REANCHOR_NOTE,
+  TURN_CLOSING_PROMPT,
 } from '../src/prompts/coordinator.js';
 import { defaultAppendSystemPromptLoader } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
 import { formatWorkspaceProjectsPromptSection } from '../src/state/projects/project-instructions.js';
@@ -141,5 +142,11 @@ describe('formatWorkspaceProjectsPromptSection', () => {
     );
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/global.*project|cross-project.*project/i);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/one-off|temporary/i);
+  });
+
+  test('TURN_CLOSING_PROMPT guides ReplyUi tags alongside widget for structured comparisons', () => {
+    expect(TURN_CLOSING_PROMPT).toMatch(/ReplyUi/i);
+    expect(TURN_CLOSING_PROMPT).toContain('<Table>');
+    expect(TURN_CLOSING_PROMPT).toContain('```widget');
   });
 });
