@@ -152,7 +152,7 @@ function PageThumbnail(props: { attachmentId: string; width: number }) {
       </If>
       <If when={html()}>
         {(text) => (
-          <View class="flex-1 bg-white" style={{ opacity: shown() ? 1 : 0, pointerEvents: "none" }}>
+          <View class="flex-1 bg-card" style={{ opacity: shown() ? 1 : 0, pointerEvents: "none" }}>
             <WebView
               testID={`output-thumbnail-${props.attachmentId}`}
               html={pageThumbnailDocument(text(), quantizeThumbnailWidth(props.width))}
