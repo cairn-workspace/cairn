@@ -169,7 +169,7 @@ test.each([
   { name: 'English', path: '/', library: '/eval/', locale: 'en-US' },
   { name: 'Chinese', path: '/zh-cn/', library: '/zh-cn/eval/', locale: 'zh-CN' },
 ])(
-  'the homepage menu leads to interactive development cases: $name',
+  'the shared navigation leads to interactive development cases: $name',
   async ({ path, library, locale }) => {
     const context = await browser.newContext({ locale });
     try {
@@ -179,15 +179,56 @@ test.each([
       const page = await context.newPage();
       await page.goto(`${baseUrl}${path}`);
       const header = page.getByRole('banner');
+      const navigation = header.getByRole('navigation', {
+        name: locale === 'zh-CN' ? '网站导航' : 'Site navigation',
+      });
+      await navigation
+        .getByRole('link', { name: locale === 'zh-CN' ? '评测集' : 'Evals', exact: true })
+        .click();
+      await browserExpect(page).toHaveURL(`${baseUrl}${library}`);
+      await browserExpect(page.locator('#nav [aria-current="page"]')).toHaveAttribute(
+        'href',
+        library,
+      );
+      await browserExpect(page.locator('[data-library]')).toContainText(
+        locale === 'zh-CN' ? '评测体系正在从零重建' : 'Evals are being rebuilt from scratch',
+      );
+    } finally {
+      await context.close();
+    }
+  },
+);
+
+test.each([
+  { name: 'English', path: '/', library: '/eval/', locale: 'en-US' },
+  { name: 'Chinese', path: '/zh-cn/', library: '/zh-cn/eval/', locale: 'zh-CN' },
+])(
+  'the mobile homepage menu leads to interactive development cases: $name',
+  async ({ path, library, locale }) => {
+    const context = await browser.newContext({
+      locale,
+      viewport: { width: 390, height: 844 },
+    });
+    try {
+      await context.route('https://static.cloudflareinsights.com/**', (route) =>
+        route.fulfill({ contentType: 'application/javascript', body: '' }),
+      );
+      const page = await context.newPage();
+      await page.goto(`${baseUrl}${path}`);
+      const header = page.getByRole('banner');
       const menu = header.getByRole('button', {
-        name: locale === 'zh-CN' ? '菜单' : 'Menu',
+        name: locale === 'zh-CN' ? '网站导航' : 'Site navigation',
         exact: true,
       });
       await browserExpect(menu).toHaveAttribute('aria-expanded', 'false');
       await menu.click();
       await browserExpect(menu).toHaveAttribute('aria-expanded', 'true');
-      const navigation = header.getByRole('navigation');
-      await navigation.getByRole('link', { name: locale === 'zh-CN' ? '评测集' : 'Evals' }).click();
+      const navigation = header.getByRole('navigation', {
+        name: locale === 'zh-CN' ? '网站导航' : 'Site navigation',
+      });
+      await navigation
+        .getByRole('link', { name: locale === 'zh-CN' ? '评测集' : 'Evals', exact: true })
+        .click();
       await browserExpect(page).toHaveURL(`${baseUrl}${library}`);
       await browserExpect(page.locator('#nav [aria-current="page"]')).toHaveAttribute(
         'href',

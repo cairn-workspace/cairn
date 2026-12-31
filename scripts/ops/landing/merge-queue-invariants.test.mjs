@@ -511,6 +511,18 @@ test('efficiency invariant: pure docs and AGENTS.md fast path skips heavy suites
   assert.equal(draftCode['vitest-light'], 'false');
   assert.equal(draftCode['native-client'], 'false');
 
+  const siteHomePr = runClassifySnippet(ci, ['site/src/components/Home.astro']);
+  assert.equal(siteHomePr['has-code'], 'true');
+  assert.equal(siteHomePr['needs-integration'], 'true');
+  assert.equal(siteHomePr['pr-integration'], 'true');
+
+  const siteHomeMg = runClassifySnippet(ci, ['site/src/components/Home.astro'], {
+    eventName: 'merge_group',
+  });
+  assert.equal(siteHomeMg['has-code'], 'true');
+  assert.equal(siteHomeMg['needs-integration'], 'true');
+  assert.equal(siteHomeMg['pr-integration'], 'true');
+
   const verifyCoreBlock = ci.split('\n  verify-core:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
   assert.match(verifyCoreBlock, /filter: blob:none/);
   assert.match(verifyCoreBlock, /governance invariant: AGENTS\.md/);
