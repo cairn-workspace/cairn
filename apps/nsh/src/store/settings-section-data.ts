@@ -17,7 +17,9 @@ export function loadDataForSection(id: SettingsSectionId) {
     void loadWebSearch();
   } else if (id === "tracing") {
     void loadTracing();
-  } else if (id === "apps" || id === "secrets" || id === "remote" || id === "im") {
+  } else if (id === "machines" || id === "remote") {
+    void loadSettingsSection("remote");
+  } else if (id === "apps" || id === "secrets" || id === "im") {
     void loadSettingsSection(id);
   }
 }

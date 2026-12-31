@@ -5,6 +5,7 @@ import { t } from "../../i18n";
 import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Input } from "nsh/base";
 import { confirmRemoveMachine, machineSpecLine, onlineNote } from "./machines-section-helpers";
+import { relayGuideOpen } from "./RemoteSection";
 import browserMcpIcon from "../../../assets/browser-mcp.svg";
 import iphoneUseIcon from "../../../assets/iphone-use.png";
 import mobileMcpIcon from "../../../assets/mobile-mcp.svg";
@@ -824,7 +825,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                     label={t("machinesSec.goRemote")}
                     onPress={() => {
                       addOpen.set(false);
-                      openSettings("remote");
+                      relayGuideOpen.set(true);
                     }}
                   />
                 </View>

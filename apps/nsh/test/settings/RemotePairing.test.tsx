@@ -109,7 +109,7 @@ async function openLocalDesktopApp(options: {
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-window");
   await app.press("settings-nav-advanced");
-  await app.press("settings-nav-remote");
+  await app.press("settings-nav-machines");
   await app.waitFor("pairing-new");
   return { app, seenAuth };
 }

@@ -218,7 +218,7 @@ test("saved servers switch cleanly, roll back on failure, and can remove inactiv
   const { app, state } = await openHarness({ remoteBStatus: 503 });
   await app.waitFor("project-open-p-a");
   await app.keyboard.press("mod+,");
-  await app.press("settings-nav-remote");
+  await app.press("settings-nav-machines");
   await app.waitFor("saved-hosts-list");
   expect(app.shows("saved-host-remote-a")).toBe(true);
   expect(app.shows("saved-host-remote-b")).toBe(true);

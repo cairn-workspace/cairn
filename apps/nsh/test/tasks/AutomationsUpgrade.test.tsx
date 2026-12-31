@@ -66,6 +66,8 @@ test("automations lives in primary settings nav and supports project icons, minu
   await app.waitFor("sidebar-usage-btn");
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-window");
+  await app.waitFor("settings-nav-advanced");
+  await app.press("settings-nav-advanced");
   await app.waitFor("settings-nav-automations");
   expect(app.shows("settings-nav-automations")).toBe(true);
   await app.press("settings-nav-automations");

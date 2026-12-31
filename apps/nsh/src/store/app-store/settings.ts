@@ -6,6 +6,7 @@ import { Window } from "nsh/desktop";
 import { connectApp, createSchedule, createStdioMcpConnector, type CreateStdioMcpInput, deleteConnector, deleteSchedule, deleteSkill, fetchArchivedSkills, fetchSchedules, fetchSkillText, importSkill, restoreArchivedSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateConnector, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
 import type { ConnectAppInput, HostConfig, SettingsSectionId } from "../../api/types";
 import type { RawComposioToolkit } from "../../lib/mcp-directory";
+import { normalizeSettingsSectionId } from "../../lib/settings-nav";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
 import { hostConfig, bootstrapData, activeView, rightTabs, artifacts, artifactStatus, memories, memoriesLoading, memoriesError, dailyUsage, dailyUsageLoading, dailyUsageError, conversationUsage, composioToolkits, settingsOpen, settingsRequest, settingsSection, pendingAddProvider, settingsMachineId, settingsSkillId, settingsAutomationId, settingsCache, currentConversationId, errorText, schedules, schedulesStatus, schedulesError, type HostActionResult, withHost, withHostResult, connectingAppId, composioKeyFor, githubCode, pairingCode, wechatLogin, archivedSkills, globalInstructions, sessionBridge } from "./state";
 
@@ -28,33 +29,7 @@ export function openAutomationSettings(scheduleId: string) {
   openSettings("automations");
 }
 
-const KNOWN_SETTINGS_SECTIONS = new Set<SettingsSectionId>([
-  "account",
-  "usage",
-  "general",
-  "projects",
-  "models",
-  "machines",
-  "voice",
-  "automations",
-  "skills",
-  "git",
-  "apps",
-  "im",
-  "remote",
-  "web-search",
-  "tracing",
-  "advanced",
-  "secrets",
-]);
-
 let settingsSectionTouched = false;
-
-function normalizeSettingsSection(raw: string | null | undefined): SettingsSectionId {
-  if (raw === "account") return "usage";
-  if (raw && KNOWN_SETTINGS_SECTIONS.has(raw as SettingsSectionId)) return raw as SettingsSectionId;
-  return "general";
-}
 
 function triggerSectionLoad(sec: SettingsSectionId) {
   if (sec === "usage" || sec === "account") {
@@ -65,14 +40,16 @@ function triggerSectionLoad(sec: SettingsSectionId) {
     void sessionBridge.refreshBootstrapQuiet();
   } else if (sec === "skills") {
     void loadArchivedSkills();
-  } else if (sec === "apps" || sec === "secrets" || sec === "remote" || sec === "im") {
+  } else if (sec === "machines" || sec === "remote") {
+    void loadSettingsSection("remote");
+  } else if (sec === "apps" || sec === "secrets" || sec === "im") {
     void loadSettingsSection(sec);
   }
 }
 
 export function setSettingsSection(section: SettingsSectionId) {
   settingsSectionTouched = true;
-  const normalized = normalizeSettingsSection(section);
+  const normalized = normalizeSettingsSectionId(section);
   settingsSection.set(normalized);
   void Storage.setItem(STORAGE_KEYS.SETTINGS_SECTION, normalized).catch(() => {});
 }
@@ -80,7 +57,7 @@ export function setSettingsSection(section: SettingsSectionId) {
 export async function loadLastSettingsSection() {
   const raw = await Storage.getItem(STORAGE_KEYS.SETTINGS_SECTION).catch(() => null);
   if (settingsSectionTouched) return;
-  const resolved = normalizeSettingsSection(raw);
+  const resolved = normalizeSettingsSectionId(raw);
   settingsSection.set(resolved);
   if (settingsOpen()) {
     triggerSectionLoad(resolved);
@@ -88,7 +65,7 @@ export async function loadLastSettingsSection() {
 }
 
 export function openSettings(section?: SettingsSectionId, options?: { addProvider?: boolean }) {
-  const normalized: SettingsSectionId | undefined = section === "account" ? "usage" : section;
+  const normalized: SettingsSectionId | undefined = section ? normalizeSettingsSectionId(section) : undefined;
   batch(() => {
     if (normalized) setSettingsSection(normalized);
     if (options?.addProvider) pendingAddProvider.set(true);

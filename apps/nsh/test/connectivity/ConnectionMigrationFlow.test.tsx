@@ -40,13 +40,13 @@ test("Connection & Migration is a primary section unifying remote access, add de
   await app.waitFor("Coordinator");
   await app.keyboard.press("mod+,");
 
-  await app.waitFor("settings-nav-remote");
+  await app.waitFor("settings-nav-machines");
   await app.press("settings-nav-general");
   expect(app.shows("move-to-server-btn")).toBe(false);
   expect(app.shows("switch-server-btn")).toBe(false);
   expect(app.shows("saved-hosts-list")).toBe(false);
 
-  await app.press("settings-nav-remote");
+  await app.press("settings-nav-machines");
   await app.waitFor("connection-current-server");
   await app.waitFor("switch-server-btn");
   await app.waitFor("saved-hosts-list");

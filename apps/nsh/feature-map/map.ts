@@ -46,7 +46,7 @@ export interface Feature {
   code: readonly string[];
 }
 
-const ADVANCED_SETTINGS_SECTIONS = new Set(["web-search", "im", "secrets", "voice", "automations", "tracing", "git"]);
+const ADVANCED_SETTINGS_SECTIONS = new Set(["automations", "skills", "web-search", "im", "secrets", "voice", "tracing", "git"]);
 
 const settings = (section: string, title: string, shows: string, use: string, code: readonly string[], also: readonly string[] = []): Feature => ({
   id: `settings-${section}`, title: `设置 → ${title}`, after: "settings", window: "settings",
@@ -311,13 +311,13 @@ export const FEATURES: readonly Feature[] = [
     id: "settings", title: "设置", enter: [{ key: "mod+," }], window: "settings", shows: "settings-window", also: ["settings-page"],
     use: "A window of its own. `settings-global-search` filters the pages.", code: ["src/features/settings/SettingsWindow.tsx", "src/ui/settings-parts.tsx"],
   },
-  settings("general", "通用", "check-update-btn", "Server and account, run tasks on this computer, updates, appearance, notifications, keep awake.", ["src/features/settings/SettingsWindow.tsx"], ["awake-mode-picker"]),
+  settings("general", "通用", "account-name", "Account, run tasks on this computer, appearance, notifications, keep awake, shortcuts, docs.", ["src/features/settings/SettingsWindow.tsx", "src/features/settings/GeneralSection.tsx"], ["awake-mode-picker"]),
   {
-    id: "settings-update", title: "应用更新", after: "settings-general", window: "settings", enter: [{ press: "check-update-btn" }], shows: "settings-update-popover",
+    id: "settings-update", title: "应用更新", after: "settings-machines", window: "settings", enter: [{ press: "check-update-btn" }], shows: "settings-update-popover",
     use: "Compact update popover with channel badge, single status line, progress bar when downloading, and one action button.", code: ["src/features/settings/SettingsWindow.tsx", "src/lib/app-update.ts"],
   },
   {
-    id: "switch-server", title: "切换服务器", after: "settings-remote", window: "settings", enter: [{ press: "switch-server-btn" }], shows: "server-sheet",
+    id: "switch-server", title: "切换服务器", after: "settings-machines", window: "settings", enter: [{ press: "switch-server-btn" }], shows: "server-sheet",
     use: "Saved servers and the sign-in form for another one.", code: ["src/features/settings/SettingsWindow.tsx", "src/features/shell/SignInForm.tsx"],
   },
   {
@@ -378,7 +378,7 @@ export const FEATURES: readonly Feature[] = [
     use: "How many limit resets this account has and when the nearest one ends. `limit-reset-use-<id>` asks each time, then spends the one that ends first.",
     code: ["src/features/settings/LimitResetRow.tsx", "src/features/settings/ModelsSection.tsx"],
   },
-  settings("machines", "设备", "settings-machines-section", "Connected devices plus unified local capabilities: CuaDriver desktop permissions, Browser / Browser MCP control, and Mobile MCP / iPhone Use stdio presets.", ["src/features/settings/MachinesSection.tsx", "src/ui/cua-permissions-card.tsx", "src/lib/local-capabilities.ts"]),
+  settings("machines", "连接与设备", "settings-machines-section", "Unified server connection, cloud migration, execution machines, app updates, remote access URLs, paired client devices, and local capabilities.", ["src/features/settings/ConnectionsAndMachinesSection.tsx", "src/features/settings/MachinesSection.tsx", "src/features/settings/RemoteSection.tsx", "src/features/settings/AppUpdateRow.tsx", "src/ui/cua-permissions-card.tsx", "src/lib/local-capabilities.ts"]),
   {
     id: "machine-page", title: "电脑页", after: "settings-machines", window: "settings", enter: [{ press: "inspect-m1" }], shows: "machine-detail-m1",
     use: "Hardware, agent tools and updates, accounts; remove the computer from its menu.", code: ["src/features/settings/MachinesSection.tsx"],
@@ -469,13 +469,12 @@ export const FEATURES: readonly Feature[] = [
     id: "connect-wechat", title: "连接微信", given: "nothing-connected", after: "settings-im", window: "settings", enter: [{ press: "im-connect-wechat" }], shows: "wechat-sheet",
     use: "Scan the code with WeChat; an expired one is replaced with a button.", code: ["src/features/settings/ConnectSheets.tsx"],
   },
-  settings("remote", "连接与迁移", "pairing-new", "Unified server connection, migration wizard with target discovery, reachable addresses, and paired devices.", ["src/features/settings/RemoteSection.tsx", "src/features/settings/ServerConnectionSheet.tsx", "src/lib/paired-devices.ts"]),
   {
-    id: "pair-device", title: "配对新设备", after: "settings-remote", window: "settings", enter: [{ press: "pairing-new" }, { choose: "配对新设备" }], shows: "pairing-sheet",
+    id: "pair-device", title: "配对新设备", after: "settings-machines", window: "settings", enter: [{ press: "pairing-new" }, { choose: "配对新设备" }], shows: "pairing-sheet",
     use: "A one-time code for the other device.", code: ["src/features/settings/ConnectSheets.tsx"],
   },
   {
-    id: "self-host-relay", title: "远程接入方式", after: "settings-remote", window: "settings", enter: [{ press: "pairing-new" }, { choose: "远程接入方式…" }], shows: "relay-guide-sheet",
+    id: "self-host-relay", title: "远程接入方式", after: "settings-machines", window: "settings", enter: [{ press: "pairing-new" }, { choose: "远程接入方式…" }], shows: "relay-guide-sheet",
     use: "Top SegmentedControl switcher for 4 remote access paths (Tailscale, NAT VPS frp relay, SSH reverse tunnel, Cloudflare Workers E2EE relay), per-tab Copy for AI prompt, and docs link.", code: ["src/features/settings/SettingsWindow.tsx", "src/features/settings/RemoteAccessGuideSheet.tsx"],
   },
   settings("secrets", "密钥", "secret-row-sec-1", "Names of the secrets agents may use; values are never shown.", ["src/features/settings/SettingsWindow.tsx"]),

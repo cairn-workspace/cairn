@@ -18,17 +18,16 @@ export const ADVANCED_NAV_ITEM: SettingsNavItem = {
 
 export const PRIMARY_NAV_ITEMS: readonly SettingsNavItem[] = [
   { id: "general", get label() { return t("settings.nav.general"); }, icon: "settings" },
+  { id: "machines", get label() { return t("settings.nav.machines"); }, icon: "monitor" },
   { id: "projects", get label() { return t("settings.nav.projects"); }, icon: "folder" },
   { id: "models", get label() { return t("settings.nav.models"); }, icon: "models" },
-  { id: "machines", get label() { return t("settings.nav.machines"); }, icon: "monitor" },
-  { id: "remote", get label() { return t("settings.nav.remote"); }, icon: "globe" },
   { id: "apps", get label() { return t("settings.nav.apps"); }, icon: "plug" },
-  { id: "skills", get label() { return t("settings.nav.skills"); }, icon: "layers" },
-  { id: "automations", get label() { return t("settings.nav.automations"); }, icon: "clock" },
   { id: "usage", get label() { return t("settings.nav.usage"); }, icon: "bar-chart" },
 ];
 
 export const ADVANCED_NAV_ITEMS: readonly AdvancedNavItem[] = [
+  { id: "automations", get label() { return t("settings.nav.automations"); }, icon: "clock", get detail() { return t("settings.detail.automations"); } },
+  { id: "skills", get label() { return t("settings.nav.skills"); }, icon: "layers", get detail() { return t("settings.detail.skills"); } },
   { id: "web-search", get label() { return t("settings.nav.webSearch"); }, icon: "search", get detail() { return t("settings.detail.webSearch"); } },
   { id: "im", get label() { return t("settings.nav.im"); }, icon: "message", get detail() { return t("settings.detail.im"); } },
   { id: "secrets", get label() { return t("settings.nav.secrets"); }, icon: "key", get detail() { return t("settings.detail.secrets"); } },
@@ -43,9 +42,20 @@ export const ALL_SETTINGS_NAV_ITEMS: readonly SettingsNavItem[] = [
   ...ADVANCED_NAV_ITEMS,
 ];
 
+const KNOWN_SETTINGS_SECTIONS: ReadonlySet<SettingsSectionId> = new Set(
+  ALL_SETTINGS_NAV_ITEMS.map((item) => item.id),
+);
+
 const ADVANCED_SECTION_SET: ReadonlySet<SettingsSectionId> = new Set(
   ADVANCED_NAV_ITEMS.map((item) => item.id),
 );
+
+export function normalizeSettingsSectionId(raw: string | null | undefined): SettingsSectionId {
+  if (raw === "account") return "usage";
+  if (raw === "remote") return "machines";
+  if (raw && KNOWN_SETTINGS_SECTIONS.has(raw as SettingsSectionId)) return raw as SettingsSectionId;
+  return "general";
+}
 
 export function isAdvancedSettingsSection(id: SettingsSectionId): boolean {
   return ADVANCED_SECTION_SET.has(id);
@@ -57,7 +67,7 @@ function keywordsBySection(): Partial<Record<SettingsSectionId, string>> {
     projects: t("settings.keywords.projects"),
     usage: t("settings.keywords.usage"),
     models: t("settings.keywords.models"),
-    machines: t("settings.keywords.machines"),
+    machines: `${t("settings.keywords.machines")} ${t("settings.keywords.remote")}`,
     voice: t("settings.keywords.voice"),
     automations: t("settings.keywords.automations"),
     skills: t("settings.keywords.skills"),
@@ -66,7 +76,6 @@ function keywordsBySection(): Partial<Record<SettingsSectionId, string>> {
     "web-search": t("settings.keywords.webSearch"),
     tracing: t("settings.keywords.tracing"),
     im: t("settings.keywords.im"),
-    remote: t("settings.keywords.remote"),
     secrets: t("settings.keywords.secrets"),
   };
 }

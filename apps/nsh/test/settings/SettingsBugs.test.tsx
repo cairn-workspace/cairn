@@ -159,7 +159,7 @@ test("remote settings explains server vs devices and switches all 4 paths with t
     "GET *api/remote/routes": { status: 200, body: { routes: [{ label: "局域网", url: "http://192.0.2.10:8787" }] } },
     "GET *api/remote/devices": { status: 200, body: [] },
   });
-  await app.press("settings-nav-remote");
+  await app.press("settings-nav-machines");
   await app.waitFor("pairing-new");
   await app.waitFor("remote-access-subtitle");
   expect(app.texts().join(" ")).toContain("将客户端连接到当前 Cairn 服务器；添加远程执行机请前往「设备」。");
@@ -290,7 +290,7 @@ test("remote access sheet renders crisp dark mode tabs", async () => {
     },
     { colorScheme: "dark" },
   );
-  await app.press("settings-nav-remote");
+  await app.press("settings-nav-machines");
   await app.waitFor("pairing-new");
   await app.press("pairing-new");
   await app.chooseMenuItem("远程接入方式…");

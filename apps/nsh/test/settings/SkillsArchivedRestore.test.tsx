@@ -78,6 +78,8 @@ async function openDesktopSkillsSettings(restoreFail = false) {
   });
 
   await app.keyboard.press("mod+,");
+  await app.press("settings-nav-advanced");
+  await app.waitFor("settings-nav-skills");
   await app.press("settings-nav-skills");
   await app.waitFor("settings-skills-section");
   await app.waitFor("skill-row-deploy-check");

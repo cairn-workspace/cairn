@@ -59,6 +59,8 @@ test("dark mode renders coordinator main, settings sections, and sheets cleanly"
   await pause(300);
   await settings.screenshot("dist/nsh-screenshots/04-dark-settings-usage.png").catch(() => undefined);
 
+  await app.press("settings-nav-advanced");
+  await app.waitFor("settings-nav-automations");
   await app.press("settings-nav-automations");
   await pause(300);
   await settings.screenshot("dist/nsh-screenshots/05-dark-settings-automations.png").catch(() => undefined);

@@ -33,6 +33,8 @@ test("Settings opens as a dark modal sheet over a dimmed conversation with HIG t
   expect(app.shows("phone-settings-usage-note")).toBe(true);
   expect(app.shows("phone-settings-group-advanced")).toBe(true);
 
+  expect(app.shows("settings-nav-remote")).toBe(false);
+  expect(app.shows("settings-nav-skills")).toBe(false);
   expect(app.shows("settings-nav-web-search")).toBe(false);
   expect(app.shows("settings-nav-secrets")).toBe(false);
   expect(app.shows("settings-nav-git")).toBe(false);
@@ -47,7 +49,6 @@ test("Settings opens as a dark modal sheet over a dimmed conversation with HIG t
     "settings-nav-models",
     "settings-nav-machines",
     "settings-nav-apps",
-    "settings-nav-skills",
     "settings-nav-usage",
     "phone-settings-extra-usage",
     "settings-nav-advanced",

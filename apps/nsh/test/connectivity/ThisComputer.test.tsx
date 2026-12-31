@@ -118,7 +118,7 @@ test("moving takes this computer's content to the server and keeps this computer
   const { app, local, far } = await openHere(SAVED);
   await app.waitFor("project-open-p1");
   await app.keyboard.press("mod+,");
-  await app.press("settings-nav-remote");
+  await app.press("settings-nav-machines");
   await app.press("move-to-server-btn");
   await signInFar(app);
   await app.waitUntil(() => far.runners.length === 1);
@@ -138,7 +138,7 @@ async function meetOccupied() {
   const opened = await openHere(SAVED, { targetEmpty: false });
   await opened.app.waitFor("project-open-p1");
   await opened.app.keyboard.press("mod+,");
-  await opened.app.press("settings-nav-remote");
+  await opened.app.press("settings-nav-machines");
   await opened.app.press("move-to-server-btn");
   await signInFar(opened.app);
   await opened.app.waitFor("occupied-server");
@@ -327,11 +327,11 @@ test("local computer migration wizard embeds target-server discovery inside Conn
 
   await app.waitFor("project-open-p1");
   await app.keyboard.press("mod+,");
-  await app.waitFor("settings-nav-remote");
+  await app.waitFor("settings-nav-machines");
   await app.press("settings-nav-general");
   expect(app.shows("move-to-server-btn")).toBe(false);
 
-  await app.press("settings-nav-remote");
+  await app.press("settings-nav-machines");
   await app.waitFor("move-to-server-btn");
   await app.press("move-to-server-btn");
   await app.waitFor("server-sheet");

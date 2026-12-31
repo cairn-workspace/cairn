@@ -19,7 +19,6 @@ import { FILL, SIDEBAR_GROUND, WINDOW_BACKDROP } from "../../ui/surface-tokens";
 import {
   appZoom,
   appsCategory,
-  hostConfig,
   refreshAllAccountLogins,
   resetZoom,
   settingsQuery,
@@ -28,7 +27,6 @@ import {
   setSettingsSection,
   shortcutsOpen,
   stepZoom,
-  createPairingCode,
   secretFormOpen,
 } from "../../store/app-store";
 import { SHORTCUTS } from "../../lib/shortcuts";
@@ -46,6 +44,7 @@ import {
   PRIMARY_NAV_ITEMS,
   filterSettingsNavItems,
   isAdvancedSettingsSection,
+  normalizeSettingsSectionId,
   type SettingsNavItem,
 } from "../../lib/settings-nav";
 import { loadDataForSection } from "../../store/settings-section-data";
@@ -53,7 +52,8 @@ import { HeaderSearch } from "../../ui/settings-parts";
 import { desktopWindowTitleBar, TopBar, TopBarScroll } from "../../ui/top-bar";
 import { AccountLoginSheet } from "./AccountLoginSheet";
 import { CreateProjectSheet } from "../projects/CreateProjectSheet";
-import { MachinesPageActions, MachinesSection } from "./MachinesSection";
+import { ConnectionsAndMachinesSection } from "./ConnectionsAndMachinesSection";
+import { MachinesPageActions } from "./MachinesSection";
 import { ProjectsSection } from "../projects/ProjectsSection";
 import { ModelsSection } from "./ModelsSection";
 import { ShortcutsSheet } from "../shell/ShortcutsSheet";
@@ -71,8 +71,7 @@ import { TracingSection } from "./TracingSection";
 import { WebSearchSection } from "./WebSearchSection";
 import { accountDetail, GeneralSection } from "./GeneralSection";
 import { ImSection } from "./ImSection";
-import { RemoteSection, relayGuideOpen } from "./RemoteSection";
-import { openServerConnectionSheet } from "./ServerConnectionSheet";
+import { RemotePageActionButton } from "./RemoteSection";
 import { SecretsSection } from "./SecretsSection";
 
 export { accountDetail };
@@ -135,6 +134,7 @@ export function PageActions(props: { section: SettingsSectionId }) {
       </If>
       <If when={props.section === "machines"}>
         <MachinesPageActions />
+        <RemotePageActionButton />
       </If>
       <If when={props.section === "git" && worktreesOpen()}>
         <GitPageActions />
@@ -144,22 +144,6 @@ export function PageActions(props: { section: SettingsSectionId }) {
       </If>
       <If when={props.section === "secrets"}>
         <GlassCircleButton testID="secret-new" icon="plus" accessibilityLabel={t("settings.action.newSecret")} onPress={() => secretFormOpen.set(true)} />
-      </If>
-      <If when={props.section === "remote"}>
-        <GlassCircleButton
-          testID="pairing-new"
-          icon="plus"
-          accessibilityLabel={t("settings.action.addDevice")}
-          menu={() => [
-            { label: t("settings.remote.pairMenuLabel"), symbol: "plus", onSelect: () => void createPairingCode() },
-            {
-              label: hostConfig()?.source === "this-computer" ? t("settings.account.moveBtn") : t("settings.account.switchBtn"),
-              symbol: "server.rack",
-              onSelect: () => openServerConnectionSheet(hostConfig()?.source === "this-computer" ? "move" : "switch"),
-            },
-            { label: t("settings.remote.relayMenuLabel"), symbol: "globe", onSelect: () => relayGuideOpen.set(true) },
-          ]}
-        />
       </If>
       <If when={props.section === "skills"}>
         <GlassCircleButton testID="skill-import" icon="plus" accessibilityLabel={t("settings.action.importSkill")} onPress={() => importSkillOpen.set(true)} />
@@ -187,7 +171,7 @@ export function SettingsSectionBody(props: { section: SettingsSectionId; onManag
         <ModelsSection />
       </If>
       <If when={props.section === "machines"}>
-        <MachinesSection onManageAccounts={props.onManageAccounts} />
+        <ConnectionsAndMachinesSection onManageAccounts={props.onManageAccounts} />
       </If>
       <If when={props.section === "voice"}>
         <VoiceSection />
@@ -206,9 +190,6 @@ export function SettingsSectionBody(props: { section: SettingsSectionId; onManag
       </If>
       <If when={props.section === "im"}>
         <ImSection />
-      </If>
-      <If when={props.section === "remote"}>
-        <RemoteSection />
       </If>
       <If when={props.section === "web-search"}>
         <WebSearchSection />
@@ -243,7 +224,7 @@ function SettingsZoomKeys() {
 
 export function SettingsWindow() {
   let scroll: ScrollRef | undefined;
-  const activeId = () => (settingsSection() === "account" ? "usage" : settingsSection());
+  const activeId = () => normalizeSettingsSectionId(settingsSection());
   const rawHistory = signal<SettingsSectionId[] | null>(null);
   const history = () => rawHistory() ?? [activeId()];
   const actionsWidth = signal(0);
@@ -281,7 +262,7 @@ export function SettingsWindow() {
   };
 
   const navigateTo = (raw: SettingsSectionId) => {
-    const id: SettingsSectionId = raw === "account" ? "usage" : raw;
+    const id: SettingsSectionId = normalizeSettingsSectionId(raw);
     if (activeId() !== id) resetPage();
     if (activeId() !== id) {
       const next = history().slice(0, histIdx() + 1);

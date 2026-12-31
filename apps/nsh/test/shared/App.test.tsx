@@ -1547,6 +1547,8 @@ test("macOS 27 settings overhaul: floating share popover, master-detail models, 
   expect(imTexts.filter((t) => t === "微信").length).toBe(1);
   expect(imTexts.some((t) => t.startsWith("已配置"))).toBe(false);
 
+  await app.press("settings-nav-advanced");
+  await app.waitFor("settings-nav-skills");
   await app.press("settings-nav-skills");
   await app.waitFor("diagnosing-bugs");
   expect(app.texts().filter((t) => t === "已安装").length).toBe(0);

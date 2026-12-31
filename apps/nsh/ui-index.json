@@ -618,7 +618,7 @@
     },
     {
       "testId": "settings-update-popover",
-      "file": "src/features/settings/GeneralSection.tsx"
+      "file": "src/features/settings/AppUpdateRow.tsx"
     },
     {
       "testId": "shortcuts-sheet",
@@ -755,6 +755,7 @@
     "src/ui/floating-primitives.tsx": [
       "FloatingSurface",
       "FloatingWindow",
+      "FrostedScrim",
       "NativePressButton",
       "OnGlass",
       "POPOVER_VIEWPORT_MARGIN",

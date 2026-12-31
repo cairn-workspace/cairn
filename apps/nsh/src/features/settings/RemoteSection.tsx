@@ -5,6 +5,7 @@ import { formatRelativeAge } from "../../lib/format";
 import { presentDesktopDevices } from "../../lib/paired-devices";
 import { isLoopbackOrigin } from "../../lib/remote-url";
 import {
+  createPairingCode,
   hostConfig,
   loadSettingsSection,
   removeSavedHost,
@@ -20,7 +21,7 @@ import { InlineErrorSlot } from "../../ui/feedback";
 import { FoldChevron } from "../../ui/fold-chevron";
 import { DeviceMark } from "../../ui/icons";
 import { SkeletonRows } from "../../ui/loading";
-import { LocalBadge, MacButton, SettingsGroup, SettingsRow, StatusDot } from "../../ui/primitives";
+import { GlassCircleButton, LocalBadge, MacButton, SettingsGroup, SettingsRow, StatusDot } from "../../ui/primitives";
 import { RowMenuButton } from "../../ui/settings-parts";
 import { confirmThen } from "./GeneralSection";
 import { RemoteAccessGuideSheet } from "./RemoteAccessGuideSheet";
@@ -28,72 +29,40 @@ import { openServerConnectionSheet } from "./ServerConnectionSheet";
 
 export const relayGuideOpen = signal(false);
 
-export function RemoteSection() {
-  const showWebSessions = signal(false);
+export function RemotePageActionButton() {
+  return (
+    <GlassCircleButton
+      testID="pairing-new"
+      icon="globe"
+      accessibilityLabel={t("settings.action.addDevice")}
+      menu={() => [
+        { label: t("settings.remote.pairMenuLabel"), symbol: "plus", onSelect: () => void createPairingCode() },
+        {
+          label: hostConfig()?.source === "this-computer" ? t("settings.account.moveBtn") : t("settings.account.switchBtn"),
+          symbol: "server.rack",
+          onSelect: () => openServerConnectionSheet(hostConfig()?.source === "this-computer" ? "move" : "switch"),
+        },
+        { label: t("settings.remote.relayMenuLabel"), symbol: "globe", onSelect: () => relayGuideOpen.set(true) },
+      ]}
+    />
+  );
+}
+
+function isCurrentSavedHost(item: { id: string; url: string | null; source: string }) {
+  const active = hostConfig();
+  if (!active) return false;
+  if (active.source === "this-computer" || item.source === "this-computer") {
+    return active.source === item.source;
+  }
+  return active.id === item.id || active.url.replace(/\/+$/, "") === (item.url ?? "").replace(/\/+$/, "");
+}
+
+export function ServerConnectionGroup() {
   const remoteAction = useFallibleAction<string>();
-  const entry = () => settingsCache().remote;
   const here = () => hostConfig()?.source === "this-computer";
 
-  const isCurrentSavedHost = (item: { id: string; url: string | null; source: string }) => {
-    const active = hostConfig();
-    if (!active) return false;
-    if (active.source === "this-computer" || item.source === "this-computer") {
-      return active.source === item.source;
-    }
-    return active.id === item.id || active.url.replace(/\/+$/, "") === (item.url ?? "").replace(/\/+$/, "");
-  };
-
-  const routes = () => {
-    const raw = (entry()?.data as { routes?: Record<string, unknown> } | undefined)?.routes;
-    if (!raw || typeof raw !== "object") return [];
-    const list: { label: string; url: string }[] = [];
-    for (const [k, v] of Object.entries(raw)) {
-      if (typeof v === "string" && v.startsWith("http")) list.push({ label: k, url: v });
-      else if (Array.isArray(v)) {
-        for (const item of v) {
-          if (typeof item === "string" && item.startsWith("http")) list.push({ label: k, url: item });
-          else if (item && typeof item === "object" && typeof (item as { url?: unknown }).url === "string") {
-            const obj = item as { label?: string; kind?: string; url: string };
-            list.push({ label: obj.label ?? obj.kind ?? k, url: obj.url });
-          }
-        }
-      }
-    }
-    if (list.length === 0 && hostConfig()?.url && !isLoopbackOrigin(hostConfig()!.url)) {
-      list.push({ label: t("settings.remote.currentServer"), url: hostConfig()!.url });
-    }
-    return list;
-  };
-
-  const presented = () => {
-    const raw = (entry()?.data as { devices?: unknown } | undefined)?.devices;
-    const devs = Array.isArray(raw) ? raw : ((raw as { devices?: unknown[] } | undefined)?.devices ?? []);
-    const records = devs.map((item, i) => {
-      const r = item as Record<string, unknown>;
-      return {
-        id: String(r.id ?? i),
-        name: String(r.name ?? ""),
-        lastSeenAt: typeof r.lastSeenAt === "number" ? r.lastSeenAt : null,
-        current: r.current === true,
-      };
-    });
-    return presentDesktopDevices(records, Date.now());
-  };
-
   return (
-    <View>
-      <Text testID="remote-access-subtitle" class="px-3.5 pb-4 text-[12px] text-muted-foreground">
-        {t("settings.remote.subtitle")}
-      </Text>
-      <InlineErrorSlot
-        testID="remote-load-error"
-        message={entry()?.error ? t("settings.im.loadError") : null}
-        detail={entry()?.error || undefined}
-        onRetry={() => void loadSettingsSection("remote", { force: true })}
-        class="pb-4"
-      />
-      <View class="gap-4">
-
+    <View class="gap-2">
       <SettingsGroup title={t("settings.remote.serverGroup")}>
         <View testID="connection-current-server" class="min-h-[52px] flex-row items-center gap-3 py-2.5 border-b-[0.5px] border-hairline last:border-b-0">
           <View class="flex-1 min-w-0 gap-0.5">
@@ -183,6 +152,72 @@ export function RemoteSection() {
         </If>
       </SettingsGroup>
 
+      <InlineErrorSlot
+        compact
+        slotTestID="server-connection-error-slot"
+        testID="server-connection-error"
+        message={remoteAction.error()}
+        onDismiss={remoteAction.clearError}
+      />
+    </View>
+  );
+}
+
+export function RemoteAccessSection() {
+  const showWebSessions = signal(false);
+  const remoteAction = useFallibleAction<string>();
+  const entry = () => settingsCache().remote;
+
+  const routes = () => {
+    const raw = (entry()?.data as { routes?: Record<string, unknown> } | undefined)?.routes;
+    if (!raw || typeof raw !== "object") return [];
+    const list: { label: string; url: string }[] = [];
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof v === "string" && v.startsWith("http")) list.push({ label: k, url: v });
+      else if (Array.isArray(v)) {
+        for (const item of v) {
+          if (typeof item === "string" && item.startsWith("http")) list.push({ label: k, url: item });
+          else if (item && typeof item === "object" && typeof (item as { url?: unknown }).url === "string") {
+            const obj = item as { label?: string; kind?: string; url: string };
+            list.push({ label: obj.label ?? obj.kind ?? k, url: obj.url });
+          }
+        }
+      }
+    }
+    if (list.length === 0 && hostConfig()?.url && !isLoopbackOrigin(hostConfig()!.url)) {
+      list.push({ label: t("settings.remote.currentServer"), url: hostConfig()!.url });
+    }
+    return list;
+  };
+
+  const presented = () => {
+    const raw = (entry()?.data as { devices?: unknown } | undefined)?.devices;
+    const devs = Array.isArray(raw) ? raw : ((raw as { devices?: unknown[] } | undefined)?.devices ?? []);
+    const records = devs.map((item, i) => {
+      const r = item as Record<string, unknown>;
+      return {
+        id: String(r.id ?? i),
+        name: String(r.name ?? ""),
+        lastSeenAt: typeof r.lastSeenAt === "number" ? r.lastSeenAt : null,
+        current: r.current === true,
+      };
+    });
+    return presentDesktopDevices(records, Date.now());
+  };
+
+  return (
+    <View>
+      <Text testID="remote-access-subtitle" class="px-3.5 pb-4 text-[12px] text-muted-foreground">
+        {t("settings.remote.subtitle")}
+      </Text>
+      <InlineErrorSlot
+        testID="remote-load-error"
+        message={entry()?.error ? t("settings.im.loadError") : null}
+        detail={entry()?.error || undefined}
+        onRetry={() => void loadSettingsSection("remote", { force: true })}
+        class="pb-4"
+      />
+      <View class="gap-4">
       <SettingsGroup title={t("settings.remote.routesGroup")}>
         <If when={!entry()?.data && !entry()?.error}>
           <SkeletonRows inGroup label={t("settings.remote.loadingRoutes")} count={1} icon={false} />
@@ -311,6 +346,16 @@ export function RemoteSection() {
         onDismiss={remoteAction.clearError}
       />
       </View>
+    </View>
+  );
+}
+
+
+export function RemoteSection() {
+  return (
+    <View class="gap-4">
+      <ServerConnectionGroup />
+      <RemoteAccessSection />
     </View>
   );
 }

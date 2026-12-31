@@ -646,7 +646,7 @@ function UpdateButton() {
             <NativePressButton
               testID="sidebar-update-downloading"
               accessibilityLabel={tooltipText()}
-              onPress={() => openSettings("general")}
+              onPress={() => openSettings("machines")}
               class="h-8 w-8 shrink-0 rounded-full items-center justify-center"
             >
               <If when={appUpdateProgress() !== null}>

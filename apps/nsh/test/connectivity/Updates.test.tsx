@@ -123,8 +123,8 @@ test("checking for updates by hand always answers", async () => {
   });
   await app.waitFor("sidebar");
   await app.keyboard.press("mod+,");
-  await app.waitFor("settings-nav-general");
-  await app.press("settings-nav-general");
+  await app.waitFor("settings-nav-machines");
+  await app.press("settings-nav-machines");
   await app.waitFor("check-update-btn");
   expect(app.texts().join(" ")).toContain("Stable");
   await app.press("check-update-btn");
@@ -263,8 +263,8 @@ test("downloading, ready, and installing update states stay visible in sidebar a
   try {
     await app.waitFor("sidebar");
     await app.keyboard.press("mod+,");
-    await app.waitFor("settings-nav-general");
-    await app.press("settings-nav-general");
+    await app.waitFor("settings-nav-machines");
+    await app.press("settings-nav-machines");
     await app.waitFor("check-update-btn");
     expect(app.texts().join(" ")).toContain("Stable");
     await app.press("check-update-btn");
@@ -328,8 +328,8 @@ test("failed update surfaces retry control in sidebar and settings and recovers 
 
   await app.waitFor("sidebar");
   await app.keyboard.press("mod+,");
-  await app.waitFor("settings-nav-general");
-  await app.press("settings-nav-general");
+  await app.waitFor("settings-nav-machines");
+  await app.press("settings-nav-machines");
   await app.waitFor("check-update-btn");
   expect(app.texts().join(" ")).toContain("Stable");
   await app.press("check-update-btn");
@@ -582,8 +582,8 @@ test("pressing sidebar update button once upgrades directly to a newer published
 
   await app.waitFor("sidebar");
   await app.keyboard.press("mod+,");
-  await app.waitFor("settings-nav-general");
-  await app.press("settings-nav-general");
+  await app.waitFor("settings-nav-machines");
+  await app.press("settings-nav-machines");
   await app.waitFor("check-update-btn");
   await app.press("check-update-btn");
   await app.waitFor("settings-update-action");
@@ -664,8 +664,8 @@ test("downloading an update persists notesZh from updater manifest into UPDATED_
   });
   await app.waitFor("sidebar");
   await app.keyboard.press("mod+,");
-  await app.waitFor("settings-nav-general");
-  await app.press("settings-nav-general");
+  await app.waitFor("settings-nav-machines");
+  await app.press("settings-nav-machines");
   await app.waitFor("check-update-btn");
   await app.press("check-update-btn");
   await app.waitFor("settings-update-action");
@@ -712,8 +712,8 @@ test("rolled-back update outcome is shown directly on the Settings update row wi
     });
     await app.waitFor("sidebar");
     await app.keyboard.press("mod+,");
-    await app.waitFor("settings-nav-general");
-    await app.press("settings-nav-general");
+    await app.waitFor("settings-nav-machines");
+    await app.press("settings-nav-machines");
     await app.waitFor("check-update-btn");
     await app.waitUntil(() => app.texts().join(" ").includes("已自动回滚到上一可用版本"), { timeout: 5000 });
     const text = app.texts().join(" ");
@@ -756,8 +756,8 @@ test("ready update hides stale previous failure outcome in Settings General", as
     });
     await app.waitFor("sidebar");
     await app.keyboard.press("mod+,");
-    await app.waitFor("settings-nav-general");
-    await app.press("settings-nav-general");
+    await app.waitFor("settings-nav-machines");
+    await app.press("settings-nav-machines");
     await app.waitFor("check-update-btn");
     await app.waitUntil(() => app.texts().join(" ").includes("新版本 0.1.10168"), { timeout: 5000 });
     const text = app.texts().join(" ");
