@@ -1,11 +1,14 @@
-import { signal, Text, View } from "nsh";
+import { Clipboard, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../../i18n";
 import { formatRelativeAge } from "../../lib/format";
 import { presentDesktopDevices } from "../../lib/paired-devices";
 import { isLoopbackOrigin } from "../../lib/remote-url";
 import {
+  dismissMigrationSummary,
   hostConfig,
+  lastMigrationSummary,
+  showToast,
   loadSettingsSection,
   removeSavedHost,
   savedHosts,
@@ -24,6 +27,7 @@ import { LocalBadge, MacButton, SettingsGroup, SettingsRow, StatusDot } from "..
 import { RowMenuButton } from "../../ui/settings-parts";
 import { confirmThen } from "./GeneralSection";
 import { RemoteAccessGuideSheet } from "./RemoteAccessGuideSheet";
+import { formatBackupSize } from "./cloud-migration-form";
 import { openServerConnectionSheet } from "./ServerConnectionSheet";
 
 export const relayGuideOpen = signal(false);
@@ -94,6 +98,78 @@ export function RemoteSection() {
       />
       <View class="gap-4">
 
+      <If when={lastMigrationSummary()}>
+        {(summary) => (
+          <SettingsGroup title={t("settings.server.summaryTitle")}>
+            <View testID="migration-summary-card" class="gap-2.5 py-2.5">
+              <View class="flex-row items-center justify-between gap-2">
+                <View class="flex-1 min-w-0 gap-0.5">
+                  <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                    {t("settings.server.summaryTarget", { origin: summary().targetOrigin })}
+                  </Text>
+                  <If when={summary().bootstrapped && summary().healthVerified}>
+                    <Text class="text-[12px] text-muted-foreground">
+                      {t("settings.server.summaryHealthVerified")}
+                    </Text>
+                  </If>
+                  <Text class="text-[12px] text-muted-foreground">
+                    {summary().localDataDeleted
+                      ? t("settings.server.summaryLocalCleaned")
+                      : t("settings.server.summaryLocalPreserved")}
+                  </Text>
+                </View>
+                <MacButton testID="migration-summary-dismiss" label={t("settings.server.summaryDismiss")} onPress={dismissMigrationSummary} />
+              </View>
+              <If when={summary().localBackup}>
+                {(backup) => (
+                  <View testID="migration-summary-backup" class="flex-row items-center justify-between gap-2 pt-2 border-t-[0.5px] border-hairline">
+                    <View class="flex-1 min-w-0 gap-0.5">
+                      <Text class="text-[12px] font-medium text-foreground">{t("settings.server.summaryBackupLabel")}</Text>
+                      <Text class="text-[11px] font-mono text-muted-foreground" style={{ numberOfLines: 1 }}>{backup().path}</Text>
+                      <Text class="text-[11px] text-muted-foreground">
+                        {t("settings.server.summaryBackupMeta", { size: formatBackupSize(backup().bytes), sha: backup().sha256.slice(0, 12) })}
+                      </Text>
+                    </View>
+                    <MacButton
+                      testID="migration-copy-backup-path"
+                      label={t("settings.server.summaryCopy")}
+                      onPress={() => {
+                        void Clipboard.writeText(backup().path);
+                        showToast(t("settings.server.summaryCopied"), { tone: "ok" });
+                      }}
+                    />
+                  </View>
+                )}
+              </If>
+              <If when={summary().litestream}>
+                {(ls) => (
+                  <View testID="migration-summary-litestream" class="gap-1.5 pt-2 border-t-[0.5px] border-hairline">
+                    <Text class="text-[12px] text-muted-foreground">
+                      {ls().enabled && ls().bucket
+                        ? t("settings.server.summaryLitestreamEnabled", { bucket: ls().bucket!, timer: ls().restoreDrillTimer })
+                        : t("settings.server.summaryLitestreamOff")}
+                    </Text>
+                    <View class="flex-row items-center justify-between gap-2">
+                      <View class="flex-1 min-w-0 gap-0.5">
+                        <Text class="text-[12px] font-medium text-foreground">{t("settings.server.summaryRecoveryLabel")}</Text>
+                        <Text class="text-[11px] font-mono text-muted-foreground" style={{ numberOfLines: 2 }}>{ls().recoveryCommand}</Text>
+                      </View>
+                      <MacButton
+                        testID="migration-copy-recovery-cmd"
+                        label={t("settings.server.summaryCopy")}
+                        onPress={() => {
+                          void Clipboard.writeText(ls().recoveryCommand);
+                          showToast(t("settings.server.summaryCopied"), { tone: "ok" });
+                        }}
+                      />
+                    </View>
+                  </View>
+                )}
+              </If>
+            </View>
+          </SettingsGroup>
+        )}
+      </If>
       <SettingsGroup title={t("settings.remote.serverGroup")}>
         <View testID="connection-current-server" class="min-h-[52px] flex-row items-center gap-3 py-2.5 border-b-[0.5px] border-hairline last:border-b-0">
           <View class="flex-1 min-w-0 gap-0.5">

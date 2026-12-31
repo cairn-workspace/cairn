@@ -119,19 +119,19 @@ const HTML_V2 = makeVersionHtml({
   kpi1: "980",
   kpi2: "38%",
   kpi3: "76%",
-  note: "v2 迭代：桌面端已成型，正在补充 390px 手机端单列自适应布局。",
+  note: "v2 迭代：桌面端已成型，正在补充自适应宽度单列与多列流式布局。",
 });
 
 const HTML_V3 = makeVersionHtml({
   badge: "v3 · 最新定稿",
   title: "发布评审仪表盘（响应式定稿）",
-  subtitle: "支持 390px 手机快速切换、左右旧版对比、一键还原历史版本与水滴批注。",
+  subtitle: "支持随预览面板自由缩放、左右旧版对比、一键还原历史版本与水滴批注。",
   heroGrad: "linear-gradient(135deg, #0f172a 0%, #1d4ed8 100%)",
   accent: "#2563eb",
   kpi1: "1,482",
   kpi2: "74%",
   kpi3: "93%",
-  note: "v3 定稿：在 390px 手机视图下三张 KPI 卡片自动切换为紧凑单列行布局，触控板双指捏合缩放保持清晰。",
+  note: "v3 定稿：在窄分栏宽度下三张 KPI 卡片自动切换为紧凑单列行布局，触控板双指捏合缩放保持清晰。",
 });
 
 const HTML_BY_ATTACHMENT: Record<string, string> = {
@@ -260,13 +260,13 @@ test("HTML preview workbench covers desktop/mobile toggle, version compare, rest
           {
             id: "u1",
             role: "user",
-            content: "帮我迭代评审页并补上多版本对比和手机视图。",
+            content: "帮我迭代评审页并补上多版本对比与自适应宽度。",
             createdAt: NOW,
           },
           {
             id: "a1",
             role: "assistant",
-            content: "已更新到 v3，点开卡片即可在右侧预览、对比旧版、切 390px 手机视图与批注：\n\n![release-review.html](attachment:t/att-v3.html)",
+            content: "已更新到 v3，点开卡片即可在右侧预览、对比旧版、随面板宽度自适应与批注：\n\n![release-review.html](attachment:t/att-v3.html)",
             createdAt: NOW + 10_000,
           },
         ],
@@ -398,35 +398,45 @@ test("HTML preview workbench covers desktop/mobile toggle, version compare, rest
   await app.press("page-card-att-v3");
   await app.waitFor("sandbox-webview");
   await app.waitFor("right-expand-btn");
-  await app.waitFor("right-viewport-btn");
   await app.waitFor("right-output-menu");
   await app.waitFor("output-preview-bar");
+  await app.waitFor("output-preview-stage");
+  expect(app.shows("right-viewport-btn")).toBe(false);
+  expect(app.shows("output-preview-mobile-frame")).toBe(false);
   await app.press("right-expand-btn");
   await app.waitFor("stage-portal-root");
   await app.wait(settleMs(1200));
   await captureShot(app, "01-desktop-version-bar");
   audit.push({
-    surface: "展开舞台态 + 桌面视图",
+    surface: "展开舞台态 + 自适应布局",
     control: "打开多版本 HTML 与右上角工具栏",
     testID: "output-preview-bar",
     action: "press",
-    result: "PASS · 展示 v3 · 最新、对比旧版、桌面/手机切换与原生菜单",
+    result: "PASS · 展示 v3 · 最新、对比旧版与原生菜单，无固定手机宽度切换按钮",
   });
 
-  // 2. Toggle 390px mobile viewport
-  await app.press("right-viewport-btn");
-  await app.waitFor("output-preview-mobile-frame");
-  await app.wait(settleMs(1000));
-  await captureShot(app, "02-mobile-viewport");
+  // 2. Fluid stage adapts across expanded and split pane widths (no fixed 390px phone bezel)
+  const expandedStage = app.layout("output-preview-stage");
+  await app.press("right-expand-btn");
+  await app.waitUntil(() => !app.shows("stage-portal-root"));
+  await app.wait(settleMs(900));
+  const splitStage = app.layout("output-preview-stage");
+  if (expandedStage && splitStage) {
+    expect(expandedStage.width).toBeGreaterThan(splitStage.width);
+  }
+  await captureShot(app, "02-fluid-split-stage");
   audit.push({
-    surface: "右侧工具栏",
-    control: "一键切换手机视图 (390px)",
-    testID: "right-viewport-btn",
+    surface: "HTML 预览舞台",
+    control: "展开/还原自适应宽度",
+    testID: "output-preview-stage",
     action: "press",
-    result: "PASS · 单实例 WebView 居中呈现 390px 手机外框并触发单列响应式排版",
+    result: "PASS · 随预览面板真实宽度自适应缩放，无固定手机外框",
   });
+  await app.press("right-expand-btn");
+  await app.waitFor("stage-portal-root");
+  await app.wait(settleMs(800));
 
-  // 3. Side-by-side compare mode (auto-returns to desktop)
+  // 3. Side-by-side compare mode
   await app.press("preview-compare-toggle");
   await app.waitFor("preview-compare-left");
   await app.waitFor("preview-compare-right");

@@ -539,12 +539,15 @@ export async function handoffOarSession(
   const targetAccountId =
     input.accountId !== undefined
       ? input.accountId
-      : movesRunner || route.runtimeChanged
+      : route.runtimeChanged
         ? workerAccountOnRunner(deps, runner, route.runtime, route.wireModel)
-        : currentStillUsable
-          ? metadata?.accountId
-          : (workerAccountOnRunner(deps, runner, route.runtime, route.wireModel) ??
-            metadata?.accountId);
+        : movesRunner
+          ? (workerAccountOnRunner(deps, runner, route.runtime, route.wireModel) ??
+            metadata?.accountId)
+          : currentStillUsable
+            ? metadata?.accountId
+            : (workerAccountOnRunner(deps, runner, route.runtime, route.wireModel) ??
+              metadata?.accountId);
   const facts = await collectHandoffFacts(deps, {
     sessionId: input.sessionId,
     linkedTodoRow,
@@ -659,7 +662,11 @@ export async function handoffOarSession(
         runner: { id: runner.id, name: machineRowDisplayName(runner) },
         ...(route.wireModel !== undefined ? { model: route.wireModel } : {}),
         ...(route.effort !== undefined ? { effort: route.effort } : {}),
-        ...(targetAccountId !== undefined ? { accountId: targetAccountId } : {}),
+        ...(targetAccountId !== undefined
+          ? { accountId: targetAccountId }
+          : route.runtimeChanged
+            ? { accountId: null }
+            : {}),
         ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
       });
       releaseOarQuotaWaitForHandoff(

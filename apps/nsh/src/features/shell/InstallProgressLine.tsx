@@ -2,20 +2,12 @@ import { Text, View } from "nsh";
 import type { InstallProgress } from "../../api/types";
 import { t } from "../../i18n";
 import { formatBytes } from "../../lib/format";
+import { runtimeInstallShare } from "../../lib/runtime-updates";
 import { NativeTooltip } from "../../ui/native-tooltip";
 
 const BAR_PX = 88;
 
-export function installShare(progress: InstallProgress): number {
-  const within =
-    progress.unit === "percent"
-      ? (progress.completed ?? 0) / 100
-      : progress.total
-        ? (progress.completed ?? 0) / progress.total
-        : 0;
-  const stage = progress.phase === "completed" ? 1 : Math.min(1, Math.max(0, within));
-  return Math.min(1, (progress.stageIndex + stage) / Math.max(1, progress.totalStages));
-}
+export const installShare = runtimeInstallShare;
 
 function amount(progress: InstallProgress): string {
   const { completed, total, unit } = progress;
@@ -36,8 +28,8 @@ export function InstallProgressLine(props: { runtime: string; progress: InstallP
           <Text class="text-[12px] text-status-error">{t("install.failed")}</Text>
         </If>
         <If when={!failed()}>
-          <View class="h-1 overflow-hidden rounded-full bg-foreground/[0.12]" style={{ width: BAR_PX }}>
-            <View class="h-1 rounded-full bg-primary" style={{ width: BAR_PX * installShare(props.progress) }} />
+          <View class="h-[3px] overflow-hidden rounded-full bg-foreground/[0.08]" style={{ width: BAR_PX }}>
+            <View class="h-full rounded-full bg-update-accent" style={{ width: BAR_PX * installShare(props.progress) }} />
           </View>
           <Text
             class="w-9 text-right text-[12px] text-muted-foreground"

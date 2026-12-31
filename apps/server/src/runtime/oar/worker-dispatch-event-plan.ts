@@ -346,14 +346,14 @@ export function buildOarWorkerEventPlan(
       | undefined;
     effort?: string | undefined;
     serviceTier?: ServiceTier | undefined;
-    accountId?: string | undefined;
+    accountId?: string | null | undefined;
     ship?: OarWorkerShipSpec | undefined;
     helperPolicy?: HelperPolicy | undefined;
     resumesTurn?: boolean | undefined;
   },
 ): { event: MachineOarWorkerEvent; recordMetadata: () => void } {
   const row = deps.db
-    .select({ teamId: session.teamId, kind: session.kind })
+    .select({ teamId: session.teamId, kind: session.kind, runtime: session.runtime })
     .from(session)
     .where(eq(session.id, input.sessionId))
     .get();
@@ -365,13 +365,26 @@ export function buildOarWorkerEventPlan(
       .where(and(eq(todo.latestBuildId, input.sessionId), eq(todo.teamId, row.teamId)))
       .get()?.title ?? undefined;
   const existingMeta = deps.store.readSessionMetadata(input.sessionId);
+  const sameRuntime = row.runtime === input.runtime;
+  const preservedAccountId =
+    input.accountId === null
+      ? undefined
+      : (input.accountId ?? (sameRuntime ? existingMeta?.accountId : undefined));
   const resolvedRaw =
     input.model !== undefined || input.effort !== undefined || input.accountId !== undefined
-      ? { model: input.model, effort: input.effort, accountId: input.accountId }
+      ? {
+          model: input.model ?? (sameRuntime ? existingMeta?.model : undefined),
+          effort: input.effort,
+          accountId: preservedAccountId,
+        }
       : existingMeta?.model !== undefined ||
           existingMeta?.accountId !== undefined ||
           existingMeta?.prompt !== undefined
-        ? { model: existingMeta.model, effort: undefined, accountId: existingMeta.accountId }
+        ? {
+            model: sameRuntime ? existingMeta.model : undefined,
+            effort: undefined,
+            accountId: preservedAccountId,
+          }
         : resolveWorkerRoute(deps.db, row.teamId, input.runtime);
   const effectiveServiceTier = input.serviceTier ?? existingMeta?.serviceTier;
   const resolved = {
