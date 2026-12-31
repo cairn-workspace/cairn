@@ -1,6 +1,12 @@
 import { spawn } from 'node:child_process';
 import { expect, test, vi } from 'vitest';
-import { parentPidFromEnv, pidAlive, watchParentProcess } from '../src/node/parent-watch.js';
+import {
+  parentPidFromEnv,
+  pidAlive,
+  processLiveness,
+  processStartTime,
+  watchParentProcess,
+} from '../src/node/parent-watch.js';
 
 const ENV_KEY = 'CAIRN_PARENT_PID';
 
@@ -112,5 +118,97 @@ test('a parent that is already dead fires onDead immediately', { timeout: 20_000
     expect(calls).toBe(1);
   } finally {
     stop();
+  }
+});
+
+test('processLiveness distinguishes alive, gone, and unknown errors', () => {
+  const killSpy = vi.spyOn(process, 'kill');
+  try {
+    killSpy.mockImplementationOnce(() => true);
+    expect(processLiveness(42)).toBe('alive');
+
+    killSpy.mockImplementationOnce(() => {
+      throw Object.assign(new Error('perm'), { code: 'EPERM' });
+    });
+    expect(processLiveness(42)).toBe('alive');
+
+    killSpy.mockImplementationOnce(() => {
+      throw Object.assign(new Error('gone'), { code: 'ESRCH' });
+    });
+    expect(processLiveness(42)).toBe('gone');
+
+    killSpy.mockImplementationOnce(() => {
+      throw Object.assign(new Error('inval'), { code: 'EINVAL' });
+    });
+    expect(processLiveness(42)).toBe('unknown');
+  } finally {
+    killSpy.mockRestore();
+  }
+});
+
+test('processStartTime returns a start token for current process and suppresses ENOENT warning', () => {
+  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const token = processStartTime(process.pid);
+    if (process.platform === 'linux') {
+      expect(token).toMatch(/^\d+$/);
+    } else if (process.platform === 'darwin') {
+      expect(token).toBeTypeOf('string');
+      expect((token ?? '').length).toBeGreaterThan(0);
+    } else {
+      expect(token).toBeNull();
+    }
+
+    expect(processStartTime(999_999_999)).toBeNull();
+    expect(warnSpy).not.toHaveBeenCalled();
+  } finally {
+    warnSpy.mockRestore();
+  }
+});
+
+test('watchParentProcess fires onDead when ppid reparents away from watched parent pid', () => {
+  vi.useFakeTimers();
+  try {
+    let ppid = 5000;
+    let calls = 0;
+    const stop = watchParentProcess({
+      pid: 5000,
+      intervalMs: 10,
+      isAlive: () => true,
+      getPpid: () => ppid,
+      onDead: () => {
+        calls += 1;
+      },
+    });
+    try {
+      vi.advanceTimersByTime(30);
+      expect(calls).toBe(0);
+      ppid = 1;
+      vi.advanceTimersByTime(20);
+      expect(calls).toBe(1);
+    } finally {
+      stop();
+    }
+
+    let otherPpid = 4000;
+    let otherCalls = 0;
+    const stopOther = watchParentProcess({
+      pid: 5000,
+      intervalMs: 10,
+      isAlive: () => true,
+      getPpid: () => otherPpid,
+      onDead: () => {
+        otherCalls += 1;
+      },
+    });
+    try {
+      otherPpid = 1;
+      vi.advanceTimersByTime(30);
+      expect(otherCalls).toBe(0);
+    } finally {
+      stopOther();
+    }
+  } finally {
+    vi.useRealTimers();
   }
 });
