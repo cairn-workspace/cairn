@@ -3,7 +3,10 @@ import { Button, Collapsible } from "nsh/base";
 import { t } from "../../i18n";
 import { splitMessageAttachments } from "../../lib/message-attachments";
 import type { ParsedWorkerQuestionAnswer, QuestionAttachment } from "../../lib/pending-question";
-import { buildReceiptCollapsedSummary } from "../../lib/question-composer-mode";
+import {
+  buildReceiptCollapsedSummary,
+  collectReceiptAnswerAttachments,
+} from "../../lib/question-composer-mode";
 import { withLatinSpaces } from "../../lib/task-standing";
 import { Appear } from "../../ui/appear";
 import { FoldChevron } from "../../ui/fold-chevron";
@@ -86,6 +89,7 @@ export function QuestionReceiptCard(props: {
   });
   const expanded = () => Boolean(props.pending) || open();
   const summary = () => buildReceiptCollapsedSummary(props.items);
+  const collapsedAttachments = () => (props.answered ? collectReceiptAnswerAttachments(props.items) : []);
 
   const itemsList = () => (
     <View class="border-t-[0.5px] border-hairline/70">
@@ -209,35 +213,47 @@ export function QuestionReceiptCard(props: {
               reveal
               content={itemsList()}
             >
-              <View class="min-h-[40px] flex-row items-center gap-2 bg-foreground/[0.02] px-3 py-1.5">
+              <View class="min-h-[40px] flex-row items-center justify-between gap-2 bg-foreground/[0.02] px-3 py-1.5">
                 {originControl()}
-                <Button
-                  testID={props.toggleTestID ?? "question-receipt-toggle"}
-                  accessibilityLabel={expanded() ? t("question.collapseReceipt") : t("question.expandReceipt")}
-                  accessibilityState={{ expanded: expanded() }}
-                  onPress={() => open.update((v) => !v)}
-                  class="min-w-0 flex-1 flex-row items-center justify-end gap-2 rounded-md py-0.5 pl-2 pr-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-                >
-                  <If when={!expanded() && summary().length > 0}>
-                    <Text
-                      testID="question-receipt-summary"
-                      class="min-w-0 flex-1 text-[12px] text-muted-foreground"
-                      style={{ numberOfLines: 1 }}
-                    >
-                      {summary()}
-                    </Text>
+                <View class="min-w-0 flex-1 flex-row items-center justify-end gap-1.5">
+                  <If when={!expanded() && collapsedAttachments().length > 0}>
+                    <View testID="question-receipt-summary-attachments" class="shrink-0 flex-row items-center">
+                      <AttachmentRun
+                        items={collapsedAttachments()}
+                        among={collapsedAttachments()}
+                        compact
+                        maxCompactItems={3}
+                      />
+                    </View>
                   </If>
-                  <If when={props.items.length > 1}>
-                    <Text
-                      class="shrink-0 text-[11px] text-muted-foreground"
-                      style={{ fontVariant: ["tabular-nums"] }}
-                    >
-                      {t("question.countBadge", { count: props.items.length })}
-                    </Text>
-                  </If>
-                  {statusPill()}
-                  <FoldChevron open={expanded()} />
-                </Button>
+                  <Button
+                    testID={props.toggleTestID ?? "question-receipt-toggle"}
+                    accessibilityLabel={expanded() ? t("question.collapseReceipt") : t("question.expandReceipt")}
+                    accessibilityState={{ expanded: expanded() }}
+                    onPress={() => open.update((v) => !v)}
+                    class="min-w-0 shrink flex-row items-center justify-end gap-2 rounded-md py-0.5 pl-2 pr-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+                  >
+                    <If when={!expanded() && summary().length > 0}>
+                      <Text
+                        testID="question-receipt-summary"
+                        class="min-w-0 shrink text-[12px] text-muted-foreground"
+                        style={{ numberOfLines: 1 }}
+                      >
+                        {summary()}
+                      </Text>
+                    </If>
+                    <If when={props.items.length > 1}>
+                      <Text
+                        class="shrink-0 text-[11px] text-muted-foreground"
+                        style={{ fontVariant: ["tabular-nums"] }}
+                      >
+                        {t("question.countBadge", { count: props.items.length })}
+                      </Text>
+                    </If>
+                    {statusPill()}
+                    <FoldChevron open={expanded()} />
+                  </Button>
+                </View>
               </View>
             </Collapsible>
           }

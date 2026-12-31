@@ -95,6 +95,7 @@ export const zhCNProviders = {
   "question.selectedBadge": "已选",
   "question.answerLabel": "回答",
   "question.countBadge": "{count} 个问题",
+  "question.attachmentCountBadge": "{count} 个附件",
   "question.receiptTitle": "问题回复",
   "question.switchToChat": "主对话",
   "question.draftTag": "草稿",

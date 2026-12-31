@@ -373,8 +373,8 @@ export function StageCoordinatorPortal() {
 
   const pinGuards = (): StagePinGuards => ({
     inputFocused: isEditorFocusedInFullDock(),
-    hasDraft: draft().trim().length > 0,
-    hasAttachments: pendingAttachments().length > 0,
+    hasDraft: draft().trim().length > 0 || questionBridge.hasQuestionDraft(),
+    hasAttachments: pendingAttachments().length > 0 || questionBridge.attachments().length > 0,
     hasQuote: Boolean(quotedSnippet()),
     popoverOpen: popoverOpen(),
     hoveringDock: hoveringDock(),
@@ -733,7 +733,7 @@ export function StageCoordinatorPortal() {
           const atts = session
             ? readyAttachmentTokensFor(pendingAttachmentsFor(askAttachmentScope(session.card.requestId, session.step())))
             : [];
-          return toWindowQuestionControls(session, session?.draft() ?? "", () => composer.editor.blur(), (s) => {
+          return toWindowQuestionControls(session, session?.draft() ?? "", questionBridge.blurEditor, (s) => {
             s.submit();
           }, atts);
         },
@@ -756,6 +756,7 @@ export function StageCoordinatorPortal() {
       keymap.bind(
         {
           "/": () => {
+            if (untracked(questionBridge.editingQuestion)) return;
             expandAndFocus();
             const current = untracked(composer.text);
             if (!current.startsWith("/")) composer.setText(`/${current}`);
@@ -850,7 +851,12 @@ export function StageCoordinatorPortal() {
           if (h > 0 && untracked(portalHeight) !== h) portalHeight.set(h);
         }}
         onFileDrop={(e) => {
-          if (untracked(surface)) uploadStageDroppedUris(e.uris);
+          if (!untracked(surface)) return;
+          if (untracked(questionBridge.editingQuestion)) {
+            questionBridge.onDropUris(e.uris);
+            return;
+          }
+          uploadStageDroppedUris(e.uris);
         }}
         style={{
           position: "absolute",

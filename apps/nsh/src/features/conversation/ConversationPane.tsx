@@ -982,7 +982,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         const atts = session
           ? readyAttachmentTokensFor(pendingAttachmentsFor(askAttachmentScope(session.card.requestId, session.step())))
           : [];
-        return toWindowQuestionControls(session, session?.draft() ?? "", () => composer.editor.blur(), answerWithDraft, atts);
+        return toWindowQuestionControls(session, session?.draft() ?? "", questionBridge.blurEditor, answerWithDraft, atts);
       },
     }),
   );
@@ -996,7 +996,14 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       onTouchStartCapture={() => markActiveShortcutTarget("conversation")}
       onFileDragEnter={scopedComposer.onFileDragEnter}
       onFileDragLeave={scopedComposer.onFileDragLeave}
-      onFileDrop={scopedComposer.onFileDrop}
+      onFileDrop={(e) => {
+        if (questionBridge.editingQuestion()) {
+          fileDropActive.set(false);
+          questionBridge.onDropUris(e.uris);
+          return;
+        }
+        scopedComposer.onFileDrop(e);
+      }}
       class={`flex-1 bg-background ${sidebarSlide.arriving() ? "" : "overflow-hidden"}`}
       onLayout={(e) => {
         const w = Math.round(e.bounds.size.width);

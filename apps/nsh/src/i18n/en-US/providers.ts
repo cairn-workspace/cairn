@@ -97,6 +97,7 @@ export const enUSProviders: Record<keyof typeof zhCNProviders, string> = {
   "question.selectedBadge": "Selected",
   "question.answerLabel": "Answer",
   "question.countBadge": "{count} questions",
+  "question.attachmentCountBadge": "{count} attached",
   "question.receiptTitle": "Question answers",
   "question.switchToChat": "Chat",
   "question.draftTag": "Draft",
