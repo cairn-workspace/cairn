@@ -58,6 +58,13 @@ test("resolveIconRender renders unified @raycast/icons SVGs across macOS, iOS, W
   expect(fallback.src.startsWith("data:image/svg+xml,")).toBe(true);
 
   expect(ALL_SF_SYMBOLS.length).toBeLessThanOrEqual(8);
+
+  const miniChevrons = Object.entries(ICON_SPECS).filter(([, spec]) => /^Chevron.*Small$/.test(spec.icon));
+  expect(miniChevrons).toEqual([]);
+  expect(ICON_SPECS["chevron-down"]?.icon).toBe("ChevronDown");
+  expect(ICON_SPECS["chevron-right"]?.icon).toBe("ChevronRight");
+  expect(ICON_SPECS["chevron-up"]?.icon).toBe("ChevronUp");
+  expect(ICON_SPECS["chevron-left"]?.icon).toBe("ChevronLeft");
 });
 
 test("hardware fallback SVGs cover Mac Studio and MacBook Air for cross-platform consistency", () => {
