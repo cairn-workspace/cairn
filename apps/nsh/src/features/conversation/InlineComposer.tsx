@@ -19,7 +19,6 @@ export function InlineComposer(props: {
   placeholder: string;
   busy: boolean;
   running?: boolean;
-  overPage?: boolean;
   autoFocus?: boolean;
   onFocusIn?: () => void;
   onFocusOut?: () => void;
@@ -70,9 +69,9 @@ export function InlineComposer(props: {
           session={props.session}
           width={placed().width}
           autoFocus={props.autoFocus ?? true}
+          solid
           onFocusIn={props.onFocusIn}
           onFocusOut={props.onFocusOut}
-          overPage={props.overPage}
           placeholder={props.placeholder}
           singleRow={singleRow()}
           canSend={words().trim().length > 0}

@@ -373,7 +373,6 @@ export function AnnotatedPage(props: { testID: string; attachmentId: string; act
             at={spot(now())}
             area={{ left: origin()!.x, width: origin()!.width }}
             placement="bottom"
-            overPage
             placeholder={t("annotate.placeholder")}
             busy={noteAction.pending()}
             leading={

@@ -116,7 +116,7 @@ function TraceDisclosure(props: {
   );
 }
 
-const ROW_LABEL = `${TYPE.trace} text-muted-foreground transition-colors duration-150 group-hover:text-foreground`;
+const ROW_LABEL = `${TYPE.trace} text-muted-foreground`;
 
 function ThoughtRow(props: { step: WorkStep; initialOpen?: boolean; onToggle?: (rowKey: string, open: boolean) => void }) {
   const open = signal(props.initialOpen ?? false);

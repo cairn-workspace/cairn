@@ -1165,7 +1165,6 @@ export function StageCoordinatorPortal() {
                       placeholder={questionBridge.placeholder()}
                       busy={questionBridge.busy()}
                       singleRow={questionBridge.singleRow()}
-                      overPage={activeOrWarmSurface().kind !== "media"}
                       header={<QuestionComposerAttachments bridge={questionBridge} />}
                       leading={<QuestionComposerLeading bridge={questionBridge} />}
                       controls={<QuestionComposerControls bridge={questionBridge} />}
@@ -1192,7 +1191,6 @@ export function StageCoordinatorPortal() {
                       running={targetRunning()}
                       singleRow={composerSingleRow()}
                       hideSend={false}
-                      overPage={activeOrWarmSurface().kind !== "media"}
                       stopLabel={t("convPane.stopRun")}
                       onSend={() => submitDraft()}
                       onStop={() => void stopActiveRun()}

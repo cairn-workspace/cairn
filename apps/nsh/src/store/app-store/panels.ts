@@ -8,6 +8,7 @@ import { mkdir, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { spawn } from "process";
 import { defaultAppOpenCommand, quickLookCommand } from "../../lib/platform-guards";
+import { stagePortalOwnsTab } from "../../lib/stage-portal";
 import { markActiveShortcutTarget } from "../../lib/window-shortcuts";
 import { collectOutputs, replyTexts } from "../../lib/outputs";
 import { type Attachment, isMarkdownFile, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
@@ -135,6 +136,8 @@ function syncRightTabShortcutTarget(tab: RightPanelTab | null | undefined) {
     markActiveShortcutTarget(`side-chat:${scope}`);
   } else if (tab.kind === "task-thread" && tab.todoId) {
     markActiveShortcutTarget(`task-thread:${tab.todoId}`);
+  } else if (rightExpanded() && stagePortalOwnsTab(tab.kind)) {
+    markActiveShortcutTarget("stage-portal");
   } else {
     markActiveShortcutTarget("conversation");
   }
@@ -422,6 +425,7 @@ export function toggleRightPanel() {
 
 export function toggleRightExpanded() {
   rightExpanded.update((x) => !x);
+  syncRightTabShortcutTarget(rightOpen() ? activeRightTabObj() : null);
 }
 
 const pageTexts = new Map<string, Promise<string>>();

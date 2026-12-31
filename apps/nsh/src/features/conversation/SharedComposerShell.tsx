@@ -9,7 +9,6 @@ import { FloatingSurface } from "../../ui/floating-primitives";
 import { isQueueChordHeld } from "../../lib/modifier-keys";
 import { Icon, SendArrow } from "../../ui/icons";
 import { type RoundAction, RoundButton } from "../../ui/round-button";
-import { glassOverPage } from "../../ui/surface-tokens";
 import { TalkGlow, TalkMicButton, UnderVoice, VoiceButton, VoiceControls, VoiceStrip } from "./VoiceControls";
 
 function SendButton(props: { testID: string; enabled: boolean; busy: boolean; queueMode?: boolean; onPress: () => void }) {
@@ -71,8 +70,8 @@ export function SharedComposerShell(props: {
   controlsClass?: string;
   minHeight?: number;
   width?: number;
-  overPage?: boolean;
   autoFocus?: boolean;
+  solid?: boolean;
   onFocusIn?: () => void;
   onFocusOut?: () => void;
 }) {
@@ -183,8 +182,8 @@ export function SharedComposerShell(props: {
         testID={props.testID}
         width={props.width}
         surfaceRef={props.surfaceRef}
-        style={{ ...(isSingle() ? { borderRadius: 999 } : {}), ...(props.overPage ? glassOverPage() : {}) }}
-        class={
+        style={isSingle() ? { borderRadius: 999 } : undefined}
+        class={`${props.solid ? "bg-popover " : ""}${
           isSingle()
             ? props.leading
               ? "h-[38px] flex-row items-center gap-1 px-[5px]"
@@ -192,7 +191,7 @@ export function SharedComposerShell(props: {
             : isCompactInlineMultiline()
               ? "flex-row items-end gap-1 pl-3 pr-[5px] py-1.5"
               : "pl-1.5 pr-1 pt-1.5 pb-1 gap-1"
-        }
+        }`}
       >
         <If when={Boolean(props.talk) && Boolean(props.voice)}>
           <TalkGlow talk={props.talk!} voice={props.voice!} width={surfaceWidth()} />
