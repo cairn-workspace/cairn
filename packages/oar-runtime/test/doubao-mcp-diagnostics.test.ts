@@ -9,6 +9,7 @@ import {
   isDoubaoMcpHelperUnavailableError,
 } from '@cairn/oar-runtime/acp';
 import { afterEach, describe, expect, test } from 'vitest';
+import { sendAcpSessionOpenWithDoubaoFallback } from '../src/harnesses/acp/doubao-mcp-diagnostics.js';
 
 const tempDirs: string[] = [];
 afterEach(() => {
@@ -424,5 +425,96 @@ describe('Doubao MCP HELPER_UNAVAILABLE diagnostics and recovery', () => {
       if (prevLocalAppData === undefined) delete process.env.LOCALAPPDATA;
       else process.env.LOCALAPPDATA = prevLocalAppData;
     }
+  });
+
+  test('locates Windows helper for scripts/cli.js layout (bin, nested node_modules, LocalAppData) and emits remediation when missing', () => {
+    const shimPath = 'C:\\Users\\hui\\.cli\\doubao.cmd';
+    const scriptEntry =
+      'C:\\Users\\hui\\.cli\\node_modules\\@bytedance\\doubao-cli\\scripts\\cli.js';
+    const shimText =
+      '@ECHO off\r\n"%_prog%"  "%dp0%\\node_modules\\@bytedance\\doubao-cli\\scripts\\cli.js" %*\r\n';
+
+    const binHelper =
+      'C:\\Users\\hui\\.cli\\node_modules\\@bytedance\\doubao-cli\\bin\\doubao_mcp_helper.exe';
+    const binDll =
+      'C:\\Users\\hui\\.cli\\node_modules\\@bytedance\\doubao-cli\\bin\\mcp_helper.dll';
+    const fromBin = collectDoubaoMcpHelperDiagnostics({
+      command: shimPath,
+      platform: 'win32',
+      exists: (target) =>
+        target === shimPath || target === scriptEntry || target === binHelper || target === binDll,
+      readShim: (target) => (target === shimPath ? shimText : null),
+    });
+    expect(fromBin.helperPath).toBe(binHelper);
+    expect(fromBin.helperExists).toBe(true);
+    expect(fromBin.helperDllExists).toBe(true);
+    expect(fromBin.summary).not.toContain('remediation=');
+
+    const nestedHelper =
+      'C:\\Users\\hui\\.cli\\node_modules\\@bytedance\\doubao-cli\\node_modules\\@bytedance\\doubao-cli-win32-x64\\bin\\doubao_mcp_helper.exe';
+    const nestedDll =
+      'C:\\Users\\hui\\.cli\\node_modules\\@bytedance\\doubao-cli\\node_modules\\@bytedance\\doubao-cli-win32-x64\\bin\\mcp_helper.dll';
+    const fromNested = collectDoubaoMcpHelperDiagnostics({
+      command: shimPath,
+      platform: 'win32',
+      exists: (target) =>
+        target === shimPath ||
+        target === scriptEntry ||
+        target === nestedHelper ||
+        target === nestedDll,
+      readShim: (target) => (target === shimPath ? shimText : null),
+    });
+    expect(fromNested.helperPath).toBe(nestedHelper);
+    expect(fromNested.helperExists).toBe(true);
+
+    const missing = collectDoubaoMcpHelperDiagnostics({
+      command: shimPath,
+      platform: 'win32',
+      exists: (target) => target === shimPath || target === scriptEntry,
+      readShim: (target) => (target === shimPath ? shimText : null),
+    });
+    expect(missing.helperExists).toBe(false);
+    expect(missing.summary).toContain('remediation=reinstall @bytedance/doubao-cli');
+  });
+
+  test('retries once with mounted MCP servers on transient HELPER_UNAVAILABLE when helper exists under forbidMcpFallback', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-doubao-retry-'));
+    tempDirs.push(dir);
+    const binPath = join(dir, process.platform === 'win32' ? 'doubao.exe' : 'doubao');
+    const helperPath = join(
+      dir,
+      process.platform === 'win32' ? 'doubao_mcp_helper.exe' : 'doubao_mcp_helper',
+    );
+    writeFileSync(binPath, '');
+    writeFileSync(helperPath, '');
+    if (process.platform === 'win32') writeFileSync(join(dir, 'mcp_helper.dll'), '');
+
+    const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+    const proc = {
+      stderrTailForDiagnostics: () => 'MCP_HELPER CONNECT_FAILED',
+      sendRequest: async (method: string, params: Record<string, unknown>) => {
+        calls.push({ method, params });
+        if (calls.length === 1) {
+          throw new Error('Internal error: MCP server startup failed. HELPER_UNAVAILABLE');
+        }
+        return { sessionId: 'sess-recovered' };
+      },
+    };
+    const mcpServers = [{ name: 'cairn-coordinator', command: 'node', args: [] }];
+    const result = await sendAcpSessionOpenWithDoubaoFallback({
+      proc: proc as never,
+      agentId: 'doubao',
+      command: binPath,
+      method: 'session/new',
+      params: { cwd: dir },
+      acpMcpServers: mcpServers,
+      formatFailure: (err) => String(err),
+      forbidMcpFallback: true,
+      retryDelayMs: 0,
+    });
+    expect(result.response).toEqual({ sessionId: 'sess-recovered' });
+    expect(result.mcpFallback).toBeUndefined();
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.params.mcpServers).toEqual(mcpServers);
   });
 });

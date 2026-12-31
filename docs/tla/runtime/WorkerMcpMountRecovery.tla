@@ -22,7 +22,9 @@ VARIABLES
   attempts,
   mcpHandshakeOk,
   openCalls,
-  crippledDisposed
+  crippledDisposed,
+  startupReady,
+  dispatchedBeforeReady
 
 vars == <<
   phase,
@@ -30,7 +32,9 @@ vars == <<
   attempts,
   mcpHandshakeOk,
   openCalls,
-  crippledDisposed
+  crippledDisposed,
+  startupReady,
+  dispatchedBeforeReady
 >>
 
 Phases == {"opening", "prompted", "failed"}
@@ -45,6 +49,8 @@ TypeOK ==
   /\ mcpHandshakeOk \in BOOLEAN
   /\ openCalls \in 0..2
   /\ crippledDisposed \in 0..2
+  /\ startupReady \in BOOLEAN
+  /\ dispatchedBeforeReady \in BOOLEAN
 
 Init ==
   /\ phase = "opening"
@@ -53,11 +59,21 @@ Init ==
   /\ mcpHandshakeOk = FALSE
   /\ openCalls = 0
   /\ crippledDisposed = 0
+  /\ startupReady = FALSE
+  /\ dispatchedBeforeReady = FALSE
+
+StartupConverge ==
+  /\ ~startupReady
+  /\ startupReady' = TRUE
+  /\ UNCHANGED <<phase, openMode, attempts, mcpHandshakeOk, openCalls, crippledDisposed, dispatchedBeforeReady>>
 
 OpenAttempt ==
   /\ phase = "opening"
+  /\ (startupReady \/ Mut = "unreadyMcpDispatch")
   /\ attempts < ModeLimit(openMode)
   /\ openCalls < 2
+  /\ startupReady' = startupReady
+  /\ dispatchedBeforeReady' = (dispatchedBeforeReady \/ ~startupReady)
   /\ \E hit \in BOOLEAN :
        IF hit THEN
          /\ phase' = "prompted"
@@ -96,6 +112,7 @@ OpenAttempt ==
               /\ attempts' = attempts + 1
 
 Next ==
+  \/ StartupConverge
   \/ OpenAttempt
   \/ UNCHANGED vars
 
@@ -106,6 +123,9 @@ NeverPromptsWithoutMcpHandshake ==
 
 CrippledSessionsDisposed ==
   crippledDisposed = IF mcpHandshakeOk THEN openCalls - 1 ELSE openCalls
+
+NeverDispatchBeforeMcpReady ==
+  ~dispatchedBeforeReady
 
 ResumeMcpLossTriesColdFallbackBeforeFail ==
   phase = "failed" =>

@@ -152,6 +152,11 @@ export interface PresenceController {
   readonly clearActiveConnectionId: () => string | undefined;
   readonly isServerShutdown: () => boolean;
   readonly setDispatcher: (dispatcher: DispatcherRef) => void;
+  readonly isReadyForDispatch: () => boolean;
+  readonly waitUntilReady: (options?: {
+    readonly timeoutMs?: number;
+    readonly signal?: AbortSignal;
+  }) => Promise<boolean>;
   readonly getLanDirectServer: () => LanDirectServer | undefined;
   readonly closeLanDirect: () => Promise<void>;
 }

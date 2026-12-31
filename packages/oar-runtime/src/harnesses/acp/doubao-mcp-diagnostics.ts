@@ -13,6 +13,7 @@ const NODE_BIN_RE = /(?:^|[\\/])node(?:\.exe)?$/i;
 const DEFAULT_MAX_LOG_LINES = 8;
 const MAX_SCANNED_LOG_FILES = 5;
 const MAX_SUMMARY_EXCERPT_CHARS = 400;
+const DEFAULT_HELPER_RETRY_DELAY_MS = 250;
 
 export interface DoubaoMcpHelperDiagnostics {
   readonly helperPath: string;
@@ -148,7 +149,13 @@ function resolveCandidateHelperDirs(
         const parentDir = scriptApi.dirname(scriptDir);
         if (parentDir !== scriptDir) {
           pushDir(parentDir);
+          pushDir(scriptApi.join(parentDir, 'bin'));
+          pushDir(scriptApi.join(parentDir, 'native'));
           if (isWindows) {
+            for (const archPkg of ['doubao-cli-win32-x64', 'doubao-cli-win32-arm64']) {
+              pushDir(scriptApi.join(parentDir, 'node_modules', '@bytedance', archPkg, 'bin'));
+              pushDir(scriptApi.join(parentDir, 'node_modules', '@bytedance', archPkg));
+            }
             const scopeDir = scriptApi.dirname(parentDir);
             if (scopeDir !== parentDir) {
               for (const archPkg of ['doubao-cli-win32-x64', 'doubao-cli-win32-arm64']) {
@@ -171,6 +178,7 @@ function resolveCandidateHelperDirs(
       const localApi = pathApiFor(localAppData);
       pushDir(localApi.join(localAppData, 'Programs', 'doubao'));
       pushDir(localApi.join(localAppData, 'doubao_cli', 'bin'));
+      pushDir(localApi.join(localAppData, 'doubao_cli'));
     }
   }
   return dirs;
@@ -282,6 +290,13 @@ export function collectDoubaoMcpHelperDiagnostics(
   if (logLines.length > 0) {
     parts.push(`excerpt=${logLines.join(' | ').slice(0, MAX_SUMMARY_EXCERPT_CHARS)}`);
   }
+  if (!helperExists || helperDllExists === false) {
+    parts.push(
+      isWindows
+        ? 'remediation=reinstall @bytedance/doubao-cli or restore quarantined doubao_mcp_helper.exe/mcp_helper.dll'
+        : 'remediation=reinstall @bytedance/doubao-cli',
+    );
+  }
   return {
     helperPath,
     helperExists,
@@ -305,6 +320,7 @@ export async function sendAcpSessionOpenWithDoubaoFallback(args: {
   readonly acpMcpServers: readonly unknown[];
   readonly formatFailure: (error: unknown) => string;
   readonly forbidMcpFallback?: boolean;
+  readonly retryDelayMs?: number;
 }): Promise<{ readonly response: unknown; readonly mcpFallback?: DoubaoMcpFallbackInfo }> {
   try {
     const response = await args.proc.sendRequest(args.method, {
@@ -323,9 +339,23 @@ export async function sendAcpSessionOpenWithDoubaoFallback(args: {
       command: args.command,
       env: acpChildEnv(mergeAgentEnv(args.agentEnv, args.sessionEnv)),
     });
+    let finalError: unknown = error;
+    if (args.acpMcpServers.length > 0 && diag.helperExists && diag.helperDllExists !== false) {
+      const delayMs = args.retryDelayMs ?? DEFAULT_HELPER_RETRY_DELAY_MS;
+      if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
+      try {
+        const response = await args.proc.sendRequest(args.method, {
+          ...args.params,
+          mcpServers: args.acpMcpServers,
+        });
+        return { response };
+      } catch (retryWithMcpError) {
+        finalError = retryWithMcpError;
+      }
+    }
     if (args.forbidMcpFallback === true) {
       throw new AcpOpenError(
-        `${args.formatFailure(error)} [Coordinator MCP policy forbids opening a session without mounted MCP servers; ${diag.summary}]`,
+        `${args.formatFailure(finalError)} [Coordinator MCP policy forbids opening a session without mounted MCP servers; ${diag.summary}]`,
         args.proc.stderrTailForDiagnostics(),
       );
     }
