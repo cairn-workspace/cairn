@@ -149,4 +149,11 @@ describe('formatWorkspaceProjectsPromptSection', () => {
     expect(TURN_CLOSING_PROMPT).toContain('<Table>');
     expect(TURN_CLOSING_PROMPT).toContain('```widget');
   });
+
+  test('parks offline-machine waits via dispatch_task and forbids English pre-tool narration and raw phase jargon', () => {
+    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/wait for an offline machine.*dispatch_task/i);
+    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/no English pre-tool narration/i);
+    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/no raw internal phase terms/i);
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('scope: "global"');
+  });
 });

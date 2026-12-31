@@ -49,6 +49,7 @@ import { setTodoArchived, setTodoPhase } from '../../runtime/tasks/todos.js';
 import { assertProjectWritable } from '../../state/projects/project-writable.js';
 import { executeAutomationsTool } from '../../state/schedules/automations-tool.js';
 import { TeamStreamHub } from '../../system/events.js';
+import { listLocalApiPending } from '../../system/local-api-pending.js';
 import { resolveCoordinatorRuntimeInfo } from './agent-settings-control-plane.js';
 import { searchCairnDocs } from './cairn-docs-search.js';
 import { postCodeCard } from './code-cards.js';
@@ -537,7 +538,7 @@ export async function handleListTasks(deps: CoordinatorMcpDeps, args: Record<str
     rawProjectId !== undefined
       ? (findTeamProjectByIdOrName(deps.db, deps.teamId, rawProjectId)?.id ?? rawProjectId)
       : undefined;
-  return listCoordinatorTasks(
+  const taskList = await listCoordinatorTasks(
     { db: deps.db, store: deps.store },
     {
       teamId: deps.teamId,
@@ -550,6 +551,17 @@ export async function handleListTasks(deps: CoordinatorMcpDeps, args: Record<str
       ...(cursor !== undefined ? { cursor } : {}),
     },
   );
+  const explicitProjectFilter = str(args, 'projectId') !== undefined ? projectId : undefined;
+  const pending = listLocalApiPending(deps.db, deps.teamId);
+  const pendingQuestions =
+    explicitProjectFilter !== undefined
+      ? pending.questions.filter((q) => q.projectId === explicitProjectFilter)
+      : pending.questions;
+  return {
+    ...taskList,
+    pendingQuestions,
+    pendingApprovals: pending.approvals,
+  };
 }
 export async function handleArchiveTodos(
   deps: CoordinatorMcpDeps,
@@ -650,6 +662,20 @@ export async function handleListModels(deps: CoordinatorMcpDeps, args: Record<st
     ...(runnableOnly !== undefined ? { runnableOnly } : {}),
   });
 }
+function resolveMemoryProjectId(
+  args: Record<string, unknown>,
+  defaultProjectId: string | null | undefined,
+): string | null {
+  const rawProjectId = args.projectId;
+  const explicitGlobal =
+    args.scope === 'global' ||
+    rawProjectId === null ||
+    rawProjectId === '' ||
+    rawProjectId === 'global';
+  if (explicitGlobal) return null;
+  return str(args, 'projectId') ?? defaultProjectId ?? null;
+}
+
 export async function handleMemorySearch(
   deps: CoordinatorMcpDeps,
   runtime: CoordinatorQueryRuntime,
@@ -662,7 +688,7 @@ export async function handleMemorySearch(
   const query = typeof args.query === 'string' ? args.query : undefined;
   const path = str(args, 'path');
   const cursor = str(args, 'cursor');
-  const projectId = str(args, 'projectId') ?? deps.projectId ?? null;
+  const projectId = resolveMemoryProjectId(args, deps.projectId);
   const limit = num(args, 'limit');
   return memorySearch({
     teamId: deps.teamId,
@@ -687,7 +713,7 @@ export async function handleMemoryWrite(
   const content = typeof args.content === 'string' ? args.content : undefined;
   const oldText = typeof args.oldText === 'string' ? args.oldText : undefined;
   const newText = typeof args.newText === 'string' ? args.newText : undefined;
-  const projectId = str(args, 'projectId') ?? deps.projectId ?? null;
+  const projectId = resolveMemoryProjectId(args, deps.projectId);
   const baseVersion = str(args, 'baseVersion');
   return memoryWrite({
     teamId: deps.teamId,

@@ -1,4 +1,13 @@
 import { afterEach, describe, expect, test } from 'vitest';
+import {
+  type CoordinatorQueryRuntime,
+  handleListTasks,
+  handleMemorySearch,
+  handleMemoryWrite,
+} from '../src/runtime/coordinator/oar-coordinator-mcp-query.js';
+
+type CoordinatorMcpDeps = Parameters<typeof handleListTasks>[0];
+
 import { createTodo } from '../src/runtime/tasks/todos.js';
 import { bootServer, seedResearchProject } from './helpers.js';
 import { testCoordinatorMcpTools } from './oar-coordinator-mcp-tools.js';
@@ -65,5 +74,118 @@ describe('oar-coordinator-mcp-query renamed task tools', () => {
       unarchived: Array<{ id: string }>;
     };
     expect(unarchived.unarchived.map((item) => item.id)).toEqual([todo.id]);
+  });
+});
+
+describe('oar-coordinator-mcp-query memory scope (G05)', () => {
+  test('explicit scope="global" or projectId=null/"global"/"" writes/searches team memory even on a project-bound thread', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const proj = seedResearchProject(s.db, s.team.id);
+    const writes: Array<string | null> = [];
+    const searches: Array<string | null> = [];
+    const deps = {
+      db: s.db,
+      teamId: s.team.id,
+      projectId: proj.id,
+    } as unknown as CoordinatorMcpDeps;
+    const runtime = {
+      memoryWrite: async (input: { projectId: string | null }) => {
+        writes.push(input.projectId);
+        return { ok: true };
+      },
+      memorySearch: async (input: { projectId: string | null }) => {
+        searches.push(input.projectId);
+        return { hits: [] };
+      },
+    } as unknown as CoordinatorQueryRuntime;
+
+    await handleMemoryWrite(deps, runtime, {
+      action: 'append',
+      scope: 'global',
+      content: 'Reply briefly.',
+    });
+    await handleMemoryWrite(deps, runtime, {
+      action: 'append',
+      projectId: null,
+      content: 'Global rule 2.',
+    });
+    await handleMemoryWrite(deps, runtime, {
+      action: 'append',
+      projectId: 'global',
+      content: 'Global rule 3.',
+    });
+    await handleMemoryWrite(deps, runtime, {
+      action: 'append',
+      projectId: '',
+      content: 'Global rule 4.',
+    });
+    await handleMemoryWrite(deps, runtime, {
+      action: 'append',
+      scope: 'project',
+      content: 'Repo rule.',
+    });
+    await handleMemoryWrite(deps, runtime, { action: 'append', content: 'Default project rule.' });
+
+    await handleMemorySearch(deps, runtime, { query: 'brief', scope: 'global' });
+    await handleMemorySearch(deps, runtime, { query: 'repo', scope: 'project' });
+
+    expect(writes).toEqual([null, null, null, null, proj.id, proj.id]);
+    expect(searches).toEqual([null, proj.id]);
+  });
+
+  test('list_tasks exposes pending ask_user cards from chief_message (G08)', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const tools = testCoordinatorMcpTools(s);
+    const listTool = tools.find((tool) => tool.name === 'list_tasks');
+    expect(listTool?.description).toMatch(/pendingQuestions|pending/i);
+
+    const { chief, chiefMessage, chiefThread } = await import('../src/db/schema.js');
+    const now = Date.now();
+    s.db
+      .insert(chief)
+      .values({ id: 'chief-g08', userId: s.user.id, teamId: s.team.id, createdAt: now })
+      .onConflictDoNothing()
+      .run();
+    s.db
+      .insert(chiefThread)
+      .values({
+        id: 'thr-g08',
+        teamId: s.team.id,
+        chiefId: 'chief-g08',
+        userId: s.user.id,
+        title: 'Global',
+        sessionId: 'sess-g08',
+        sessionOpenedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    s.db
+      .insert(chiefMessage)
+      .values({
+        id: 'ask-g08-test',
+        threadId: 'thr-g08',
+        role: 'assistant',
+        content: JSON.stringify({
+          kind: 'ask_user_question',
+          requestId: 'ask-g08-test',
+          status: 'pending',
+          questions: [{ header: '缓存清理', question: '是否开启自动清理旧缓存？', options: [] }],
+          answers: null,
+        }),
+        createdAt: now,
+      })
+      .run();
+
+    const res = (await handleListTasks(
+      { db: s.db, teamId: s.team.id, store: {} } as unknown as CoordinatorMcpDeps,
+      {},
+    )) as {
+      pendingQuestions?: Array<{ requestId: string; questions: Array<{ question: string }> }>;
+    };
+    expect(res.pendingQuestions?.map((q) => q.requestId)).toEqual(['ask-g08-test']);
+    expect(res.pendingQuestions?.[0]?.questions[0]?.question).toBe('是否开启自动清理旧缓存？');
   });
 });
