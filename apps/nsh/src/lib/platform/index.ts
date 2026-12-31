@@ -33,6 +33,10 @@ export function isWindowsDesktop(os: string = platform.os): boolean {
   return os === "windows";
 }
 
+export function supportsQuitUpdateHandoff(os: string = platform.os): boolean {
+  return os === "windows" || os === "macos";
+}
+
 export function isPhonePlatform(os: string = platform.os): boolean {
   return os === "ios" || os === "android";
 }

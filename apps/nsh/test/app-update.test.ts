@@ -1,5 +1,6 @@
 import { getLocale, setLocale } from "../src/i18n";
 import { expect, test } from "nsh/test";
+import { supportsQuitUpdateHandoff } from "../src/lib/platform/index";
 import {
   CANARY_UPDATE_CHECK_INTERVAL_MS,
   compareUpdateVersions,
@@ -1387,4 +1388,40 @@ test("isTransientUpdateCheckError and shouldReportAppUpdateFailure handle GitHub
       manual: false,
     }),
   ).toBe(true);
+});
+
+test("supportsQuitUpdateHandoff enables voluntary quit-to-install on macOS and Windows desktop only", () => {
+  expect(supportsQuitUpdateHandoff("macos")).toBe(true);
+  expect(supportsQuitUpdateHandoff("windows")).toBe(true);
+  expect(supportsQuitUpdateHandoff("linux")).toBe(false);
+  expect(supportsQuitUpdateHandoff("ios")).toBe(false);
+  expect(supportsQuitUpdateHandoff("android")).toBe(false);
+});
+
+test("createAppUpdateController schedules quit handoff when ready, but skips it during relaunch upgrade", async () => {
+  let remoteVersion = "0.1.2";
+  let quitCalls = 0;
+  let launchedVersion = "";
+  const api: AppUpdateApi = {
+    check: async () => ({ version: remoteVersion, canInstall: true, notes: null }),
+    download: async () => {},
+    prepareGeneration: async (version) => ({ generation: version }),
+    launchStaged: async (input) => {
+      launchedVersion = input.version;
+    },
+    quitApp: () => {},
+    peekLatestVersion: async () => remoteVersion,
+    scheduleQuitHandoff: async () => {
+      quitCalls += 1;
+    },
+  };
+  const controller = createAppUpdateController(api, () => {});
+  await controller.check({ manual: true });
+  expect(controller.state().phase).toBe("ready");
+  expect(quitCalls).toBe(1);
+
+  remoteVersion = "0.1.3";
+  await controller.relaunch();
+  expect(launchedVersion).toBe("0.1.3");
+  expect(quitCalls).toBe(1);
 });

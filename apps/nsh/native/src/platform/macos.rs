@@ -26,6 +26,7 @@ impl PlatformBridge for MacOsBridge {
     fn supports_window_vibrancy(&self) -> bool { true }
     fn uses_windows_lock_retry(&self) -> bool { false }
     fn uses_windows_update_handoff(&self) -> bool { false }
+    fn uses_macos_quit_handoff(&self) -> bool { true }
     fn update_install_root(&self, exe: &Path, fallback_root: &Path) -> PathBuf {
         exe.parent().and_then(Path::parent).and_then(Path::parent).map(Path::to_path_buf)
             .unwrap_or_else(|| fallback_root.to_path_buf())
