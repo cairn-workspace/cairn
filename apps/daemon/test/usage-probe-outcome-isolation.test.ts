@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AccountUsageSnapshot } from '@botiverse/oar';
 import { utcInstantFromDate } from '@botiverse/oar';
-import { afterEach, describe, expect, test } from 'vitest';
+import { claudeRuntime } from '@cairn/oar-runtime';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   type ProbeAccountContext,
   probeRunnerAccount,
@@ -13,6 +14,13 @@ import {
   QuotaRateLimitTracker,
   withAutoProbeSyncOptions,
 } from '../src/engine/oar/runner-accounts/quota-refresh-policy.js';
+import {
+  defaultRunnerAccountRuntime,
+  RUNNER_ACCOUNT_VENDORS,
+  type RunnerAccountRuntime,
+  type RunnerAccountVendor,
+  type StoredVendorState,
+} from '../src/engine/oar/runner-accounts/types.js';
 import { RunnerAccountsManager } from '../src/engine/oar/runner-accounts.js';
 
 const tempDirs: string[] = [];
@@ -30,6 +38,7 @@ function isoInstant(ms: number) {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
@@ -72,19 +81,21 @@ describe('usage probe outcome isolation and lifecycle cleanup (#9089)', () => {
     });
 
     const acct = manager.ensureAccount('claude', 'acct-1', 'Claude Primary');
-    const snap1 = await manager.snapshot({ forceRefresh: true });
+    const snap1 = await manager.snapshot({ forceRefresh: true, vendors: ['claude'] });
     expect(snap1.claude?.accounts.find((a) => a.id === acct.id)?.quotaSync?.lastError).toBe('auth');
 
     usageSnapshot = { kind: 'unsupported', reason: 'quota_unavailable' };
     listModelsError = new Error('spawn EACCES');
-    const snap2 = await manager.snapshot({ forceRefresh: true });
+    const snap2 = await manager.snapshot({ forceRefresh: true, vendors: ['claude'] });
     expect(snap2.claude?.accounts.find((a) => a.id === acct.id)?.quotaSync?.lastError).toBe(
       'unsupported',
     );
   });
 
   test('signing out clears stale auto-probe quotaSync error instead of keeping it on a signed-out account', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     let now = Date.UTC(2026, 4, 1, 12, 0, 0);
+    vi.setSystemTime(now);
     let signedIn = true;
     const home = makeTempDir('cairn-usage-signout-');
     const manager = new RunnerAccountsManager({
@@ -124,14 +135,15 @@ describe('usage probe outcome isolation and lifecycle cleanup (#9089)', () => {
     });
 
     const acct = manager.ensureAccount('claude', 'acct-1', 'Claude Primary');
-    const snap1 = await manager.snapshot({ forceRefresh: true });
+    const snap1 = await manager.snapshot({ forceRefresh: true, vendors: ['claude'] });
     const e1 = snap1.claude?.accounts.find((a) => a.id === acct.id);
     expect(e1?.state).toBe('signed-in');
     expect(e1?.quotaSync?.lastError).toBe('rate_limited');
 
     signedIn = false;
     now += 10_000;
-    const snap2 = await manager.snapshot({ forceRefresh: true });
+    vi.setSystemTime(now);
+    const snap2 = await manager.snapshot({ forceRefresh: true, vendors: ['claude'] });
     const e2 = snap2.claude?.accounts.find((a) => a.id === acct.id);
     expect(e2?.state).toBe('signed-out');
     expect(e2?.quotaSync).toBeUndefined();
@@ -150,46 +162,62 @@ describe('usage probe outcome isolation and lifecycle cleanup (#9089)', () => {
       paused: false,
       lastIdentity: 'alice@example.com',
     };
-    const vendors = {
-      claude: { activeAccountId: 'acct_host', order: ['acct_host'], accounts: { acct_host: meta } },
-    } as unknown as ProbeAccountContext['vendors'];
-    const ctx = {
-      runtimes: {
-        claude: {
-          installation: async () => ({
-            kind: 'available',
-            via: 'executable',
-            command: '/usr/local/bin/claude',
-            version: '2.0.0',
-          }),
-          authStatus: async () => ({
-            kind: 'logged_in',
-            source: 'mock',
-            account: { email, plan: 'pro' },
-          }),
-          accountUsage: async () =>
-            email === 'alice@example.com'
-              ? {
-                  kind: 'unavailable',
-                  reason: 'access_token_expired',
-                  detail: 'HTTP 429 Too Many Requests',
-                }
-              : {
-                  kind: 'available',
-                  plan: 'pro',
-                  rateLimited: false,
-                  windows: [
-                    {
-                      id: '5h',
-                      label: '5-hour',
-                      usedRatio: 0.1,
-                      scope: { kind: 'account' },
-                      resetsAt: isoInstant(now + 3_600_000),
-                    },
-                  ],
+    const claudeVendorState: StoredVendorState = {
+      activeAccountId: 'acct_host',
+      order: ['acct_host'],
+      accounts: { acct_host: meta },
+    };
+    const vendors = Object.fromEntries(
+      RUNNER_ACCOUNT_VENDORS.map((vendor) => [
+        vendor,
+        vendor === 'claude'
+          ? claudeVendorState
+          : { activeAccountId: null, order: [], accounts: {} },
+      ]),
+    ) as Record<RunnerAccountVendor, StoredVendorState>;
+    const claudeMockRuntime: RunnerAccountRuntime = {
+      ...claudeRuntime,
+      installation: async () => ({
+        kind: 'available',
+        via: 'executable',
+        command: '/usr/local/bin/claude',
+        version: '2.0.0',
+      }),
+      authStatus: async () => ({
+        kind: 'logged_in',
+        source: 'mock',
+        account: { email, plan: 'pro' },
+      }),
+      accountUsage: async () =>
+        email === 'alice@example.com'
+          ? {
+              kind: 'unavailable',
+              reason: 'access_token_expired',
+              detail: 'HTTP 429 Too Many Requests',
+            }
+          : {
+              kind: 'available',
+              plan: 'pro',
+              rateLimited: false,
+              windows: [
+                {
+                  id: '5h',
+                  label: '5-hour',
+                  usedRatio: 0.1,
+                  scope: { kind: 'account' },
+                  resetsAt: isoInstant(now + 3_600_000),
                 },
-        },
-      },
+              ],
+            },
+    };
+    const runtimes = Object.fromEntries(
+      RUNNER_ACCOUNT_VENDORS.map((vendor) => [
+        vendor,
+        vendor === 'claude' ? claudeMockRuntime : defaultRunnerAccountRuntime(vendor),
+      ]),
+    ) as Record<RunnerAccountVendor, RunnerAccountRuntime>;
+    const ctx: ProbeAccountContext = {
+      runtimes,
       disableHostProbes: false,
       probeTimeoutMs: 2_000,
       usageProbeTimeoutMs: 2_000,
@@ -207,7 +235,7 @@ describe('usage probe outcome isolation and lifecycle cleanup (#9089)', () => {
       antigravityPlanCache: new Map(),
       accountCliEnv: () => ({}),
       saveState: () => {},
-    } as unknown as ProbeAccountContext;
+    };
 
     const e1 = await probeRunnerAccount(
       ctx,
