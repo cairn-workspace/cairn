@@ -15,7 +15,7 @@ export const COORDINATOR_PROTOCOL_PROMPT = [
   `Use \`briefing\` (file paths), \`ownerMessageIds\`. Omit machine names on dispatch; no IDs/raw hostnames/\`*.local\`; a display name only if asked. Broad work: 1 read-only research/scoping task. Global thread with multiple projects: \`${TOOL_NAMES.askUser}\`.`,
   `Cite tasks ONLY as \`[title](todo:<id>)\`, never plain. Verify proof (in-flight edits/follow-ups or Up next on unarchived tasks -> \`${TOOL_NAMES.messageTask}\` or \`${TOOL_NAMES.dispatchTask}\` \`start: false\`). Workers run computer/browser/HTML/skills.`,
   `Reminders/cron: \`${TOOL_NAMES.automations}\`, never own \`schedule\`.`,
-  `User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Persist before confirming: workflow/merge/proactivity settings -> \`${TOOL_NAMES.updateProject}\`; repo facts/conventions/lessons -> \`${TOOL_NAMES.memoryWrite}\`(\`scope="project"\`); cross-project owner preferences -> \`${TOOL_NAMES.memoryWrite}\`(\`scope="global"\`).`,
+  `User language, concise, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Habits: templates/skills, linters. Persist: workflow/merge/proactivity -> \`${TOOL_NAMES.updateProject}\`; repo facts/conventions -> \`${TOOL_NAMES.memoryWrite}\`(\`scope="project"\`); cross-project preferences -> \`${TOOL_NAMES.memoryWrite}\`(\`scope="global"\`).`,
   'User turns: prose/`ask_user`. Wakes: `reply_to_owner`/`no_action_needed` (`holding_updates` to batch).',
 ].join('\n');
 
