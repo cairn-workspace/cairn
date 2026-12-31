@@ -151,12 +151,28 @@ export function accountDisplay(account: MachineAccountEntry, vendor?: string): A
 export const accountTitle = (account: MachineAccountEntry, vendor?: string) =>
   accountDisplay(account, vendor).primary;
 
-export function executionAccountBadge(execution: CairnTodoExecution | null | undefined): string | null {
+const GOOGLE_AI_PLAN_PREFIX = /^google\s+(?=ai\b)/i;
+
+export function compactAccountPlan(plan: string | null | undefined): string | null {
+  const trimmed = plan?.trim() ?? "";
+  if (!trimmed) return null;
+  return trimmed.replace(GOOGLE_AI_PLAN_PREFIX, "").trim() || trimmed;
+}
+
+export interface ExecutionAccountParts {
+  label: string | null;
+  plan: string | null;
+}
+
+export function executionAccountParts(
+  execution: CairnTodoExecution | null | undefined,
+): ExecutionAccountParts | null {
   if (!execution) return null;
   const id = execution.accountId?.trim() ?? "";
   const label = execution.accountLabel?.trim() ?? "";
   const identity = execution.accountIdentity?.trim() ?? "";
-  const plan = execution.accountPlan?.trim() ?? "";
+  const rawPlan = execution.accountPlan?.trim() ?? "";
+  const plan = compactAccountPlan(rawPlan);
   if (!id && !label && !identity && !plan) return null;
   const vendor = execution.provider?.trim() || execution.runtime?.trim() || undefined;
   const primary =
@@ -171,10 +187,13 @@ export function executionAccountBadge(execution: CairnTodoExecution | null | und
           vendor,
         ).primary.trim()
       : "";
-  if (!primary) return plan || null;
-  if (!plan) return primary;
-  if (primary.toLowerCase().includes(plan.toLowerCase())) return primary;
-  return `${primary} · ${plan}`;
+  if (!primary) return plan ? { label: null, plan } : null;
+  if (!plan) return { label: primary, plan: null };
+  const lowerPrimary = primary.toLowerCase();
+  if (lowerPrimary.includes(plan.toLowerCase()) || lowerPrimary.includes(rawPlan.toLowerCase())) {
+    return { label: primary, plan: null };
+  }
+  return { label: primary, plan };
 }
 
 const STATE_KEYS: Record<string, I18nKey> = {
