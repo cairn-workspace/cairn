@@ -36,7 +36,6 @@ import {
 import { proposalCardId, proposeAction } from '../../runtime/actions/proposal-store.js';
 import { earliestResumeAt } from '../../runtime/coordinator/coordinator-account.js';
 import { announceQuestion } from '../../runtime/coordinator/coordinator-questions.js';
-import { coordinatorThreadRow, ensureChief } from '../../runtime/coordinator/coordinator-store.js';
 import {
   oarLifecycleTargetOf,
   resolveOarTargetThread,
@@ -57,6 +56,7 @@ import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.j
 import { localeOfTeam } from '../../system/user-locale.js';
 import {
   isTeamAutomaticAccountSwitchingEnabled,
+  resolveScopedQuotaThread,
   writeCoordinatorQuotaExhaustedNotice,
 } from './account-switch-effects.js';
 import {
@@ -149,19 +149,24 @@ function readControl(deps: Pick<QuotaWaitDeps, 'db'>, sessionId: string): OarQuo
 }
 
 function writeControl(deps: QuotaWaitDeps, control: OarQuotaControl): void {
-  const thread = coordinatorThreadRow(deps, ensureChief(deps, control.teamId));
+  const thread = resolveScopedQuotaThread(deps, {
+    teamId: control.teamId,
+    sessionId: control.sessionId,
+  });
+  if (thread === null) return;
   deps.db
     .insert(chiefMessage)
     .values({
       id: controlId(control.sessionId),
       threadId: thread.id,
+      projectId: thread.projectId,
       role: 'system',
       content: JSON.stringify(control),
       createdAt: control.createdAt,
     })
     .onConflictDoUpdate({
       target: chiefMessage.id,
-      set: { content: JSON.stringify(control) },
+      set: { content: JSON.stringify(control), threadId: thread.id, projectId: thread.projectId },
     })
     .run();
 }
@@ -372,6 +377,9 @@ function announceQuotaExhausted(
       .all().length;
     writeCoordinatorQuotaExhaustedNotice(deps, {
       teamId: row.teamId,
+      sessionId: row.id,
+      ...(row.parentChiefThreadId !== null ? { threadId: row.parentChiefThreadId } : {}),
+      ...(row.projectId !== null ? { projectId: row.projectId } : {}),
       ...(owner !== undefined
         ? { machineId: owner.id, machineName: machineRowDisplayName(owner) }
         : {}),
