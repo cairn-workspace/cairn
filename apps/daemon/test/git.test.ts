@@ -43,11 +43,12 @@ function expectScopedHelpers(env: NodeJS.ProcessEnv, contexts: readonly string[]
   const entries = credentialEntries(env, from);
   expect(entries).toHaveLength(contexts.length * 2);
   contexts.forEach((context, index) => {
+    const key = context === '' ? 'credential.helper' : `credential.${context}.helper`;
     const [resetKey, resetValue] = entries[index * 2] ?? [];
     const [helperKey, helperValue] = entries[index * 2 + 1] ?? [];
-    expect(resetKey).toBe(`credential.${context}.helper`);
+    expect(resetKey).toBe(key);
     expect(resetValue).toBe('');
-    expect(helperKey).toBe(`credential.${context}.helper`);
+    expect(helperKey).toBe(key);
     expect(helperValue).toContain('CAIRN_GIT_CRED_');
   });
 }
@@ -268,6 +269,7 @@ describe('gitCredentialEnv — the helper answers only for the repository the cr
       'github.com',
       ['https://github.com/o/r', 'https://github.com/o/r.git'],
     ],
+    ['http://cairn_server:8787/git/t/r.git', 'http', 'cairn_server:8787', ['']],
     ['https://github.com', 'https', 'github.com', ['https://github.com']],
   ])(
     '失败方式 1：绑定 %s → protocol %s、host %s，只重置并接管这个仓库的 URL',

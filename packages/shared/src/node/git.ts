@@ -862,22 +862,30 @@ export function inheritedGitConfigCount(parent: NodeJS.ProcessEnv): number {
 interface CredentialScope {
   readonly protocol: string;
   readonly host: string;
-  readonly contexts: readonly string[];
+  readonly keys: readonly string[];
 }
+
+const URL_MATCHABLE_HOST = /^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::\d+)?$/;
 
 // Git matches `credential.<url>.*` by protocol, host and whole path segments, and treats
 // `repo` and `repo.git` as different paths, so a repository scope lists both spellings.
 // An http binding also covers the same host's https, where a server may redirect.
+// Git never matches a URL key whose host has other characters (such as `_`), so such a
+// host falls back to one host-wide helper; the helper still checks the host itself.
 function credentialScope(url: string): CredentialScope | null {
   const m = /^(https?):\/\/(?:[^@/?#]*@)?([^/?#]+)([^?#]*)/.exec(url);
   if (m?.[1] === undefined || m[2] === undefined) return null;
+  const host = m[2];
+  if (!URL_MATCHABLE_HOST.test(host)) {
+    return { protocol: m[1], host, keys: ['credential.helper'] };
+  }
   const path = (m[3] ?? '').replace(/\/+$/, '').replace(/\.git$/, '');
   const protocols = m[1] === 'http' ? ['http', 'https'] : [m[1]];
-  const contexts = protocols.flatMap((protocol) => {
-    const base = `${protocol}://${m[2]}${path}`;
-    return path === '' ? [base] : [base, `${base}.git`];
+  const keys = protocols.flatMap((protocol) => {
+    const base = `${protocol}://${host}${path}`;
+    return (path === '' ? [base] : [base, `${base}.git`]).map((context) => `credential.${context}.helper`);
   });
-  return { protocol: m[1], host: m[2], contexts };
+  return { protocol: m[1], host, keys };
 }
 
 export function gitCredentialEnv(
@@ -895,10 +903,10 @@ export function gitCredentialEnv(
     : CREDENTIAL_HELPER;
   const config: NodeJS.ProcessEnv = {};
   let i = n;
-  for (const context of scope.contexts) {
-    config[`GIT_CONFIG_KEY_${i}`] = `credential.${context}.helper`;
+  for (const key of scope.keys) {
+    config[`GIT_CONFIG_KEY_${i}`] = key;
     config[`GIT_CONFIG_VALUE_${i}`] = '';
-    config[`GIT_CONFIG_KEY_${i + 1}`] = `credential.${context}.helper`;
+    config[`GIT_CONFIG_KEY_${i + 1}`] = key;
     config[`GIT_CONFIG_VALUE_${i + 1}`] = helper;
     i += 2;
   }
