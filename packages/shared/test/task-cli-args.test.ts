@@ -7,6 +7,7 @@ import {
   parseTaskCliArgs,
   taskCliUsage,
   validateTaskCliSubcommandFlags,
+  validateTaskCliSubcommandPositionals,
 } from '../src/node/task-cli/args.js';
 import { TASK_CLI_EXIT, TaskCliError } from '../src/node/task-cli/errors.js';
 
@@ -138,6 +139,74 @@ describe('validateTaskCliSubcommandFlags', () => {
         expect((err as TaskCliError).code).toBe('UNKNOWN_OPTION');
         expect((err as TaskCliError).message).toContain(badFlag);
         expect((err as TaskCliError).message).toContain(subcommand);
+      }
+    }
+  });
+});
+
+describe('validateTaskCliSubcommandPositionals', () => {
+  test('accepts valid positional counts including variadic text commands', () => {
+    const valid: Array<readonly string[]> = [
+      ['ls'],
+      ['status'],
+      ['questions'],
+      ['history'],
+      ['open'],
+      ['open', '.'],
+      ['wait', 't1'],
+      ['logs', 't1'],
+      ['cancel', 't1'],
+      ['stop', 't1'],
+      ['stop', '--chat'],
+      ['api', 'GET', '/api/todos'],
+      ['memory', 'ls'],
+      ['memory', 'compaction', 'c1'],
+      ['run', 'fix', 'the', 'bug'],
+      ['chat', 'hello', 'world'],
+      ['send', 't1', 'follow', 'up', 'now'],
+      ['answer', 'q1', 'option', 'one'],
+    ];
+    for (const argv of valid) {
+      const parsed = parseTaskCliArgs(argv);
+      if (parsed.subcommand === null) expect.unreachable('expected subcommand');
+      const subcommand = parsed.subcommand;
+      expect(() =>
+        validateTaskCliSubcommandPositionals(subcommand, parsed.positional, parsed.flags),
+      ).not.toThrow();
+    }
+  });
+
+  test('rejects unexpected extra positional arguments with UNEXPECTED_ARGUMENT', () => {
+    const invalid: Array<readonly [readonly string[], string]> = [
+      [['ls', 'active'], 'active'],
+      [['ls', '中文参数'], '中文参数'],
+      [['status', 'extra'], 'extra'],
+      [['questions', 'extra'], 'extra'],
+      [['history', 'extra'], 'extra'],
+      [['open', '.', 'extra'], 'extra'],
+      [['wait', 't1', 't2'], 't2'],
+      [['logs', 't1', 't2'], 't2'],
+      [['cancel', 't1', 't2'], 't2'],
+      [['stop', 't1', 't2'], 't2'],
+      [['archive', 't1', 't2'], 't2'],
+      [['retry', 't1', 't2'], 't2'],
+      [['approve', 'r1', 'r2'], 'r2'],
+      [['decline', 'r1', 'r2'], 'r2'],
+      [['api', 'GET', '/api/todos', 'extra'], 'extra'],
+      [['memory', 'ls', 'extra'], 'extra'],
+      [['memory', 'compaction', 'c1', 'extra'], 'extra'],
+    ];
+    for (const [argv, unexpected] of invalid) {
+      const parsed = parseTaskCliArgs(argv);
+      if (parsed.subcommand === null) expect.unreachable('expected subcommand');
+      try {
+        validateTaskCliSubcommandPositionals(parsed.subcommand, parsed.positional, parsed.flags);
+        expect.unreachable(`expected ${unexpected} to be rejected`);
+      } catch (err) {
+        expect(err).toBeInstanceOf(TaskCliError);
+        expect((err as TaskCliError).exitCode).toBe(TASK_CLI_EXIT.usage);
+        expect((err as TaskCliError).code).toBe('UNEXPECTED_ARGUMENT');
+        expect((err as TaskCliError).message).toContain(unexpected);
       }
     }
   });

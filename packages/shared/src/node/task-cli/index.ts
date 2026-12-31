@@ -6,6 +6,7 @@ import {
   parseTaskCliArgs,
   taskCliUsage,
   validateTaskCliSubcommandFlags,
+  validateTaskCliSubcommandPositionals,
 } from './args.js';
 import { executeAutoOpsSubcommand } from './auto-ops-command.js';
 import { executeTaskSubcommand, type TaskCliIo } from './commands.js';
@@ -63,6 +64,7 @@ export async function runTaskCliCommand(
       throw new TaskCliError(usage, TASK_CLI_EXIT.usage, 'USAGE');
     }
     validateTaskCliSubcommandFlags(parsed.subcommand, parsed.flags);
+    validateTaskCliSubcommandPositionals(parsed.subcommand, parsed.positional, parsed.flags);
     const target = resolveTaskTarget({
       homeFlag: flagStr(parsed.flags, '--home'),
       hostFlag: flagStr(parsed.flags, '--host'),

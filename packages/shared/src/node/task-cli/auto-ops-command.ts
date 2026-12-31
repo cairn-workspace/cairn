@@ -169,6 +169,14 @@ export async function executeAutoOpsSubcommand(
     return TASK_CLI_EXIT.done;
   }
 
+  if (positional.length > 1) {
+    throw new TaskCliError(
+      `Unexpected argument ${positional[1]} for ${domain} ${action}.\n${formatOpHelp(io.command, op)}`,
+      TASK_CLI_EXIT.usage,
+      'UNEXPECTED_ARGUMENT',
+    );
+  }
+
   const knownFlags = new Set(['--home', '--host', '--json', '--data', '-h', '--help']);
   const flagToParam = new Map<string, readonly [string, CairnParamSpec]>();
   for (const [key, spec] of Object.entries(op.params)) {

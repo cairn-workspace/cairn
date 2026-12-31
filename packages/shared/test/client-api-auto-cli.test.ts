@@ -233,5 +233,17 @@ describe('single-source client-api and auto-derived CLI', () => {
       ok: false,
       code: 'UNKNOWN_OPTION',
     });
+
+    const extraPos = offlineIo();
+    const extraPosCode = await runTaskCliCommand(
+      ['demo', 'count', '--limit', '1', 'extra-arg', '--json'],
+      extraPos.io,
+      { ops: customOps },
+    );
+    expect(extraPosCode).toBe(2);
+    expect(JSON.parse(extraPos.out.join(''))).toMatchObject({
+      ok: false,
+      code: 'UNEXPECTED_ARGUMENT',
+    });
   });
 });
