@@ -9,6 +9,7 @@ import {
   compactionSummaryResponseSchema,
   compactionSummarySchema,
   type Phase,
+  phaseSchema,
   redactSecrets,
   type SecretBox,
 } from '@cairn/shared';
@@ -66,6 +67,19 @@ interface SegmentFacts {
 }
 
 const SUMMARIZE_TIMEOUT_MS = 25_000;
+const SUMMARY_LEAD_MAX_CHARS = 1_000;
+const SUMMARY_DECISIONS_MAX_ITEMS = 30;
+const SUMMARY_DECISION_MAX_CHARS = 1_000;
+const SUMMARY_TASKS_MAX_ITEMS = 30;
+const SUMMARY_TASK_TITLE_MAX_CHARS = 300;
+const SUMMARY_TASK_NOTE_MAX_CHARS = 500;
+const SUMMARY_PENDING_MAX_ITEMS = 20;
+const SUMMARY_PENDING_ITEM_MAX_CHARS = 1_000;
+const SUMMARY_NARRATIVE_MAX_ITEMS = 30;
+const SUMMARY_NARRATIVE_LABEL_MAX_CHARS = 80;
+const SUMMARY_NARRATIVE_TEXT_MAX_CHARS = 1_000;
+const SUMMARY_CLUES_MAX_ITEMS = 30;
+const SUMMARY_CLUE_MAX_CHARS = 500;
 const TASK_LINK_RE = /\[([^\]\n]{1,200})\]\(todo:([A-Za-z0-9_-]+)\)/g;
 const PATH_CLUE_RE = /\b(?:apps|packages|scripts|docs)\/[A-Za-z0-9_./-]{2,80}(?:\.[A-Za-z0-9]+)?/g;
 const TOOLCALL_LINE_RE = /^\[toolcall:[^\n]*\]$/gm;
@@ -82,29 +96,27 @@ function inFlightFor(db: Db): Map<string, Promise<CompactionSummaryResponse>> {
 }
 
 const modelSummaryPayloadSchema = z.object({
-  lead: z.string().max(1000).default(''),
-  decisions: z.array(z.string().min(1).max(1000)).max(30).default([]),
+  lead: z.string().default(''),
+  decisions: z.array(z.string()).default([]),
   tasks: z
     .array(
       z.object({
         todoId: z.string().nullable().optional(),
-        title: z.string().min(1).max(300),
-        note: z.string().max(500).optional(),
+        title: z.string(),
+        note: z.string().optional(),
       }),
     )
-    .max(30)
     .default([]),
-  pending: z.array(z.string().min(1).max(1000)).max(20).default([]),
+  pending: z.array(z.string()).default([]),
   narrative: z
     .array(
       z.object({
-        label: z.string().max(80).optional(),
-        text: z.string().min(1).max(1000),
+        label: z.string().optional(),
+        text: z.string(),
       }),
     )
-    .max(30)
     .default([]),
-  clues: z.array(z.string().min(1).max(500)).max(30).default([]),
+  clues: z.array(z.string()).default([]),
 });
 
 function parseJsonValue(raw: unknown): unknown {
@@ -220,7 +232,16 @@ function collectSegmentFacts(
       }
       const ask = cardAskOf(obj);
       if (ask !== null) {
-        if (ask.waiting) pending.push(`${ask.header}：${ask.question}`);
+        if (ask.waiting) {
+          const header = ask.header.trim();
+          const question = ask.question.trim();
+          const label =
+            header === '' ? question : question === '' ? header : `${header}：${question}`;
+          if (label !== '' && !pendingSeen.has(label)) {
+            pendingSeen.add(label);
+            pending.push(label);
+          }
+        }
         continue;
       }
       if (obj.kind === 'toolcall' && obj.call !== null && typeof obj.call === 'object') {
@@ -300,12 +321,14 @@ function collectSegmentFacts(
 }
 
 function buildSummaryPrompt(facts: SegmentFacts): string {
+  const promptTasks = facts.tasks.slice(-SUMMARY_TASKS_MAX_ITEMS);
+  const promptPending = facts.pending.slice(0, SUMMARY_PENDING_MAX_ITEMS);
   const taskList =
-    facts.tasks.length === 0
+    promptTasks.length === 0
       ? '(none)'
-      : facts.tasks.map((task) => `- todoId=${task.todoId} | title=${task.title}`).join('\n');
+      : promptTasks.map((task) => `- todoId=${task.todoId} | title=${task.title}`).join('\n');
   const pendingList =
-    facts.pending.length === 0 ? '(none)' : facts.pending.map((item) => `- ${item}`).join('\n');
+    promptPending.length === 0 ? '(none)' : promptPending.map((item) => `- ${item}`).join('\n');
   return [
     'Summarise the conversation below for the user to read. Answer with one JSON object: no code fence, no text before or after it.',
     '',
@@ -335,6 +358,33 @@ function cleanTextField(text: string): string {
     .trim();
 }
 
+function clipTaskRef(ref: CompactionSummaryTaskRef): CompactionSummaryTaskRef | null {
+  const cleanTitle = clipText(cleanTextField(ref.title), SUMMARY_TASK_TITLE_MAX_CHARS);
+  if (cleanTitle === '') return null;
+  const cleanNote =
+    ref.note === undefined
+      ? undefined
+      : clipText(cleanTextField(ref.note), SUMMARY_TASK_NOTE_MAX_CHARS);
+  return {
+    todoId: ref.todoId ?? null,
+    title: cleanTitle,
+    ...(cleanNote !== undefined && cleanNote !== '' ? { note: cleanNote } : {}),
+  };
+}
+
+function normalizePendingItems(items: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of items) {
+    if (out.length >= SUMMARY_PENDING_MAX_ITEMS) break;
+    const clean = clipText(cleanTextField(item), SUMMARY_PENDING_ITEM_MAX_CHARS);
+    if (clean === '' || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out;
+}
+
 function parseModelSummary(raw: string, facts: SegmentFacts): CompactionSummary | null {
   const start = raw.indexOf('{');
   const end = raw.lastIndexOf('}');
@@ -358,44 +408,44 @@ function parseModelSummary(raw: string, facts: SegmentFacts): CompactionSummary 
   const tasks: CompactionSummaryTaskRef[] = [];
   const seenTaskKeys = new Set<string>();
   for (const item of parsed.data.tasks) {
-    const cleanTitle = cleanTextField(item.title);
+    if (tasks.length >= SUMMARY_TASKS_MAX_ITEMS) break;
+    const cleanTitle = clipText(cleanTextField(item.title), SUMMARY_TASK_TITLE_MAX_CHARS);
     if (cleanTitle === '') continue;
     const matchedId =
       typeof item.todoId === 'string' && knownIds.has(item.todoId)
         ? item.todoId
-        : (taskIdByTitle.get(cleanTitle.toLowerCase()) ?? null);
+        : (taskIdByTitle.get(cleanTitle.toLowerCase()) ??
+          taskIdByTitle.get(cleanTextField(item.title).toLowerCase()) ??
+          null);
     const key = matchedId ?? cleanTitle;
     if (seenTaskKeys.has(key)) continue;
     seenTaskKeys.add(key);
-    const cleanNote = item.note === undefined ? undefined : cleanTextField(item.note);
-    tasks.push({
-      todoId: matchedId,
-      title: cleanTitle,
-      ...(cleanNote !== undefined && cleanNote !== '' ? { note: cleanNote } : {}),
-    });
+    const clipped = clipTaskRef({ todoId: matchedId, title: item.title, note: item.note });
+    if (clipped !== null) tasks.push(clipped);
   }
-  for (const known of facts.tasks) {
-    if (!seenTaskKeys.has(known.todoId)) {
-      seenTaskKeys.add(known.todoId);
-      tasks.push({ todoId: known.todoId, title: known.title });
-    }
-  }
-
-  const pendingSet = new Set<string>();
-  const pending: string[] = [];
-  for (const item of [...parsed.data.pending, ...facts.pending]) {
-    const clean = cleanTextField(item);
-    if (clean !== '' && !pendingSet.has(clean)) {
-      pendingSet.add(clean);
-      pending.push(clean);
-    }
+  const recentKnownTasks = facts.tasks.slice(-SUMMARY_TASKS_MAX_ITEMS);
+  for (const known of recentKnownTasks) {
+    if (tasks.length >= SUMMARY_TASKS_MAX_ITEMS) break;
+    if (seenTaskKeys.has(known.todoId)) continue;
+    const clipped = clipTaskRef({ todoId: known.todoId, title: known.title });
+    if (clipped === null) continue;
+    seenTaskKeys.add(known.todoId);
+    tasks.push(clipped);
   }
 
-  const decisions = parsed.data.decisions.map(cleanTextField).filter((entry) => entry !== '');
+  const pending = normalizePendingItems([...parsed.data.pending, ...facts.pending]);
+
+  const decisions = parsed.data.decisions
+    .map((entry) => clipText(cleanTextField(entry), SUMMARY_DECISION_MAX_CHARS))
+    .filter((entry) => entry !== '')
+    .slice(0, SUMMARY_DECISIONS_MAX_ITEMS);
   const narrative: CompactionSummaryNarrativeItem[] = parsed.data.narrative
     .map((item) => {
-      const label = item.label === undefined ? undefined : cleanTextField(item.label);
-      const text = cleanTextField(item.text);
+      const label =
+        item.label === undefined
+          ? undefined
+          : clipText(cleanTextField(item.label), SUMMARY_NARRATIVE_LABEL_MAX_CHARS);
+      const text = clipText(cleanTextField(item.text), SUMMARY_NARRATIVE_TEXT_MAX_CHARS);
       return text === ''
         ? null
         : {
@@ -403,9 +453,20 @@ function parseModelSummary(raw: string, facts: SegmentFacts): CompactionSummary 
             text,
           };
     })
-    .filter((entry): entry is CompactionSummaryNarrativeItem => entry !== null);
-  const clues = parsed.data.clues.map(cleanTextField).filter((entry) => entry !== '');
-  const lead = cleanTextField(parsed.data.lead) || facts.userLines[0] || '';
+    .filter((entry): entry is CompactionSummaryNarrativeItem => entry !== null)
+    .slice(0, SUMMARY_NARRATIVE_MAX_ITEMS);
+  const clues = (
+    parsed.data.clues.map(cleanTextField).filter((entry) => entry !== '').length > 0
+      ? parsed.data.clues
+      : facts.clues
+  )
+    .map((entry) => clipText(cleanTextField(entry), SUMMARY_CLUE_MAX_CHARS))
+    .filter((entry) => entry !== '')
+    .slice(0, SUMMARY_CLUES_MAX_ITEMS);
+  const lead = clipText(
+    cleanTextField(parsed.data.lead) || facts.userLines[0] || '',
+    SUMMARY_LEAD_MAX_CHARS,
+  );
 
   return compactionSummarySchema.parse({
     lead,
@@ -413,7 +474,7 @@ function parseModelSummary(raw: string, facts: SegmentFacts): CompactionSummary 
     tasks,
     pending,
     narrative,
-    clues: clues.length > 0 ? clues : facts.clues,
+    clues,
     ...(facts.memoryCount > 0 ? { memoryCount: facts.memoryCount } : {}),
     source: 'model',
     generatedAt: Date.now(),
@@ -424,28 +485,46 @@ function parseModelSummary(raw: string, facts: SegmentFacts): CompactionSummary 
 }
 
 export function buildDeterministicCompactionSummary(facts: SegmentFacts): CompactionSummary {
-  const lead =
+  const leadRaw =
     facts.userLines.length > 0
       ? `本段围绕「${clipText(facts.userLines[0] ?? '', 64)}」${facts.userLines.length > 1 ? `等 ${facts.userLines.length} 个问题` : ''}展开沟通${facts.tasks.length > 0 ? `，并同步推进了 ${facts.tasks.length} 项任务` : ''}。`
       : `本段共整理 ${facts.messageCount} 条压缩对话记录${facts.tasks.length > 0 ? `与 ${facts.tasks.length} 项关联任务` : ''}。`;
+  const lead = clipText(leadRaw, SUMMARY_LEAD_MAX_CHARS);
 
-  const { decisions, narrative } = selectDeterministicSummaryLines({
+  const selected = selectDeterministicSummaryLines({
     userLines: facts.userLines,
     assistantLines: facts.assistantLines,
   });
+  const decisions = selected.decisions
+    .map((entry) => clipText(cleanTextField(entry), SUMMARY_DECISION_MAX_CHARS))
+    .filter((entry) => entry !== '')
+    .slice(0, SUMMARY_DECISIONS_MAX_ITEMS);
+  const narrative: CompactionSummaryNarrativeItem[] = selected.narrative
+    .map((item) => {
+      const label = clipText(cleanTextField(item.label), SUMMARY_NARRATIVE_LABEL_MAX_CHARS);
+      const text = clipText(cleanTextField(item.text), SUMMARY_NARRATIVE_TEXT_MAX_CHARS);
+      return text === '' ? null : { ...(label !== '' ? { label } : {}), text };
+    })
+    .filter((entry): entry is CompactionSummaryNarrativeItem => entry !== null)
+    .slice(0, SUMMARY_NARRATIVE_MAX_ITEMS);
+  const clues = facts.clues
+    .map((entry) => clipText(cleanTextField(entry), SUMMARY_CLUE_MAX_CHARS))
+    .filter((entry) => entry !== '')
+    .slice(0, SUMMARY_CLUES_MAX_ITEMS);
 
-  const tasks: CompactionSummaryTaskRef[] = facts.tasks.map((task) => ({
-    todoId: task.todoId,
-    title: task.title,
-  }));
+  const tasks: CompactionSummaryTaskRef[] = facts.tasks
+    .slice(-SUMMARY_TASKS_MAX_ITEMS)
+    .map((task) => clipTaskRef({ todoId: task.todoId, title: task.title }))
+    .filter((task): task is CompactionSummaryTaskRef => task !== null);
+  const pending = normalizePendingItems(facts.pending);
 
   return compactionSummarySchema.parse({
     lead,
     decisions,
     tasks,
-    pending: facts.pending,
+    pending,
     narrative,
-    clues: facts.clues,
+    clues,
     ...(facts.memoryCount > 0 ? { memoryCount: facts.memoryCount } : {}),
     source: 'deterministic',
     generatedAt: Date.now(),
@@ -512,10 +591,11 @@ function enrichSummaryTasks(
   }
   const tasks: CompactionSummaryLiveTask[] = summary.tasks.map((task) => {
     const live = typeof task.todoId === 'string' ? liveMap.get(task.todoId) : undefined;
+    const parsedPhase = live ? phaseSchema.safeParse(live.phase) : null;
     return {
       todoId: live ? live.id : (task.todoId ?? null),
       title: live?.title ?? task.title,
-      phase: live?.phase ?? null,
+      phase: parsedPhase?.success ? parsedPhase.data : null,
       note: task.note ?? null,
     };
   });

@@ -4,7 +4,7 @@ import { isMobileOrSimulatorMachine } from "../../lib/local-capabilities";
 import { browserToShow, orderMachines } from "../../lib/machine-surfaces";
 import { isMobileDevice } from "../../lib/mobile-device";
 import {
-  activeTodos,
+  allTodos,
   activeView,
   bootstrapData,
   computers,
@@ -35,7 +35,7 @@ export function BrowserTab(props: { active?: boolean }) {
 
   const viewedSession = () => {
     const view = activeView();
-    return view.kind === "worker" ? activeTodos().find((todo) => todo.id === view.todoId)?.oarSessionId : null;
+    return view.kind === "worker" ? allTodos().find((todo) => todo.id === view.todoId)?.oarSessionId : null;
   };
   const browser = () => browserToShow(computers(), viewedSession());
   const loadingFirst = () => computersLoading() && computers().length === 0;
