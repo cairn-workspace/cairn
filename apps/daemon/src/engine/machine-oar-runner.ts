@@ -407,12 +407,14 @@ export async function connectOarMachineRunner(
           const isLocal = workspace.repoKind === 'local';
           const fetchSessionCredential: FetchOarWorkerCredential =
             options.fetchCredential ??
-            ((req) => authenticated.client.fetchOarWorkerCredential(req, prepareSignal));
+            ((req, signal) => authenticated.client.fetchOarWorkerCredential(req, signal));
           const openedGitCred = await openOarSessionGitCredential({
             home: options.paths.home,
             sessionId: event.sessionId,
             runEpoch: event.runEpoch,
             fetchCredential: fetchSessionCredential,
+            prepareSignal,
+            lifetimeSignal: options.signal,
             log: (line) => options.logger.machine(line),
             onAdditionalGit: (creds) => {
               additionalGitCreds = creds;
@@ -468,7 +470,6 @@ export async function connectOarMachineRunner(
             prompt: event.prompt,
             taskTitle: event.taskTitle,
             commitIdentity: event.commitIdentity,
-            primaryGitCred: openedGitCred,
             additionalGitCreds,
             onPreparingStep: preparing.report,
             signal: prepareSignal,

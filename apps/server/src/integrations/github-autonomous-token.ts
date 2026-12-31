@@ -1,16 +1,16 @@
 import type { FetchLike } from '../lib/fetch-type.js';
 import type { AppToken, AppTokenReason, AutonomousToken, UserToken } from '../lib/github-token.js';
-import { unattributed } from '../lib/github-token.js';
+import { githubAppTokenExpiry, unattributed } from '../lib/github-token.js';
 import { type AppTokenPolicy, appTokenOrNull } from './github-app-token.js';
 
 export { githubAppUpdatePermissionsUrl } from './github-app-token.js';
 
-import {
-  type GithubTokenDeps,
-  type GithubTokenReason,
-  teamUserToken,
-  userTokenOrNull,
-} from './github-connection.js';
+import { type GithubTokenDeps, type GithubTokenReason, teamUserToken } from './github-connection.js';
+
+export interface AutonomousCredential {
+  readonly token: AutonomousToken;
+  readonly expiresAt: number | null;
+}
 
 export type GithubReadTokenAccess =
   { token: AppToken | UserToken; reason: null } | { token: null; reason: GithubTokenReason };
@@ -58,14 +58,14 @@ export function githubAppOnlyToken(
   );
 }
 
-async function writeToken(
+export async function autonomousCredential(
   deps: GithubTokenDeps,
   teamId: string,
   repo: { owner: string; repo: string },
-  force: boolean,
-  minimumValidityMs: number,
+  force = false,
+  minimumValidityMs = 300_000,
   options?: { forceUserRefresh?: boolean },
-): Promise<AutonomousToken | null> {
+): Promise<AutonomousCredential | null> {
   let reason: AppTokenReason = 'app-token-unavailable';
   const app = await githubAppOnlyToken(deps, repo, {
     force,
@@ -75,17 +75,19 @@ async function writeToken(
       reason = nextReason;
     },
   });
-  if (app !== null) return app;
-  const user = await userTokenOrNull(deps, teamId, {
+  if (app !== null) return { token: app, expiresAt: githubAppTokenExpiry(app) ?? null };
+  const user = await teamUserToken(deps, teamId, {
     minimumValidityMs,
     ...(options?.forceUserRefresh === true ? { forceRefresh: true } : {}),
   });
-  return user === null
-    ? null
-    : unattributed(user, reason, {
-        ...repo,
-        callSite: new Error().stack?.split('\n')[2]?.trim() ?? 'autonomousToken',
-      });
+  if (!('token' in user)) return null;
+  return {
+    token: unattributed(user.token, reason, {
+      ...repo,
+      callSite: new Error().stack?.split('\n')[2]?.trim() ?? 'autonomousToken',
+    }),
+    expiresAt: user.expiresAt,
+  };
 }
 
 export async function githubReadTokenAccess(
@@ -107,7 +109,7 @@ export async function githubReadTokenAccess(
     : { token: null, reason: user.reason };
 }
 
-export function autonomousToken(
+export async function autonomousToken(
   deps: GithubTokenDeps,
   teamId: string,
   repo: { owner: string; repo: string },
@@ -115,7 +117,15 @@ export function autonomousToken(
   minimumValidityMs = 300_000,
   options?: { forceUserRefresh?: boolean },
 ): Promise<AutonomousToken | null> {
-  return writeToken(deps, teamId, repo, force, minimumValidityMs, options);
+  const credential = await autonomousCredential(
+    deps,
+    teamId,
+    repo,
+    force,
+    minimumValidityMs,
+    options,
+  );
+  return credential?.token ?? null;
 }
 
 export async function githubReadToken(

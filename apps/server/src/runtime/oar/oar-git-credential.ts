@@ -9,8 +9,8 @@ import { and, eq } from 'drizzle-orm';
 import { issueStepGitCredential } from '../../accounts/providers/credentials.js';
 import type { Db } from '../../db/client.js';
 import { project, todo } from '../../db/schema.js';
-import { autonomousToken } from '../../integrations/github-autonomous-token.js';
-import { githubAppTokenExpiry, isAppToken, tokenValue } from '../../lib/github-token.js';
+import { autonomousCredential } from '../../integrations/github-autonomous-token.js';
+import { isAppToken, tokenValue } from '../../lib/github-token.js';
 import {
   githubCloneUrl,
   githubRepoOfProject,
@@ -133,7 +133,7 @@ async function mintGithubCredential(
   const { ref } = input;
   const forceUserRefresh =
     input.forceGitRefresh === true && admitForceGithubRefresh(ctx.db, input.teamId);
-  const githubToken = await autonomousToken(
+  const githubCredential = await autonomousCredential(
     {
       db: ctx.db,
       box: ctx.secretBox,
@@ -149,7 +149,8 @@ async function mintGithubCredential(
     50 * 60_000,
     { forceUserRefresh },
   );
-  if (githubToken === null) return undefined;
+  if (githubCredential === null) return undefined;
+  const { token: githubToken, expiresAt } = githubCredential;
   const appToken = isAppToken(githubToken);
   if (!appToken) {
     ctx.logger?.warn(
@@ -163,13 +164,12 @@ async function mintGithubCredential(
       'OAR git credential fell back to unattributed user token; pushes fail with 403 if the GitHub App is not installed on the target org/repo',
     );
   }
-  const expiresAt = appToken ? githubAppTokenExpiry(githubToken) : undefined;
   return {
     username: GITHUB_ACCESS_TOKEN_USERNAME,
     password: tokenValue(githubToken),
     url: githubCloneUrl(ref),
     kind: appToken ? 'app' : 'unattributed',
-    ...(expiresAt !== undefined ? { expiresAt } : {}),
+    ...(expiresAt !== null ? { expiresAt } : {}),
   };
 }
 

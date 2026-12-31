@@ -157,6 +157,8 @@ describe('execution-plane OAR session git credential invariants and transport', 
     );
     expect(runnerSrc).toContain('openOarSessionGitCredential');
     expect(runnerSrc).toContain('credentials: openedGitCred?.current() ?? null');
+    expect(runnerSrc).toContain('lifetimeSignal: options.signal');
+    expect(runnerSrc).not.toMatch(/fetchOarWorkerCredential\(req, prepareSignal\)/);
     expect(runnerSrc).not.toMatch(/workspaces\.prepare\(\{[^}]*credentials:\s*null/);
     expect(receiptSrc).toContain('gitCredentialEnv');
     expect(receiptSrc).toContain('withGitCredentialFallback');
@@ -292,7 +294,7 @@ describe('execution-plane OAR session git credential invariants and transport', 
     const filled = execFileSync('git', ['credential', 'fill'], {
       cwd: prepared.cwd,
       env: { ...process.env, ...combinedEnv },
-      input: `protocol=${repoHostUrl.protocol.slice(0, -1)}\nhost=${repoHostUrl.host}\n\n`,
+      input: `url=${repoHostUrl.href}\n\n`,
       encoding: 'utf8',
     });
     expect(filled).toContain('username=x-access-token');
@@ -356,21 +358,22 @@ describe('execution-plane OAR session git credential invariants and transport', 
       else process.env.CAIRN_HOME = prevHome;
     }
 
-    const ghCred = new OarSessionGitCredential(
-      join(root, 'gh-session-dir'),
-      {
+    const ghCred = new OarSessionGitCredential({
+      dir: join(root, 'gh-session-dir'),
+      credential: {
         username: 'x-access-token',
         password: 'ghu_https_token_secret',
         url: ghTargetUrl,
         kind: 'app',
         expiresAt: Date.now() + 3600_000,
       },
-      async () => ({
+      fetchFresh: async () => ({
         username: 'x-access-token',
         password: 'ghu_https_token_secret',
         url: ghTargetUrl,
       }),
-    );
+      machineGhSignedIn: false,
+    });
     const ghEnv = ghCred.env();
     expect(ghEnv.GH_CONFIG_DIR).toBeDefined();
     const hostsPath = join(ghEnv.GH_CONFIG_DIR ?? '', 'hosts.yml');

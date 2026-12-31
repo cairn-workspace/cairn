@@ -2,6 +2,7 @@ import type { SecretBox } from '@cairn/shared';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as app from '../src/integrations/github-app-token.js';
 import {
+  autonomousCredential,
   autonomousToken,
   githubReadToken,
   githubReadTokenAccess,
@@ -26,7 +27,11 @@ test('each resolver requests the narrowest policy for its use', async () => {
 test('autonomous resolver prefers App and records only safe fallback context', async () => {
   const db = openMemoryDb();
   const log = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-  const user = vi.spyOn(connection, 'userTokenOrNull').mockResolvedValue('fake-user' as UserToken);
+  const user = vi.spyOn(connection, 'teamUserToken').mockResolvedValue({
+    token: 'fake-user' as UserToken,
+    box: {} as SecretBox,
+    expiresAt: 1_900_000_000_000,
+  });
   const provider = vi.spyOn(app, 'appTokenOrNull').mockResolvedValue('fake-app' as AppToken);
   const deps = { db };
   expect(await autonomousToken(deps, 'team', repo)).toBe('fake-app');
@@ -53,8 +58,13 @@ test('autonomous resolver prefers App and records only safe fallback context', a
     }),
   );
   expect(JSON.stringify(log.mock.calls).includes('fake-user')).toBe(false);
-  user.mockResolvedValue(null);
+  expect(await autonomousCredential(deps, 'team', repo)).toEqual({
+    token: 'fake-user',
+    expiresAt: 1_900_000_000_000,
+  });
+  user.mockResolvedValue({ reason: 'no-github-connection' });
   expect(await autonomousToken(deps, 'team', repo)).toBeNull();
+  expect(await autonomousCredential(deps, 'team', repo)).toBeNull();
 });
 
 test.each([autonomousToken, githubReadToken])(
@@ -82,7 +92,7 @@ test('githubReadTokenAccess returns App token directly and falls back to teamUse
   const provider = vi.spyOn(app, 'appTokenOrNull').mockResolvedValue('fake-app' as AppToken);
   const teamUser = vi
     .spyOn(connection, 'teamUserToken')
-    .mockResolvedValue({ token: 'fake-user' as UserToken, box: {} as SecretBox });
+    .mockResolvedValue({ token: 'fake-user' as UserToken, box: {} as SecretBox, expiresAt: null });
   expect(await githubReadTokenAccess({ db }, 'team', repo)).toEqual({
     token: 'fake-app',
     reason: null,
