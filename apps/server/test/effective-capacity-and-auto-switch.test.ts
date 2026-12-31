@@ -8,12 +8,9 @@ import {
   parseStoredCapabilities,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import {
-  retireRunnerAccountOnQuota,
-  writeCoordinatorAccountSwitchedNotice,
-} from '../src/accounts/providers/account-switch-effects.js';
+import { retireRunnerAccountOnQuota } from '../src/accounts/providers/account-switch-effects.js';
 import { openDbWithHandle } from '../src/db/client.js';
-import { chiefMessage, machine, team, user } from '../src/db/schema.js';
+import { machine, team } from '../src/db/schema.js';
 import {
   hasHeadroomForRole,
   remainingEffectiveCapacity,
@@ -173,36 +170,19 @@ describe('issue #7797', () => {
   test('single-path native summary and model-bucket 429 reason on account_switched', () => {
     expect(oarHandoffSummaryKindSchema.safeParse('compaction_model').success).toBe(false);
     expect(oarHandoffSummaryKindSchema.safeParse('native').success).toBe(true);
-    const db = openDbWithHandle(':memory:').db;
-    db.insert(team).values({ id: 't1', name: 'T1', createdAt: NOW }).run();
-    db.insert(user)
-      .values({ id: 'u1', displayName: 'U1', createdAt: NOW } as typeof user.$inferInsert)
-      .run();
-    writeCoordinatorAccountSwitchedNotice(
-      {
-        db,
-        hub: { publish: () => {} } as never,
-        user: { id: 'u1', email: 'u1@e.com', displayName: 'U1' } as never,
-      },
-      {
-        teamId: 't1',
-        machineId: 'm1',
-        machineName: 'mac',
-        vendor: 'antigravity',
-        fromLabel: 'A1',
-        toLabel: 'A2',
-        automatic: false,
-        moved: 1,
-        summary: 'Completed step 1.',
-        limitedModel: 'Orchestrator (Neon)',
-        limitReason: 'Individual quota reached',
-      },
-    );
-    const rows = db.select().from(chiefMessage).all();
-    const switchedRow = rows.find(
-      (r) => typeof r.content === 'string' && r.content.includes('account_switched'),
-    )!;
-    const parsed = accountSwitchedContentSchema.parse(JSON.parse(switchedRow.content as string));
+    const parsed = accountSwitchedContentSchema.parse({
+      kind: 'account_switched',
+      machineId: 'm1',
+      machineName: 'mac',
+      vendor: 'antigravity',
+      fromLabel: 'A1',
+      toLabel: 'A2',
+      automatic: false,
+      moved: 1,
+      summary: 'Completed step 1.',
+      limitedModel: 'Orchestrator (Neon)',
+      limitReason: 'Individual quota reached',
+    });
     expect(parsed.summary).toBe('Completed step 1.');
     expect(parsed.limitedModel).toBe('Orchestrator (Neon)');
     expect(parsed.limitReason).toBe('Individual quota reached');

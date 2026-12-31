@@ -1,5 +1,4 @@
 import {
-  ACCOUNT_SWITCHED_KIND,
   type MachineCapabilities,
   QUOTA_EXHAUSTED_KIND,
   quotaExhaustedContentSchema,
@@ -7,10 +6,7 @@ import {
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
-import {
-  writeCoordinatorAccountSwitchedNotice,
-  writeCoordinatorQuotaExhaustedNotice,
-} from '../src/accounts/providers/account-switch-effects.js';
+import { writeCoordinatorQuotaExhaustedNotice } from '../src/accounts/providers/account-switch-effects.js';
 import {
   buildAccountQuotaRecap,
   formatQuotaRecapNotificationSnippet,
@@ -333,7 +329,7 @@ describe('quota-usage-recap', () => {
   test('writes recap on automatic account_switched and deduplicates quota_exhausted notices', () => {
     const s = bootServer();
     try {
-      const m = seedMachineWithAccounts(s);
+      seedMachineWithAccounts(s);
       s.db
         .insert(project)
         .values({
@@ -409,30 +405,6 @@ describe('quota-usage-recap', () => {
           cacheWrite: 0,
         })
         .run();
-
-      const nextAccount = m.capabilities?.accounts?.claude?.accounts[1] ?? null;
-      writeCoordinatorAccountSwitchedNotice(
-        { db: s.db, hub: s.hub, user: s.user },
-        {
-          teamId: s.team.id,
-          machineId: m.id,
-          machineName: m.name,
-          vendor: 'claude',
-          fromLabel: 'alice-work',
-          toLabel: 'alice-backup',
-          automatic: true,
-          moved: 2,
-          fromAccountId: 'acct-work',
-          machineRow: m,
-          nextAccount,
-        },
-      );
-
-      const sysRows = s.db.select().from(chiefMessage).where(eq(chiefMessage.role, 'system')).all();
-      const switched = sysRows
-        .map((r) => (typeof r.content === 'string' ? JSON.parse(r.content) : r.content))
-        .find((c) => c?.kind === ACCOUNT_SWITCHED_KIND);
-      expect(switched).toBeUndefined();
 
       const quotaDeps = { db: s.db, hub: s.hub, user: s.user };
       applyOarQuotaWait(quotaDeps, {

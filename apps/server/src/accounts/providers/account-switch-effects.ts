@@ -1,10 +1,8 @@
 import {
-  ACCOUNT_SWITCHED_KIND,
   type AccountSuspension,
   type AccountSwitchReason,
   type AccountSwitchState,
   type AccountVendor,
-  accountSwitchedContentSchema,
   DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS,
   type MachineAccountEntry,
   type MachineCapabilities,
@@ -35,7 +33,6 @@ import {
   insertCoordinatorThread,
 } from '../../services/coordinator/coordinator-store.js';
 import type { MachinePresenceFacet, TeamStreamHub } from '../../system/events.js';
-import { buildAccountQuotaRecap } from './quota-usage-recap.js';
 import {
   applyQuotaHoldToAccount,
   normalizeAccountIdentity,
@@ -328,80 +325,6 @@ export function resolveScopedQuotaThread(
     return insertCoordinatorThread(deps, chief, { id: proj.id, name: proj.name }).row;
   }
   return coordinatorThreadRow(deps, chief);
-}
-
-export function writeCoordinatorAccountSwitchedNotice(
-  ctx: Pick<AccountSwitchHost, 'db' | 'hub'> & { user: UserRecord },
-  input: {
-    teamId: string;
-    threadId?: string;
-    machineId: string;
-    machineName: string;
-    vendor: AccountVendor;
-    fromLabel: string;
-    toLabel: string;
-    automatic: boolean;
-    moved: number;
-    fromAccountId?: string;
-    machineRow?: Pick<MachineRow, 'id' | 'name' | 'capabilities'> | null;
-    nextAccount?: MachineAccountEntry | null;
-    recap?: QuotaUsageRecap;
-    summary?: string;
-    limitedModel?: string;
-    limitReason?: string;
-  },
-): void {
-  if (input.automatic) return;
-  const recap =
-    input.recap ??
-    (input.automatic && input.fromAccountId !== undefined && input.fromAccountId.trim() !== ''
-      ? buildAccountQuotaRecap(ctx.db, {
-          teamId: input.teamId,
-          vendor: input.vendor,
-          accountIds: [input.fromAccountId],
-          machineRow: input.machineRow ?? null,
-          nextAccount: input.nextAccount ?? null,
-          ...(input.limitedModel !== undefined ? { limitedModel: input.limitedModel } : {}),
-          ...(input.limitReason !== undefined ? { limitReason: input.limitReason } : {}),
-        })
-      : undefined);
-  const content = accountSwitchedContentSchema.parse({
-    kind: ACCOUNT_SWITCHED_KIND,
-    machineId: input.machineId,
-    machineName: input.machineName,
-    vendor: input.vendor,
-    fromLabel: input.fromLabel,
-    toLabel: input.toLabel,
-    automatic: input.automatic,
-    moved: input.moved,
-    ...(recap !== undefined ? { recap } : {}),
-    ...(input.summary !== undefined && input.summary.trim() !== ''
-      ? { summary: input.summary.trim() }
-      : {}),
-    ...(input.limitedModel !== undefined && input.limitedModel.trim() !== ''
-      ? { limitedModel: input.limitedModel.trim() }
-      : {}),
-    ...(input.limitReason !== undefined && input.limitReason.trim() !== ''
-      ? { limitReason: input.limitReason.trim() }
-      : {}),
-  });
-  const threadId =
-    input.threadId ??
-    coordinatorThreadRow(
-      { db: ctx.db, user: ctx.user, hub: ctx.hub },
-      ensureChief({ db: ctx.db, user: ctx.user, hub: ctx.hub }, input.teamId),
-    ).id;
-  ctx.db
-    .insert(chiefMessage)
-    .values({
-      id: `account-switched-${newRecordId()}`,
-      threadId,
-      role: 'system',
-      content: JSON.stringify(content),
-      createdAt: nowMs(),
-    })
-    .run();
-  ctx.hub.publish(input.teamId, () => ({ type: 'chief.updated' }));
 }
 
 export function writeCoordinatorQuotaExhaustedNotice(

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { emitConfirmedAccountSwitchNotice } from '../src/accounts/providers/automatic-account-switch-notice.js';
 import { applyOarQuotaWait } from '../src/accounts/providers/quota-wait.js';
 import { chiefMessage, chiefThread, machine, project, session, todo } from '../src/db/schema.js';
-import { RUNNER_OFFLINE_NOTICE_MS, sweepOfflineRunners } from '../src/machines/runner-offline.js';
+import { sweepOfflineRunners } from '../src/machines/runner-offline.js';
 import {
   coordinatorThreadRow,
   ensureChief,
@@ -13,6 +13,7 @@ import { bootServer } from './helpers.js';
 
 const NOW = 1_767_000_000_000;
 const HOUR = 60 * 60_000;
+const OFFLINE_SWEEP_DELAY_MS = 2 * 60_000;
 const disposables: Array<() => void> = [];
 
 afterEach(() => {
@@ -131,17 +132,17 @@ describe('global coordinator noise isolation (#8603)', () => {
 
     s.db.update(machine).set({ online: false, lastSeenAt: NOW }).where(eq(machine.id, m.id)).run();
     const deps = { db: s.db, hub: s.hub, convHub: s.convHub, user: s.user };
-    sweepOfflineRunners(deps, NOW + RUNNER_OFFLINE_NOTICE_MS + 1_000);
+    sweepOfflineRunners(deps, NOW + OFFLINE_SWEEP_DELAY_MS + 1_000);
 
     const parked = s.db.select().from(session).where(eq(session.id, 'sess-off')).get();
     expect(parked?.status).toBe('parked_offline');
 
     s.db
       .update(machine)
-      .set({ online: true, lastSeenAt: NOW + RUNNER_OFFLINE_NOTICE_MS + 2_000 })
+      .set({ online: true, lastSeenAt: NOW + OFFLINE_SWEEP_DELAY_MS + 2_000 })
       .where(eq(machine.id, m.id))
       .run();
-    sweepOfflineRunners(deps, NOW + RUNNER_OFFLINE_NOTICE_MS + 3_000);
+    sweepOfflineRunners(deps, NOW + OFFLINE_SWEEP_DELAY_MS + 3_000);
 
     const runnerNotices = s.db
       .select()

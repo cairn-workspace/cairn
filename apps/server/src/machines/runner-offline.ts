@@ -7,8 +7,6 @@ import type { TodoDeps } from '../runtime/tasks/todo-read.js';
 import { getTodo } from '../runtime/tasks/todo-read.js';
 import type { ChiefDeps } from '../services/coordinator/service.js';
 
-export const RUNNER_OFFLINE_NOTICE_MS = 2 * 60_000;
-
 export function publishLinkedTodo(deps: TodoDeps, sessionId: string): void {
   const linked = deps.db
     .select({ id: todo.id })
