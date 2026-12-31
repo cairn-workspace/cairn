@@ -291,10 +291,12 @@ fn retire_stale_generations_after_commit_best_effort(
         &leased,
         now_ms,
     );
-    let root_owned = install_root.to_path_buf();
-    let _ = std::thread::spawn(move || {
-        let _ = sweep_retired(&root_owned);
-    });
+    if install_root.join("retired").exists() {
+        let root_owned = install_root.to_path_buf();
+        let _ = std::thread::spawn(move || {
+            let _ = sweep_retired(&root_owned);
+        });
+    }
 }
 
 fn mark_boot_healthy_core(
@@ -1885,7 +1887,7 @@ mod tests {
         assert!(archive.exists(), "archive is retained for diagnosis");
         assert!(!mark_boot_healthy_core(&root, Some(&ptr.generation), now_unix_ms()).unwrap());
 
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[test]
@@ -1909,7 +1911,7 @@ mod tests {
             read_pointer(&root).unwrap().unwrap().generation,
             p2.generation
         );
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[test]
@@ -1953,7 +1955,7 @@ mod tests {
             60_000
         ));
         assert!(err.kind() == io::ErrorKind::InvalidData || err.kind() == io::ErrorKind::Other);
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[test]
@@ -1973,7 +1975,7 @@ mod tests {
         let last = read_update_result(&root).unwrap().unwrap();
         assert_eq!(last.outcome, UpdateOutcome::Failed);
         assert_eq!(last.archive_path, missing);
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[test]
@@ -2079,7 +2081,7 @@ mod tests {
             .unwrap(),
             "DELTA_JS_V2"
         );
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[test]
@@ -2110,7 +2112,7 @@ mod tests {
         let payload = find_payload_root(&unpack_to).unwrap();
         assert_eq!(payload, unpack_to.join("Cairn-0.1.2"));
         assert!(has_payload_shape(&payload));
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[test]
@@ -2187,7 +2189,7 @@ mod tests {
             60_000
         ));
         assert!(a2.exists(), "failed candidate archive retained");
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[test]
@@ -2328,7 +2330,7 @@ mod tests {
             "candidate archive retained for retry/diagnosis"
         );
 
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[test]
@@ -2388,7 +2390,7 @@ mod tests {
         assert_ne!(first, second);
         assert_eq!(fs::read(&first).unwrap(), b"MZ-first");
         assert_eq!(fs::read(&second).unwrap(), b"MZ-second");
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[test]
@@ -2495,7 +2497,7 @@ mod tests {
             b"GEN_2"
         );
         drop(_held_handle);
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[test]
@@ -2530,7 +2532,7 @@ mod tests {
         assert!(!busy_nsh.exists());
         assert!(live_contents.is_dir());
 
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[test]
@@ -2575,7 +2577,7 @@ mod tests {
             other => panic!("expected rollback to last good, got {other:?}"),
         }
 
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[cfg(unix)]
@@ -2593,7 +2595,7 @@ mod tests {
 
         assert!(err.is_err());
         assert_eq!(fs::read_to_string(&intent_path).unwrap().trim(), "1");
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[test]
@@ -2634,7 +2636,7 @@ mod tests {
         assert!(committed);
         assert_eq!(attempts, 3);
         assert!(!pending_path.exists());
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[test]
@@ -2665,7 +2667,7 @@ mod tests {
         let v2_exe = root.join("versions").join(&p2.generation).join("Cairn.exe");
         assert!(mark_boot_healthy_for_exe(&root, &v2_exe, p2.switched_at_unix_ms + 100).unwrap());
         assert!(!root.join("state/pending-boot.json").exists());
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[test]
@@ -2701,7 +2703,7 @@ mod tests {
         assert_eq!(read_pointer(&root).unwrap().unwrap().generation, p2.generation);
         let (pending, _, _) = read_pending_boot_entry(&root).unwrap().expect("v2 pending boot must survive");
         assert_eq!(pending.candidate, p2.generation);
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[test]
@@ -2736,7 +2738,7 @@ mod tests {
         });
         assert_eq!(attempts, 3);
         assert_eq!(UpdateResultRecord::from_json_str(&json).unwrap().generation, rec.generation);
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[test]
@@ -2781,7 +2783,7 @@ mod tests {
         assert_eq!(p2.generation, active_gen);
         assert!(read_pending_boot_entry(&root).unwrap().is_none());
         assert!(read_update_result(&root).unwrap().is_none());
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[test]
@@ -2830,7 +2832,7 @@ mod tests {
             after.generation, active_gen,
             "current.json must remain on active generation when pending-boot.json write fails"
         );
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[cfg(unix)]
@@ -2941,7 +2943,7 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().starts_with(".cairn-update-stage-"))
             .collect();
         assert!(leftovers.is_empty(), "stage directory must be cleaned up");
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[cfg(unix)]
@@ -3003,7 +3005,7 @@ mod tests {
             }),
             "watcher must install the latest staged archive (0.1.3), not stale 0.1.2"
         );
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[cfg(unix)]
@@ -3043,7 +3045,7 @@ mod tests {
                 .contains("0.1.1"),
             "canceled quit handoff must not overwrite bundle after parent exits"
         );
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[test]
@@ -3072,7 +3074,7 @@ mod tests {
         .unwrap();
         assert!(!scheduled, "relaunch claim must monotonically reject late quit handoff");
         assert!(!called.load(Ordering::SeqCst));
-        fs::remove_dir_all(&root).unwrap();
+        let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
 
     #[test]
