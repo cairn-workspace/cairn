@@ -1,7 +1,7 @@
 import { oarSessionsPath } from "../../../../../packages/shared/src/protocol/client-api/index";
 import { isOfflineRetryableError } from "../../lib/offline-outbox";
 import { enqueueOfflineMessage, flushOfflineOutboxForHost, hasPendingOutboxForScope } from "./outbox";
-import { batch, signal } from "nsh"; import { getLocale, t } from "../../i18n"; import { joinWords } from "../../lib/task-standing";
+import { batch, signal, untracked } from "nsh"; import { getLocale, t } from "../../i18n"; import { joinWords } from "../../lib/task-standing";
 import {
   cairnFetch,
   fetchDesignPages,
@@ -29,7 +29,9 @@ import type {
 import { formatHandoffError, normalizeHandoffTargets } from "../../lib/machine-handoff";
 import { phrase } from "../../lib/phrase";
 import {
+  capLiveRecords,
   changesSessionStatus,
+  createOarRecordBatcher,
   hasMoreEarlierRecords,
   joinNewestPage,
   mergeRecords,
@@ -87,7 +89,65 @@ interface FollowedThreadStream {
 const MESSAGE_PAGE = 40;
 const LEGACY_REFRESH_DELAY_MS = 1_200;
 
-export const taskThreads = signal<Record<string, TaskThreadState>>({});
+const rawTaskThreads = signal<Record<string, TaskThreadState>>({});
+const threadSignals = new Map<string, ReturnType<typeof signal<TaskThreadState>>>();
+const threadStore = new Map<string, TaskThreadState>();
+const threadLoadedEarlier = new Set<string>();
+
+function ensureThreadSignal(todoId: string) {
+  let sig = threadSignals.get(todoId);
+  if (!sig) {
+    sig = signal<TaskThreadState>(threadStore.get(todoId) ?? emptyTaskThread(todoId));
+    threadSignals.set(todoId, sig);
+  }
+  return sig;
+}
+
+function syncAllThreadsMap(nextMap: Record<string, TaskThreadState>) {
+  const prevKeys = new Set(threadStore.keys());
+  const nextKeys = Object.keys(nextMap);
+  let structuralChange = nextKeys.length !== prevKeys.size;
+  batch(() => {
+    for (const key of prevKeys) {
+      if (!(key in nextMap)) {
+        structuralChange = true;
+        threadStore.delete(key);
+        const sig = threadSignals.get(key);
+        if (sig) sig.set(emptyTaskThread(key));
+      }
+    }
+    for (const key of nextKeys) {
+      const val = nextMap[key]!;
+      const prev = threadStore.get(key);
+      if (prev === undefined) structuralChange = true;
+      if (prev !== val) {
+        threadStore.set(key, val);
+        const sig = threadSignals.get(key);
+        if (sig) sig.set(val);
+      }
+    }
+    if (structuralChange) {
+      rawTaskThreads.set(Object.fromEntries(threadStore));
+    }
+  });
+}
+
+function readTaskThreadsSnapshot(): Record<string, TaskThreadState> {
+  return Object.fromEntries(threadStore);
+}
+
+export const taskThreads: typeof rawTaskThreads = Object.assign(
+  () => rawTaskThreads(),
+  {
+    set(value: Record<string, TaskThreadState>) {
+      syncAllThreadsMap(value);
+    },
+    update(fn: (prev: Record<string, TaskThreadState>) => Record<string, TaskThreadState>) {
+      const next = fn(readTaskThreadsSnapshot());
+      if (next !== undefined) syncAllThreadsMap(next);
+    },
+  },
+) as typeof rawTaskThreads;
 
 const threadStreams = new Map<string, FollowedThreadStream>();
 const threadRequests = new Map<string, number>();
@@ -129,14 +189,24 @@ export function emptyTaskThread(todoId: string): TaskThreadState {
 }
 
 export function taskThreadOf(todoId: string): TaskThreadState {
-  return taskThreads()[todoId] ?? emptyTaskThread(todoId);
+  return ensureThreadSignal(todoId)() ?? emptyTaskThread(todoId);
 }
 
 function patchThread(todoId: string, updater: (prev: TaskThreadState) => TaskThreadState) {
-  taskThreads.update((all) => ({
-    ...all,
-    [todoId]: updater(all[todoId] ?? emptyTaskThread(todoId)),
-  }));
+  const existed = threadStore.has(todoId);
+  const prev = threadStore.get(todoId) ?? emptyTaskThread(todoId);
+  const next = updater(prev);
+  if (next === prev && existed) return;
+  threadStore.set(todoId, next);
+  const sig = threadSignals.get(todoId);
+  if (sig) sig.set(next);
+  if (!existed) {
+    rawTaskThreads.set(Object.fromEntries(threadStore));
+  }
+}
+
+function currentThreadState(todoId: string): TaskThreadState | undefined {
+  return threadStore.get(todoId) ?? untracked(() => rawTaskThreads()[todoId]);
 }
 
 function newestSeq(page: { records: OarStreamRecord[]; latestGlobalSeq: number }) {
@@ -219,10 +289,11 @@ function receiveThreadRecords(host: HostConfig, todoId: string, sessionId: strin
       prev.session?.queuedInputs?.some((q) => echoed.has(q.clientMessageId))
         ? { ...prev.session, queuedInputs: prev.session.queuedInputs.filter((q) => !echoed.has(q.clientMessageId)) }
         : prev.session;
+    const merged = mergeRecords(prev.records, records);
     return {
       ...prev,
       session: nextSession,
-      records: mergeRecords(prev.records, records),
+      records: threadLoadedEarlier.has(todoId) ? merged : capLiveRecords(merged),
       nativeAgents: agents.size !== prev.nativeAgents.length ? [...agents.values()] : prev.nativeAgents,
       pendingInputs: nextPending,
     };
@@ -262,7 +333,10 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
       closeThreadStream(todoId);
     }
     const switchedSession = current?.sessionId !== sid;
-    if (switchedSession) closeTaskThreadHelper(todoId);
+    if (switchedSession) {
+      threadLoadedEarlier.delete(todoId);
+      closeTaskThreadHelper(todoId);
+    }
     patchThread(todoId, (prev) => ({
       ...prev,
       sessionId: sid,
@@ -305,22 +379,32 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
         recordsError: null,
       }));
       if (threadStreams.has(todoId)) return;
+      const batcher = createOarRecordBatcher((records) => receiveThreadRecords(host, todoId, sid, records));
       const stream = openRecordStream(host, sid, newestSeq(res), {
-        onRecords: (records) => receiveThreadRecords(host, todoId, sid, records),
+        onRecords: (records) => batcher.push(records),
         onReconnecting: (reconnecting) => {
-          if (taskThreads()[todoId]?.sessionId === sid) {
+          if (currentThreadState(todoId)?.sessionId === sid) {
             patchThread(todoId, (prev) => ({ ...prev, reconnecting }));
           }
         },
         onExpired: () => {
+          batcher.close();
           closeThreadStream(todoId);
-          if (taskThreads()[todoId]) {
+          threadLoadedEarlier.delete(todoId);
+          if (currentThreadState(todoId)) {
             patchThread(todoId, (prev) => ({ ...prev, records: [] }));
             void ensureTaskThreadLoaded(todoId, { force: true });
           }
         },
       });
-      threadStreams.set(todoId, { sessionId: sid, hostUrl: host.url, close: stream.close });
+      threadStreams.set(todoId, {
+        sessionId: sid,
+        hostUrl: host.url,
+        close: () => {
+          batcher.close();
+          stream.close();
+        },
+      });
     } catch (err) {
       if (threadRequests.get(todoId) === request) {
         patchThread(todoId, (prev) => ({ ...prev, recordsLoading: false, recordsError: errorText(err) }));
@@ -400,7 +484,7 @@ export async function loadEarlierTaskThreadRecords(todoId: string): Promise<bool
     let addedAny = false;
     for (let attempt = 0; attempt < MAX_COMPACT_SKIP_PAGES; attempt += 1) {
       const page = await fetchOarRecords(host, sid, 200, cursor);
-      const latest = taskThreads()[todoId];
+      const latest = currentThreadState(todoId);
       if (!latest || latest.sessionId !== sid) return false;
       const next = resolveNextEarlierCursor({
         requestedBeforeSeq: cursor,
@@ -408,6 +492,7 @@ export async function loadEarlierTaskThreadRecords(todoId: string): Promise<bool
         pageRecords: page.records,
         serverNextBeforeSeq: page.nextBeforeSeq,
       });
+      if (next.advanced) threadLoadedEarlier.add(todoId);
       patchThread(todoId, (prev) => ({
         ...prev,
         records: next.advanced ? next.merged : prev.records,
@@ -764,17 +849,19 @@ export function disposeTaskThread(todoId: string): void {
   threadHelperRequests.delete(todoId);
   threadHandoffRequests.set(todoId, (threadHandoffRequests.get(todoId) ?? 0) + 1);
   threadHandoffSessions.delete(todoId);
-  taskThreads.update((all) => {
-    if (!(todoId in all)) return all;
-    const copy = { ...all };
-    delete copy[todoId];
-    return copy;
-  });
+  threadLoadedEarlier.delete(todoId);
+  const sig = threadSignals.get(todoId);
+  threadSignals.delete(todoId);
+  if (sig) sig.set(emptyTaskThread(todoId));
+  if (threadStore.delete(todoId)) {
+    rawTaskThreads.set(Object.fromEntries(threadStore));
+  }
 }
 
 export function disposeAllTaskThreads(): void {
   for (const todoId of new Set([
-    ...Object.keys(taskThreads()),
+    ...threadStore.keys(),
+    ...threadSignals.keys(),
     ...threadStreams.keys(),
     ...threadHelperStreams.keys(),
     ...threadChildrenTimers.keys(),
@@ -789,7 +876,11 @@ export function disposeAllTaskThreads(): void {
   threadHelperRequests.clear();
   threadChildrenTimers.clear();
   threadHandoffSessions.clear();
+  threadLoadedEarlier.clear();
   batch(() => {
-    taskThreads.set({});
+    for (const [id, sig] of threadSignals) sig.set(emptyTaskThread(id));
+    threadSignals.clear();
+    threadStore.clear();
+    rawTaskThreads.set({});
   });
 }
