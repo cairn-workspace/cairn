@@ -79,7 +79,7 @@ export function seatInk(t: number, seat: "cairn" | "owner", palette: TakeoverPal
   return css(shade(idle, shade(palette.paper, palette.ink, g), clamp(chosen * 1.6 - 0.3)));
 }
 
-function base({ screen, seat, narrow, corner: customCorner }: Stage, m: number) {
+function base({ screen, seat, narrow, corner: customCorner }: Stage, m: number, single = false) {
   const corner = customCorner ?? CORNER;
   const left = screen.x - STROKE;
   const right = screen.x + screen.w + STROKE;
@@ -87,12 +87,13 @@ function base({ screen, seat, narrow, corner: customCorner }: Stage, m: number) 
   const x0 = mix(seat.x, narrow ? left : seat.x - 6, m);
   const x1 = mix(seat.x + seat.w, narrow ? right : seat.x + seat.w + 6, m);
   const y0 = mix(seat.y, narrow ? bottom - Math.max(14, corner) : bottom, m);
-  const y1 = mix(seat.y + seat.h, seat.y + seat.h + 2, m);
+  const y1 = mix(seat.y + seat.h, seat.y + seat.h + (single ? 6 : 2), m);
   const half = Math.round(seat.h / 2);
   const top = half * (1 - span(m, 0, 0.55));
   const ear = narrow ? 0 : 20 * span(m, 0.5, 1);
   const narrowLow = customCorner ? Math.max(14, Math.min(24, Math.round(corner * 0.62))) : 14;
-  const low = mix(half, narrow ? narrowLow : 20, m);
+  const wideLow = single ? Math.min(24, half + 6) : 20;
+  const low = mix(half, narrow ? narrowLow : wideLow, m);
   const path = new Path2D();
   if (ear > 0) {
     path.moveTo(x0 - ear, y0);
@@ -163,11 +164,24 @@ export function paintTakeover(
     cx.fill(pill);
   }
   if (t > 0) {
-    const chin = base(stage, gentle(span(t, 40, 150)));
+    const chin = base(stage, gentle(span(t, 40, 150)), single);
     cx.save();
     cx.clip(poured(chin, t));
     cx.fillStyle = css(palette.ink);
     cx.fill(chin.path);
+    if (single) {
+      const inset = 0.5;
+      const x = seat.x + inset;
+      const y = seat.y + inset;
+      const w = Math.max(seat.h, seat.w - inset * 2);
+      const r = seat.h / 2 - inset;
+      cx.fillStyle = css(palette.paper);
+      cx.beginPath();
+      cx.arc(x + r, y + r, r, Math.PI / 2, Math.PI * 1.5);
+      cx.arc(x + w - r, y + r, r, -Math.PI / 2, Math.PI / 2);
+      cx.closePath();
+      cx.fill();
+    }
     cx.restore();
     const drawn = even(span(t, 50, TAKEOVER_MS));
     if (drawn > 0) {

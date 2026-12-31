@@ -786,11 +786,11 @@ export function ComputerLive(props: {
                 accessibilityLabel={computer()?.machine?.name ?? t("computerLive.machineFallback")}
                 onLayout={(e) => {
                   const next = Math.max(104, Math.min(220, Math.round(e.bounds.size.width)));
-                  if (Math.abs(next - untracked(capsuleWidth)) >= 2) capsuleWidth.set(next);
+                  if (Math.abs(next - untracked(capsuleWidth)) >= 1) capsuleWidth.set(next);
                 }}
                 onPress={() => void ask(!controlling())}
                 style={glassCapsuleStyle}
-                class={`group h-9 shrink-0 flex-row items-center gap-2 px-3.5 ${surfaceShellClass("capsule")}`}
+                class={`group h-9 shrink-0 flex-row items-center gap-2 px-3.5 active:bg-foreground/[0.14] ${FILL.idle} ${surfaceShellClass("capsule")}`}
               >
                 <GlassFill corner={999} pressable />
                 <Icon name="monitor" size={16} tone="fg" />
@@ -806,7 +806,7 @@ export function ComputerLive(props: {
                 placement="bottom"
                 onLayout={(bounds) => {
                   const next = Math.max(104, Math.min(220, Math.round(bounds.size.width)));
-                  if (Math.abs(next - untracked(capsuleWidth)) >= 2) capsuleWidth.set(next);
+                  if (Math.abs(next - untracked(capsuleWidth)) >= 1) capsuleWidth.set(next);
                 }}
               >
                 <MenuButton
@@ -834,7 +834,7 @@ export function ComputerLive(props: {
                     return rows;
                   }}
                   style={glassCapsuleStyle}
-                  class={`group h-9 shrink-0 flex-row items-center gap-2 px-3.5 ${surfaceShellClass("capsule")}`}
+                  class={`group h-9 shrink-0 flex-row items-center gap-2 px-3.5 active:bg-foreground/[0.14] ${FILL.idle} ${surfaceShellClass("capsule")}`}
                 >
                   <GlassFill corner={999} pressable />
                   <MachineMark machine={machine()} size={16} />
