@@ -3,6 +3,7 @@ import type { ArtifactOfAttachment } from "../../../../packages/shared/src/proto
 import type { DesignVersionRecord } from "../../../../packages/shared/src/protocol/design";
 import type { ArtifactNoteCreate, ArtifactNoteRecord } from "../../../../packages/shared/src/protocol/artifact-note";
 import type { CodeRequestAnswer } from "../../../../packages/shared/src/protocol/code-request";
+import type { ConnectorRequestAnswer } from "../../../../packages/shared/src/protocol/connector-request";
 import type { ProjectCreateAnswer } from "../../../../packages/shared/src/protocol/project-create-request";
 import type { SecretRequestAnswer, SecretRequestAnswered } from "../../../../packages/shared/src/protocol/secret-request";
 import type { QuestionAnswer } from "../lib/pending-question";
@@ -168,6 +169,10 @@ export function answerSecretRequest(host: HostConfig, teamId: string, answer: Se
 
 export function answerCodeRequest(host: HostConfig, teamId: string, answer: CodeRequestAnswer): Promise<unknown> {
   return nshApiClient(host).chief.answerCode(teamId, answer);
+}
+
+export function answerConnectorRequest(host: HostConfig, teamId: string, answer: ConnectorRequestAnswer): Promise<unknown> {
+  return nshApiClient(host).chief.answerConnector(teamId, answer);
 }
 
 export function answerProjectCreateRequest(host: HostConfig, teamId: string, answer: ProjectCreateAnswer): Promise<unknown> {

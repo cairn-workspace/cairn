@@ -363,7 +363,7 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     authToken: envToken ?? fileToken,
     requireToken: envFlag(ENV_VARS.requireToken),
     authOff,
-    host: envStr('HOST') ?? DEFAULT_HOST,
+    host: envStr(ENV_VARS.host) ?? envStr('HOST') ?? DEFAULT_HOST,
     trustedProxies: envTrustedProxies(),
     signalUrl,
     webrtcIceServers: envWebRtcIceServers(signalUrl),

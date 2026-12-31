@@ -15,11 +15,12 @@ import type { HostConfig } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, oarRecords, foldedProjects, clearAllPendingAttachments, computerScreenSessions, selectedMachineId, selectedBrowserMachineId, settingsOpen, onboardingOpen, settingsCache, currentConversationId, serverAccounts, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, errorText, occupiedServer, providerOrderOverride, settledQuestions, sessionBridge, type SignIn } from "./state";
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
+import { runLocalReattachWithBackoff } from "./local-reattach-backoff";
 import { closeWorkerStream, closeHelper, refreshCurrentOarSession, closeCoordinatorStream } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
 import { refreshPendingMachineEnrollments, resolveDefaultMachineId } from "./machines";
 import { disposeAllTaskThreads } from "./task-threads";
-import { openOnboarding, readOnboardingDue } from "./ui-state";
+import { loadCollapsedQuestions, openOnboarding, readOnboardingDue, resetCollapsedQuestionsState } from "./ui-state";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
 import { onSessionSwitch } from "../../lib/reply-ui/memory";
 import { loadCurrentMessages } from "./session-messages";
@@ -130,6 +131,7 @@ export async function switchToSavedHost(id: string): Promise<boolean> {
       resetLocalHostState();
       void stopThisComputer().catch(() => {});
     }
+    if (prev && !sameHostEntry(prev, toStore)) resetCollapsedQuestionsState();
     needsPairing.set(false);
     await connectAndBootstrap(toStore);
     return true;
@@ -294,6 +296,7 @@ export async function signOutHost() {
   closeHelper();
   disposeAllTaskThreads();
   onSessionSwitch(null);
+  resetCollapsedQuestionsState();
   batch(() => {
     hostConfig.set(null);
     selectedHost.set(null);
@@ -406,7 +409,7 @@ async function hydrateCachedWorkspace(found: SavedHostEntry) {
 export async function connect(chosen?: SavedHostEntry) {
   let reached = false;
   try {
-    const firstRun = await readOnboardingDue();
+    const [firstRun] = await Promise.all([readOnboardingDue(), loadCollapsedQuestions()]);
     const found = chosen ?? (await loadSavedHost()) ?? (await loadLocalHostConfig());
     selectedHost.set(found ?? null);
     if (found && !isReadyHostConfig(found) && hostConfig()?.source === "this-computer") {
@@ -548,7 +551,16 @@ function normalizeOrigin(url: string | null | undefined): string {
 
 export async function reattachLocalHost(
   staleHost?: HostConfig,
-  deps?: { start?: () => Promise<HostConfig>; force?: boolean },
+  deps?: {
+    start?: () => Promise<HostConfig>;
+    force?: boolean;
+    maxAttempts?: number;
+    baseDelayMs?: number;
+    maxDelayMs?: number;
+    sleep?: (ms: number) => Promise<void>;
+    isFatal?: (err: unknown) => boolean;
+    onExhausted?: (message: string) => void;
+  },
 ): Promise<HostConfig | null> {
   if (signingOutLocalHost) return null;
   const current = hostConfig();
@@ -556,9 +568,7 @@ export async function reattachLocalHost(
   const target = staleHost ?? current;
   if (target.source !== "this-computer") return null;
   const targetOrigin = normalizeOrigin(target.url);
-  if (staleHost && normalizeOrigin(current.url) !== targetOrigin) {
-    return current;
-  }
+  if (staleHost && normalizeOrigin(current.url) !== targetOrigin) return current;
   if (
     !deps?.start &&
     !deps?.force &&
@@ -572,17 +582,39 @@ export async function reattachLocalHost(
   const startFn = deps?.start ?? startThisComputer;
   localReattachFlight = (async () => {
     try {
-      const refreshed = await startFn();
-      if (!isReadyHostConfig(refreshed)) return null;
+      const outcome = await runLocalReattachWithBackoff({
+        start: startFn,
+        isReady: isReadyHostConfig,
+        shouldContinue: () => {
+          const latest = hostConfig();
+          return !signingOutLocalHost && Boolean(latest && latest.source === "this-computer");
+        },
+        isFatal: (err) => isLoginExpired(err) || Boolean(deps?.isFatal?.(err)),
+        ...(deps?.maxAttempts !== undefined ? { maxAttempts: deps.maxAttempts } : {}),
+        ...(deps?.baseDelayMs !== undefined ? { baseDelayMs: deps.baseDelayMs } : {}),
+        ...(deps?.maxDelayMs !== undefined ? { maxDelayMs: deps.maxDelayMs } : {}),
+        ...(deps?.sleep !== undefined ? { sleep: deps.sleep } : {}),
+      });
+      if (!outcome.ok) {
+        if (!outcome.aborted) {
+          if (!deps?.start) lastSameOriginProbe = { origin: targetOrigin, at: Date.now() };
+          const msg = outcome.error ? errorText(outcome.error) : t("storeSessions.localStopped");
+          if (hostConfig()?.source === "this-computer") connectionError.set(msg);
+          deps?.onExhausted?.(msg);
+        }
+        return null;
+      }
+      const refreshed = outcome.host;
       const latest = hostConfig();
       if (signingOutLocalHost || !latest || latest.source !== "this-computer") return null;
       const refreshedOrigin = normalizeOrigin(refreshed.url);
-      const changed = normalizeOrigin(latest.url) !== refreshedOrigin;
-      if (!changed) {
+      if (normalizeOrigin(latest.url) === refreshedOrigin) {
         if (!deps?.start) lastSameOriginProbe = { origin: refreshedOrigin, at: Date.now() };
+        connectionError.set(null);
         return refreshed;
       }
       lastSameOriginProbe = null;
+      connectionError.set(null);
       serverAccounts.set(null);
       settingsCache.set({});
       selectedHost.set(refreshed);
@@ -593,9 +625,6 @@ export async function reattachLocalHost(
         startHostEventStream();
       }
       return refreshed;
-    } catch {
-      if (!deps?.start) lastSameOriginProbe = { origin: targetOrigin, at: Date.now() };
-      return null;
     } finally {
       localReattachFlight = null;
     }

@@ -177,6 +177,7 @@ export {
   type PhoneRootTab,
   applyAppearance,
   applyColorScheme,
+  loadCollapsedQuestions,
   loadLook,
   refreshMacPerms,
   openOnboarding,
@@ -341,6 +342,7 @@ export {
   appNeedsLogin,
   appTrouble,
   connectedApps,
+  githubConnectionStatus,
 } from "./app-store/connected-apps";
 export type { ConnectedApp } from "./app-store/connected-apps";
 export {
@@ -558,7 +560,9 @@ export {
 export {
   answerQuestion,
   approveCreateProject,
+  confirmConnectorRequest,
   declineCode,
+  declineConnectorRequest,
   declineCreateProject,
   declineSecret,
   dismissQuestion,
@@ -590,7 +594,11 @@ export {
   applyHostLifecycleUpdate,
   hostBootState,
   hostInFlightCount,
+  HOST_RESTART_NOTICE_DELAY_MS,
+  hostRestartBlockedSince,
+  hostRestartNoticeVisible,
   hostRestartPendingOnIdle,
+  hostRestartSwitchError,
   hostSwitchingNow,
   hostTrayState,
   switchLocalHostNow,

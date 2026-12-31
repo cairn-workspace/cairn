@@ -15,13 +15,15 @@ import {
   type QuotaRecapConsumer,
   type QuotaUsageRecap,
 } from "../../../../packages/shared/src/models/runner-accounts";
+import { parseQuotaResetsAtMs } from "../../../../packages/shared/src/protocol/task-failure-timing";
 import { isCardMessage } from "./code-card";
 import { machineOfflineAgeLabel, machineOfflineLabel, normalizeOfflineReason } from "./machine-offline";
 import { parseJsonObject } from "./json-object";
 import { reportedTaskOf } from "./reported-tasks";
 import { takeoverCardOf } from "./takeover-card";
 import { machineDisplayName } from "../../../../packages/shared/src/tools/machine-display-name";
-import { type TurnErrorSource, turnErrorCopy } from "../../../../packages/shared/src/protocol/turn-error-copy";
+import { type TurnErrorSource, type TurnRole, turnErrorCopy } from "../../../../packages/shared/src/protocol/turn-error-copy";
+import type { TurnErrorKind } from "../../../../packages/shared/src/protocol/turn-error";
 import type { CairnMachine, CairnMessage, CairnProject, CairnTodo } from "../api/types";
 import { type I18nKey, t } from "../i18n";
 import { linuxDistroLabel } from "./system-icons";
@@ -145,17 +147,26 @@ export function turnFailureOf(content: unknown): TurnErrorSource | null {
   return { ...obj, message: obj.message };
 }
 
-export function turnFailureText(error: TurnErrorSource): { title: string; why: string; swap: boolean } {
-  const copy = turnErrorCopy(error, true);
+export function turnFailureText(
+  error: TurnErrorSource,
+  opts?: { role?: TurnRole; resetsAt?: string },
+): { kind: TurnErrorKind; title: string; why: string; swap: boolean } {
+  const copy = turnErrorCopy(error, true, opts?.role ?? "coordinator");
   const vars: Record<string, string> = { ...copy.vars, provider: (error.provider ? providerName(error.provider) : "") || t("format.thisProvider") };
   const fill = (text: string) => text.replace(/\{(\w+)\}/g, (_, name: string) => vars[name] ?? "");
-  const usableAt = /next usable at (\S+)/.exec(error.message)?.[1];
-  const at = usableAt ? new Date(usableAt) : null;
-  const known = at !== null && !Number.isNaN(at.getTime());
-  const day = known && at.toDateString() !== new Date().toDateString() ? `${at.getMonth() + 1}/${at.getDate()} ` : "";
+  const explicit = opts?.resetsAt?.trim() || /next usable at (\S+)/.exec(error.message)?.[1];
+  const parsedMs = explicit
+    ? new Date(explicit).getTime()
+    : copy.kind === "quota"
+      ? (parseQuotaResetsAtMs(error.message) ?? Number.NaN)
+      : Number.NaN;
+  const known = Number.isFinite(parsedMs) && parsedMs > 0;
+  const at = known ? new Date(parsedMs) : null;
+  const day = at !== null && at.toDateString() !== new Date().toDateString() ? `${at.getMonth() + 1}/${at.getDate()} ` : "";
   return {
-    title: known ? t("format.turnResumeAt", { title: fill(copy.title), day, time: formatTimeShort(at.getTime()) }) : fill(copy.title),
-    why: known ? "" : fill(copy.why),
+    kind: copy.kind,
+    title: at !== null ? t("format.turnResumeAt", { title: fill(copy.title), day, time: formatTimeShort(at.getTime()) }) : fill(copy.title),
+    why: at !== null ? "" : fill(copy.why),
     swap: copy.actions.includes("swap") || copy.actions.includes("pick"),
   };
 }

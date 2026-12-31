@@ -1,8 +1,9 @@
 import { linkedSignal, signal } from "nsh";
+import { githubUpdatePermissionsUrlOf } from "../lib/request-error";
 
 export type FallibleOutcome<T = void> =
   | { ok: true; value?: T; message?: string }
-  | { ok: false; error: string };
+  | { ok: false; error: string; updatePermissionsUrl?: string | null };
 
 export interface FallibleRunOptions<K extends string = string> {
   key?: K;
@@ -18,6 +19,7 @@ export interface FallibleAction<K extends string = string> {
   readonly successMessage: () => string | null;
   readonly clearSuccess: () => void;
   readonly error: () => string | null;
+  readonly updatePermissionsUrl: () => string | null;
   readonly clearError: () => void;
   readonly setError: (message: string | null) => void;
   readonly run: <T = void>(
@@ -42,6 +44,12 @@ export function useFallibleAction<K extends string = string>(options?: {
         return null;
       })
     : signal<string | null>(null);
+  const updatePermissionsUrl = options?.resetOn
+    ? linkedSignal<string | null>(() => {
+        options.resetOn?.();
+        return null;
+      })
+    : signal<string | null>(null);
   const success = options?.resetOn
     ? linkedSignal<string | null>(() => {
         options.resetOn?.();
@@ -60,10 +68,14 @@ export function useFallibleAction<K extends string = string>(options?: {
     return msg !== null && msg.length > 0 ? msg : null;
   };
   const clearSuccess = () => success.set(null);
-  const clearError = () => failure.set(null);
+  const clearError = () => {
+    failure.set(null);
+    updatePermissionsUrl.set(null);
+  };
   const setError = (message: string | null) => {
     if (message !== null) success.set(null);
     failure.set(message);
+    if (message === null) updatePermissionsUrl.set(null);
   };
 
   const run = async <T = void>(
@@ -72,12 +84,14 @@ export function useFallibleAction<K extends string = string>(options?: {
   ): Promise<boolean> => {
     if (activeKey() !== null) return false;
     failure.set(null);
+    updatePermissionsUrl.set(null);
     success.set(null);
     activeKey.set(runOptions?.key ?? DEFAULT_ACTION_KEY);
     try {
       const outcome = await work();
       if (isFallibleOutcome(outcome) && !outcome.ok) {
         failure.set(outcome.error || runOptions?.fallbackError || "");
+        updatePermissionsUrl.set(outcome.updatePermissionsUrl ?? null);
         return false;
       }
       const message =
@@ -93,6 +107,7 @@ export function useFallibleAction<K extends string = string>(options?: {
           ? err.message
           : String(err);
       failure.set(message || runOptions?.fallbackError || "");
+      updatePermissionsUrl.set(githubUpdatePermissionsUrlOf(err));
       return false;
     } finally {
       activeKey.set(null);
@@ -106,6 +121,7 @@ export function useFallibleAction<K extends string = string>(options?: {
     successMessage,
     clearSuccess,
     error: () => failure(),
+    updatePermissionsUrl: () => updatePermissionsUrl(),
     clearError,
     setError,
     run,

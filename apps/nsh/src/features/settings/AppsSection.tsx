@@ -17,6 +17,7 @@ import {
   connectedApps,
   connectingAppId,
   githubCode,
+  githubConnectionStatus,
   loadSettingsSection,
   settingsCache,
   settingsQuery,
@@ -186,7 +187,20 @@ function ConnectedRow(props: {
   const pendingReauth = () => pendingOAuthApps().get(props.app.id) ?? null;
   const loggingIn = () => props.action.pendingKey() === `login:${props.app.id}`;
   const removing = () => props.action.pendingKey() === `remove:${props.app.id}`;
-  const state = () => appTrouble(props.app) ?? formatConnectorTransport(props.app.transport);
+  const githubPerms = () => {
+    if (props.app.slug !== "github") return null;
+    const status = githubConnectionStatus();
+    if (!status?.connected || !status.missingPermissions?.length || !status.updatePermissionsUrl) return null;
+    return {
+      missing: status.missingPermissions,
+      url: status.updatePermissionsUrl,
+    };
+  };
+  const state = () => {
+    const perms = githubPerms();
+    if (perms) return t("apps.missingGithubPermissions", { permissions: perms.missing.join(", ") });
+    return appTrouble(props.app) ?? formatConnectorTransport(props.app.transport);
+  };
   const startLogin = () => {
     void props.action.run(() => loginAppResult(props.app.id), {
       key: `login:${props.app.id}`,
@@ -223,7 +237,7 @@ function ConnectedRow(props: {
         <AppBrandTile slug={props.app.slug} name={props.app.title} size={26} />
         <View class="min-w-0 flex-1 gap-0.5">
           <ClippedText class="text-[13px] font-medium text-foreground" text={props.app.title} />
-          <Text class={`text-[12px] ${needsLogin() || props.app.status === "error" ? "text-status-waiting" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
+          <Text class={`text-[12px] ${needsLogin() || props.app.status === "error" || githubPerms() !== null ? "text-status-waiting" : "text-muted-foreground"}`} style={{ numberOfLines: 1 }}>
             {state()}
           </Text>
         </View>
@@ -238,6 +252,16 @@ function ConnectedRow(props: {
             onPress={() => cancelPendingAppOAuth(props.app.id)}
           />
         </View>
+      </If>
+      <If when={githubPerms() !== null && pendingReauth() === null}>
+        <MacButton
+          testID="github-update-permissions-btn"
+          label={t("apps.updateGithubPermissions")}
+          onPress={() => {
+            const url = githubPerms()?.url;
+            if (url) void openUrl(url);
+          }}
+        />
       </If>
       <If when={needsLogin() && pendingReauth() === null}>
         <MacButton
@@ -443,6 +467,7 @@ export function AppsSection() {
         testID="apps-action-error"
         compact
         message={appsAction.error()}
+        updatePermissionsUrl={appsAction.updatePermissionsUrl()}
         onDismiss={appsAction.clearError}
       />
       <If when={connected().length > 0 && appsCategory() === "all"}>

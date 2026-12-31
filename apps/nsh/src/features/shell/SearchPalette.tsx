@@ -24,6 +24,7 @@ import {
   pickAndUploadFiles,
   activeProjects,
   activeTodos,
+  allTodos,
   createProjectOpen,
   goBack,
   goForward,
@@ -116,7 +117,7 @@ function openTarget(target: SearchTarget, onNewConversation: () => void) {
     case "project":
       return selectView({ kind: "project", projectId: target.projectId });
     case "task": {
-      const todo = activeTodos().find((t) => t.id === target.todoId);
+      const todo = allTodos().find((t) => t.id === target.todoId);
       return openTask(todo ?? { id: target.todoId, title: target.todoId, projectId: target.projectId });
     }
     case "tab":
@@ -225,7 +226,7 @@ function SearchPanel(props: { onNewConversation: () => void }) {
     tabsOnly()
         ? rightTabs().map((tab, i) => ({
             id: tab.id,
-            label: tab.kind === "task-thread" && tab.todoId ? (activeTodos().find((t) => t.id === tab.todoId)?.title ?? tab.title) : rightTabTitle(tab),
+            label: tab.kind === "task-thread" && tab.todoId ? (allTodos().find((t) => t.id === tab.todoId)?.title ?? tab.title) : rightTabTitle(tab),
             group: t("searchPalette.rightTabs"),
             detail: String(i + 1),
             icon: tab.kind === "task-thread" ? "message" : "layers",

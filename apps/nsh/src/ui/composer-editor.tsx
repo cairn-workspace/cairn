@@ -105,12 +105,13 @@ export function createComposerEditor(
   const editor = createRichEditor({ extensions: [keys, LISTS_ONLY, mentionNode] });
   const clearListeners = new Set<(programmatic: boolean) => void>();
   let settingContent = false;
-  const syncDoc = () => {
+  let programmaticRevision = -1;
+  const syncDoc = (programmatic = false) => {
     const next = composerDocText(editor.doc);
     text.set(next);
     recall.capturing = Boolean(onRecallLast) && next === "";
     if (next === "") {
-      for (const listener of clearListeners) listener(settingContent);
+      for (const listener of clearListeners) listener(programmatic);
     }
     return next;
   };
@@ -124,8 +125,9 @@ export function createComposerEditor(
       };
     },
     sync: () => {
-      const next = syncDoc();
-      if (!settingContent) onUserChange?.(next);
+      const isProgrammatic = settingContent || editor.revision === programmaticRevision;
+      const next = syncDoc(isProgrammatic);
+      if (!isProgrammatic) onUserChange?.(next);
     },
     setText: (next) => {
       settingContent = true;
@@ -133,7 +135,8 @@ export function createComposerEditor(
         const doc = composerTextDoc(next);
         editor.setContent(doc);
         editor.run(setTextSelection(composerTextEnd(doc)));
-        syncDoc();
+        programmaticRevision = editor.revision;
+        syncDoc(true);
       } finally {
         settingContent = false;
       }

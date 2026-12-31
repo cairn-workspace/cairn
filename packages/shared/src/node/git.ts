@@ -859,10 +859,35 @@ export function inheritedGitConfigCount(parent: NodeJS.ProcessEnv): number {
   return n;
 }
 
-function credentialTarget(url: string): { protocol: string; host: string } | null {
-  const m = /^(https?):\/\/(?:[^@/?#]*@)?([^/?#]+)/.exec(url);
+interface CredentialScope {
+  readonly protocol: string;
+  readonly host: string;
+  readonly keys: readonly string[];
+}
+
+const URL_MATCHABLE_HOST = /^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::\d+)?$/;
+
+// Git matches `credential.<url>.*` by protocol, host and whole path segments, and treats
+// `repo` and `repo.git` as different paths, so a repository scope lists both spellings.
+// An http binding also covers the same host's https, where a server may redirect.
+// Git never matches a URL key whose host has other characters (such as `_`), so such a
+// host falls back to one host-wide helper; the helper still checks the host itself.
+function credentialScope(url: string): CredentialScope | null {
+  const m = /^(https?):\/\/(?:[^@/?#]*@)?([^/?#]+)([^?#]*)/.exec(url);
   if (m?.[1] === undefined || m[2] === undefined) return null;
-  return { protocol: m[1], host: m[2] };
+  const host = m[2];
+  if (!URL_MATCHABLE_HOST.test(host)) {
+    return { protocol: m[1], host, keys: ['credential.helper'] };
+  }
+  const path = (m[3] ?? '').replace(/\/+$/, '').replace(/\.git$/, '');
+  const protocols = m[1] === 'http' ? ['http', 'https'] : [m[1]];
+  const keys = protocols.flatMap((protocol) => {
+    const base = `${protocol}://${host}${path}`;
+    return (path === '' ? [base] : [base, `${base}.git`]).map(
+      (context) => `credential.${context}.helper`,
+    );
+  });
+  return { protocol: m[1], host, keys };
 }
 
 export function gitCredentialEnv(
@@ -873,28 +898,29 @@ export function gitCredentialEnv(
   if (/[\r\n\0]/.test(cred.username + cred.password)) {
     throw new Error('per-step git credential contains a line break; refusing to pass it to git');
   }
-  const target = credentialTarget(cred.url);
+  const scope = credentialScope(cred.url);
+  if (scope === null) return { GIT_TERMINAL_PROMPT: '0' };
+  const helper = cred.passwordFile
+    ? CREDENTIAL_HELPER.replace('"$CAIRN_GIT_CRED_PASSWORD"', '"$(cat -- "$CAIRN_GIT_CRED_FILE")"')
+    : CREDENTIAL_HELPER;
+  const config: NodeJS.ProcessEnv = {};
+  let i = n;
+  for (const key of scope.keys) {
+    config[`GIT_CONFIG_KEY_${i}`] = key;
+    config[`GIT_CONFIG_VALUE_${i}`] = '';
+    config[`GIT_CONFIG_KEY_${i + 1}`] = key;
+    config[`GIT_CONFIG_VALUE_${i + 1}`] = helper;
+    i += 2;
+  }
   return {
-    GIT_CONFIG_COUNT: String(target === null ? n + 1 : n + 2),
-    [`GIT_CONFIG_KEY_${n}`]: 'credential.helper',
-    [`GIT_CONFIG_VALUE_${n}`]: '',
-    ...(target === null
-      ? {}
-      : {
-          [`GIT_CONFIG_KEY_${n + 1}`]: 'credential.helper',
-          [`GIT_CONFIG_VALUE_${n + 1}`]: cred.passwordFile
-            ? CREDENTIAL_HELPER.replace(
-                '"$CAIRN_GIT_CRED_PASSWORD"',
-                '"$(cat -- "$CAIRN_GIT_CRED_FILE")"',
-              )
-            : CREDENTIAL_HELPER,
-          CAIRN_GIT_CRED_PROTOCOL: target.protocol,
-          CAIRN_GIT_CRED_HOST: target.host,
-          CAIRN_GIT_CRED_USERNAME: cred.username,
-          ...(cred.passwordFile
-            ? { CAIRN_GIT_CRED_FILE: cred.passwordFile }
-            : { CAIRN_GIT_CRED_PASSWORD: cred.password }),
-        }),
+    GIT_CONFIG_COUNT: String(i),
+    ...config,
+    CAIRN_GIT_CRED_PROTOCOL: scope.protocol,
+    CAIRN_GIT_CRED_HOST: scope.host,
+    CAIRN_GIT_CRED_USERNAME: cred.username,
+    ...(cred.passwordFile
+      ? { CAIRN_GIT_CRED_FILE: cred.passwordFile }
+      : { CAIRN_GIT_CRED_PASSWORD: cred.password }),
     GIT_TERMINAL_PROMPT: '0',
   };
 }

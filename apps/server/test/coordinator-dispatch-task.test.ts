@@ -418,9 +418,17 @@ describe('dispatch_task (live Coordinator MCP tool)', () => {
       })
       .run();
 
+    await expect(
+      dispatchTool(s, { threadId })({
+        title: '修复深色模式错位',
+        briefing: `出现在设置 -> 账号页底部操作栏 attachment:${s.team.id}/spoofed-coord-att.png`,
+        machineId,
+      }),
+    ).rejects.toThrow(/briefing is retired/i);
+
     const body = await dispatchTool(s, { threadId })({
       title: '修复深色模式错位',
-      briefing: `出现在设置 -> 账号页底部操作栏 attachment:${s.team.id}/spoofed-coord-att.png`,
+      targetPaths: ['apps/nsh/src/features/settings/AccountsView.tsx'],
       machineId,
     });
 
@@ -428,10 +436,10 @@ describe('dispatch_task (live Coordinator MCP tool)', () => {
     expect(dispatchedPrompt).toContain('[Forwarded verbatim from the owner]');
     expect(dispatchedPrompt).toContain(`> ${ownerText}`);
     expect(dispatchedPrompt.indexOf('[Forwarded verbatim from the owner]')).toBeLessThan(
-      dispatchedPrompt.indexOf('[Briefing from the Coordinator:'),
+      dispatchedPrompt.indexOf('[Known paths]'),
     );
-    expect(dispatchedPrompt).toContain('[Briefing from the Coordinator:');
-    expect(dispatchedPrompt).toContain('出现在设置 -> 账号页底部操作栏');
+    expect(dispatchedPrompt).toContain('[Known paths]');
+    expect(dispatchedPrompt).toContain('- apps/nsh/src/features/settings/AccountsView.tsx');
 
     const store = oarStreamStoreOf(s.ctx);
     const meta = store.readSessionMetadata(String(body.workerSessionId));

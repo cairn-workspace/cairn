@@ -10,6 +10,7 @@ on:
       - nsh-canary
       - OAR drift
       - relay-deploy
+      - release-freshness
       - runner-release
       - site-deploy
       - Upstream Release Watch

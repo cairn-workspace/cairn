@@ -1,3 +1,4 @@
+import { sanitizeFeedbackPii } from "../../../../packages/shared/src/protocol/feedback";
 import type { FeedbackAttachment, FeedbackClientContext } from "../../../../packages/shared/src/tools/remote-access";
 import { hostConfig } from "../store/app-store/state";
 import { RequestError, unreachableError } from "../lib/request-error";
@@ -71,6 +72,19 @@ export function feedbackErrorMessageKey(err: unknown): I18nKey {
     return "feedback.errNetwork";
   }
   return "feedback.failedGeneric";
+}
+
+export async function fetchFeedbackLogsPreview(): Promise<string | null> {
+  const host = hostConfig();
+  if (!host || !isReadyHostConfig(host)) return null;
+  try {
+    const res = await nshApiClient(host, { timeoutMs: 6_000 }).feedback.logs();
+    if (typeof res?.logs !== "string") return null;
+    const cleaned = sanitizeFeedbackPii(res.logs).trim();
+    return cleaned || null;
+  } catch {
+    return null;
+  }
 }
 
 export async function probeFeedbackAfterFailure(

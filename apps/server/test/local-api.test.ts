@@ -336,7 +336,12 @@ describe('Local Scripts Safe HTTP API (127.0.0.1 + Bearer + CSRF/Host guard)', (
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
     });
-    expect(runSchedAgain.status).toBe(409);
+    expect(runSchedAgain.status).toBe(202);
+    const runSchedAgainBody = (await runSchedAgain.json()) as {
+      ok: boolean;
+      schedule: { id: string; lastTriggerKey: string | null };
+    };
+    expect(runSchedAgainBody.schedule.id).toBe(schedId);
 
     const qId = `ask-${newRecordId()}`;
     s.db

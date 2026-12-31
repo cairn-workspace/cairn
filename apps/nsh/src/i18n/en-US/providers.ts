@@ -64,8 +64,6 @@ export const enUSProviders: Record<keyof typeof zhCNProviders, string> = {
 
   "question.needsChoice": "Please pick one of the options above",
   "question.needsAnswer": "Answer needed",
-  "question.originCoordinator": "Coordinator",
-  "question.originWorker": "Task: {task}",
   "question.fromTask": "From task: {task}",
   "question.mergeTitle": "Confirm merge",
   "question.mergeFromTask": "Confirm merge: {task}",

@@ -479,8 +479,13 @@ describe('Gate 3: workspace handoff', () => {
     expect(row).toMatchObject({ id: sessionId, status: 'completed', runEpoch: 2, machineId });
     expect(row?.closedAt).toEqual(expect.any(Number));
     const records = readOarStreamFileRecords(join(s.homeDir, 'streams'), sessionId);
-    expect(records.map((record) => record.runEpoch)).toEqual([1, 1, 1, 2]);
-    expect(records.map((record) => record.globalSeq)).toEqual([1, 2, 3, 4]);
+    expect(records.map((record) => record.runEpoch)).toEqual([1, 1, 1, 1, 2]);
+    expect(records.map((record) => record.globalSeq)).toEqual([1, 2, 3, 4, 5]);
+    expect(records[3]).toMatchObject({
+      runEpoch: 1,
+      kind: 'lifecycle',
+      payload: { event: 'compaction', trigger: 'handoff' },
+    });
     const rows = s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).all();
     expect(rows).toHaveLength(1);
   });

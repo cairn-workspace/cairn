@@ -2,6 +2,7 @@ import {
   bindGithubConnectorBodySchema,
   composioConnectBodySchema,
   composioKeyBodySchema,
+  connectorRequestAnswerSchema,
   createMcpConnectorBodySchema,
   patchMcpConnectorBodySchema,
   REMOTE_MCP_DIRECTORY,
@@ -43,8 +44,9 @@ import {
 } from '../../integrations/mcp-servers.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
+import { settleInteractionCard } from '../../runtime/coordinator/interaction-card-settlement.js';
 import type { AppContext } from '../../system/context.js';
-import { jsonBody, requestOrigin, requireTeam, zodJson } from '../helpers.js';
+import { jsonBody, requestOrigin, requireTeam, svcOf, zodJson } from '../helpers.js';
 import {
   composioDepsOf,
   connectionDeviceDepsOf,
@@ -218,5 +220,20 @@ export function createMcpConnectorResourceRoutes(ctx: AppContext) {
       return c.body(null, 204);
     });
 
-  return new Hono().route('/', core).route('/', relayAndGithub);
+  const requests = new Hono().post(
+    '/api/teams/:id/connector-requests',
+    zodJson(connectorRequestAnswerSchema),
+    async (c) => {
+      const teamId = requireTeam(ctx, c.req.param('id'));
+      const body = c.req.valid('json');
+      c.header('Cache-Control', 'no-store');
+      const settled = await settleInteractionCard(
+        { ...svcOf(ctx), reposDir: ctx.reposDir },
+        { kind: 'connector', teamId, answer: body },
+      );
+      return c.json(settled.kind === 'connector' ? settled.card : null);
+    },
+  );
+
+  return new Hono().route('/', core).route('/', relayAndGithub).route('/', requests);
 }

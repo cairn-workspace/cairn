@@ -262,19 +262,19 @@ function main() {
   const result = validateNshI18nGate({ rootDir });
   if (result.newViolations.length > 0) {
     console.error(
-      `[nsh-i18n-gate] FAIL: ${result.newViolations.length} new file(s) with hardcoded Chinese (see apps/nsh/AGENTS.md; re-run \`node scripts/gates/nsh-i18n-gate.mjs\`):\n  - ${result.newViolations.join('\n  - ')}`,
+      `[nsh-i18n-gate] FAIL: ${result.newViolations.length} new file(s) with hardcoded Chinese. Move user-facing strings into apps/nsh/src/i18n/{en-US,zh-CN}/ via t() (see AGENTS.md; re-run \`node scripts/gates/nsh-i18n-gate.mjs\`):\n  - ${result.newViolations.join('\n  - ')}`,
     );
     process.exit(1);
   }
   if (result.forbiddenTerms.length > 0) {
     console.error(
-      `[nsh-i18n-gate] FAIL: ${result.forbiddenTerms.length} forbidden translated proper noun(s) (see apps/nsh/AGENTS.md):\n  - ${result.forbiddenTerms.map((v) => `${v.file} ${v.key}: "${v.term}" -> use "${v.replacement}"`).join('\n  - ')}`,
+      `[nsh-i18n-gate] FAIL: ${result.forbiddenTerms.length} forbidden translated proper noun(s). Keep canonical product/tool proper nouns untranslated in i18n catalogs (see AGENTS.md):\n  - ${result.forbiddenTerms.map((v) => `${v.file} ${v.key}: "${v.term}" -> use "${v.replacement}"`).join('\n  - ')}`,
     );
     process.exit(1);
   }
   if (!result.conciseness.ok) {
     console.error(
-      `[nsh-i18n-gate] FAIL: zh-CN copy conciseness ratchet exceeded (over ${result.conciseness.maxChars} chars: ${result.conciseness.overLimit.length}/${result.conciseness.ratchetCeiling}; over ${result.conciseness.hardCeiling} ceiling: ${result.conciseness.overCeiling.length}; see apps/nsh/AGENTS.md):\n  - ${result.conciseness.overLimit.map((v) => `${v.file} ${v.key} (${v.length} chars): ${v.value}`).join('\n  - ')}`,
+      `[nsh-i18n-gate] FAIL: zh-CN copy conciseness ratchet exceeded (over ${result.conciseness.maxChars} chars: ${result.conciseness.overLimit.length}/${result.conciseness.ratchetCeiling}; over ${result.conciseness.hardCeiling} ceiling: ${result.conciseness.overCeiling.length}. Shorten zh-CN UI labels to stay within the conciseness budget; see AGENTS.md):\n  - ${result.conciseness.overLimit.map((v) => `${v.file} ${v.key} (${v.length} chars): ${v.value}`).join('\n  - ')}`,
     );
     process.exit(1);
   }

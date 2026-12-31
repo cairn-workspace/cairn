@@ -98,6 +98,7 @@ export * from './tools/mcp-builtin-conflict.js';
 export * from './tools/mdns.js';
 export * from './tools/mentions.js';
 export * from './tools/noop.js';
+export * from './tools/os-version.js';
 export * from './tools/otel-context.js';
 export * from './tools/patterns.js';
 export * from './tools/plain-folder.js';

@@ -2,7 +2,11 @@ import { BRIEF_MARKER_END, PROJECT_INSTRUCTIONS_MAX, PROJECT_MEMORY_HEADING } fr
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { agentMemory, project } from '../src/db/schema.js';
-import { projectTurnContextTraced } from '../src/state/projects/project-instructions.js';
+import {
+  coordinatorRepositoryLabel,
+  formatWorkspaceProjectsPromptSection,
+  projectTurnContextTraced,
+} from '../src/state/projects/project-instructions.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 const RULES = 'Repository content is English. Never force push.';
@@ -161,5 +165,55 @@ describe('projectTurnContextTraced', () => {
     });
     expect(withoutThread?.memoryIds).toEqual([]);
     expect(withoutThread?.memoriesOmitted).toBe(0);
+  });
+});
+
+describe('coordinatorRepositoryLabel & formatWorkspaceProjectsPromptSection', () => {
+  test('shows github repo slug, hides localPath as local, and omits empty repo labels', () => {
+    expect(
+      coordinatorRepositoryLabel({
+        repoKind: 'github',
+        githubRepo: 'acme/api',
+        baseBranch: 'main',
+      }),
+    ).toBe('acme/api');
+    expect(
+      coordinatorRepositoryLabel({
+        repoKind: 'local',
+        localPath: '/tmp/secret-owner-path/app',
+        baseBranch: 'main',
+      }),
+    ).toBe('local');
+
+    s.db
+      .insert(project)
+      .values([
+        {
+          id: 'proj-gh-pi',
+          teamId: s.team.id,
+          name: 'gh-app',
+          repoKind: 'github',
+          githubRepo: 'acme/gh-app',
+        },
+        {
+          id: 'proj-local-pi',
+          teamId: s.team.id,
+          name: 'local-app',
+          repoKind: 'local',
+          localPath: '/tmp/secret-owner-path/local-app',
+        },
+        {
+          id: 'proj-empty-pi',
+          teamId: s.team.id,
+          name: 'empty-app',
+        },
+      ])
+      .run();
+
+    const section = formatWorkspaceProjectsPromptSection(s.db, s.team.id, null);
+    expect(section).toContain('- `gh-app` (acme/gh-app)');
+    expect(section).toContain('- `local-app` (local)');
+    expect(section).toContain('- `empty-app`\n');
+    expect(section).not.toContain('/tmp/secret-owner-path');
   });
 });

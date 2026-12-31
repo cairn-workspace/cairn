@@ -106,7 +106,7 @@ test("2A defaults to ON and sends redacted win32-x64 clientContext and clientLog
   expect(payload.clientContext).toEqual({
     platform: "win32",
     arch: "x64",
-    osVersion: "10.0.26100",
+    osVersion: "11",
     appVersion: "0.1.9803",
     channel: "Stable",
   });
@@ -574,4 +574,34 @@ test("malformed persisted state degrades safely to bounded unique entries and de
   for (const id of dirty.sent.map((s) => s.reportId)) {
     expect(typeof id).toBe("string");
   }
+});
+
+test("normalizes Windows 10/11 kernel build numbers and preserves non-Windows osVersion", async () => {
+  const win10 = makeHarness({ platformOs: "windows", archName: "x86_64", osVersion: "10.0.19045" });
+  await win10.reporter.reportFailure(
+    { source: "update", errorSummary: "Windows 10 updater failed" },
+    { appVersion: "0.1.10625", channel: "Canary" },
+  );
+  expect(win10.sent[0].clientContext?.osVersion).toBe("10");
+
+  const win11Boundary = makeHarness({ platformOs: "windows", archName: "x86_64", osVersion: "10.0.22000" });
+  await win11Boundary.reporter.reportFailure(
+    { source: "update", errorSummary: "Windows 11 boundary updater failed" },
+    { appVersion: "0.1.10625", channel: "Canary" },
+  );
+  expect(win11Boundary.sent[0].clientContext?.osVersion).toBe("11");
+
+  const win11 = makeHarness({ platformOs: "windows", archName: "x86_64", osVersion: "10.0.26200" });
+  await win11.reporter.reportFailure(
+    { source: "update", errorSummary: "Windows 11 26200 updater failed" },
+    { appVersion: "0.1.10625", channel: "Canary" },
+  );
+  expect(win11.sent[0].clientContext?.osVersion).toBe("11");
+
+  const mac = makeHarness({ platformOs: "macos", archName: "aarch64", osVersion: "15.4" });
+  await mac.reporter.reportFailure(
+    { source: "update", errorSummary: "macOS updater failed" },
+    { appVersion: "0.1.10625", channel: "Canary" },
+  );
+  expect(mac.sent[0].clientContext?.osVersion).toBe("15.4");
 });

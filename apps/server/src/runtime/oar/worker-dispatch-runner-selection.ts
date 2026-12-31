@@ -190,6 +190,17 @@ function runnerAccountEligibility(
     vendorState.activeAccountId;
   const active = vendorState.accounts.find((entry) => entry.id === targetId);
   if (active === undefined) {
+    if (
+      explicitAccountId === undefined &&
+      vendorState.accounts.length === 0 &&
+      vendorState.canSignIn === false &&
+      vendor !== 'antigravity'
+    ) {
+      const reported = runner.capabilities?.runtimes?.find((entry) => entry.runtime === runtime);
+      if (reported?.installState === 'available' && reported.authState === 'logged_in') {
+        return { kind: 'eligible' };
+      }
+    }
     return { kind: 'not_signed_in', vendor };
   }
   const scope = { vendor, model };

@@ -80,6 +80,8 @@ export const taskRequestSchema = z.object({
   difficulty: z.enum(TASK_REQUEST_DIFFICULTIES).nullable(),
   titleSource: z.enum(['owner', 'third-party', 'worker', 'coordinator']),
   titleSourceRef: z.string().nullable(),
+  targetPaths: z.array(z.string().trim().min(1)).optional(),
+  /** Legacy persisted field kept read-only for deserializing older SQLite rows. */
   briefing: z.string().trim().min(1).max(TASK_BRIEFING_MAX_CHARS).optional(),
 });
 export type TaskRequest = z.infer<typeof taskRequestSchema>;
@@ -313,7 +315,7 @@ export function ownerWordsOfWorkerPrompt(prompt: string): string {
 }
 
 function renderTaskSegmentsAndBriefing(
-  request: Pick<TaskRequest, 'segments' | 'briefing'>,
+  request: Pick<TaskRequest, 'segments' | 'briefing' | 'targetPaths'>,
   quoteOwner: boolean,
 ): string {
   const parts: string[] = [];
@@ -364,6 +366,9 @@ function renderTaskSegmentsAndBriefing(
     if (wholeChatKey !== null) shown.add(wholeChatKey);
   }
   flush();
+  if (request.targetPaths !== undefined && request.targetPaths.length > 0) {
+    parts.push(`[Known paths]\n${request.targetPaths.map((p) => `- ${p}`).join('\n')}`);
+  }
   if (request.briefing !== undefined)
     parts.push(
       `[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\n${sanitizeCoordinatorMarkerLines(neutralizeIssueAttachmentTokens(request.briefing))}\n[End of Coordinator briefing]`,
@@ -371,12 +376,14 @@ function renderTaskSegmentsAndBriefing(
   return parts.join('\n\n');
 }
 
-export function renderTaskText(request: Pick<TaskRequest, 'segments' | 'briefing'>): string {
+export function renderTaskText(
+  request: Pick<TaskRequest, 'segments' | 'briefing' | 'targetPaths'>,
+): string {
   return renderTaskSegmentsAndBriefing(request, false);
 }
 
 export function renderForwardedWorkerPrompt(
-  request: Pick<TaskRequest, 'segments' | 'briefing'>,
+  request: Pick<TaskRequest, 'segments' | 'briefing' | 'targetPaths'>,
 ): string {
   return renderTaskSegmentsAndBriefing(request, true);
 }

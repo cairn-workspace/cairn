@@ -2,6 +2,7 @@ import type { CredentialFreeMcpServerSpec } from '@cairn/oar-runtime';
 import {
   ASK_USER_TOOL_INPUT_SCHEMA,
   askUserAnswersText,
+  containsAttachmentToken,
   type GitIdentity,
   imPlatformOfTranscriptRow,
   parseAttachmentTokenLines,
@@ -603,6 +604,52 @@ export function resolveExplicitOwnerSegments(
     }
   }
   return { segments, attachmentIds: [...attachmentIds] };
+}
+
+const TARGET_PATH_MAX_LENGTH = 200;
+const TARGET_PATH_PROSE_PUNCT_RE = /[。！？，；]/;
+
+export function validateTargetPaths(raw: unknown): string[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw)) {
+    throw new HttpError(400, 'targetPaths must be an array of repo-relative file paths or symbols');
+  }
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') {
+      throw new HttpError(400, 'targetPaths entries must be strings');
+    }
+    const trimmed = item.trim();
+    if (trimmed === '') {
+      throw new HttpError(400, 'targetPaths entries must be non-empty');
+    }
+    if (trimmed.length > TARGET_PATH_MAX_LENGTH) {
+      throw new HttpError(
+        400,
+        `targetPaths entry exceeds ${TARGET_PATH_MAX_LENGTH} characters; pass only file paths or symbols`,
+      );
+    }
+    if (containsAttachmentToken(trimmed)) {
+      throw new HttpError(
+        400,
+        'targetPaths must not contain attachment tokens; attachments bind automatically from owner messages',
+      );
+    }
+    if (/[\r\n]/.test(trimmed) || trimmed.includes('://')) {
+      throw new HttpError(
+        400,
+        `targetPaths entry "${trimmed.slice(0, 60)}" must be a repo path or symbol without newlines or URI schemes`,
+      );
+    }
+    if (TARGET_PATH_PROSE_PUNCT_RE.test(trimmed) || trimmed.split(/\s+/).length >= 3) {
+      throw new HttpError(
+        400,
+        `targetPaths entry "${trimmed.slice(0, 60)}" looks like prose; pass only concise file paths or symbol names`,
+      );
+    }
+    if (!out.includes(trimmed)) out.push(trimmed);
+  }
+  return out.length > 0 ? out : undefined;
 }
 
 export function resolveSteerOwnerAttachments(

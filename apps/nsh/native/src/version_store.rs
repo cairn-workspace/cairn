@@ -579,6 +579,110 @@ pub fn move_to_retired(
     Ok(target)
 }
 
+pub fn list_generations(install_root: &Path) -> io::Result<Vec<String>> {
+    let versions_dir = install_root.join("versions");
+    let entries = match fs::read_dir(&versions_dir) {
+        Ok(e) => e,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(err),
+    };
+    let mut gens = Vec::new();
+    for entry in entries.flatten() {
+        if !entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
+            continue;
+        }
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if is_valid_generation_id(&name) {
+            gens.push(name);
+        }
+    }
+    gens.sort();
+    gens.dedup();
+    Ok(gens)
+}
+
+pub fn read_leased_generations(install_root: &Path) -> BTreeSet<String> {
+    let mut leased = BTreeSet::new();
+    let leases_dir = install_root.join("state").join("leases");
+    if let Ok(entries) = fs::read_dir(&leases_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if let Ok(text) = fs::read_to_string(&path) {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+                    if let Some(g) = v.get("generation").and_then(|x| x.as_str()) {
+                        if is_valid_generation_id(g) {
+                            leased.insert(g.to_string());
+                            continue;
+                        }
+                    }
+                }
+            }
+            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                if is_valid_generation_id(stem) {
+                    leased.insert(stem.to_string());
+                }
+            }
+        }
+    }
+    let pending_path = install_root.join("state").join("pending-boot.json");
+    if let Ok(text) = retry_on_windows_lock(|| fs::read_to_string(&pending_path)) {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+            for key in ["candidate", "rollbackTo"] {
+                if let Some(g) = v.get(key).and_then(|x| x.as_str()) {
+                    if is_valid_generation_id(g) {
+                        leased.insert(g.to_string());
+                    }
+                }
+            }
+        }
+    }
+    leased
+}
+
+pub fn retire_stale_generations(
+    install_root: &Path,
+    current: &str,
+    last_good: &str,
+    leased: &BTreeSet<String>,
+    now_unix_ms: u64,
+) -> io::Result<Vec<PathBuf>> {
+    let existing = list_generations(install_root)?;
+    let to_retire = plan_retirement(&existing, current, last_good, leased);
+    let mut moved = Vec::new();
+    for gen_id in to_retire {
+        match move_to_retired(install_root, &gen_id, now_unix_ms) {
+            Ok(dst) => moved.push(dst),
+            Err(err)
+                if err.kind() == io::ErrorKind::NotFound
+                    || err.kind() == io::ErrorKind::PermissionDenied || matches!(err.raw_os_error(), Some(5 | 32 | 33)) => {}
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(moved)
+}
+
+pub fn sweep_retired(install_root: &Path) -> usize {
+    let retired_dir = install_root.join("retired");
+    let Ok(entries) = fs::read_dir(&retired_dir) else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let ok = if path.is_dir() {
+            fs::remove_dir_all(&path).is_ok()
+        } else {
+            fs::remove_file(&path).is_ok()
+        };
+        if ok {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1031,5 +1135,38 @@ mod tests {
         .expect_err("non-lock error must not retry");
         assert_eq!(err.kind(), io::ErrorKind::NotFound);
         assert_eq!(non_lock_calls, 1);
+    }
+
+    #[test]
+    fn retire_stale_generations_keeps_current_last_good_and_leased_and_sweeps_retired() {
+        let tmp = TempRoot::new("retire-gc");
+        let root = tmp.path();
+        let g0 = make_published_gen(root, "0.1.0", "000000000000", "zero");
+        let g1 = make_published_gen(root, "0.1.1", "111111111111", "one");
+        let g2 = make_published_gen(root, "0.1.2", "222222222222", "two");
+        let g3 = make_published_gen(root, "0.1.3", "333333333333", "three");
+
+        let leases_dir = root.join("state").join("leases");
+        fs::create_dir_all(&leases_dir).unwrap();
+        fs::write(
+            leases_dir.join("worker.json"),
+            format!("{{\"generation\":\"{g1}\"}}"),
+        )
+        .unwrap();
+
+        let leased = read_leased_generations(root);
+        assert!(leased.contains(&g1));
+
+        let moved = retire_stale_generations(root, &g3, &g2, &leased, 12345).unwrap();
+        assert_eq!(moved.len(), 1);
+        assert!(moved[0].exists());
+        assert!(!generation_dir(root, &g0).unwrap().exists());
+        assert!(generation_dir(root, &g1).unwrap().exists());
+        assert!(generation_dir(root, &g2).unwrap().exists());
+        assert!(generation_dir(root, &g3).unwrap().exists());
+
+        let removed = sweep_retired(root);
+        assert_eq!(removed, 1);
+        assert!(!moved[0].exists());
     }
 }

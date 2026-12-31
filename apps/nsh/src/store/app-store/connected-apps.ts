@@ -1,5 +1,30 @@
+import type { GithubConnectionStatus } from "../../../../../packages/shared/src/protocol/github";
 import { t } from "../../i18n";
 import { settingsCache } from "./state";
+
+export function githubConnectionStatus(): GithubConnectionStatus | null {
+  const data = settingsCache().apps?.data;
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const raw = (data as { githubConnection?: unknown }).githubConnection;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.connected !== "boolean") return null;
+  const missingPermissions = Array.isArray(obj.missingPermissions)
+    ? obj.missingPermissions.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+    : undefined;
+  const updatePermissionsUrl =
+    typeof obj.updatePermissionsUrl === "string" && obj.updatePermissionsUrl.startsWith("https://github.com/")
+      ? obj.updatePermissionsUrl
+      : undefined;
+  return {
+    connected: obj.connected,
+    ...(typeof obj.login === "string" ? { login: obj.login } : {}),
+    ...(typeof obj.scope === "string" ? { scope: obj.scope } : {}),
+    ...(typeof obj.disconnectReason === "string" ? { disconnectReason: obj.disconnectReason } : {}),
+    ...(missingPermissions && missingPermissions.length > 0 ? { missingPermissions } : {}),
+    ...(updatePermissionsUrl !== undefined ? { updatePermissionsUrl } : {}),
+  };
+}
 
 export interface ConnectedAppMachineAvailability {
   available: boolean;

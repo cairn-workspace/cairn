@@ -282,7 +282,7 @@ describe('oar-coordinator-mcp-dispatch', () => {
         expect(trueDup.deduplicated).toBe(true);
         expect(String(trueDup.summary)).toMatch(/existing|already|reused|in-flight/i);
         expect(String(trueDup.note)).toMatch(/message_task/);
-        expect(String(trueDup.note)).toMatch(/title|clientMessageId/);
+        expect(String(trueDup.note)).toMatch(/scopeQuotes/);
       } finally {
         releaseMachine();
       }

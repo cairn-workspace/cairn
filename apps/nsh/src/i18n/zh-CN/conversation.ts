@@ -73,6 +73,8 @@ export const zhCNConversation = {
   "backendUpdateNotice.pending": "新版本后端已就绪 — 当前任务完成后自动切换",
   "backendUpdateNotice.switchNow": "立即切换",
   "backendUpdateNotice.switching": "切换中…",
+  "backendUpdateNotice.blockedLong": "后端更新已等待运行中任务超过 30 分钟",
+  "backendUpdateNotice.retry": "重试",
   "backendUpdateNotice.switchFailed": "切换后端失败：{message}",
 
   "btw.title": "侧边对话",

@@ -761,7 +761,7 @@ export async function resolveLocalProjectDispatchTarget(
     }
     throw new HttpError(
       409,
-      `local project "${projectRow.name}" has no runner bound; pick which runner holds ${freshPlacement.workspace.localPath} in project settings`,
+      `local project "${projectRow.name}" has no runner bound; pick which runner holds this project in project settings`,
       'project-local-machine-unset',
     );
   }

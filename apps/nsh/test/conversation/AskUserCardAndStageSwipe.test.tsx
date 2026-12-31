@@ -127,7 +127,8 @@ test("Ask User keeps own input, shows coordinator vs worker origin badges, and p
   });
 
   await app.waitFor("question-panel");
-  await app.waitFor("question-origin-badge");
+  expect(app.shows("question-origin-badge")).toBe(false);
+  expect(app.texts().join(" ")).toContain("需要你回答");
   await app.waitFor("question-input");
   expect(app.shows("composer-send-btn") || app.shows("composer-talk-btn")).toBe(true);
   await settle();
@@ -154,7 +155,160 @@ test("Ask User keeps own input, shows coordinator vs worker origin badges, and p
   await app.waitUntil(() => answeredPayloads.length === 1);
   expect(answeredPayloads[0]?.requestId).toBe("ask-coord-1");
 
-  await app.waitFor("question-origin-badge");
+  await app.waitFor("question-open-task");
+  expect(app.shows("question-origin-badge")).toBe(false);
+  expect(app.shows("question-open-task >> sent-mention")).toBe(true);
+  expect(app.texts().join(" ")).toContain("来自任务：");
+  expect(app.texts().filter((s) => /^任务[：:]/.test(s.trim()))).toHaveLength(0);
   await settle();
   await app.screenshot("dist/nsh-screenshots/04-worker-origin-badge.png").catch(() => undefined);
+});
+
+
+test("Ask User collapsed state persists across app restart, keeps deferQuestions, and prunes on settle or remote answer", async () => {
+  setLocale("zh-CN");
+  resetCollapsedQuestions();
+
+  const answeredPayloads: Array<{ requestId: string; answers: unknown }> = [];
+  const sentChat: Array<{ content: string; deferQuestions?: boolean }> = [];
+  const messages: Array<{ id: string; role: string; content: string; createdAt: number }> = [
+    {
+      id: "ask-persist-1",
+      role: "assistant",
+      content: JSON.stringify({
+        kind: "ask_user_question",
+        requestId: "ask-persist-1",
+        status: "pending",
+        answers: null,
+        origin: { kind: "coordinator" },
+        questions: [
+          {
+            header: "发布窗口",
+            question: "总管确认：是否按今晚发布窗口推进？",
+            options: [
+              { label: "今晚发布", description: "沿用当前发布窗口并在测试通过后合并。", recommended: true },
+              { label: "推迟到明天" },
+            ],
+          },
+        ],
+      }),
+      createdAt: 1,
+    },
+  ];
+
+  const network: OpenOptions["network"] = {
+    "GET *api/bootstrap": { status: 200, body: BASE_BOOT },
+    "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
+    "GET *conversations/chief-1/messages*": () => ({
+      status: 200,
+      body: { messages: [...messages] },
+    }),
+    "POST *questions/*/answer*": (req) => {
+      const m = req.url.match(/questions\/([^/]+)\/answer/);
+      const requestId = m?.[1] ?? "";
+      const body = JSON.parse(String(req.body ?? "{}")) as { answers?: unknown };
+      answeredPayloads.push({ requestId, answers: body.answers });
+      const idx = messages.findIndex((item) => item.id === requestId);
+      if (idx >= 0) {
+        const parsed = JSON.parse(messages[idx]!.content) as Record<string, unknown>;
+        parsed.status = "answered";
+        parsed.answers = body.answers ?? [];
+        messages[idx] = { ...messages[idx]!, content: JSON.stringify(parsed) };
+        return { status: 200, body: parsed };
+      }
+      return { status: 200, body: { ok: true } };
+    },
+    "POST *conversations/chief-1/messages*": (req) => {
+      const body = JSON.parse(String(req.body ?? "{}")) as { content?: string; deferQuestions?: boolean };
+      sentChat.push({ content: String(body.content ?? ""), deferQuestions: body.deferQuestions });
+      const msg = {
+        id: `user-${messages.length + 1}`,
+        role: "user",
+        content: String(body.content ?? ""),
+        createdAt: messages.length + 10,
+      };
+      messages.push(msg);
+      return { status: 200, body: { thread: { id: "chief-1", projectId: null }, message: msg } };
+    },
+  };
+
+  const firstApp = await open("../../App.tsx", {
+    platform: "macos",
+    colorScheme: "light",
+    width: 1280,
+    height: 820,
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
+    network,
+  });
+
+  await firstApp.waitFor("question-input");
+  await firstApp.press("question-collapse");
+  await firstApp.waitUntil(() => !firstApp.shows("question-input"));
+  await firstApp.waitUntil(() => {
+    const raw = firstApp.storage()[STORAGE_KEYS.COLLAPSED_QUESTIONS];
+    return typeof raw === "string" && raw.includes("ask-persist-1");
+  });
+  const persistedRaw = firstApp.storage()[STORAGE_KEYS.COLLAPSED_QUESTIONS]!;
+
+  resetCollapsedQuestions({ keepStorage: true });
+
+  const relaunchedApp = await open("../../App.tsx", {
+    platform: "macos",
+    colorScheme: "light",
+    width: 1280,
+    height: 820,
+    storage: {
+      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
+      [STORAGE_KEYS.COLLAPSED_QUESTIONS]: persistedRaw,
+    },
+    network,
+  });
+
+  await relaunchedApp.waitFor("question-panel");
+  expect(relaunchedApp.shows("question-input")).toBe(false);
+  await settle();
+  await relaunchedApp.screenshot("dist/nsh-screenshots/05-persisted-collapsed-after-restart.png").catch(() => undefined);
+
+  await relaunchedApp.type("composer-input", "重启后继续正常聊天");
+  await relaunchedApp.waitFor("composer-send-btn");
+  await relaunchedApp.press("composer-send-btn");
+  await relaunchedApp.waitUntil(() => sentChat.length === 1);
+  expect(sentChat[0]?.deferQuestions).toBe(true);
+  expect(relaunchedApp.shows("question-input")).toBe(false);
+
+  await relaunchedApp.press("question-collapse");
+  await relaunchedApp.waitFor("question-input");
+  await relaunchedApp.type("question-input", "确认发布");
+  await relaunchedApp.press("question-answer");
+  await relaunchedApp.waitUntil(() => answeredPayloads.length === 1);
+  await relaunchedApp.waitUntil(() => !relaunchedApp.storage()[STORAGE_KEYS.COLLAPSED_QUESTIONS]);
+
+  resetCollapsedQuestions({ keepStorage: true });
+  const remoteSettledApp = await open("../../App.tsx", {
+    platform: "macos",
+    colorScheme: "light",
+    width: 1280,
+    height: 820,
+    storage: {
+      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
+      [STORAGE_KEYS.COLLAPSED_QUESTIONS]: JSON.stringify(["ask-persist-1", "ask-removed-remotely"]),
+    },
+    network,
+  });
+  await remoteSettledApp.waitFor("composer-input");
+  await remoteSettledApp.waitUntil(() => !remoteSettledApp.storage()[STORAGE_KEYS.COLLAPSED_QUESTIONS]);
+
+  resetCollapsedQuestions({ keepStorage: true });
+  const corruptStorageApp = await open("../../App.tsx", {
+    platform: "macos",
+    colorScheme: "light",
+    width: 1280,
+    height: 820,
+    storage: {
+      [STORAGE_KEYS.ONBOARDING_DONE]: "1",
+      [STORAGE_KEYS.COLLAPSED_QUESTIONS]: "{invalid-json",
+    },
+    network,
+  });
+  await corruptStorageApp.waitFor("composer-input");
 });

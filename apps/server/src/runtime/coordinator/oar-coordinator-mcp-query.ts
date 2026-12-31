@@ -10,6 +10,7 @@ import {
   askUserAttachmentIdsSchema,
   askUserQuestionSchema,
   CODE_REQUEST_POSTED,
+  CONNECTOR_REQUEST_POSTED,
   CREATE_PROJECT_TOOL,
   isChiefConversationId,
   latestGitReceipt,
@@ -18,12 +19,14 @@ import {
   projectArchiveAction,
   projectUnarchiveAction,
   REQUEST_CODE_TOOL,
+  REQUEST_CONNECTOR_TOOL,
   REQUEST_SECRET_TOOL,
   SECRET_REQUEST_POSTED,
   SLICE1_ACTIONS,
   TOOL_NAMES,
   WORKSPACE_MARKERS,
 } from '@cairn/shared';
+import { listAgentVisibleOps } from '@cairn/shared/client-api';
 import { and, eq } from 'drizzle-orm';
 import { listLiveModelCatalog } from '../../accounts/providers/top-models.js';
 import { project, session, todo } from '../../db/schema.js';
@@ -47,9 +50,16 @@ import { setTodoArchived, setTodoPhase } from '../../runtime/tasks/todos.js';
 import { assertProjectWritable } from '../../state/projects/project-writable.js';
 import { executeAutomationsTool } from '../../state/schedules/automations-tool.js';
 import { TeamStreamHub } from '../../system/events.js';
-import { resolveCoordinatorRuntimeInfo } from './agent-settings-control-plane.js';
+import { listLocalApiPending } from '../../system/local-api-pending.js';
+import {
+  buildDesensitizedAgentSnapshot,
+  dispatchAgentToolOp,
+  readAgentToolGroups,
+  resolveCoordinatorRuntimeInfo,
+} from './agent-settings-control-plane.js';
 import { searchCairnDocs } from './cairn-docs-search.js';
 import { postCodeCard } from './code-cards.js';
+import { postConnectorCard } from './connector-cards.js';
 import { ASK_PARKED_REASON, openWorkerCard } from './coordinator-question-store.js';
 import {
   ASK_PARK_MS,
@@ -268,26 +278,9 @@ const COORDINATOR_ACTION_COPY: Record<string, string> = {
     'Archive a project. It stays readable. With `restore: true`, bring an archived project back so it can be changed again.',
   delete_project:
     'Ask the owner to approve deleting a project. This call deletes nothing: the server parks an approval card and deletes only when the owner approves it there, and the delete cannot be undone. Tell the owner you are waiting for that approval and end the turn.',
-  delete_tasks:
-    'Ask the owner to approve deleting todos permanently. This call deletes nothing: the server parks an approval card and deletes only when the owner approves it there. Tell the owner you are waiting for that approval and end the turn.',
 };
 
 function coordinatorActionInputSchema(name: string): HostToolDefinition['inputSchema'] {
-  if (name === 'delete_tasks') {
-    return {
-      type: 'object',
-      properties: {
-        taskIds: {
-          type: 'array',
-          items: { type: 'string' },
-          minItems: 1,
-          maxItems: 50,
-        },
-      },
-      required: ['taskIds'],
-      additionalProperties: false,
-    };
-  }
   return {
     type: 'object',
     properties: {
@@ -355,12 +348,7 @@ export function coordinatorActionTools(deps: CoordinatorMcpDeps): HostToolDefini
             },
             {
               id: action.id,
-              input:
-                name === 'delete_tasks'
-                  ? {
-                      todoIds: input.taskIds,
-                    }
-                  : withProjectId(deps, input),
+              input: withProjectId(deps, input),
               actor: 'coordinator',
               surface: 'coordinator',
               teamId: deps.teamId,
@@ -556,7 +544,7 @@ export async function handleListTasks(deps: CoordinatorMcpDeps, args: Record<str
     rawProjectId !== undefined
       ? (findTeamProjectByIdOrName(deps.db, deps.teamId, rawProjectId)?.id ?? rawProjectId)
       : undefined;
-  return listCoordinatorTasks(
+  const taskList = await listCoordinatorTasks(
     { db: deps.db, store: deps.store },
     {
       teamId: deps.teamId,
@@ -569,6 +557,17 @@ export async function handleListTasks(deps: CoordinatorMcpDeps, args: Record<str
       ...(cursor !== undefined ? { cursor } : {}),
     },
   );
+  const explicitProjectFilter = str(args, 'projectId') !== undefined ? projectId : undefined;
+  const pending = listLocalApiPending(deps.db, deps.teamId);
+  const pendingQuestions =
+    explicitProjectFilter !== undefined
+      ? pending.questions.filter((q) => q.projectId === explicitProjectFilter)
+      : pending.questions;
+  return {
+    ...taskList,
+    pendingQuestions,
+    pendingApprovals: pending.approvals,
+  };
 }
 export async function handleArchiveTodos(
   deps: CoordinatorMcpDeps,
@@ -669,6 +668,20 @@ export async function handleListModels(deps: CoordinatorMcpDeps, args: Record<st
     ...(runnableOnly !== undefined ? { runnableOnly } : {}),
   });
 }
+function resolveMemoryProjectId(
+  args: Record<string, unknown>,
+  defaultProjectId: string | null | undefined,
+): string | null {
+  const rawProjectId = args.projectId;
+  const explicitGlobal =
+    args.scope === 'global' ||
+    rawProjectId === null ||
+    rawProjectId === '' ||
+    rawProjectId === 'global';
+  if (explicitGlobal) return null;
+  return str(args, 'projectId') ?? defaultProjectId ?? null;
+}
+
 export async function handleMemorySearch(
   deps: CoordinatorMcpDeps,
   runtime: CoordinatorQueryRuntime,
@@ -681,7 +694,7 @@ export async function handleMemorySearch(
   const query = typeof args.query === 'string' ? args.query : undefined;
   const path = str(args, 'path');
   const cursor = str(args, 'cursor');
-  const projectId = str(args, 'projectId') ?? deps.projectId ?? null;
+  const projectId = resolveMemoryProjectId(args, deps.projectId);
   const limit = num(args, 'limit');
   return memorySearch({
     teamId: deps.teamId,
@@ -706,7 +719,7 @@ export async function handleMemoryWrite(
   const content = typeof args.content === 'string' ? args.content : undefined;
   const oldText = typeof args.oldText === 'string' ? args.oldText : undefined;
   const newText = typeof args.newText === 'string' ? args.newText : undefined;
-  const projectId = str(args, 'projectId') ?? deps.projectId ?? null;
+  const projectId = resolveMemoryProjectId(args, deps.projectId);
   const baseVersion = str(args, 'baseVersion');
   return memoryWrite({
     teamId: deps.teamId,
@@ -933,12 +946,19 @@ export function handleRequestCode(deps: CoordinatorMcpDeps, args: Record<string,
   return { requestId: card.requestId, status: card.status, note: CODE_REQUEST_POSTED };
 }
 
-export async function handleGetRuntimeInfo(
+export function handleRequestConnector(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
+  const card = postConnectorCard(...cardPlace(deps, REQUEST_CONNECTOR_TOOL, args));
+  return { requestId: card.requestId, status: card.status, note: CONNECTOR_REQUEST_POSTED };
+}
+
+export async function handleGetRuntimeAndQuota(
   deps: Pick<CoordinatorMcpDeps, 'db' | 'teamId'> &
-    Partial<Pick<CoordinatorMcpDeps, 'store' | 'sessionId' | 'threadId' | 'runtimeBinding'>>,
+    Partial<
+      Pick<CoordinatorMcpDeps, 'store' | 'sessionId' | 'threadId' | 'projectId' | 'runtimeBinding'>
+    >,
 ) {
   const live = deps.runtimeBinding?.();
-  return resolveCoordinatorRuntimeInfo(deps.db, deps.teamId, {
+  const runtimeInfo = resolveCoordinatorRuntimeInfo(deps.db, deps.teamId, {
     ...(deps.store !== undefined ? { store: deps.store } : {}),
     ...(deps.sessionId !== undefined ? { sessionId: deps.sessionId } : {}),
     ...(deps.threadId !== undefined ? { threadId: deps.threadId } : {}),
@@ -947,6 +967,36 @@ export async function handleGetRuntimeInfo(
     ...(live?.accountId !== undefined ? { accountId: live.accountId } : {}),
     ...(live?.machineId !== undefined ? { machineId: live.machineId } : {}),
   });
+  const groups = readAgentToolGroups(deps.db, deps.teamId);
+  const canReadSnapshot = listAgentVisibleOps(groups).some(
+    (op) => op.id === 'settings.agent-snapshot',
+  );
+  if (!canReadSnapshot) {
+    return {
+      ...runtimeInfo,
+      settingsReadAllowed: false,
+    };
+  }
+  dispatchAgentToolOp(
+    {
+      db: deps.db,
+      teamId: deps.teamId,
+      threadId: deps.threadId ?? null,
+      scopeProjectId: deps.projectId ?? null,
+    },
+    { opId: 'settings.agent-snapshot' },
+  );
+  const { activeAccount: defaultActiveAccount, ...snapshotRest } = buildDesensitizedAgentSnapshot(
+    deps.db,
+    deps.teamId,
+    { scopeProjectId: deps.projectId ?? null },
+  );
+  return {
+    ...runtimeInfo,
+    settingsReadAllowed: true,
+    ...snapshotRest,
+    defaultActiveAccount,
+  };
 }
 
 export async function handleListMachines(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {

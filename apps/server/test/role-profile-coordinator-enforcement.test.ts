@@ -25,6 +25,8 @@ function makeStubRuntime(): CoordinatorDispatchRuntime {
     dispatchOncePerTurn: (_args, run) => run(),
     reopenSteeredTodo: () => {},
     addChiefWatchForResumedTodo: () => {},
+    getUnscopedTurnDispatch: () => undefined,
+    recordUnscopedTurnDispatch: () => {},
   };
 }
 

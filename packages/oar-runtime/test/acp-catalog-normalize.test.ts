@@ -8,85 +8,299 @@ import {
   normalizeConfigOptions,
   parseAgentInfo,
   parseCapabilitiesSummary,
+  parseDoubaoModelListJson,
   resolveRequestedEffortValue,
 } from '../src/harnesses/acp/catalog-normalize.js';
 import { acpPresenceReport } from '../src/harnesses/acp/oar-client.js';
+import { ACP_RPC_ERROR_CODE, AcpRequestRejectError } from '../src/harnesses/acp/process.js';
+import { AcpOpenError } from '../src/harnesses/acp/wire-helpers.js';
 
 describe('acp catalog-normalize', () => {
-  it('normalizes config options and locates model and reasoning effort options', () => {
+  it('normalizes flat and grouped select configOptions and locates model/thought options', () => {
+    expect(normalizeConfigOptions(null)).toEqual([]);
+
     const options = normalizeConfigOptions([
+      { id: 'broken' },
       {
         id: 'model',
-        name: 'Model',
+        name: 'Fallback Model',
+        type: 'select',
+        options: [{ value: 'm1', name: 'Model 1' }],
+      },
+      {
+        id: 'primary_model',
+        name: 'Primary Model',
+        type: 'select',
         category: 'model',
-        currentValue: 'm1',
+        currentValue: 'm2',
         options: [
-          { value: 'm1', name: 'Model 1' },
-          { value: 'm2', name: 'Model 2' },
+          {
+            label: 'Group A',
+            options: [{ value: 'm2' }, { id: 'm3', name: 'Model 3' }, { value: '' }],
+          },
         ],
       },
       {
         id: 'reasoning_effort',
-        name: 'Effort',
-        category: 'thought_level',
-        currentValue: 'medium',
+        name: 'Reasoning',
+        type: 'select',
+        currentValue: 'high',
         options: [
-          { value: 'none', name: 'None' },
+          { value: 'none', name: 'Off' },
           { value: 'high', name: 'High' },
         ],
       },
+      {
+        id: 'verbose',
+        name: 'Verbose',
+        type: 'boolean',
+        options: [{ value: 'ignored' }],
+      },
     ]);
-    expect(options).toHaveLength(2);
-    const modelOpt = findModelConfigOption(options);
-    const effortOpt = findThoughtLevelConfigOption(options);
-    expect(modelOpt?.id).toBe('model');
-    if (!effortOpt) throw new Error('expected effort option');
-    expect(effortOpt.id).toBe('reasoning_effort');
-    expect(resolveRequestedEffortValue(effortOpt, 'off')).toBe('off');
-    expect(resolveRequestedEffortValue(effortOpt, 'high')).toBe('high');
+
+    expect(options).toHaveLength(4);
+    expect(findModelConfigOption(options)?.id).toBe('primary_model');
+    expect(findModelConfigOption(options)?.choices).toEqual([
+      { id: 'm2', name: 'm2' },
+      { id: 'm3', name: 'Model 3' },
+    ]);
+    expect(findThoughtLevelConfigOption(options)?.id).toBe('reasoning_effort');
+    expect(options[3]?.choices).toEqual([]);
+
+    const effortOption = findThoughtLevelConfigOption(options);
+    expect(effortOption).toBeDefined();
+    if (effortOption) {
+      expect(resolveRequestedEffortValue(effortOption, ' off ')).toBe('none');
+      expect(resolveRequestedEffortValue(effortOption, ' high ')).toBe('high');
+      const withExplicitOff = {
+        ...effortOption,
+        choices: [
+          { id: 'off', name: 'Off' },
+          { id: 'none', name: 'None' },
+        ],
+      };
+      expect(resolveRequestedEffortValue(withExplicitOff, 'off')).toBe('off');
+    }
   });
 
-  it('parses capabilities, agent info, and classifies auth states', () => {
-    const caps = parseCapabilitiesSummary({
-      agentCapabilities: {
-        loadSession: true,
-        promptCapabilities: { image: true },
-        mcpCapabilities: { http: true, sse: false },
+  it('parses Doubao model list JSON and normalizes thinking effort tokens', () => {
+    expect(parseDoubaoModelListJson('not-json')).toEqual([]);
+    expect(parseDoubaoModelListJson(JSON.stringify({ result: { type: 'other' } }))).toEqual([]);
+
+    const parsed = parseDoubaoModelListJson(
+      JSON.stringify({
+        result: {
+          type: 'model_list',
+          models: [
+            { id: '  ', name: 'Blank' },
+            {
+              id: 'doubao-seed-2.0',
+              name: 'Doubao Seed 2.0',
+              efforts: ['none', 'low', 'medium', 'high', 'invalid', 123],
+              default_effort: 'NONE',
+            },
+            {
+              id: 'doubao-lite',
+              efforts: ['low', 'high'],
+              default_effort: 'medium',
+            },
+            {
+              id: 'doubao-default-only',
+              efforts: [],
+              default_effort: 'high',
+            },
+          ],
+        },
+      }),
+    );
+
+    expect(parsed).toEqual([
+      {
+        id: 'doubao-seed-2.0',
+        name: 'Doubao Seed 2.0',
+        thinkingLevels: ['off', 'low', 'medium', 'high'],
+        thinkingDefault: 'off',
       },
+      {
+        id: 'doubao-lite',
+        name: 'doubao-lite',
+        thinkingLevels: ['low', 'high'],
+      },
+      {
+        id: 'doubao-default-only',
+        name: 'doubao-default-only',
+        thinkingDefault: 'high',
+      },
+    ]);
+  });
+
+  it('parses capabilities, agent info, and builds catalog entry from handshake with model merging', () => {
+    expect(parseCapabilitiesSummary({})).toEqual({
+      loadSession: false,
+      httpMcp: false,
+      imagePrompt: false,
     });
-    expect(caps).toEqual({
-      loadSession: true,
-      imagePrompt: true,
-      httpMcp: true,
+    expect(parseAgentInfo({})).toBeNull();
+    expect(parseAgentInfo({ agentInfo: { name: 'agent-only' } })).toBeNull();
+
+    const agent = { id: 'doubao', name: 'Doubao', command: 'doubao', args: ['acp', 'serve'] };
+    expect(() =>
+      entryFromHandshake({
+        agent,
+        initialize: {},
+        newSession: { sessionId: 's1' },
+        accountModels: [],
+        probedAt: 1000,
+      }),
+    ).toThrow(AcpOpenError);
+    expect(() =>
+      entryFromHandshake({
+        agent,
+        initialize: { protocolVersion: 1 },
+        newSession: {},
+        accountModels: [],
+        probedAt: 1000,
+      }),
+    ).toThrow(AcpOpenError);
+
+    const entry = entryFromHandshake({
+      agent,
+      initialize: {
+        protocolVersion: 1,
+        agentInfo: { name: 'Doubao ACP', version: '1.2.3' },
+        agentCapabilities: {
+          loadSession: true,
+          mcpCapabilities: { http: true },
+          promptCapabilities: { image: true },
+        },
+        authMethods: [{ id: 'oauth' }, { id: '' }, 'ignored'],
+      },
+      newSession: {
+        sessionId: 'sess-1',
+        modes: {
+          currentModeId: 'code',
+          availableModes: [
+            { id: 'code', name: 'Code' },
+            { id: 'empty-name', name: '' },
+          ],
+        },
+        configOptions: [
+          {
+            id: 'thought_level',
+            name: 'Thought',
+            type: 'select',
+            currentValue: 'medium',
+            options: [
+              { value: 'low', name: 'Low' },
+              { value: 'medium', name: 'Medium' },
+            ],
+          },
+          {
+            id: 'model',
+            name: 'Model',
+            type: 'select',
+            category: 'model',
+            options: [{ value: 'model-a', name: 'Model A' }],
+          },
+        ],
+        models: {
+          availableModels: [
+            { modelId: 'model-a', name: 'Model A', free: true },
+            { id: 'model-b', name: 'Model B' },
+          ],
+        },
+      },
+      accountModels: [{ id: 'model-a', name: 'Model A Account' }],
+      probedAt: 1_700_000_000_000,
     });
-    expect(parseAgentInfo({ agentInfo: { name: 'demo', version: '1.2.3' } })).toEqual({
-      name: 'demo',
-      version: '1.2.3',
+
+    expect(entry.status).toBe('available');
+    if (entry.status !== 'available') throw new Error('expected available');
+    expect(entry.protocolVersion).toBe(1);
+    expect(entry.agentInfo).toEqual({ name: 'Doubao ACP', version: '1.2.3' });
+    expect(entry.capabilities).toEqual({ loadSession: true, httpMcp: true, imagePrompt: true });
+    expect(entry.authMethods).toEqual(['oauth']);
+    expect(entry.modes).toEqual({
+      currentModeId: 'code',
+      availableModes: [{ id: 'code', name: 'Code' }],
     });
+    expect(entry.models).toEqual([
+      { id: 'model-a', name: 'Model A Free', free: true },
+      {
+        id: 'model-b',
+        name: 'Model B',
+        thinkingLevels: ['low', 'medium'],
+        thinkingDefault: 'medium',
+      },
+    ]);
+  });
+
+  it('classifies ACP authentication states across keychain, auth errors, RPC codes, and ENOENT', () => {
     expect(
       classifyAcpAuthState({
-        error: new Error('keychain locked'),
+        error: new Error('SecKeychainCopyMatching failed'),
         stderrTail: '',
         sawInitialize: true,
         authMethodsCount: 1,
       }),
     ).toBe('keychain_locked');
+
     expect(
       classifyAcpAuthState({
-        error: new Error('login required'),
+        error: new Error('failed'),
+        stderrTail: '钥匙串访问被拒绝',
+        sawInitialize: false,
+        authMethodsCount: 0,
+      }),
+    ).toBe('keychain_locked');
+
+    expect(
+      classifyAcpAuthState({
+        error: new Error('HTTP 401 unauthorized'),
+        stderrTail: '',
+        sawInitialize: false,
+        authMethodsCount: 0,
+      }),
+    ).toBe('not_logged_in');
+
+    expect(
+      classifyAcpAuthState({
+        error: new AcpRequestRejectError({
+          code: ACP_RPC_ERROR_CODE.unanswerable,
+          message: 'auth needed',
+        }),
         stderrTail: '',
         sawInitialize: true,
         authMethodsCount: 1,
       }),
     ).toBe('not_logged_in');
+
     expect(
       classifyAcpAuthState({
-        error: new Error('unexpected handshake failure'),
+        error: new Error('spawn doubao ENOENT'),
+        stderrTail: '',
+        sawInitialize: true,
+        authMethodsCount: 1,
+      }),
+    ).toBeUndefined();
+
+    expect(
+      classifyAcpAuthState({
+        error: new Error('unexpected timeout'),
         stderrTail: '',
         sawInitialize: true,
         authMethodsCount: 1,
       }),
     ).toBe('unknown');
+
+    expect(
+      classifyAcpAuthState({
+        error: new Error('unexpected timeout'),
+        stderrTail: '',
+        sawInitialize: false,
+        authMethodsCount: 1,
+      }),
+    ).toBeUndefined();
   });
 });
 

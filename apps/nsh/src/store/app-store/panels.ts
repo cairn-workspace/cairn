@@ -334,7 +334,7 @@ export function restoreRightTab() {
   if (!last) return;
   if (last.kind === "task-thread") {
     if (last.todoId) {
-      const todo = activeTodos().find((t) => t.id === last.todoId);
+      const todo = allTodos().find((t) => t.id === last.todoId);
       openTaskTab(todo ?? { id: last.todoId, title: last.title, projectId: last.projectId ?? null }, last.index);
     }
     return;

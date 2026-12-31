@@ -28,7 +28,6 @@ import {
 } from "../../lib/format";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../../lib/window-shortcuts";
 import { panelResizing } from "../../lib/panel-resize";
-import { animateLayout } from "../../lib/animate-layout";
 import { parseSideChatCommand } from "../../lib/btw-command";
 import { composerNeedsTwoRows } from "../../lib/composer-layout";
 import {
@@ -46,6 +45,7 @@ import { keyIn, waitingSecret, secretTitle} from "../../lib/secret-card";
 import {
   pendingQuestions,
   pendingQuestionsForTask,
+  questionCardOf,
   quickAnswersOf,
   sameQuestionCard,
 } from "../../lib/pending-question";
@@ -144,7 +144,7 @@ import {
 import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { LoadingLine } from "../../ui/loading";
-import { sidebarSlide } from "../../ui/panel-slide";
+import { createDockTransition, sidebarSlide } from "../../ui/panel-slide";
 import { REVEAL_MS, Reveal} from "../../ui/reveal";
 import { TOP_BAR_HEIGHT } from "../../ui/scroll-edge";
 import { TranscriptList } from "./TranscriptList";
@@ -220,7 +220,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const composerHeight = signal(68);
   const narrow = () => paneWidth() < 520;
   const surfaceMode = (): ConversationSurfaceMode => (activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId) ? "worker" : "chief");
-  const { composer, draftManager, currentDraftScope, sendAndEmpty } = createManagedComposer(
+  const { composer, draftManager, currentDraftScope, sendAndEmpty, clearCurrentDraft } = createManagedComposer(
     () => {
       if (untracked(talk.active)) talk.saidIt();
       else if (untracked(voice.active)) voice.finish();
@@ -334,6 +334,13 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   let composerBarRef: ViewRef | undefined;
   let scrollRef: ScrollRef | undefined;
   const stageMotion = createMotion({ initial: { opacity: 1, translateY: 0 } });
+  const dockTransition = createDockTransition();
+  const leavingStart = signal<{
+    projectName: string | null;
+    lift: number;
+    dockHeight: number;
+    suggestions: ReturnType<typeof startSuggestions>;
+  } | null>(null);
   let prevViewKey = "";
   let prevTailCount = 0;
   let prevHelperId: string | undefined;
@@ -439,6 +446,14 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       v.kind === "coordinator" ? "coord" : v.kind === "project" ? `p:${v.projectId}` : `w:${v.todoId}`;
     if (key === prevViewKey) return;
     prevViewKey = key;
+    if (untracked(dockTransition.startLeaving) || untracked(leavingStart) !== null) {
+      queueMicrotask(() => {
+        dockTransition.reset();
+        leavingStart.set(null);
+      });
+    } else {
+      dockTransition.reset();
+    }
     prevTailCount = 0;
     lastSpacerTop = 0;
     assistantViews.clear();
@@ -640,12 +655,18 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     activeView().kind === "worker" ? taskOriginConversation(currentTodo(), bootstrapData(), traceLocale()) : null,
   );
 
-  const findBlocks = (): FindBlock[] =>
-    buildConversationFindBlocks({
+  const findBlocks = (): FindBlock[] => {
+    const visible = visibleMessages();
+    const visibleIds = new Set(visible.map((m) => m.id));
+    const foldedCards = messages().filter(
+      (m) => !visibleIds.has(m.id) && coordinatorFolded().has(m.id) && questionCardOf(m.content) !== null,
+    );
+    return buildConversationFindBlocks({
       mode: surfaceMode(),
       groupedOar: groupedOar(),
-      visibleMessages: visibleMessages(),
+      visibleMessages: foldedCards.length > 0 ? [...visible, ...foldedCards] : visible,
     });
+  };
 
   readLines = () =>
     buildConversationReadLines({
@@ -834,8 +855,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     const waiting = asked();
     if (waiting && waiting.quick && canSend()) {
       if (waiting.session.submit(draft())) {
-        composer.setText("");
-        void draftManager.clear(currentDraftScope());
+        clearCurrentDraft();
         return true;
       }
       return false;
@@ -859,7 +879,35 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       : undefined;
     scrollCtrl.onSend();
     if (quote) quotedSnippet.set(null);
-    if (starting()) animateLayout("dock");
+    if (untracked(starting)) {
+      const lift = untracked(dockLift);
+      leavingStart.set({
+        projectName:
+          untracked(activeView).kind === "project"
+            ? (untracked(currentProject)?.name ?? t("convPane.thisProjectFallback"))
+            : null,
+        lift,
+        dockHeight: untracked(composerHeight),
+        suggestions: startSuggestions({
+          todos: untracked(activeTodos),
+          projectId: untracked(activeView).kind === "project" ? (untracked(currentProject)?.id ?? null) : null,
+          hasRepo: Boolean(
+            untracked(currentProject)?.repoKind ||
+              untracked(currentProject)?.githubRepo ||
+              untracked(currentProject)?.localPath,
+          ),
+        }),
+      });
+      dockTransition.dockFrom(lift);
+      if (!reduceMotion()) {
+        void stageMotion.play({
+          duration: 200,
+          delay: 80,
+          easing: Easing.out(Easing.cubic),
+          keyframes: { opacity: [0, 1], translateY: [14, 0] },
+        });
+      }
+    }
     const sent = await sendAndEmpty(() =>
       submitMessage(body, arrival, replyState, deferQuestions ? { deferQuestions: true } : undefined),
     );
@@ -1012,6 +1060,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           chief={{
             switchMarksAfter,
             visibleMessages,
+            allMessages: messages,
             queuedChiefIds,
             coordinatorWorkBefore,
             coordinatorWorkTrailing,
@@ -1049,16 +1098,27 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       <If when={!helperView()}>
         <SelectionCommentOverlay area={{ left: sidebarOpen() ? sidebarLaidWidth() : 0, width: paneWidth() }} />
 
-        <If when={starting()}>
+        <If when={starting() || (dockTransition.startLeaving() && Boolean(leavingStart()))}>
           <StartPage
-            projectName={activeView().kind === "project" ? (currentProject()?.name ?? t("convPane.thisProjectFallback")) : null}
-            lift={dockLift()}
-            dockHeight={composerHeight()}
-            suggestions={startSuggestions({
-              todos: activeTodos(),
-              projectId: activeView().kind === "project" ? (currentProject()?.id ?? null) : null,
-              hasRepo: Boolean(currentProject()?.repoKind || currentProject()?.githubRepo || currentProject()?.localPath),
-            })}
+            projectName={
+              starting()
+                ? activeView().kind === "project"
+                  ? (currentProject()?.name ?? t("convPane.thisProjectFallback"))
+                  : null
+                : (leavingStart()?.projectName ?? null)
+            }
+            lift={starting() ? dockLift() : (leavingStart()?.lift ?? 0)}
+            dockHeight={starting() ? composerHeight() : (leavingStart()?.dockHeight ?? composerHeight())}
+            suggestions={
+              starting()
+                ? startSuggestions({
+                    todos: activeTodos(),
+                    projectId: activeView().kind === "project" ? (currentProject()?.id ?? null) : null,
+                    hasRepo: Boolean(currentProject()?.repoKind || currentProject()?.githubRepo || currentProject()?.localPath),
+                  })
+                : (leavingStart()?.suggestions ?? [])
+            }
+            style={starting() ? undefined : dockTransition.startStyle()}
             onPick={(suggestion) => {
               if ("open" in suggestion) return openTask(suggestion.open);
               composer.setText(suggestion.prompt);
@@ -1093,7 +1153,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         </LatestButton>
         <View
           onLayout={(e) => followDock(e.bounds.size.height)}
-          style={{ position: "absolute", bottom: dockLift(), left: 0, right: 0, paddingBottom: isPhone && keyboardFrame().height === 0 && props.bottomInset ? props.bottomInset() + 10 : dockFoot(), pointerEvents: "box-none" }}
+          style={{ position: "absolute", bottom: dockLift(), left: 0, right: 0, paddingBottom: isPhone && keyboardFrame().height === 0 && props.bottomInset ? props.bottomInset() + 10 : dockFoot(), pointerEvents: "box-none", ...dockTransition.dockStyle() }}
           class={`pt-1.5 gap-2 ${!isPhone && narrow() ? "px-2.5" : "px-4"}`}
         >
           <View

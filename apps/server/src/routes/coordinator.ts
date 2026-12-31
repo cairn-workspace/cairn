@@ -339,12 +339,14 @@ export function createChiefRoutes(ctx: AppContext) {
     })
     .get('/api/teams/:id/chief/threads/:tid/compactions/:cid', async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
+      const sup = ctx.oarCoordinatorSupervisor;
       return c.json(
         await readCompactionSummary(
           {
             db: ctx.db,
             box: ctx.secretBox,
             logger: ctx.logger,
+            ...(sup ? { oarOneShot: (req) => sup.runOneShot(req) } : {}),
             summarize: ctx.compactionSummarize,
           },
           { teamId, userId: ctx.user.id, threadId: c.req.param('tid') },

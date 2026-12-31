@@ -1,3 +1,5 @@
+import { sanitizeFeedbackPii } from "../../../../packages/shared/src/protocol/feedback";
+import { normalizeOsVersion } from "../../../../packages/shared/src/tools/os-version";
 import { platform, signal, Storage } from "nsh";
 import { currentPlatformOs } from "./platform/index";
 import { arch as nativeArch } from "os";
@@ -87,27 +89,7 @@ function stripControlChars(input: string): string {
 }
 
 function redactTechnicalText(raw: string): string {
-  let text = String(raw ?? "");
-  // URL credentials and query strings (magic-link codes, tokens in query params).
-  text = text.replace(/(https?:\/\/)[^\s/@]+@/gi, "$1");
-  text = text.replace(/(https?:\/\/[^\s/?#"'<>]+)(?:\/[^\s?#"']*)?\?[^\s"'<>)]*/gi, "$1[query-redacted]");
-  // Bearer / Authorization headers and common token shapes.
-  text = text.replace(/\b(Bearer)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 [REDACTED]");
-  text = text.replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g, "[REDACTED_JWT]");
-  text = text.replace(
-    /\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{12,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{12,})\b/g,
-    "[REDACTED_TOKEN]",
-  );
-  text = text.replace(
-    /["']?(password|passwd|token|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|authorization|cookie|set-cookie)["']?\s*[:=]\s*["']?[^\s"',;}]+/gi,
-    "$1=[REDACTED]",
-  );
-  // User profile paths on Windows, macOS and Linux (never leak local account names).
-  text = text.replace(/([A-Za-z]:[\\/]+Users[\\/]+)[^\\/.\s][^\\/\s]*/gi, "$1~");
-  text = text.replace(/(\/(?:Users|home)\/)[^/\s]+/g, "$1~");
-  // Strip C0 control characters except newlines/tabs, then cap length.
-  text = stripControlChars(text);
-  return text.trim();
+  return stripControlChars(sanitizeFeedbackPii(String(raw ?? ""))).trim();
 }
 
 function normalizeSummaryForDedup(raw: string): string {
@@ -245,10 +227,11 @@ export function createClientErrorReporter(deps: ClientErrorReporterDeps) {
   const buildClientContext = (appVersion: string, channel: string): FeedbackClientContext | undefined => {
     const nodePlatform = toNodePlatform(deps.platformOs);
     if (nodePlatform === null) return undefined;
+    const osVersion = normalizeOsVersion(deps.platformOs, deps.osVersion);
     return {
       platform: nodePlatform,
       arch: toNodeArch(deps.archName),
-      ...(deps.osVersion ? { osVersion: deps.osVersion.slice(0, 64) } : {}),
+      ...(osVersion ? { osVersion: osVersion.slice(0, 64) } : {}),
       ...(appVersion ? { appVersion: appVersion.slice(0, 64) } : {}),
       ...(channel ? { channel: channel.slice(0, 32) } : {}),
     };
@@ -412,6 +395,9 @@ export function createClientErrorReporter(deps: ClientErrorReporterDeps) {
   return {
     reportFailure,
     loadIntoSignals,
+    recentLines(): string[] {
+      return [...ring];
+    },
     flushPending(): Promise<void> {
       return runExclusive(async () => {
         const initial = await readState();
@@ -477,7 +463,7 @@ const defaultReporter = createClientErrorReporter({
   now: () => Date.now(),
   platformOs: currentPlatformOs(),
   archName: nativeArch(),
-  osVersion: platform.version,
+  osVersion: normalizeOsVersion(currentPlatformOs(), platform.version),
   submit: (input) => submitFeedbackToServer(input),
   probe: (reportId) => probeFeedbackAfterFailure(reportId),
   createReportId: defaultCreateReportId,
@@ -504,6 +490,10 @@ export function setClientErrorAutoReportEnabled(on: boolean): void {
 
 export function retryClientErrorReportNow(): void {
   void defaultReporter.retryLastFailed().catch(() => {});
+}
+
+export function getRecentClientLogLines(): string[] {
+  return defaultReporter.recentLines();
 }
 
 let activeSubscriptions = 0;

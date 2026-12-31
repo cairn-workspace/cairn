@@ -39,15 +39,83 @@ const mintResponseSchema = z.object({
   permissions: z.unknown(),
 });
 
-const WRITE_TOKEN_PERMISSIONS = {
+export const REQUIRED_APP_PERMISSIONS = {
   actions: 'read',
   checks: 'read',
   contents: 'write',
+  issue_fields: 'read',
   issues: 'write',
   metadata: 'read',
   pull_requests: 'write',
   statuses: 'read',
   workflows: 'write',
+} as const;
+
+export const REQUIRED_ORG_APP_PERMISSIONS: ReadonlySet<keyof typeof REQUIRED_APP_PERMISSIONS> =
+  new Set(['issue_fields']);
+
+const PERMISSION_LEVEL_RANK: Readonly<Record<string, number>> = {
+  read: 1,
+  write: 2,
+  admin: 3,
+};
+
+export function findMissingAppPermissions(
+  granted: Readonly<Record<string, unknown>> | null | undefined,
+  options?: { readonly isOrganization?: boolean },
+): string[] {
+  const missing: string[] = [];
+  const isOrganization = options?.isOrganization === true;
+  for (const [permission, requiredLevel] of Object.entries(REQUIRED_APP_PERMISSIONS)) {
+    if (
+      REQUIRED_ORG_APP_PERMISSIONS.has(permission as keyof typeof REQUIRED_APP_PERMISSIONS) &&
+      !isOrganization
+    ) {
+      continue;
+    }
+    const rawGranted = granted?.[permission];
+    const grantedRank =
+      typeof rawGranted === 'string' ? (PERMISSION_LEVEL_RANK[rawGranted.toLowerCase()] ?? 0) : 0;
+    const requiredRank = PERMISSION_LEVEL_RANK[requiredLevel] ?? 1;
+    if (grantedRank < requiredRank) {
+      missing.push(`${permission}:${requiredLevel}`);
+    }
+  }
+  return missing.sort();
+}
+
+export function githubAppUpdatePermissionsUrl(
+  installation: {
+    readonly id?: number | null;
+    readonly targetType?: string | null;
+    readonly accountLogin?: string | null;
+  } | null,
+  app: Readonly<{ slug: string }> | null,
+): string | null {
+  if (installation?.id !== undefined && installation.id !== null && installation.id > 0) {
+    if (
+      installation.targetType === 'Organization' &&
+      typeof installation.accountLogin === 'string' &&
+      installation.accountLogin.trim().length > 0
+    ) {
+      return `https://github.com/organizations/${encodeURIComponent(installation.accountLogin.trim())}/settings/installations/${installation.id}/permissions/update`;
+    }
+    return `https://github.com/settings/installations/${installation.id}/permissions/update`;
+  }
+  return app === null
+    ? null
+    : `https://github.com/apps/${encodeURIComponent(app.slug)}/installations/new`;
+}
+
+const WRITE_TOKEN_PERMISSIONS = {
+  actions: REQUIRED_APP_PERMISSIONS.actions,
+  checks: REQUIRED_APP_PERMISSIONS.checks,
+  contents: REQUIRED_APP_PERMISSIONS.contents,
+  issues: REQUIRED_APP_PERMISSIONS.issues,
+  metadata: REQUIRED_APP_PERMISSIONS.metadata,
+  pull_requests: REQUIRED_APP_PERMISSIONS.pull_requests,
+  statuses: REQUIRED_APP_PERMISSIONS.statuses,
+  workflows: REQUIRED_APP_PERMISSIONS.workflows,
 } as const;
 
 const SERVER_READ_PERMISSIONS = {

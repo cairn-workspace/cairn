@@ -4,7 +4,7 @@ import { deviceName } from "../../lib/format";
 import { eligibleBrowserMachines } from "../../lib/local-capabilities";
 import { browserForMachine, browserToShow } from "../../lib/machine-surfaces";
 import {
-  activeTodos,
+  allTodos,
   activeView,
   bootstrapData,
   computers,
@@ -40,7 +40,7 @@ export function BrowserTab(props: { active?: boolean }) {
 
   const viewedSession = () => {
     const view = activeView();
-    return view.kind === "worker" ? activeTodos().find((todo) => todo.id === view.todoId)?.oarSessionId : null;
+    return view.kind === "worker" ? allTodos().find((todo) => todo.id === view.todoId)?.oarSessionId : null;
   };
   const availableMachines = () => eligibleBrowserMachines(bootstrapData()?.machines ?? []);
   const targetMachineId = () => {

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, rmSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   type AvailableInstallation,
@@ -774,6 +774,15 @@ describe('coordinator latency optimizations', () => {
     });
 
     updateAgentToolGroups(s.db, s.team.id, { 'read-settings': false });
+    const streamsDir = join(s.dataDir, 'streams');
+    for (const file of readdirSync(streamsDir).filter((f) => f.endsWith('.tools.json'))) {
+      const fp = join(streamsDir, file);
+      const parsed = JSON.parse(readFileSync(fp, 'utf8')) as { tools?: string[] };
+      writeFileSync(
+        fp,
+        `${JSON.stringify({ tools: [...(parsed.tools ?? []), 'get_settings_snapshot'] })}\n`,
+      );
+    }
     await supervisor.runTurn({
       teamId: s.team.id,
       threadId,

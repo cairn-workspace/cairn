@@ -1,18 +1,27 @@
 import {
   ASK_USER_CARD_MAX_ATTACHMENTS,
+  ASK_USER_QUESTION_KIND,
   type AskUserAttachment,
   type AskUserQuestion,
   extractInlineAttachmentRefs,
   isImageAttachmentExt,
+  OAR_QUESTION_SESSION_PREFIX,
   redactSecrets,
   sanitizeAskUserQuestions,
   stripUnsafeRecommendations,
 } from '@cairn/shared';
-import { and, desc, eq, gte, inArray, or } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, ne, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { attachment, designVersion } from '../../db/schema.js';
+import {
+  attachment,
+  chiefMessage,
+  chiefThread,
+  designVersion,
+  oarSessionFollowup,
+} from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { listSessionDeliverables } from '../../runtime/oar/worker-artifact-check.js';
+import { askQuestionContentOf } from '../coordinator/coordinator-question-store.js';
 
 interface CandidateRow {
   id: string;
@@ -130,6 +139,63 @@ function toAttachment(row: CandidateRow, seqById: ReadonlyMap<string, number>): 
     ...(row.mimeType ? { mimeType: row.mimeType } : {}),
     ...(seq !== undefined ? { seq } : {}),
   };
+}
+
+export function resolveWorkerDeliverablesSince(
+  db: Db,
+  input: {
+    teamId: string;
+    sessionId: string;
+    todoId?: string | null;
+    threadId?: string | null;
+    excludeRequestId?: string;
+  },
+): number | undefined {
+  const latestFollowup = db
+    .select({ createdAt: oarSessionFollowup.createdAt })
+    .from(oarSessionFollowup)
+    .where(eq(oarSessionFollowup.sessionId, input.sessionId))
+    .orderBy(desc(oarSessionFollowup.createdAt))
+    .limit(1)
+    .get();
+
+  const conditions = [
+    eq(chiefThread.teamId, input.teamId),
+    eq(chiefMessage.role, 'assistant'),
+    sql`instr(${chiefMessage.content}, ${ASK_USER_QUESTION_KIND}) > 0`,
+  ];
+  if (input.threadId) {
+    conditions.push(eq(chiefMessage.threadId, input.threadId));
+  }
+  if (input.excludeRequestId) {
+    conditions.push(ne(chiefMessage.id, input.excludeRequestId));
+  }
+  const priorRows = db
+    .select({ content: chiefMessage.content, createdAt: chiefMessage.createdAt })
+    .from(chiefMessage)
+    .innerJoin(chiefThread, eq(chiefMessage.threadId, chiefThread.id))
+    .where(and(...conditions))
+    .orderBy(desc(chiefMessage.createdAt))
+    .all();
+
+  const sessionMarker = `${OAR_QUESTION_SESSION_PREFIX}${input.sessionId}`;
+  let latestPriorQuestionAt = 0;
+  for (const row of priorRows) {
+    const card = askQuestionContentOf(row.content);
+    if (!card) continue;
+    const belongsToSession =
+      card.askedFor?.includes(sessionMarker) === true ||
+      card.merge?.sessionId === input.sessionId ||
+      (input.todoId != null && card.todoId === input.todoId) ||
+      card.forwardedFrom?.buildId === input.sessionId;
+    if (!belongsToSession) continue;
+    if (card.merge !== undefined && card.status !== 'answered') continue;
+    latestPriorQuestionAt = row.createdAt;
+    break;
+  }
+
+  const since = Math.max(latestFollowup?.createdAt ?? 0, latestPriorQuestionAt);
+  return since > 0 ? since : undefined;
 }
 
 export function resolveQuestionAttachments(

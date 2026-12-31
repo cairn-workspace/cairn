@@ -4,11 +4,12 @@ For any change to text a model reads: `packages/shared/src/prompts/`, `apps/serv
 
 ## Write
 
-1. **Start from a failure.** Name the request the model got wrong and how often. Add a rule only for a failure you have seen; delete a rule when the model does the same without it.
-2. **Work it into the line it belongs to.** Rewrite that line so it covers the new case. Open a new section only for a new subject.
-3. **Say it once.** Before adding, look for the same rule elsewhere in the prompt and in the tool descriptions, and keep one.
-4. **Tell the model what to do and when.** Leave out how the client works inside, unless the model acts differently because of it. Put when-to-use before how-to-use.
-5. **Name things exactly.** Every tool, component, attribute and icon named in a prompt exists in the code under that name.
+1. **Fix in code/schema first.** Enforce invariants through tool schemas, enums, or server validation before adding prompt rules. Never keep an ad-hoc prompt patch drawer (`model-nudges.ts` is retired).
+2. **Start from a failure.** Name the request the model got wrong. Add a rule only for a failure you have seen; delete a rule when the model does the same without it.
+3. **Work it into the line it belongs to.** Rewrite that line so it covers the new case. Open a new section only for a new subject.
+4. **Say it once.** Keep MCP tool descriptions inside `apps/server/src/prompts/` without repeating them in system prompts.
+5. **Tell the model what to do and when.** Leave out how the client works inside, unless the model acts differently because of it. Put when-to-use before how-to-use.
+6. **Name things exactly.** Every tool, component, attribute and icon named in a prompt exists in the code under that name.
 
 ## Size
 
@@ -16,7 +17,7 @@ For any change to text a model reads: `packages/shared/src/prompts/`, `apps/serv
 
 ## Measure
 
-Run the same requests on a real model with the old text and the new text, at least three times each, and put both results in the PR. Shorter is an improvement only when the results hold.
+Run the same key requests or Golden Eval cases on a real model with the old text and the new text once, and put both results in the PR. Re-run only when you observe random variance. Shorter is an improvement only when the results hold.
 
 | Text | Suite |
 |---|---|

@@ -1,8 +1,9 @@
 import { type AgentRole, assertRoleCapability, assertRoleTrustTier } from '@cairn/oar-runtime';
 import {
+  containsAttachmentToken,
   DISPATCH_REJECT_CODES,
   devinSweVariant,
-  neutralizeIssueAttachmentTokens,
+  parseAttachmentTokenLines,
   type RouteOverride,
   renderForwardedWorkerPrompt,
   renderTaskText,
@@ -16,7 +17,7 @@ import {
   type TodoMode,
   thinkingLevelSchema,
 } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import {
   listLiveModelCatalog,
   readTopModels,
@@ -46,6 +47,7 @@ import {
 import {
   linkWorkerTodoAndWatch,
   recordTodoWithoutStarting,
+  resolvePrerequisiteDeferredStart,
   updateRecordedTodoWithoutStarting,
 } from './oar-coordinator-mcp-todo-link.js';
 import {
@@ -56,6 +58,7 @@ import {
   resolveExplicitOwnerSegments,
   str,
   threadAuthorizedAttachmentIdsInText,
+  validateTargetPaths,
 } from './oar-coordinator-mcp-validation.js';
 import { modelNamedByOwner } from './owner-named-model.js';
 import { safeTaskLink } from './service.js';
@@ -201,7 +204,20 @@ async function dispatchTask(
 ) {
   const { dispatchDeps, machineNameOf } = runtime;
   const rawPrompt = str(args, 'prompt');
-  const rawBriefing = str(args, 'briefing');
+  if (args.briefing !== undefined) {
+    throw new HttpError(
+      400,
+      'briefing is retired; pass targetPaths for known repo paths or ownerMessageIds/sourceTaskId for prior context',
+    );
+  }
+  if (rawPrompt !== undefined && containsAttachmentToken(rawPrompt)) {
+    throw new HttpError(
+      400,
+      'prompt must not contain attachment tokens; attachments bind automatically from owner messages',
+    );
+  }
+  const targetPaths = validateTargetPaths(args.targetPaths);
+  const rawBriefing: string | undefined = undefined;
   const title = str(args, 'title');
   const issueId = str(args, 'issueId');
   const plannedScopes = Array.isArray(args.plannedScopes)
@@ -220,17 +236,31 @@ async function dispatchTask(
   const targetTodoId = str(args, 'taskId');
   const sourceTodoId = str(args, 'sourceTaskId');
   const supersedesTodoId = str(args, 'supersedesTaskId');
-  const rawScopeQuote = str(args, 'scopeQuote');
-  if (args.scopeQuote !== undefined && rawScopeQuote === undefined) {
-    throw new HttpError(
-      400,
-      'scopeQuote must be a non-empty verbatim substring of the owner message',
-    );
+  const rawScopeQuotesArg = args.scopeQuotes;
+  let rawScopeQuotes: string[] | undefined;
+  if (rawScopeQuotesArg !== undefined) {
+    if (!Array.isArray(rawScopeQuotesArg) || rawScopeQuotesArg.length === 0) {
+      throw new HttpError(
+        400,
+        'scopeQuotes must be a non-empty array of verbatim substrings from the owner message(s)',
+      );
+    }
+    const normalized: string[] = [];
+    for (const item of rawScopeQuotesArg) {
+      if (typeof item !== 'string' || item.trim() === '') {
+        throw new HttpError(
+          400,
+          'scopeQuotes entries must be non-empty verbatim substrings from the owner message(s)',
+        );
+      }
+      normalized.push(item.trim());
+    }
+    rawScopeQuotes = normalized;
   }
-  if (args.start === false && rawScopeQuote !== undefined) {
+  if (args.start === false && rawScopeQuotes !== undefined) {
     throw new HttpError(
       400,
-      'scopeQuote scopes a Worker dispatch now; omit start: false (or use prompt/briefing to record a task)',
+      'scopeQuotes scopes a Worker dispatch now; omit start: false (or use prompt/briefing to record a task)',
     );
   }
   if (
@@ -283,6 +313,10 @@ async function dispatchTask(
             explicitThinkingLevel ?? favoriteThinkingLevelForModel(deps, ownerModel) ?? null,
         }
       : null;
+  const rawAutoStartAfterTaskId = str(args, 'autoStartAfterTaskId');
+  if (rawAutoStartAfterTaskId !== undefined && args.start !== false) {
+    throw new HttpError(400, 'autoStartAfterTaskId requires start: false');
+  }
   if (args.start === false) {
     if (supersedesTodoId !== undefined) {
       throw new HttpError(
@@ -290,6 +324,37 @@ async function dispatchTask(
         'start: false records a task without starting it; use sourceTaskId instead of supersedesTaskId.',
       );
     }
+    const prerequisiteDeferredStart = resolvePrerequisiteDeferredStart(
+      deps,
+      rawAutoStartAfterTaskId,
+      targetTodoRow?.id,
+    );
+    const offlineTargetMachine =
+      explicitMachineId !== undefined
+        ? deps.db
+            .select({ id: machine.id, name: machine.name, online: machine.online })
+            .from(machine)
+            .where(
+              and(
+                eq(machine.id, explicitMachineId),
+                eq(machine.teamId, deps.teamId),
+                isNull(machine.retiredAt),
+              ),
+            )
+            .get()
+        : undefined;
+    const offlineDeferredStart: RouteOverride['deferredStart'] =
+      offlineTargetMachine !== undefined &&
+      (!offlineTargetMachine.online || !deps.machineHub.isConnected(offlineTargetMachine.id))
+        ? {
+            reason: 'runner_offline',
+            message: `Waiting for ${offlineTargetMachine.name} to reconnect`,
+            requestedAt: nowMs(),
+            ...(deps.threadId ? { threadId: deps.threadId } : {}),
+            ...(str(args, 'accountId') !== undefined ? { accountId: str(args, 'accountId') } : {}),
+          }
+        : undefined;
+    const deferredStart = prerequisiteDeferredStart ?? offlineDeferredStart;
     const recordedModel =
       ownerModelWithThinking ??
       (modelArg !== undefined
@@ -332,10 +397,12 @@ async function dispatchTask(
       return updateRecordedTodoWithoutStarting(deps, targetTodoRow, {
         rawPrompt,
         rawBriefing,
+        ...(targetPaths !== undefined ? { targetPaths } : {}),
         title,
         projectId: str(args, 'projectId'),
         machineId: explicitMachineId,
         model: recordedModel,
+        ...(deferredStart !== undefined ? { deferredStart } : {}),
         turnOrigin,
         extraUserSpecAttachmentIds: explicitOwner.attachmentIds,
         ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
@@ -352,7 +419,12 @@ async function dispatchTask(
       const resolved = inheritTodoRequestState(
         { db: deps.db, store: deps.store, teamId: deps.teamId },
         lineageTodoRow,
-        { rawPrompt, rawBriefing, turnOrigin },
+        {
+          rawPrompt,
+          rawBriefing,
+          ...(targetPaths !== undefined ? { targetPaths } : {}),
+          turnOrigin,
+        },
       );
       const userSpecAttachmentIds = [
         ...new Set([
@@ -372,6 +444,7 @@ async function dispatchTask(
         sourceTodoId: lineageTodoRow.id,
         decisions: resolved.inheritedDecisions,
         userSpecAttachmentIds,
+        ...(deferredStart !== undefined ? { deferredStart } : {}),
         ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
       });
     }
@@ -387,10 +460,10 @@ async function dispatchTask(
       : undefined;
     if (substantiveTurnRequest !== undefined) {
       const mergedOrigin: DispatchOrigin =
-        rawBriefing !== undefined
+        targetPaths !== undefined
           ? {
               ...turnOrigin,
-              request: { ...substantiveTurnRequest, briefing: rawBriefing },
+              request: { ...substantiveTurnRequest, targetPaths },
             }
           : turnOrigin;
       const renderedPrompt = renderTaskText(mergedOrigin.request ?? substantiveTurnRequest);
@@ -409,6 +482,7 @@ async function dispatchTask(
         projectId: str(args, 'projectId'),
         origin: mergedOrigin,
         userSpecAttachmentIds,
+        ...(deferredStart !== undefined ? { deferredStart } : {}),
         ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
       });
       if (titlePlan.needsModelRefine) {
@@ -439,6 +513,7 @@ async function dispatchTask(
       projectId: str(args, 'projectId'),
       origin: { turnOrigin: turnOrigin.turnOrigin },
       userSpecAttachmentIds,
+      ...(deferredStart !== undefined ? { deferredStart } : {}),
       ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
     });
     if (titlePlan.needsModelRefine) {
@@ -586,27 +661,66 @@ async function dispatchTask(
     ? turnRequest
     : undefined;
 
-  let scopedTurnSegment: TaskSegment | undefined;
-  if (rawScopeQuote !== undefined) {
-    const quote = rawScopeQuote.trim();
-    const ownerSegments = (turnRequest?.segments ?? []).filter(
-      (seg) => seg.author === 'owner' && seg.text.includes(quote),
-    );
-    const matched = substantiveTurnRequest !== undefined ? ownerSegments[0] : undefined;
-    if (matched === undefined) {
+  const currentTurnId = deps.turnId?.() ?? null;
+  let scopedTurnSegments: TaskSegment[] | undefined;
+  if (rawScopeQuotes !== undefined) {
+    if (substantiveTurnRequest === undefined) {
       throw new HttpError(
         400,
-        substantiveTurnRequest === undefined
-          ? 'scopeQuote requires a current owner chat message; on automation/wake turns pass prompt instead'
-          : 'scopeQuote must be copied verbatim (exact substring) from the current owner message',
+        'scopeQuotes requires a current owner chat message; on automation/wake turns pass prompt instead',
       );
     }
-    scopedTurnSegment = {
-      ...matched,
-      text: quote,
-      source:
-        matched.source.kind === 'chat' ? { ...matched.source, span: 'quote' } : matched.source,
-    };
+    const ownerSegments = (turnRequest?.segments ?? []).filter((seg) => seg.author === 'owner');
+    const segmentIndexMap = new Map<TaskSegment, number>();
+    for (let idx = 0; idx < ownerSegments.length; idx++) {
+      const seg = ownerSegments[idx];
+      if (seg !== undefined) segmentIndexMap.set(seg, idx);
+    }
+    const groupedBySeg = new Map<TaskSegment, string[]>();
+    const segmentOrder: TaskSegment[] = [];
+    for (const quote of rawScopeQuotes) {
+      const matched = ownerSegments.find((seg) => seg.text.includes(quote));
+      if (matched === undefined) {
+        throw new HttpError(
+          400,
+          `scopeQuotes entry "${quote.slice(0, 60)}" must be copied verbatim (exact substring) from the current owner message(s)`,
+        );
+      }
+      let bucket = groupedBySeg.get(matched);
+      if (bucket === undefined) {
+        bucket = [];
+        groupedBySeg.set(matched, bucket);
+        segmentOrder.push(matched);
+      }
+      if (!bucket.includes(quote)) bucket.push(quote);
+    }
+    segmentOrder.sort((a, b) => (segmentIndexMap.get(a) ?? 0) - (segmentIndexMap.get(b) ?? 0));
+    scopedTurnSegments = segmentOrder.map((seg) => {
+      const quotes = [...(groupedBySeg.get(seg) ?? [])].sort(
+        (a, b) => seg.text.indexOf(a) - seg.text.indexOf(b),
+      );
+      const hasExplicitAttachment = quotes.some((q) => parseAttachmentTokenLines(q).length > 0);
+      const segAttachments = hasExplicitAttachment
+        ? []
+        : parseAttachmentTokenLines(seg.text).map((ref) => ref.line.trim());
+      const combinedLines = [...quotes];
+      for (const tok of segAttachments) {
+        if (!combinedLines.some((line) => line.includes(tok))) combinedLines.push(tok);
+      }
+      return {
+        ...seg,
+        text: combinedLines.join('\n'),
+        source: seg.source.kind === 'chat' ? { ...seg.source, span: 'quote' } : seg.source,
+      };
+    });
+  } else if (originTodoRow === null && substantiveTurnRequest !== undefined) {
+    const priorUnscoped = runtime.getUnscopedTurnDispatch(currentTurnId);
+    if (priorUnscoped !== undefined) {
+      throw new HttpError(
+        400,
+        `This turn already dispatched task "${priorUnscoped.title}" (${priorUnscoped.todoId}) with the full owner message(s). To dispatch another task from this same turn without cloning the entire prompt and attachments, pass scopeQuotes (exact verbatim substrings from the owner's message(s)).`,
+      );
+    }
   }
 
   if (originTodoRow !== null) {
@@ -616,8 +730,9 @@ async function dispatchTask(
       {
         rawPrompt,
         rawBriefing,
+        ...(targetPaths !== undefined ? { targetPaths } : {}),
         turnOrigin,
-        ...(scopedTurnSegment !== undefined ? { scopedTurnSegment } : {}),
+        ...(scopedTurnSegments !== undefined ? { scopedTurnSegments } : {}),
         includePriorWorkerHandoff: lineageTodoRow !== null && targetTodoRow === null,
       },
     );
@@ -630,12 +745,12 @@ async function dispatchTask(
     inheritedUserSpecAttachmentIds = resolved.inheritedUserSpecAttachmentIds;
   } else if (substantiveTurnRequest !== undefined) {
     const baseTurnRequest =
-      scopedTurnSegment !== undefined
-        ? { ...substantiveTurnRequest, segments: [scopedTurnSegment] }
+      scopedTurnSegments !== undefined
+        ? { ...substantiveTurnRequest, segments: scopedTurnSegments }
         : substantiveTurnRequest;
     finalOrigin =
-      rawBriefing !== undefined
-        ? { ...turnOrigin, request: { ...baseTurnRequest, briefing: rawBriefing } }
+      targetPaths !== undefined
+        ? { ...turnOrigin, request: { ...baseTurnRequest, targetPaths } }
         : { ...turnOrigin, request: baseTurnRequest };
     const request = finalOrigin.request ?? substantiveTurnRequest;
     workerPrompt = renderForwardedWorkerPrompt(request);
@@ -652,8 +767,8 @@ async function dispatchTask(
     }
     finalOrigin = { turnOrigin: turnOrigin.turnOrigin };
     workerPrompt =
-      rawBriefing !== undefined
-        ? `${rawPrompt}\n\n[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\n${neutralizeIssueAttachmentTokens(rawBriefing)}\n[End of Coordinator briefing]`
+      targetPaths !== undefined
+        ? `${rawPrompt}\n\n[Known paths]\n${targetPaths.map((p) => `- ${p}`).join('\n')}`
         : rawPrompt;
     storedPrompt = rawPrompt;
     ownerAttachmentTexts = [];
@@ -666,8 +781,8 @@ async function dispatchTask(
     }
     finalOrigin = { turnOrigin: turnOrigin.turnOrigin };
     workerPrompt =
-      rawBriefing !== undefined
-        ? `${rawPrompt}\n\n[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\n${neutralizeIssueAttachmentTokens(rawBriefing)}\n[End of Coordinator briefing]`
+      targetPaths !== undefined
+        ? `${rawPrompt}\n\n[Known paths]\n${targetPaths.map((p) => `- ${p}`).join('\n')}`
         : rawPrompt;
     storedPrompt = rawPrompt;
     ownerAttachmentTexts = [];
@@ -677,8 +792,8 @@ async function dispatchTask(
   const titleSourceText =
     originTodoRow !== null
       ? (rawPrompt ?? rawBriefing ?? storedPrompt)
-      : scopedTurnSegment !== undefined
-        ? scopedTurnSegment.text
+      : scopedTurnSegments !== undefined
+        ? scopedTurnSegments.map((s) => s.text).join('\n')
         : substantiveTurnRequest !== undefined
           ? renderTaskText(substantiveTurnRequest)
           : (rawPrompt ?? rawBriefing ?? storedPrompt);
@@ -742,6 +857,7 @@ async function dispatchTask(
           ? updateRecordedTodoWithoutStarting(deps, targetTodoRow, {
               rawPrompt,
               rawBriefing,
+              ...(targetPaths !== undefined ? { targetPaths } : {}),
               title,
               projectId: str(args, 'projectId'),
               machineId: explicitMachineId,
@@ -853,6 +969,18 @@ async function dispatchTask(
         }
       : {};
   const deduplicated = dispatched.deduplicated === true;
+  if (
+    !deduplicated &&
+    linkedTodo !== null &&
+    originTodoRow === null &&
+    substantiveTurnRequest !== undefined &&
+    rawScopeQuotes === undefined
+  ) {
+    runtime.recordUnscopedTurnDispatch(currentTurnId, {
+      todoId: linkedTodo.id,
+      title: linkedTodo.title,
+    });
+  }
   let dispatchCallMessageId: string | undefined;
   if (!deduplicated && linkedTodo !== null && deps.threadId?.startsWith('chief-')) {
     const threadRow = deps.db
@@ -925,7 +1053,7 @@ async function dispatchTask(
     ? `Reused existing in-flight task "${linkedTodo.title}" (${linkedTodo.id}) instead of starting a duplicate; an identical dispatch (same title and prompt in this coordinator thread) is still active within the 2-minute dedup window.`
     : 'Reused an existing in-flight worker session instead of starting a duplicate worker (2-minute active dedup window).';
   const dedupNote =
-    'No new worker was started for this call (deduplicated: true); the returned workerSessionId, taskId, and todoId belong to that existing task, not a newly created one. To add or change work on that existing task, use message_task with its taskId. To intentionally start a separate task in the same turn, call dispatch_task with a distinct title or an explicit clientMessageId.';
+    'No new worker was started for this call (deduplicated: true); the returned workerSessionId, taskId, and todoId belong to that existing task, not a newly created one. To add or change work on that existing task, use message_task with its taskId. To intentionally start a separate task for a different part of this turn, call dispatch_task with scopeQuotes containing the exact verbatim substring(s) for that task.';
   return {
     ...dispatched,
     ...todoResult,

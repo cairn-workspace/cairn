@@ -791,8 +791,9 @@ describe('OAR worker host-tools bridge', () => {
         },
       ];
 
+      const cursorDispatch = { ...DISPATCH, runtime: 'cursor' as const };
       const factoryInputs: unknown[] = [];
-      const result = await runOarWorkerSession(DISPATCH, {
+      const result = await runOarWorkerSession(cursorDispatch, {
         ...adapterOptions(harness),
         hostToolsBridge: {
           directory,
@@ -805,7 +806,7 @@ describe('OAR worker host-tools bridge', () => {
       });
 
       expect(result.status).toBe('completed');
-      expect(factoryInputs).toEqual([DISPATCH]);
+      expect(factoryInputs).toEqual([cursorDispatch]);
       expect(harness.openedOptions).toHaveLength(1);
       const opened = harness.openedOptions[0];
       if (opened === undefined) throw new Error('the adapter never opened a session');

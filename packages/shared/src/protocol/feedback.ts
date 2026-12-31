@@ -76,3 +76,55 @@ export function feedbackVariantKey(
 ): string {
   return `${cleanSegment(context?.platform, 'unknown')}-${cleanSegment(context?.arch, 'unknown')}`;
 }
+
+export function sanitizeFeedbackPii(raw: string, extraSecrets: readonly string[] = []): string {
+  let out = String(raw ?? '');
+  for (const secret of extraSecrets) {
+    if (secret.length >= 6) {
+      out = out.split(secret).join('[REDACTED]');
+    }
+  }
+  return out
+    .replace(/(https?:\/\/)[^\s/@"'`<>]+@/gi, '$1[REDACTED]@')
+    .replace(
+      /([#?&](?:pair|token|code|key|secret|access_token|refresh_token|auth)=)[^\s&#"'`]+/gi,
+      '$1[REDACTED]',
+    )
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/-]{8,}/gi, 'Bearer [REDACTED]')
+    .replace(/\bBasic\s+[A-Za-z0-9+/=]{8,}/gi, 'Basic [REDACTED]')
+    .replace(/\bcairn_session=[^;\s"'`]+/g, 'cairn_session=[REDACTED]')
+    .replace(/((?:set-)?cookie:\s*)[^\r\n]+/gi, '$1[REDACTED]')
+    .replace(
+      /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY-----[\s\S]{0,16384}?-----END [A-Z0-9 ]{0,40}PRIVATE KEY-----/g,
+      '[REDACTED]',
+    )
+    .replace(/\bcairn_dev_[A-Za-z0-9_-]+/g, '[REDACTED]')
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, '[REDACTED]')
+    .replace(/\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{12,}/g, '[REDACTED]')
+    .replace(
+      /(?!(?<=cairn\/ta)sk-[A-Za-z0-9_-]{21}(?![A-Za-z0-9_-]))\bsk-[A-Za-z0-9_-]{12,}/g,
+      '[REDACTED]',
+    )
+    .replace(
+      /(?<![A-Za-z0-9_-])(?:sk_|xai-|xox[abeoprs]-|xapp-|glpat-|(?:rk|tok)_(?:live|test)_|whsec_)[A-Za-z0-9._+/=-]{8,}/g,
+      '[REDACTED]',
+    )
+    .replace(/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, '[REDACTED]')
+    .replace(/\bAIza[A-Za-z0-9_-]{20,}/g, '[REDACTED]')
+    .replace(/\bya29\.[A-Za-z0-9._~-]{12,}/g, '[REDACTED]')
+    .replace(/\bGOCSPX-[A-Za-z0-9_-]{16,}/g, '[REDACTED]')
+    .replace(/\b(?:npm|hf|gsk)_[A-Za-z0-9]{20,}/g, '[REDACTED]')
+    .replace(
+      /(?<![A-Za-z0-9_])(["']?)((?:access[_-]?|refresh[_-]?)?token|api[_-]?key|apikey|access[_-]?key|client[_-]?secret|secret(?:[_-]?key)?|password|passwd|x-api-key|authorization|(?:set-)?cookie)\1(?![A-Za-z0-9_])(\s*[:=]\s*)["']?[^\s"',;&}\r\n]+["']?/gi,
+      '$1$2$1$3[REDACTED]',
+    )
+    .replace(
+      /(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)\b/g,
+      '[REDACTED_EMAIL]',
+    )
+    .replace(/\/private\/Users\/[^/\s"'`]+/g, '/private/Users/~')
+    .replace(/\/Users\/[^/\s"'`]+/g, '/Users/~')
+    .replace(/\/home\/[^/\s"'`]+/g, '/home/~')
+    .replace(/([A-Za-z]:\\+Users\\+)[^\\\s"'`]+/gi, 'C:\\Users\\~')
+    .replace(/([A-Za-z]:\/+Users\/+)[^/\s"'`]+/gi, '$1~');
+}

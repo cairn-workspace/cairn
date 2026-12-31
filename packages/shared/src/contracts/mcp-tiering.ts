@@ -76,7 +76,7 @@ export const COORDINATOR_ONLY_TOOL_NAMES = [
   'memory_write',
   'memory_list',
   'automations',
-  'get_runtime_info',
+  'get_runtime_and_quota',
 ] as const;
 
 export const WORKER_ONLY_CORE_TOOL_NAMES = [

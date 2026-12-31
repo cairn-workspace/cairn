@@ -421,6 +421,7 @@ export function updateRecordedTodoWithoutStarting(
   args: {
     rawPrompt?: string | undefined;
     rawBriefing?: string | undefined;
+    targetPaths?: readonly string[] | undefined;
     title?: string | undefined;
     projectId?: string | undefined;
     machineId?: string | undefined;
@@ -505,6 +506,7 @@ export function updateRecordedTodoWithoutStarting(
     {
       rawPrompt: args.rawPrompt,
       rawBriefing: mergedRawBriefing,
+      ...(args.targetPaths !== undefined ? { targetPaths: args.targetPaths } : {}),
       turnOrigin: effectiveTurnOrigin,
     },
   );
@@ -617,5 +619,43 @@ export function updateRecordedTodoWithoutStarting(
     link,
     projectId: updated.projectId,
     summary: `Updated ${link} under Up next in ${whereLabel}; no Worker was started. Call dispatch_task with taskId "${updated.id}" when the owner wants it run.`,
+  };
+}
+
+export function resolvePrerequisiteDeferredStart(
+  deps: CoordinatorMcpDeps,
+  rawAfterTaskId: string | undefined,
+  selfTaskId?: string | undefined,
+): RouteOverride['deferredStart'] | undefined {
+  if (rawAfterTaskId === undefined) return undefined;
+  const afterTaskId = rawAfterTaskId.trim();
+  if (afterTaskId === '') {
+    throw new HttpError(400, 'autoStartAfterTaskId must be a non-empty task ID');
+  }
+  if (selfTaskId !== undefined && afterTaskId === selfTaskId) {
+    throw new HttpError(400, 'autoStartAfterTaskId cannot reference the same task');
+  }
+  const prereq = deps.db
+    .select()
+    .from(todo)
+    .where(and(eq(todo.teamId, deps.teamId), eq(todo.id, afterTaskId)))
+    .get();
+  if (!prereq) throw notFound(`task ${afterTaskId}`);
+  if (prereq.archivedAt !== null) {
+    throw new HttpError(409, 'autoStartAfterTaskId cannot reference an archived task');
+  }
+  if (
+    selfTaskId !== undefined &&
+    prereq.routeOverride?.deferredStart?.reason === 'prerequisite_task' &&
+    prereq.routeOverride.deferredStart.afterTaskId === selfTaskId
+  ) {
+    throw new HttpError(400, 'autoStartAfterTaskId would create a circular dependency');
+  }
+  return {
+    reason: 'prerequisite_task',
+    afterTaskId: prereq.id,
+    message: `Waiting for prerequisite task ${prereq.id} to finish before auto-starting.`,
+    requestedAt: nowMs(),
+    ...(deps.threadId ? { threadId: deps.threadId } : {}),
   };
 }

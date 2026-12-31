@@ -132,7 +132,9 @@ function main() {
       );
       for (const f of res.stale) console.error(`  - ${f}`);
     }
-    console.error('See apps/nsh/AGENTS.md; re-run `node scripts/gates/nsh-reachable-gate.mjs`.');
+    console.error(
+      '[nsh-reachable-gate] Wire every new apps/nsh/src/features/ screen into navigation and apps/nsh/feature-map/map.ts, or delete dead views (see AGENTS.md; re-run `node scripts/gates/nsh-reachable-gate.mjs`).',
+    );
     process.exit(1);
   }
   console.log(

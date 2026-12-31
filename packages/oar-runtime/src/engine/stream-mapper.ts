@@ -9,6 +9,7 @@ import type {
 import { appRequestKind, appRequestText, approvalOf, userQuestionOf } from '@botiverse/oar/observe';
 import {
   isFastModeServiceTier,
+  isStandaloneAntigravityQuotaNotice,
   type StreamRecordInput,
   type StreamRecordKind,
 } from '@cairn/shared';
@@ -161,6 +162,17 @@ function mapRuntimeEvent(record: Frame, event: RuntimeEventBody): OarStreamRecor
     case 'user_message':
       return part(record, 'user', { event: event.kind, frameType, ...detailsOf(event) });
     case 'text_delta':
+      if (
+        frameType === 'agent_message_chunk' &&
+        typeof event.text === 'string' &&
+        isStandaloneAntigravityQuotaNotice(event.text)
+      ) {
+        return part(record, 'lifecycle', {
+          event: 'quota_notice',
+          frameType,
+          text: event.text,
+        });
+      }
       return part(record, 'assistant', { frameType, ...detailsOf(event) });
     case 'reasoning':
       return part(record, 'thinking', { frameType, ...detailsOf(event) });

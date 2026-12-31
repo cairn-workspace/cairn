@@ -44,6 +44,39 @@ export const hostMigrationImportResultSchema = z.object({
 });
 export type HostMigrationImportResult = z.infer<typeof hostMigrationImportResultSchema>;
 
+export const hostMigrationLitestreamConfigSchema = z.object({
+  bucket: z.string().min(1),
+  path: z.string().min(1).optional(),
+  endpoint: z.string().url().optional(),
+  region: z.string().min(1).optional(),
+});
+export type HostMigrationLitestreamConfig = z.infer<typeof hostMigrationLitestreamConfigSchema>;
+
+export const hostMigrationBootstrapTargetSchema = z.object({
+  transport: z.enum(['tailscale', 'ssh']),
+  target: z.string().min(1),
+  loginUser: z.string().min(1).optional(),
+  port: z.number().int().min(1).max(65535).optional(),
+  hostKeys: z.array(z.string().min(1)).optional(),
+  litestream: hostMigrationLitestreamConfigSchema.optional(),
+});
+export type HostMigrationBootstrapTarget = z.infer<typeof hostMigrationBootstrapTargetSchema>;
+
+export const hostMigrationLocalBackupSchema = z.object({
+  path: z.string().min(1),
+  bytes: z.number().int().nonnegative(),
+  sha256: z.string().min(64),
+});
+export type HostMigrationLocalBackup = z.infer<typeof hostMigrationLocalBackupSchema>;
+
+export const hostMigrationLitestreamStatusSchema = z.object({
+  enabled: z.boolean(),
+  bucket: z.string().min(1).optional(),
+  restoreDrillTimer: z.string().min(1),
+  recoveryCommand: z.string().min(1),
+});
+export type HostMigrationLitestreamStatus = z.infer<typeof hostMigrationLitestreamStatusSchema>;
+
 export const hostMigrationMoveBodySchema = z.object({
   targetOrigin: z.string().url(),
   targetAuthToken: z.string().min(1).optional(),
@@ -52,6 +85,9 @@ export const hostMigrationMoveBodySchema = z.object({
   enrollLocalRunner: z.boolean().optional(),
   replaceTargetData: z.boolean().optional(),
   stopLocalAfterResponse: z.boolean().optional(),
+  bootstrapTarget: hostMigrationBootstrapTargetSchema.optional(),
+  compactLocalBackup: z.boolean().optional(),
+  deleteLocalAfterVerified: z.boolean().optional(),
 });
 export type HostMigrationMoveBody = z.infer<typeof hostMigrationMoveBodySchema>;
 
@@ -65,6 +101,12 @@ export const hostMigrationMoveResultSchema = z.discriminatedUnion('moved', [
     moved: z.literal(true),
     counts: hostMigrationCountsSchema,
     runner: hostMigrationRunnerSchema.optional(),
+    bootstrapped: z.boolean().optional(),
+    targetOrigin: z.string().url().optional(),
+    healthVerified: z.boolean().optional(),
+    localBackup: hostMigrationLocalBackupSchema.optional(),
+    localDataDeleted: z.boolean().optional(),
+    litestream: hostMigrationLitestreamStatusSchema.optional(),
   }),
 ]);
 export type HostMigrationMoveResult = z.infer<typeof hostMigrationMoveResultSchema>;

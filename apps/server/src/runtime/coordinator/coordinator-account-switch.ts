@@ -4,6 +4,7 @@ import {
   type HarnessRuntime,
   type MachineAccountEntry,
   parseStoredCapabilities,
+  type QuotaGroup,
   type UserRecord,
 } from '@cairn/shared';
 import type { Logger } from 'pino';
@@ -83,6 +84,7 @@ export function settleCoordinatorQuotaFailure(
     readonly fromAccountId: string;
     readonly boundAccountId: string | undefined;
     readonly model: string | undefined;
+    readonly quotaGroup?: QuotaGroup | null | undefined;
     readonly resetsAt: number | null;
     readonly turnKey?: string | undefined;
     readonly errorPayload?: unknown;
@@ -170,6 +172,7 @@ export function settleCoordinatorQuotaFailure(
     fromAccountId: input.fromAccountId,
     nextAccount,
     model: input.model,
+    ...(input.quotaGroup !== undefined ? { quotaGroup: input.quotaGroup } : {}),
     resetsAt: breaker.openUntil ?? input.resetsAt,
     now,
   });
