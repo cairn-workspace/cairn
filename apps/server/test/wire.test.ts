@@ -145,6 +145,7 @@ const INFERRED_ROUTES = [
   'POST /api/remote/tailnet/jobs',
   'GET /api/remote/routes',
   'POST /api/feedback',
+  'GET /api/feedback/logs',
   'GET /api/feedback/{reportId}',
   'GET /api/auth/session',
   'POST /api/auth/password',

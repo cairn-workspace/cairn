@@ -115,8 +115,8 @@ export function sanitizeFeedbackPii(raw: string, extraSecrets: readonly string[]
     .replace(/\bGOCSPX-[A-Za-z0-9_-]{16,}/g, '[REDACTED]')
     .replace(/\b(?:npm|hf|gsk)_[A-Za-z0-9]{20,}/g, '[REDACTED]')
     .replace(
-      /\b((?:access[_-]?|refresh[_-]?)?token|api[_-]?key|apikey|access[_-]?key|client[_-]?secret|secret(?:[_-]?key)?|password|passwd|x-api-key|authorization)\b(\s*[:=]\s*)["']?[^\s"',;&\r\n]+["']?/gi,
-      '$1$2[REDACTED]',
+      /(?<![A-Za-z0-9_])(["']?)((?:access[_-]?|refresh[_-]?)?token|api[_-]?key|apikey|access[_-]?key|client[_-]?secret|secret(?:[_-]?key)?|password|passwd|x-api-key|authorization|(?:set-)?cookie)\1(?![A-Za-z0-9_])(\s*[:=]\s*)["']?[^\s"',;&}\r\n]+["']?/gi,
+      '$1$2$1$3[REDACTED]',
     )
     .replace(
       /(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)\b/g,

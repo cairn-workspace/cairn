@@ -196,6 +196,9 @@ describe('feedback sanitization', () => {
       'api_key=sk-ant-api03-abcdef1234567890',
       'gh=ghp_1234567890abcdefghij123456',
       'cairn_session=sess-cookie-xyz',
+      'cookie=sid=privatecookie',
+      'set-cookie=sid=otherprivatecookie',
+      '{"password":"hunter2pass"}',
       '/Users/alice/work/cairn/app.ts',
       '/home/bob/cairn/index.ts',
       'C:\\Users\\carol\\cairn\\main.ts',
@@ -207,12 +210,18 @@ describe('feedback sanitization', () => {
       'sk-ant-api03-abcdef1234567890',
       'ghp_1234567890abcdefghij123456',
       'sess-cookie-xyz',
+      'privatecookie',
+      'otherprivatecookie',
+      'hunter2pass',
       '/Users/alice',
       '/home/bob',
       'C:\\Users\\carol',
     ]) {
       expect(out).not.toContain(leaked);
     }
+    expect(out).toContain('{"password":[REDACTED]}');
+    expect(out).toContain('cookie=[REDACTED]');
+    expect(out).toContain('set-cookie=[REDACTED]');
     expect(out).toContain('[REDACTED_EMAIL]');
     expect(out).toContain('[REDACTED]');
     expect(out).toContain('/Users/~');
