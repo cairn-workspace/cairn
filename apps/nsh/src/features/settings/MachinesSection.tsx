@@ -4,6 +4,7 @@ import { fieldWidth } from "../../lib/phone";
 import { t } from "../../i18n";
 import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Input } from "nsh/base";
+import { confirmRemoveMachine, machineSpecLine, onlineNote } from "./machines-section-helpers";
 import browserMcpIcon from "../../../assets/browser-mcp.svg";
 import iphoneUseIcon from "../../../assets/iphone-use.png";
 import mobileMcpIcon from "../../../assets/mobile-mcp.svg";
@@ -19,7 +20,7 @@ import {
 import type { CairnMachine } from "../../api/types";
 import { MachinesEmptyOrLoading, machineCollectionState } from "../shell/AsyncCollection";
 import { accountDisplay } from "../../lib/accounts";
-import { deviceName, machineActivity, nbUnit, providerName, versionNumber } from "../../lib/format";
+import { deviceName, machineActivity, providerName, versionNumber } from "../../lib/format";
 import { machineOfflineCheckHint } from "../../lib/machine-offline";
 import { machineSubtitleLine } from "../../lib/machine-subtitle";
 import {
@@ -32,7 +33,6 @@ import {
   parseConnectedLocalMcps,
 } from "../../lib/local-capabilities";
 import { collectRunnerInstallOrigins, type RunnerInstallCandidate } from "../../lib/remote-url";
-import { linuxDistroLabel } from "../../lib/system-icons";
 import { PUBLISHED_PACKAGES } from "../../../../../packages/shared/src/ui-tokens/brand";
 import { MANAGED_UPDATE_RUNTIMES } from "../../../../../packages/shared/src/models/model-source";
 import {
@@ -46,7 +46,6 @@ import {
   hostConfig,
   loadSettingsSection,
   openSettings,
-  removeMachine,
   selfMachineId,
   settingsCache,
   selectedMachineId,
@@ -77,48 +76,6 @@ import { SHEET_INPUT } from "../../ui/fields";
 import { FormSheet, GithubLinkButton, RowMenuButton, SheetCard, SheetRow } from "../../ui/settings-parts";
 import { TABULAR_STYLE } from "../../ui/typography-tokens";
 
-
-function machineSpecLine(machine: CairnMachine): string {
-  const cap = machine.capabilities;
-  const hardware = cap?.hardware;
-  const os =
-    cap?.osPlatform === "darwin"
-      ? "macOS"
-      : cap?.osPlatform === "linux"
-        ? linuxDistroLabel(cap?.osDistribution)
-        : cap?.osPlatform === "windows"
-          ? "Windows"
-          : cap?.osPlatform === "ios"
-            ? "iOS"
-            : cap?.osPlatform === "android"
-              ? "Android"
-              : cap?.osPlatform;
-  return [
-    os,
-    cap?.arch,
-    hardware?.cpuCores ? t("machinesSec.cpuCores", { cores: hardware.cpuCores }) : "",
-    hardware?.memoryTotalMb ? nbUnit(Math.max(1, Math.round(hardware.memoryTotalMb / 1024)), "GB") : "",
-    hardware?.diskFreeMb !== undefined ? t("machinesSec.diskFree", { gb: Number((hardware.diskFreeMb / 1024).toFixed(0)) }) : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
-async function confirmRemoveMachine(machine: CairnMachine, onDone: () => void) {
-  const name = deviceName(machine);
-  const answer = await AlertDialog.show({
-    title: t("machinesSec.removeTitle", { name }),
-    description: t("machinesSec.removeDesc"),
-    actions: [
-      { id: "cancel", label: t("machinesSec.cancel"), role: "cancel" },
-      { id: "remove", label: t("machinesSec.remove"), role: "destructive" },
-    ],
-  });
-  if (answer.action === "remove") {
-    const ok = await removeMachine(machine.id, name);
-    if (ok) onDone();
-  }
-}
 
 function LocalMcpIcon(props: { id: LocalMcpPreset["id"]; size?: number }) {
   const box = () => props.size ?? 32;
@@ -171,13 +128,6 @@ export function MachinesPageActions() {
       <GlassIconButton testID="machines-add-btn" icon="plus" accessibilityLabel={t("machinesSec.addLabel")} tooltip={t("machinesSec.addLabel")} tooltipPlacement="bottom" onPress={() => addOpen.set(true)} />
     </GlassPillGroup>
   );
-}
-
-function onlineNote(machines: readonly CairnMachine[]): string {
-  const online = machines.filter((m) => m.online).length;
-  return online === machines.length
-    ? t("machinesSec.onlineAll", { online })
-    : t("machinesSec.onlineMixed", { online, offline: machines.length - online });
 }
 
 export function MachinesSection(props: { onManageAccounts: () => void }) {
