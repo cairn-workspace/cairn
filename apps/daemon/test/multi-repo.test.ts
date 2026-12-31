@@ -7,7 +7,6 @@ import {
   buildCombinedGitReceipt,
   prepareAdditionalWorkspaces,
 } from '../src/engine/machine-oar-runner/multi-repo.js';
-import type { OarSessionGitCredential } from '../src/workspace/git-credential.js';
 import { WorkspaceManager } from '../src/workspace/index.js';
 
 const tempDirs: string[] = [];
@@ -98,7 +97,7 @@ describe('daemon multi-repo preparation and receipts (#6369)', () => {
       current: () => sessionCred,
       refresh: vi.fn(async () => sessionCred),
       refreshIfNeeded,
-    } as unknown as OarSessionGitCredential;
+    };
     const receipt = await buildCombinedGitReceipt({
       primary: {
         repoLabel: primarySource,

@@ -88,7 +88,7 @@ export async function autonomousCredential(
   return {
     token: unattributed(user.token, reason, {
       ...repo,
-      callSite: new Error().stack?.split('\n')[2]?.trim() ?? 'autonomousToken',
+      callSite: new Error().stack?.split('\n')[2]?.trim() ?? 'autonomousCredential',
     }),
     expiresAt: user.expiresAt,
   };
@@ -111,25 +111,6 @@ export async function githubReadTokenAccess(
   return 'token' in user
     ? { token: user.token, reason: null }
     : { token: null, reason: user.reason };
-}
-
-export async function autonomousToken(
-  deps: GithubTokenDeps,
-  teamId: string,
-  repo: { owner: string; repo: string },
-  force = false,
-  minimumValidityMs = 300_000,
-  options?: { forceUserRefresh?: boolean },
-): Promise<AutonomousToken | null> {
-  const credential = await autonomousCredential(
-    deps,
-    teamId,
-    repo,
-    force,
-    minimumValidityMs,
-    options,
-  );
-  return credential?.token ?? null;
 }
 
 export async function githubReadToken(

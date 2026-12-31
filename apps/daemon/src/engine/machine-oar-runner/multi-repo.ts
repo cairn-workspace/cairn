@@ -182,7 +182,7 @@ export async function buildCombinedGitReceipt(input: {
   extras: readonly RepoLandingTarget[];
   sessionId: string;
   workspaces: WorkspaceManager;
-  activeCred: OarSessionGitCredential | null;
+  activeCred: Pick<OarSessionGitCredential, 'current' | 'refresh' | 'refreshIfNeeded'> | null;
   activeShip: ActiveWorkspaceShipContext | undefined;
 }): Promise<GitReceipt> {
   const activeCred = input.activeCred;
