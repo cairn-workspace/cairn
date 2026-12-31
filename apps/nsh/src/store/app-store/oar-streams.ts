@@ -503,15 +503,6 @@ export function followTaskSteps(sessionIds: string[]) {
       return changed ? next : all;
     });
   }
-  const currentSteps = taskSteps();
-  const staleKeys = Object.keys(currentSteps).filter((id) => !wanted.has(id));
-  if (staleKeys.length > 0) {
-    const nextSteps: Record<string, string> = {};
-    for (const [id, step] of Object.entries(currentSteps)) {
-      if (wanted.has(id)) nextSteps[id] = step;
-    }
-    taskSteps.set(nextSteps);
-  }
   if (!host) return;
   for (const id of wanted) if (!taskStreams.has(id)) void followTaskStep(host, id);
 }

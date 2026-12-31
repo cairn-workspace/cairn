@@ -125,6 +125,39 @@ test("taskThreadOf isolates reactive updates per todoId", () => {
   disposeAllTaskThreads();
 });
 
+test("taskThreads snapshot reflects updates to existing todoId without re-running sibling effects", () => {
+  disposeAllTaskThreads();
+  taskThreads.set({
+    "todo-a": { ...taskThreadOf("todo-a"), sessionId: "sa", records: [mkRec(1, "thinking", { text: "a1" }, "sa")] },
+    "todo-b": { ...taskThreadOf("todo-b"), sessionId: "sb", records: [mkRec(1, "thinking", { text: "b1" }, "sb")] },
+  });
+
+  let bReads = 0;
+  const bRecords = computed(() => {
+    bReads += 1;
+    return taskThreadOf("todo-b").records;
+  });
+  effect(() => {
+    void bRecords();
+  });
+  expect(bReads).toBe(1);
+
+  // patchThread updates existing entries via taskThreads.update; direct taskThreads() reads must see the new state.
+  taskThreads.update((all) => ({
+    ...all,
+    "todo-a": {
+      ...all["todo-a"]!,
+      sessionId: "sa-2",
+      records: [...all["todo-a"]!.records, mkRec(2, "thinking", { text: "a2" }, "sa")],
+    },
+  }));
+  expect(taskThreads()["todo-a"]?.sessionId).toBe("sa-2");
+  expect(taskThreads()["todo-a"]?.records).toHaveLength(2);
+  expect(taskThreadOf("todo-a").sessionId).toBe("sa-2");
+  expect(bReads).toBe(1);
+  disposeAllTaskThreads();
+});
+
 test("followTaskSteps prunes stale taskSteps entries when sessions leave wanted set", () => {
   hostConfig.set(null);
   taskSteps.set({ "s-active": "running", "s-stale": "old step" });
