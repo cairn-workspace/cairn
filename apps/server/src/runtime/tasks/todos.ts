@@ -78,6 +78,8 @@ import { assertPhaseTransition, canManualMovePhase, canTransitionPhase } from '.
 import {
   applyTodoArchiveCleanupInTx,
   cancelPendingOarFollowupsForTodo,
+  closeSessionCardsForCleanup,
+  todoSessionIds,
 } from './todo-archive-cleanup.js';
 import { deleteTodosByIds, transitionTodoPhase, writeTodoPhase } from './todo-writers.js';
 
@@ -768,7 +770,9 @@ export function deleteTodo(deps: TodoDeps, id: string): boolean {
     retireTodoDeliverables(db, [id]);
     retireTodoPushState(db, existing.teamId, [id]);
     retireEntityNotifications(db, existing.teamId, [id]);
+    const cardSessionIds = [...todoSessionIds(db, id, existing.latestBuildId), ...buildIds];
     cancelPendingOarFollowupsForTodo(db, id, existing.latestBuildId);
+    closeSessionCardsForCleanup(deps, cardSessionIds);
     deleteTodosByIds(db, [id]);
     removeChiefWatchesForTodos(db, existing.teamId, [id]);
   });
