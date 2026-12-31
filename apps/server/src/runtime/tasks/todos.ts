@@ -235,7 +235,12 @@ export function listTodos(
       return sortedArchived.filter((record) => isActiveTodoSection(record.section));
     }
     if (filter.section === 'resolved') {
-      return sortedArchived.filter((record) => !isActiveTodoSection(record.section));
+      return sortedArchived.filter(
+        (record) =>
+          !isActiveTodoSection(record.section) &&
+          record.section !== 'stopped' &&
+          record.phase !== 'stopped',
+      );
     }
     return sortedArchived.filter((record) => record.section === filter.section);
   }
@@ -244,7 +249,14 @@ export function listTodos(
     return records.filter((record) => isActiveTodoSection(record.section));
   }
   if (filter.section === 'resolved') {
-    return sortTodosByRecencyDesc(records.filter((record) => !isActiveTodoSection(record.section)));
+    return sortTodosByRecencyDesc(
+      records.filter(
+        (record) =>
+          !isActiveTodoSection(record.section) &&
+          record.section !== 'stopped' &&
+          record.phase !== 'stopped',
+      ),
+    );
   }
   if (filter.section === 'up_next') {
     return sortTodosForQueue(records.filter((record) => record.section === 'up_next'));

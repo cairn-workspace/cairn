@@ -2419,7 +2419,7 @@ describe('a finished worker lands in the section that matches what the owner doe
     expect(entry).toMatchObject({ phase: 'failed', section: 'failed' });
   });
 
-  test('a task the owner stopped by hand stays stopped in the resolved group', async () => {
+  test('a task the owner stopped by hand stays stopped in the stopped group', async () => {
     const entry = await phaseAfter('owner-token-owner-stop', async ({ s, token, task }) => {
       const stop = await s.app.request(`/api/oar/sessions/${task.workerSessionId}/stop`, {
         method: 'POST',
@@ -2435,7 +2435,7 @@ describe('a finished worker lands in the section that matches what the owner doe
         'stopped',
       );
     });
-    expect(entry).toMatchObject({ phase: 'stopped', section: 'resolved' });
+    expect(entry).toMatchObject({ phase: 'stopped', section: 'stopped' });
   });
   const presence = (s: TestServer, token: string, bootId: string) =>
     s.app.request('/api/machine/presence', {
