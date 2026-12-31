@@ -62,6 +62,7 @@ import {
 import { createPreparingStepTracker } from './machine-oar-runner/preparing-step.js';
 import { createPresenceController } from './machine-oar-runner/presence.js';
 import { createRunnerLifecycle } from './machine-oar-runner/shutdown.js';
+import { DEFAULT_MCP_READINESS_GRACE_MS } from './machine-oar-runner/startup-readiness.js';
 import { createRunnerStreamHandlers } from './machine-oar-runner/stream-handlers.js';
 import {
   MERGE_STEP_NOTE,
@@ -293,6 +294,12 @@ export async function connectOarMachineRunner(
   ) => {
     if (runnerDisposeStarted) {
       return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
+    }
+    if (!presence.isReadyForDispatch()) {
+      await presence.waitUntilReady({
+        timeoutMs: DEFAULT_MCP_READINESS_GRACE_MS,
+        signal: options.signal,
+      });
     }
     let boundWorkspace: string | undefined;
     let sessionGitCred: OarSessionGitCredential | null = null;
