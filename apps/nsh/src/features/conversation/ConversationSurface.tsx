@@ -89,7 +89,6 @@ import { HoldingWorkTrace } from "./HoldingUpdatesIndicator";
 import { PageCard, UserBubble } from "./MessageAttachments";
 import { QuestionInConversation, type QuestionSession } from "./QuestionPanel";
 import { AccountSwitchedDivider, CompactionSummaryDivider, QuotaExhaustedDivider } from "./QuotaRecapDivider";
-import { FilesChangedCard } from "./TurnSummaryCards";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 
 type QueuedInputItem = NonNullable<NonNullable<ReturnType<typeof currentOarSession>>["queuedInputs"]>[number];
@@ -366,10 +365,9 @@ function OarTranscript(props: OarTranscriptProps) {
                       coordinatorOrigin={props.taskOrigin()}
                       runtime={props.todo()?.execution?.runtime ?? props.taskAccount().vendor}
                       machineId={props.taskAccount().hostId}
+                      changedFiles={prevChangedFiles()}
+                      freshFiles={mounted}
                     />
-                    <If when={prevChangedFiles().length > 0}>
-                      <FilesChangedCard files={prevChangedFiles()} fresh={mounted} />
-                    </If>
                     <TaskFirstRequestMeta
                       show={() => group().isFirstUser && !hasCheckoutInWork()}
                       branch={props.checkoutBranch}

@@ -7,6 +7,7 @@ import {
 } from "../../../../packages/shared/src/models/runner-accounts";
 import { gitReceiptOfStreamPayload } from "../../../../packages/shared/src/protocol/stream";
 import { workspaceCheckoutOfStreamPayload } from "../../../../packages/shared/src/protocol/stream-workspace-checkout";
+import { turnErrorKind } from "../../../../packages/shared/src/protocol/turn-error";
 import type { OarStreamRecord } from "../api/types";
 import { type ToolIcon, type ToolId, toolEntry, toolIdOf } from "../i18n/tools";
 import { type Data, FILE_TOOLS, type TraceItem, obj, pathOf, shortPath, str } from "./work-trace-types";
@@ -179,6 +180,11 @@ export function isSystemContinuationPromptRecord(payload: Data, text: string): b
     trimmed.startsWith("You are resuming an existing task in this exact workspace.") ||
     trimmed === "Continue on the newly selected account."
   );
+}
+
+export function isQuotaErrorPayload(p: Record<string, unknown>, rawMessage: string): boolean {
+  const failureCode = str(p.failure, p.code);
+  return turnErrorKind(rawMessage, failureCode || undefined) === "quota";
 }
 
 export function traceItemOfLifecycleNotice(

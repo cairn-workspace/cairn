@@ -32,6 +32,7 @@ import {
   formatFileInput,
   formatMcpServer,
   type DescribedTool,
+  isQuotaErrorPayload,
   isSystemContinuationPromptRecord,
   parseExternalMcpName,
   stepMark,
@@ -713,7 +714,10 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       (rec.kind === "assistant" || rec.kind === "error" || p.event === "turn_ended")
     ) {
       prev.durationMs = elapsed(at);
-      if (rec.kind === "error" && !prev.state) prev.state = "failed";
+      if (rec.kind === "error" && !prev.state) {
+        const errMsg = str(p.text, p.message, p.reason, displayRaw(p));
+        if (!isQuotaErrorPayload(p, errMsg)) prev.state = "failed";
+      }
       if (
         ["cancelled", "canceled", "interrupted", "stopped", "aborted"].includes(str(p.status, p.outcome)) &&
         !isInternalSteerRestart(p, records, recIndex)

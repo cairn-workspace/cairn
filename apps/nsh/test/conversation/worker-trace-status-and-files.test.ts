@@ -231,3 +231,41 @@ test("deterministic randomized interleaving keeps checkout durations bounded and
     }
   }
 });
+
+test("keeps elapsed duration instead of marking work failed when a turn ends with quota limit, while still marking runtime errors failed", () => {
+  const items = groupOarRecords([
+    rec(1, 1, 0, "user", { control: "prompt", input: "Run check" }),
+    rec(1, 2, 1000, "tool", {
+      callId: "q1",
+      tool: "run_command",
+      stage: "started",
+      input: { CommandLine: "git status" },
+    }),
+    rec(1, 3, 2000, "tool", { callId: "q1", stage: "ended", result: "ok", output: "clean" }),
+    rec(1, 4, 5000, "error", {
+      event: "turn_ended",
+      outcome: "failed",
+      failure: "quota",
+      reason: "Individual quota reached. Resets in 2h48m19s.",
+    }),
+    rec(2, 5, 10_000, "user", { control: "prompt", input: "Run broken step" }),
+    rec(2, 6, 11_000, "tool", {
+      callId: "r1",
+      tool: "run_command",
+      stage: "started",
+      input: { CommandLine: "false" },
+    }),
+    rec(2, 7, 12_000, "tool", { callId: "r1", stage: "ended", result: "ok" }),
+    rec(2, 8, 13_000, "error", {
+      event: "turn_ended",
+      outcome: "failed",
+      failure: "runtime_error",
+      reason: "Process crashed unexpectedly",
+    }),
+  ]);
+  const works = items.filter((i) => i.kind === "work");
+  expect(works).toHaveLength(2);
+  expect(works[0]?.state).toBeUndefined();
+  expect(works[0]?.durationMs).toBe(5000);
+  expect(works[1]?.state).toBe("failed");
+});
