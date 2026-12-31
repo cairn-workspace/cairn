@@ -3,7 +3,6 @@ import { HttpError } from '../lib/errors.js';
 import { type FetchLike, isGithubAppUserToken } from '../lib/github.js';
 import { githubApiBaseUrl } from '../lib/github-api-base.js';
 import {
-  clearGithubAppPermissionsCache,
   type GithubPermissionCheckResult,
   getCachedGithubAppPermissions,
   setCachedGithubAppPermissions,
@@ -15,7 +14,7 @@ import {
   teamGithubToken,
 } from './github-connection.js';
 
-export { clearGithubAppPermissionsCache, type GithubPermissionCheckResult };
+export type { GithubPermissionCheckResult };
 
 const PERMISSIONS_CACHE_TTL_MS = 60_000;
 
