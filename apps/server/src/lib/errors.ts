@@ -15,6 +15,8 @@ export class HttpError extends Error {
       actualSeq?: number;
       machineId?: string;
       vendor?: string;
+      missingPermissions?: readonly string[];
+      updatePermissionsUrl?: string;
     },
   ) {
     super(message);

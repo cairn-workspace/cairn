@@ -14,6 +14,7 @@ import { isAppToken, type UserToken } from '../lib/github-token.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import type { OAuthClientConfig } from '../lib/oauth-client.js';
 import { SecretBoxError } from '../lib/secret-box.js';
+import { clearGithubAppPermissionsCache } from './github-app-permissions.js';
 import { refreshGithubDeviceToken } from './github-device-core.js';
 
 const REFRESH_SKEW_MS = 60_000;
@@ -110,6 +111,7 @@ export function upsertGithubConnection(
     .values({ teamId: input.teamId, ...fields })
     .onConflictDoUpdate({ target: githubConnection.teamId, set: fields })
     .run();
+  clearGithubAppPermissionsCache(input.teamId);
 }
 
 export function markGithubConnectionDisconnected(
@@ -156,6 +158,7 @@ export function saveRefreshedTokens(
 export function deleteGithubConnection(deps: GithubConnectionDeps, teamId: string): boolean {
   const existed = getRow(deps.db, teamId) !== undefined;
   deps.db.delete(githubConnection).where(eq(githubConnection.teamId, teamId)).run();
+  clearGithubAppPermissionsCache(teamId);
   return existed;
 }
 

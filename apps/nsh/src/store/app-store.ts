@@ -338,6 +338,7 @@ export {
   appNeedsLogin,
   appTrouble,
   connectedApps,
+  githubConnectionStatus,
 } from "./app-store/connected-apps";
 export type { ConnectedApp } from "./app-store/connected-apps";
 export {

@@ -132,6 +132,8 @@ export const schedulesActivityPath = (opts?: {
   ]);
 export const projectTriggersSyncPath = (projectId: string) =>
   `/api/projects/${enc(projectId, 'projectId')}/triggers/sync`;
+export const teamGithubConnectionPath = (teamId: string) =>
+  `/api/teams/${enc(teamId, 'teamId')}/github/connection`;
 export const teamMcpConnectorsPath = (teamId: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/mcp-connectors`;
 export const teamMcpConnectorPath = (teamId: string, connectorId: string) =>

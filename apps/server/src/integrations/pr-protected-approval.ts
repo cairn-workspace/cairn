@@ -4,6 +4,8 @@ import { session } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import type { FetchLike } from '../lib/fetch-type.js';
 import { FETCH_TIMEOUT_MS, USER_AGENT } from '../lib/github/client.js';
+import { githubAppRegistration } from './github-app-registration.js';
+import { githubAppUpdatePermissionsUrl } from './github-app-token.js';
 import { githubAppOnlyToken } from './github-autonomous-token.js';
 
 export const PROTECTED_APPROVAL_LABEL = 'approved';
@@ -401,7 +403,11 @@ export async function approveProtectedPullRequest(
   if (labelRes.status === 403 || labelRes.status === 404) {
     const message = `GitHub App lacks issues:write permission to apply the "${PROTECTED_APPROVAL_LABEL}" label on ${input.owner}/${input.repo}#${input.prNumber}. Grant Issues: Read & write on the GitHub App installation and retry.`;
     emitAudit('permission-denied', protectedFiles, message);
-    throw new HttpError(403, message, 'github-app-missing-issues-write');
+    const updatePermissionsUrl = githubAppUpdatePermissionsUrl(null, githubAppRegistration);
+    throw new HttpError(403, message, 'github-app-missing-issues-write', {
+      missingPermissions: ['issues:write'],
+      ...(updatePermissionsUrl !== null ? { updatePermissionsUrl } : {}),
+    });
   }
   if (labelRes.status < 200 || labelRes.status >= 300) {
     throw new HttpError(
@@ -454,7 +460,11 @@ export async function approveProtectedPullRequest(
     );
     const message = `GitHub App lacks issues:write permission to post the approval audit comment on ${input.owner}/${input.repo}#${input.prNumber}; "${PROTECTED_APPROVAL_LABEL}" label rolled back.`;
     emitAudit('permission-denied', protectedFiles, message);
-    throw new HttpError(403, message, 'github-app-missing-issues-write');
+    const updatePermissionsUrl = githubAppUpdatePermissionsUrl(null, githubAppRegistration);
+    throw new HttpError(403, message, 'github-app-missing-issues-write', {
+      missingPermissions: ['issues:write'],
+      ...(updatePermissionsUrl !== null ? { updatePermissionsUrl } : {}),
+    });
   }
   const htmlUrl =
     typeof commentRes.data === 'object' &&
