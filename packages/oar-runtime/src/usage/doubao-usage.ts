@@ -515,12 +515,23 @@ function buildDoubaoQrRequestUrl(base: string, token?: string): string {
   return url.toString();
 }
 
-function doubaoQrRequestHeaders(cookieHeader?: string): Record<string, string> {
+function doubaoCsrfToken(jar: Map<string, string>): string | undefined {
+  return (
+    asNonEmptyString(jar.get('passport_csrf_token')) ??
+    asNonEmptyString(jar.get('passport_csrf_token_default'))
+  );
+}
+
+function doubaoQrRequestHeaders(cookieHeader?: string, csrfToken?: string): Record<string, string> {
   return {
     accept: 'application/json, text/plain, */*',
     'user-agent': DOUBAO_WEB_USER_AGENT,
+    origin: DOUBAO_WEB_NEXT,
     referer: DOUBAO_WEB_HOME,
     ...(cookieHeader !== undefined && cookieHeader !== '' ? { cookie: cookieHeader } : {}),
+    ...(csrfToken !== undefined && csrfToken !== ''
+      ? { 'x-tt-passport-csrf-token': csrfToken }
+      : {}),
   };
 }
 
@@ -535,7 +546,7 @@ async function followDoubaoRedirectCookies(
     const res = await fetchImpl(current, {
       method: 'GET',
       redirect: 'manual',
-      headers: doubaoQrRequestHeaders(cookieMapHeader(jar)),
+      headers: doubaoQrRequestHeaders(cookieMapHeader(jar), doubaoCsrfToken(jar)),
       signal: signal ?? null,
     });
     mergeCookieHeader(jar, extractCookiesFromHeaders(res.headers));
@@ -653,7 +664,7 @@ export async function startDoubaoWebQrLogin(
       const checkUrl = buildDoubaoQrRequestUrl(DOUBAO_QR_CHECK_URL, token);
       const res = await fetchImpl(checkUrl, {
         method: 'GET',
-        headers: doubaoQrRequestHeaders(cookieMapHeader(cookieJar)),
+        headers: doubaoQrRequestHeaders(cookieMapHeader(cookieJar), doubaoCsrfToken(cookieJar)),
         signal: createRequestSignal(options.signal, requestTimeoutMs),
       });
       mergeCookieHeader(cookieJar, extractCookiesFromHeaders(res.headers));
@@ -672,6 +683,17 @@ export async function startDoubaoWebQrLogin(
           /过期|失效|expired/i.test(checkDesc))
       ) {
         return { kind: 'failed', reason: 'expired', detail: checkDesc ?? 'QR code expired' };
+      }
+      const checkMessage = isRecord(parsed) ? asNonEmptyString(parsed.message) : undefined;
+      if (
+        status === undefined &&
+        ((checkErrCode !== undefined && checkErrCode !== 0) || checkMessage === 'error')
+      ) {
+        const detail =
+          checkDesc !== undefined
+            ? `${checkDesc}${checkErrCode !== undefined ? ` (error_code=${checkErrCode})` : ''}`
+            : `QR status check failed${checkErrCode !== undefined ? ` (error_code=${checkErrCode})` : ''}`;
+        return { kind: 'failed', reason: 'request_failed', detail };
       }
       if (status === 'new' || status === 'scanned') {
         options.onStatus?.(status);
