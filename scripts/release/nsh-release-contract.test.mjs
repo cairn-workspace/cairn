@@ -52,7 +52,7 @@ test('every platform ships its own server and Runner inside the app', () => {
 test('a dry run builds the dispatched ref and a release builds the decided main tip', () => {
   const workflow = read('.github/workflows/nsh-build.yml');
   const dryRunRef = 'inputs.publish_release == false) && github.sha || needs.decide.outputs.sha';
-  assert.equal(workflow.split(dryRunRef).length - 1, 7);
+  assert.equal(workflow.split(dryRunRef).length - 1, 8);
 });
 
 test('the app trusts one updater source with the release public key and an icon per platform', () => {
@@ -137,14 +137,14 @@ test('nsh release workflows capture and upload separate macOS arm64 and Windows 
       /name:\s*cairn-screenshots-canary-darwin-arm64/,
       /name:\s*cairn-screenshots-canary-windows-x86_64/,
       false,
-      /needs:\s*\[decide, build-macos, build-windows, build-linux, verify-windows-upgrade\]/,
+      /needs:\s*\[decide, build-macos, build-windows, build-linux, verify-macos-upgrade, verify-windows-upgrade\]/,
     ],
     [
       '.github/workflows/nsh-build.yml',
       /name:\s*cairn-screenshots-\$\{\{\s*inputs\.channel \|\| 'stable'\s*\}\}-darwin-arm64/,
       /name:\s*cairn-screenshots-\$\{\{\s*inputs\.channel \|\| 'stable'\s*\}\}-windows-x86_64/,
       true,
-      /needs:\s*\[decide, build-macos, build-windows, build-linux, verify-windows-upgrade, screenshots-windows\]/,
+      /needs:\s*\[decide, build-macos, build-windows, build-linux, verify-macos-upgrade, verify-windows-upgrade, screenshots-windows\]/,
     ],
   ]) {
     const workflow = read(path);
@@ -304,4 +304,26 @@ test('nsh-release-contract.test.mjs is wired into verify-core in ci.yml', () => 
   const next = rest.slice(1).search(/\n {2}[a-z][a-z0-9-]*:\n/);
   const verifyCore = next === -1 ? rest : rest.slice(0, next + 1);
   assert.ok(verifyCore.includes('scripts/release/nsh-release-contract.test.mjs'));
+  assert.ok(verifyCore.includes('scripts/release/verify-macos-update-smoke.test.mjs'));
+});
+
+test('canary and stable workflows gate release on verify-macos-upgrade smoke on macos-latest', () => {
+  for (const wf of ['.github/workflows/nsh-canary.yml', '.github/workflows/nsh-build.yml']) {
+    const content = read(wf);
+    const jobStart = content.indexOf('\n  verify-macos-upgrade:\n');
+    assert.notEqual(jobStart, -1, `${wf} missing verify-macos-upgrade job`);
+    const jobRest = content.slice(jobStart + 1);
+    const nextJob = jobRest.slice(1).search(/\n {2}[a-z][a-z0-9-]*:\n/);
+    const jobBlock = nextJob === -1 ? jobRest : jobRest.slice(0, nextJob + 1);
+    assert.match(jobBlock, /runs-on:\s*macos-latest/, `${wf} must run on macos-latest`);
+    assert.match(jobBlock, /scripts\/release\/verify-macos-update-smoke\.mjs/, wf);
+    assert.doesNotMatch(jobBlock, /uses:\s*actions\/cache@/, `${wf} must not bloat repo cache`);
+    const releaseStart = content.indexOf('\n  release:\n');
+    const releaseNeeds = content.slice(releaseStart, releaseStart + 200);
+    assert.match(
+      releaseNeeds,
+      /verify-macos-upgrade/,
+      `${wf} release must depend on verify-macos-upgrade`,
+    );
+  }
 });
