@@ -2,11 +2,9 @@ import type { RawEvent } from '@botiverse/oar';
 import { REDACTION_RULES, redactRecord } from '@botiverse/oar/observe';
 import { SECRET_BOX_ENVELOPE_VERSION } from './secret-box.js';
 
-const TASK_BRANCH = '(?!(?<=cairn\\/ta)sk-[A-Za-z0-9_-]{21}(?![A-Za-z0-9_-]))';
 const PREFIXED_RULES: ReadonlyArray<readonly [string, string, number, string, string]> = [
   ['(?:gh[pousr]_|github_pat_)', '[A-Za-z0-9_]', 20, '', ''],
   ['sk-', '[A-Za-z0-9_-]', 20, '(?<![A-Za-z])', ''],
-  ['sk-', '[A-Za-z0-9_]', 20, `(?<=[A-Za-z])${TASK_BRANCH}`, ''],
   [`${SECRET_BOX_ENVELOPE_VERSION}:`, '[A-Za-z0-9+/]', 38, '', '={0,2}'],
   ['ya29\\.', '[A-Za-z0-9._~-]', 12, '', ''],
   ['1\\/\\/', '[A-Za-z0-9._~+/-]', 16, '', ''],
@@ -153,15 +151,19 @@ function applySecretRules(text: string, secrets: readonly string[], onMatch: () 
       return '[REDACTED]';
     });
   }
-  text = text
-    .replace(WEBHOOK_URL_SECRET, (_match, prefix: string) => {
-      onMatch();
-      return `${prefix}[REDACTED]`;
-    })
-    .replace(REDACTION_PATTERN, () => {
+  text = text.replace(WEBHOOK_URL_SECRET, (_match, prefix: string) => {
+    onMatch();
+    return `${prefix}[REDACTED]`;
+  });
+  for (let pass = 0; pass < 4; pass += 1) {
+    let passMatched = false;
+    text = text.replace(REDACTION_PATTERN, () => {
+      passMatched = true;
       onMatch();
       return '[REDACTED]';
     });
+    if (!passMatched) break;
+  }
   return redactRegisteredWholeTokens(text, onMatch);
 }
 

@@ -55,6 +55,8 @@ test.each([
   'mask-overlay-v2-preview.png',
   'ask-user-question-card-preview.html',
   'flask-api-redesign-demo.html',
+  'task-d0dlyKoEIjYi0AHUH5n12.html',
+  'disk-d0dlyKoEIjYi0AHUH5n12.log',
 ])('preserves kebab-case filename containing sk-: %s', (text) => {
   expect(redactSecrets(text)).toEqual({
     value: text,
@@ -73,8 +75,8 @@ test.each([`sk-proj-${'a'.repeat(32)}`, `sk-ant-api03-${'A'.repeat(32)}`])(
 );
 
 test.each([
-  [`chief-${'x'.repeat(19)}sk-${'A'.repeat(21)}`, `chief-${'x'.repeat(19)}[REDACTED]`],
-  [`chief-${'x'.repeat(19)}SK-${'A'.repeat(21)}`, `chief-${'x'.repeat(19)}[REDACTED]`],
+  [`chief-${'x'.repeat(18)}-sk-${'A'.repeat(21)}`, `chief-${'x'.repeat(18)}-[REDACTED]`],
+  [`chief-${'x'.repeat(18)}_SK-${'A'.repeat(21)}`, `chief-${'x'.repeat(18)}_[REDACTED]`],
   [`chief-sk-${'A'.repeat(18)}-${'B'.repeat(21)}`, 'chief-[REDACTED]'],
 ])('redacts forged chief-shaped credentials even in sourceBuildId: %s', (forged, redacted) => {
   expect(forged).toMatch(/^chief-[A-Za-z0-9][A-Za-z0-9_-]{20}-[A-Za-z0-9][A-Za-z0-9_-]{20}$/);
