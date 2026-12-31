@@ -102,7 +102,9 @@ test("Sidebar Doubao web login button opens native WKWebView in AccountLoginShee
   expect(app.shows("account-login-scan-status")).toBe(true);
   await app.waitFor("account-login-webview");
   expect(app.shows("account-login-webview")).toBe(true);
-  await app.screenshot("dist/nsh-screenshots/doubao-webview-login-sheet.png").catch(() => undefined);
+  const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
+  await app.wait(200);
+  await app.screenshot(`${shotDir}/doubao-webview-login-sheet.png`).catch(() => undefined);
   expect(zhCNAccounts["accountLogin.state.webQuotaScan"]).toContain("豆包");
   expect(zhCNAccounts["accountLogin.state.webQuotaScan"]).toContain("飞书");
   expect(zhCNAccounts["accountLogin.state.webQuotaScan"]).not.toContain("抖音");
