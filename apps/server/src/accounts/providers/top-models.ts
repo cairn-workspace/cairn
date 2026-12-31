@@ -422,7 +422,7 @@ export function listLiveModelCatalog(
       if (!m.id) continue;
       const wireId = srcRuntime === 'devin' ? launchableDevinWireId(m.id, reportedIds) : m.id;
       if (wireId === null) continue;
-      const ref = `${srcProvider}/${wireId}`;
+      const ref = wireId.startsWith(`${srcProvider}/`) ? wireId : `${srcProvider}/${wireId}`;
       const entry: LiveModelCatalogSource['models'][number] = {
         ref,
         id: wireId,
@@ -555,6 +555,24 @@ export function validateLiveModelRef(
     (normProv === 'devin' && catalogForProvider.sources.length > 0)
   ) {
     const exactRef = `${normProv}/${modelId}`;
+    if (normProv === 'opencode') {
+      const sourceModels = catalogForProvider.sources.flatMap((src) => src.models);
+      if (modelId.startsWith('opencode/') && providerModels.includes(modelId)) {
+        return {
+          ok: true,
+          canonical: { provider: 'opencode', modelId },
+          validModels: providerModels,
+        };
+      }
+      if (providerModels.includes(exactRef)) {
+        const canonicalModelId = sourceModels.some((m) => m.id === exactRef) ? exactRef : modelId;
+        return {
+          ok: true,
+          canonical: { provider: 'opencode', modelId: canonicalModelId },
+          validModels: providerModels,
+        };
+      }
+    }
     if (providerModels.includes(exactRef)) {
       return {
         ok: true,
