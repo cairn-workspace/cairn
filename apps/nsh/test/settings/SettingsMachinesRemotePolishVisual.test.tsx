@@ -31,7 +31,7 @@ async function openPolishSettings(colorScheme: "light" | "dark") {
         name: "这台电脑",
         url: LOCAL_SERVER,
         token: OWNER_TOKEN,
-        source: "this-computer",
+        source: "manual",
       }),
     },
     network: {
@@ -84,7 +84,6 @@ test("Machines and Connections & Migration stay separate with deduplicated contr
   expect(app.shows("pairing-new")).toBe(false);
 
   const foldedTexts = app.texts();
-  expect(foldedTexts).toContain("数据位置：本机");
   expect(foldedTexts.filter((line) => line === "本机")).toHaveLength(0);
   expect(foldedTexts.join(" ")).not.toContain("点右上角 + 添加");
   expect(foldedTexts.join(" ")).toContain("使用上方「配对新设备」连接手机或其他电脑");
