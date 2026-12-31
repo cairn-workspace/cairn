@@ -2,6 +2,7 @@ import { Canvas, type CanvasRenderingContext2D, cleanup, effect, Path2D, reduceM
 import type { CairnTodo } from "../api/types";
 import type { ThreadReportPhase } from "../lib/reported-tasks";
 import { mergeState, taskTone } from "../lib/task-standing";
+import { motionActive } from "./app-focus";
 import { type BrandToneKey, resolveToneColor } from "./icons";
 
 const DASHES = 8;
@@ -112,7 +113,7 @@ export function StateSign(props: { state: SignState; tone: BrandToneKey }) {
       style={{
         width: 16,
         height: 16,
-        animationName: props.state === "turning" && !reduceMotion() ? "spin" : "none",
+        animationName: props.state === "turning" && motionActive() ? "spin" : "none",
         animationDuration: `${TURN_MS}ms`,
         animationTimingFunction: "linear",
         animationIterationCount: "infinite",
