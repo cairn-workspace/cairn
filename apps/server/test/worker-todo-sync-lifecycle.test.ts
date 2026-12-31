@@ -4,6 +4,8 @@ import { eq } from 'drizzle-orm';
 import fc from 'fast-check';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefThread, session, todo as todoTable } from '../src/db/schema.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
+import { deliveryFact } from '../src/runtime/coordinator/delivery-fact.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import {
   markReconciledWorkerTodoFailed,
@@ -15,8 +17,6 @@ import {
   hasUnmergedRepoChanges,
   reconcileLandedWaitingMergeTodos,
 } from '../src/runtime/oar/worker-todo-sync-state.js';
-import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
-import { deliveryFact } from '../src/runtime/coordinator/delivery-fact.js';
 import { bootServer, seedResearchProject, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

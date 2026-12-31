@@ -2,11 +2,8 @@ import type { ConversationModel, ModelSourcesEnvelope, TeamRoutingSettings } fro
 import { afterEach, describe, expect, test } from 'vitest';
 import { session } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { oarStreamStoreOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
-import {
-  coordinatorThreadRow,
-  ensureChief,
-} from '../src/runtime/coordinator/coordinator-store.js';
 import { bootServer, issueApiKey, req } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

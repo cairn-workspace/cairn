@@ -21,6 +21,10 @@ import { runReflexionCycle } from '../../integrations/skill-lifecycle.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { publishLinkedTodo } from '../../machines/runner-offline.js';
 import {
+  hasPendingParkedOarQuestion,
+  parkPendingOarQuestionsForSession,
+} from '../../runtime/coordinator/coordinator-question-store.js';
+import {
   cascadeStopHelpersForParent,
   notifyHelperSlotChange,
   promoteNextQueuedHelper,
@@ -62,10 +66,6 @@ import {
   settleOarSessionShipIfPending,
 } from '../../runtime/tasks/task-ship.js';
 import { oarFailureReasonOf, readOarStreamTail } from '../../runtime/tasks/todo-read.js';
-import {
-  hasPendingParkedOarQuestion,
-  parkPendingOarQuestionsForSession,
-} from '../../runtime/coordinator/coordinator-question-store.js';
 import { testWaitingTasksOfProject } from '../../state/projects/main-catch-up.js';
 import { settleAutomationRun } from '../../state/schedules/automation-pipeline.js';
 import {

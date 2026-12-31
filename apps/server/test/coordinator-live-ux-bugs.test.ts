@@ -13,7 +13,6 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread, coordinatorInput } from '../src/db/schema.js';
 import { lastAssistantText, unsentFinalAssistantText } from '../src/integrations/im/formatting.js';
 import { nowMs } from '../src/lib/ids.js';
-import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import {
   claimPendingChiefStep,
   finishCoordinatorTurn,
@@ -22,6 +21,7 @@ import { chiefPendingMessages } from '../src/runtime/coordinator/coordinator-tur
 import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
 import { sendChiefMessageFromComposer } from '../src/runtime/coordinator/service.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { bootServer, seedRoute } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

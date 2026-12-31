@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { project } from '../src/db/schema.js';
-import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
-import * as taskShip from '../src/runtime/tasks/task-ship.js';
 import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { defaultAppendSystemPromptLoader } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
+import * as taskShip from '../src/runtime/tasks/task-ship.js';
 import { bootServer, req } from './helpers.js';
 
 describe('s176-merge-is-a-prompt', () => {

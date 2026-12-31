@@ -4,15 +4,12 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefMessage, todo } from '../src/db/schema.js';
 import * as githubAuthMod from '../src/integrations/github-autonomous-token.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
+import * as taskListMod from '../src/runtime/coordinator/coordinator-task-list.js';
+import * as threadSearchMod from '../src/runtime/coordinator/thread-search-index.js';
 import * as buildsMod from '../src/runtime/tasks/builds.js';
 import * as taskQueueMod from '../src/runtime/tasks/task-message-queue.js';
 import * as todosMod from '../src/runtime/tasks/todos.js';
-import {
-  coordinatorThreadRow,
-  ensureChief,
-} from '../src/runtime/coordinator/coordinator-store.js';
-import * as taskListMod from '../src/runtime/coordinator/coordinator-task-list.js';
-import * as threadSearchMod from '../src/runtime/coordinator/thread-search-index.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

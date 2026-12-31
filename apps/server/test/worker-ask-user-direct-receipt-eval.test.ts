@@ -11,10 +11,7 @@ import {
   askQuestionContentOf,
   writeQuestion,
 } from '../src/runtime/coordinator/coordinator-question-store.js';
-import {
-  coordinatorThreadRow,
-  ensureChief,
-} from '../src/runtime/coordinator/coordinator-store.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { buildHandoffSummaryForThread } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
 import {
   formatSettledWorkerDecision,

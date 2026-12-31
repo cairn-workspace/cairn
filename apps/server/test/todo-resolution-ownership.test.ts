@@ -3,12 +3,6 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, session, todo } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { OAR_QUESTION_SESSION_PREFIX } from '../src/runtime/oar/oar-card-markers.js';
-import { canTransitionPhase, PHASE_TRANSITIONS } from '../src/runtime/tasks/phase.js';
-import {
-  createAutonomousTodo,
-  fallbackUnresolvedWakeTodosToConfirm,
-} from '../src/runtime/tasks/todos.js';
 import {
   closeTaskCardsForSession,
   hasPendingTaskCard,
@@ -18,6 +12,12 @@ import { createCoordinatorDispatchRuntime } from '../src/runtime/coordinator/oar
 import type { CoordinatorMcpDeps } from '../src/runtime/coordinator/oar-coordinator-mcp-validation.js';
 import { ensureChief } from '../src/runtime/coordinator/service.js';
 import { wakeStateToken } from '../src/runtime/coordinator/wake-state.js';
+import { OAR_QUESTION_SESSION_PREFIX } from '../src/runtime/oar/oar-card-markers.js';
+import { canTransitionPhase, PHASE_TRANSITIONS } from '../src/runtime/tasks/phase.js';
+import {
+  createAutonomousTodo,
+  fallbackUnresolvedWakeTodosToConfirm,
+} from '../src/runtime/tasks/todos.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

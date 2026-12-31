@@ -7,10 +7,7 @@ import { conditionalGet } from '../src/lib/conditional-get.js';
 import { patchMachineVendorAccount } from '../src/machines/machine-accounts.js';
 import { normalizeAccountsForDiff } from '../src/machines/machine-records.js';
 import { markOffline, markPresence } from '../src/machines/machines.js';
-import {
-  coordinatorThreadRow,
-  ensureChief,
-} from '../src/runtime/coordinator/coordinator-store.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import {
   bootServer,
   insertMachine,

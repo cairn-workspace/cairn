@@ -48,12 +48,12 @@ import { getTeamDesiredHarnessVersions } from '../machines/desired-harness-versi
 import { selectActiveTeamMachines } from '../machines/machine-display.js';
 import { machineRunningCounts, toMachineRecord } from '../machines/machines.js';
 import { svcOf } from '../routes/helpers.js';
+import { bootstrapChiefEnvelopes } from '../runtime/coordinator/coordinator-envelope.js';
+import { listChiefThreads } from '../runtime/coordinator/service.js';
 import { includingArchived } from '../runtime/tasks/active-records.js';
 import { listTasks } from '../runtime/tasks/tasks.js';
 import { listThreadPrs } from '../runtime/tasks/thread-pr.js';
 import { toTodoRecords } from '../runtime/tasks/todos.js';
-import { bootstrapChiefEnvelopes } from '../runtime/coordinator/coordinator-envelope.js';
-import { listChiefThreads } from '../runtime/coordinator/service.js';
 import { toProjectRecord } from '../state/projects/git.js';
 import { listedProjects } from '../state/projects/project-scope.js';
 import type { AppContext } from './context.js';

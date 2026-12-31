@@ -17,13 +17,13 @@ import { sha256Hex } from '../src/lib/crypto.js';
 import type { FetchLike } from '../src/lib/github.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { archiveCleanWorktreesForBuild } from '../src/machines/machine-worktrees.js';
+import { deliveryFact } from '../src/runtime/coordinator/delivery-fact.js';
 import { redactStreamRecordPayload } from '../src/runtime/oar/oar-stream-file-io.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { buildOarWorkerEvent } from '../src/runtime/oar/oar-worker-dispatch.js';
 import { oarWorkerDispatchOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
 import { resolveOarWorkerPlacement } from '../src/runtime/oar/worker-dispatch-event-plan.js';
 import { createPrAutoFixWatcher } from '../src/runtime/tasks/pr-autofix.js';
-import { deliveryFact } from '../src/runtime/coordinator/delivery-fact.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];

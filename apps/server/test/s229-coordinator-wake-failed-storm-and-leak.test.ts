@@ -11,16 +11,13 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
+import { consumeCoordinatorInput } from '../src/runtime/coordinator/coordinator-inputs.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
+import { startCoordinator } from '../src/runtime/coordinator/index.js';
+import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { syncOarWorkerTodoStatus } from '../src/runtime/oar/oar-worker-todo-sync.js';
 import { enqueueCoalescedWorkerWake } from '../src/runtime/oar/oar-worker-wake-coalesce.js';
-import { consumeCoordinatorInput } from '../src/runtime/coordinator/coordinator-inputs.js';
-import {
-  coordinatorThreadRow,
-  ensureChief,
-} from '../src/runtime/coordinator/coordinator-store.js';
-import { startCoordinator } from '../src/runtime/coordinator/index.js';
-import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
 import { reconcileOwners } from '../src/system/owner.js';
 import { bootServer, postProject, seedRoute, type TestServer } from './helpers.js';
 

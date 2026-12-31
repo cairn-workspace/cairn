@@ -8,12 +8,12 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import {
   forwardOarApproval,
   forwardOarQuestion,
 } from '../src/runtime/oar/oar-control-plane-hooks.js';
 import { reopenTodoForFollowup } from '../src/runtime/oar/oar-worker-dispatch.js';
-import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import {
   bootServer,
   insertMachine,

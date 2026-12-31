@@ -5,9 +5,9 @@ import { afterEach, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread } from '../src/db/schema.js';
 import { compactionMarkerOf } from '../src/runtime/conversations/compaction-state.js';
 import { readCompactionSummary } from '../src/runtime/conversations/compaction-summary.js';
-import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { createFakeCoordinatorSession } from './fake-coordinator-session.js';
 import { bootServer } from './helpers.js';
 

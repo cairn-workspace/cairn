@@ -10,7 +10,6 @@ import {
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
-import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import {
   setCoordinatorPrewarm,
   setCoordinatorWake,
@@ -19,6 +18,7 @@ import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { startCoordinator } from '../src/runtime/coordinator/index.js';
 import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { bootServer, req, seedRoute, type TestServer } from './helpers.js';
 
 const silentLogger = { info: () => {}, warn: () => {}, error: () => {} };

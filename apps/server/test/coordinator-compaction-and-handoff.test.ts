@@ -15,9 +15,9 @@ import {
   team,
   workerUsageMinute,
 } from '../src/db/schema.js';
+import { shouldForceCoordinatorCompactionHandoff } from '../src/runtime/coordinator/coordinator-compaction-routing.js';
 import { buildWorkerHandoffContinuationBrief } from '../src/runtime/oar/oar-session-handoff.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
-import { shouldForceCoordinatorCompactionHandoff } from '../src/runtime/coordinator/coordinator-compaction-routing.js';
 
 const NOW = 1_750_000_000_000;
 

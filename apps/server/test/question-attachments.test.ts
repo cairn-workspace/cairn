@@ -28,10 +28,7 @@ import {
   readQuestion,
 } from '../src/runtime/coordinator/coordinator-question-store.js';
 import { createOrGetQuestion } from '../src/runtime/coordinator/coordinator-questions.js';
-import {
-  coordinatorThreadRow,
-  ensureChief,
-} from '../src/runtime/coordinator/coordinator-store.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { bootServer, seedRoute, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 import { board } from './task-merge-harness.js';

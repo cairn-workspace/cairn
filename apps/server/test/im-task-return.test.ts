@@ -18,10 +18,10 @@ import type {
   ImOutboundMessage,
 } from '../src/integrations/im/types.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { createAutonomousTodo, getTodo } from '../src/runtime/tasks/todos.js';
 import { finishCoordinatorTurn } from '../src/runtime/coordinator/coordinator-steps.js';
 import { addChiefWatch, triggerChiefWakes } from '../src/runtime/coordinator/service.js';
 import { enqueueOwnershipWake } from '../src/runtime/coordinator/wakes.js';
+import { createAutonomousTodo, getTodo } from '../src/runtime/tasks/todos.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 let s: TestServer;

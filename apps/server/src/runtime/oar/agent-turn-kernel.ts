@@ -12,10 +12,7 @@ import { coordinatorProfile, type RouteProfile } from '../../accounts/providers/
 import { runAfterCommit } from '../../db/commit-effects.js';
 import { chiefThread } from '../../db/schema.js';
 import { type MachineDeps, type StepRow, stepTeamId } from '../../machines/machine-deps.js';
-import {
-  finishCoordinatorTurn,
-  recordStepUsage,
-} from '../coordinator/coordinator-steps.js';
+import { finishCoordinatorTurn, recordStepUsage } from '../coordinator/coordinator-steps.js';
 
 export function agentTurnKind(stepRow: { kind: StepKind; buildId: string }): AgentTurnKind {
   return agentTurnKindOf(stepRow.kind, stepRow.buildId);

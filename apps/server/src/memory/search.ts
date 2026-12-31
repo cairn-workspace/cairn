@@ -16,8 +16,8 @@ import { and, asc, desc, eq, inArray, isNull, not, notLike, or, type SQL, sql } 
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import type { Db } from '../db/client.js';
 import { build, chiefMessage, chiefThread, project, todo, user } from '../db/schema.js';
-import { TASK_USAGE_OWNERS } from '../runtime/tasks/task-usage-owners.js';
 import { foldSearchText, snippetAround } from '../runtime/coordinator/coordinator-history.js';
+import { TASK_USAGE_OWNERS } from '../runtime/tasks/task-usage-owners.js';
 import { listedProjects } from '../state/projects/project-scope.js';
 import { outsideArchivedProject } from '../state/projects/project-visibility.js';
 import { HAS_PENDING_QUESTION } from '../system/owner-state.js';

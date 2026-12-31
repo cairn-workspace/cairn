@@ -5,10 +5,7 @@ import { ATTACHMENT_MAX_BYTES } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { attachOarWorkerFile } from '../src/runtime/conversations/agent-attachments.js';
-import {
-  coordinatorThreadRow,
-  ensureChief,
-} from '../src/runtime/coordinator/coordinator-store.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { mountCoordinatorMcpServers } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { bootServer } from './helpers.js';
 

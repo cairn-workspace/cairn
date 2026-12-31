@@ -10,12 +10,9 @@ import {
   COORDINATOR_PROTOCOL_PROMPT,
   SUGGESTED_REPLIES_PROMPT,
 } from '../src/prompts/coordinator.js';
-import { ingestNeedsOwnerWorkspaceAttachments } from '../src/runtime/oar/worker-needs-owner-attachments.js';
-import {
-  coordinatorThreadRow,
-  ensureChief,
-} from '../src/runtime/coordinator/coordinator-store.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { formatHeldUpdatesSummary } from '../src/runtime/coordinator/holding-updates-summary.js';
+import { ingestNeedsOwnerWorkspaceAttachments } from '../src/runtime/oar/worker-needs-owner-attachments.js';
 import { bootServer } from './helpers.js';
 
 const disposables: (() => void)[] = [];

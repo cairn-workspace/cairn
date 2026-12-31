@@ -16,6 +16,7 @@ import {
   workPolicy,
 } from '../src/db/schema.js';
 import { createSecret } from '../src/integrations/secrets.js';
+import { askQuestionContentOf } from '../src/runtime/coordinator/coordinator-question-store.js';
 import { oarApprovalCardId } from '../src/runtime/oar/oar-control-plane-hooks.js';
 import {
   deterministicHandoffBrief,
@@ -23,7 +24,6 @@ import {
   type HandoffFacts,
 } from '../src/runtime/oar/oar-session-handoff.js';
 import { readOarStreamFileRecords } from '../src/runtime/oar/oar-stream-file-io.js';
-import { askQuestionContentOf } from '../src/runtime/coordinator/coordinator-question-store.js';
 import {
   bootServer,
   insertMachine,

@@ -14,8 +14,8 @@ import {
   activeServerPiProviderFor,
   serverVendorForPiProvider,
 } from '../../machines/server-host-accounts.js';
-import { harnessRuntimeForTeamProvider } from '../../runtime/tasks/dispatch-eligibility.js';
 import { coordinatorToolDefs } from '../../runtime/coordinator/coordinator-tool-defs.js';
+import { harnessRuntimeForTeamProvider } from '../../runtime/tasks/dispatch-eligibility.js';
 import {
   defaultCoordinatorChoice,
   defaultCoordinatorRule,

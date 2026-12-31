@@ -6,10 +6,7 @@ import {
   OAR_QUOTA_CONTROL_PREFIX,
 } from '../src/accounts/providers/quota-classifier.js';
 import { chiefMessage } from '../src/db/schema.js';
-import {
-  coordinatorThreadRow,
-  ensureChief,
-} from '../src/runtime/coordinator/coordinator-store.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefThread, session, todo } from '../../src/db/schema.js';
-import { forwardOarQuestion } from '../../src/runtime/oar/oar-control-plane-hooks.js';
 import { createOrGetQuestion } from '../../src/runtime/coordinator/coordinator-questions.js';
 import { ensureChief } from '../../src/runtime/coordinator/coordinator-store.js';
+import { forwardOarQuestion } from '../../src/runtime/oar/oar-control-plane-hooks.js';
 import { bootServer, type TestServer } from '../helpers.js';
 
 const disposables: Array<() => void> = [];

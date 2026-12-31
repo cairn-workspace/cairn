@@ -1,7 +1,7 @@
 import { MEMORY_TOOL_CATALOG, TOOL_NAMES } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
-import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const RETIRED_MEMORY_TOOLS = ['save_memory', 'update_memory', 'delete_memory', 'memories'] as const;

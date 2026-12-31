@@ -4,12 +4,12 @@ import { readTopModels, writeTopModels } from '../src/accounts/providers/top-mod
 import { provider, routingRule } from '../src/db/schema.js';
 import { COORDINATOR_HELPER_BOUNDARY_NOTE } from '../src/prompts/coordinator.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
-import { resolveWorkerRoute } from '../src/runtime/oar/oar-worker-dispatch.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
 } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { defaultAppendSystemPromptLoader } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
+import { resolveWorkerRoute } from '../src/runtime/oar/oar-worker-dispatch.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

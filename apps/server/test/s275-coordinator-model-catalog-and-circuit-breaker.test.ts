@@ -10,14 +10,14 @@ import { machine as machineTable } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
+  buildCoordinatorMcpTools,
+  COORDINATOR_CORE_TOOL_NAMES,
+} from '../src/runtime/coordinator/oar-coordinator-mcp.js';
+import {
   dispatchOarWorker,
   isDeterministicDispatchError,
   recordDeterministicDispatchFailure,
 } from '../src/runtime/oar/oar-worker-dispatch.js';
-import {
-  buildCoordinatorMcpTools,
-  COORDINATOR_CORE_TOOL_NAMES,
-} from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => void> = [];

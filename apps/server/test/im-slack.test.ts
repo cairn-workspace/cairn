@@ -33,12 +33,12 @@ import {
   effectRegistry,
   recordEffect,
 } from '../src/runtime/actions/external-effects.js';
-import { turnProvenance } from '../src/runtime/oar/turn-provenance.js';
 import {
   askQuestionContentOf,
   writeQuestion,
 } from '../src/runtime/coordinator/coordinator-question-store.js';
 import { announceQuestion } from '../src/runtime/coordinator/coordinator-questions.js';
+import { turnProvenance } from '../src/runtime/oar/turn-provenance.js';
 import { bootServer } from './helpers.js';
 
 vi.mock('mdast-util-from-markdown', async (importOriginal) => {

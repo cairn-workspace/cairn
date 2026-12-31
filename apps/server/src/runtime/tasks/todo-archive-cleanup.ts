@@ -6,16 +6,16 @@ import type { CommitEffects } from '../../db/commit-effects.js';
 import { todo, todoRun } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import {
+  ARCHIVED_SCHEDULE_PAUSE_REASON,
+  pauseTodoSchedule,
+} from '../../state/schedules/schedules.js';
+import { type ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
+import {
   closeMergeCardsForSession,
   closeTaskCardsForSession,
 } from '../coordinator/coordinator-question-store.js';
 import { dropHeldUpdatesForTodos } from '../coordinator/holding-updates.js';
 import { removeChiefWatchesForTodos } from '../coordinator/watch-store.js';
-import {
-  ARCHIVED_SCHEDULE_PAUSE_REASON,
-  pauseTodoSchedule,
-} from '../../state/schedules/schedules.js';
-import { type ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import { cancelPendingOarSessionFollowups } from '../oar/oar-worker-dispatch.js';
 
 export interface TodoArchiveCleanupDeps extends CommitEffects {

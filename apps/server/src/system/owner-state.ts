@@ -10,11 +10,6 @@ import { and, eq, inArray, isNull, like, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { build, chiefMessage, chiefThread, coordinatorInput, session, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
-import {
-  OAR_APPROVAL_SESSION_PREFIX,
-  OAR_QUESTION_SESSION_PREFIX,
-} from '../runtime/oar/oar-card-markers.js';
-import { automaticRetryOwed } from '../runtime/tasks/retry-policy.js';
 import { liveCoordinatorInputs } from '../runtime/coordinator/coordinator-inputs.js';
 import {
   pendingChiefQuestionSql,
@@ -22,6 +17,11 @@ import {
   pendingTaskCardIdsBySession,
 } from '../runtime/coordinator/coordinator-question-store.js';
 import { parseChiefTrigger } from '../runtime/coordinator/coordinator-store.js';
+import {
+  OAR_APPROVAL_SESSION_PREFIX,
+  OAR_QUESTION_SESSION_PREFIX,
+} from '../runtime/oar/oar-card-markers.js';
+import { automaticRetryOwed } from '../runtime/tasks/retry-policy.js';
 
 type TodoRow = typeof todo.$inferSelect;
 type StepRow = {

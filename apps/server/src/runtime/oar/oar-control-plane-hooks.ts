@@ -31,6 +31,8 @@ import {
   evaluatePresenceRouting,
   type PresenceRoutingDecision,
 } from '../../runtime/tasks/thread-presence.js';
+import { projectTurnContextTraced } from '../../state/projects/project-instructions.js';
+import type { TeamStreamHub } from '../../system/events.js';
 import {
   closeTaskCardsForSession,
   openWorkerCard,
@@ -46,8 +48,6 @@ import {
   validateAnswers,
 } from '../coordinator/coordinator-questions.js';
 import { coordinatorThreadRow, ensureChief } from '../coordinator/coordinator-store.js';
-import { projectTurnContextTraced } from '../../state/projects/project-instructions.js';
-import type { TeamStreamHub } from '../../system/events.js';
 import { buildForwardApprovalCardFields } from './oar-approval-fields.js';
 import {
   isReservedCardMarker,

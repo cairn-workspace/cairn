@@ -20,8 +20,6 @@ import { matchesAuthToken } from '../lib/token-auth.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import { type Decision, proposalCardId } from '../runtime/actions/action-proposals.js';
 import { findClientMessage } from '../runtime/conversations/client-message.js';
-import type { OarApprovalSettlement } from '../runtime/oar/oar-control-plane-hooks.js';
-import type { OarWorkerDispatchDeps } from '../runtime/oar/oar-worker-dispatch.js';
 import { existingCoordinatorThread } from '../runtime/coordinator/coordinator-rows.js';
 import { settleInteractionCard } from '../runtime/coordinator/interaction-card-settlement.js';
 import {
@@ -29,6 +27,8 @@ import {
   existingProjectChannelThread,
   sendChiefMessageFromComposer,
 } from '../runtime/coordinator/service.js';
+import type { OarApprovalSettlement } from '../runtime/oar/oar-control-plane-hooks.js';
+import type { OarWorkerDispatchDeps } from '../runtime/oar/oar-worker-dispatch.js';
 import { toProjectRecord } from '../state/projects/git.js';
 import { listedProjects } from '../state/projects/project-scope.js';
 import { runScheduleNow } from '../state/schedules/schedule-run.js';

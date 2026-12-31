@@ -8,9 +8,9 @@ import {
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, chiefTurnUsage } from '../src/db/schema.js';
 import { upsertChiefRow } from '../src/machines/machine-deps.js';
-import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { req } from './helpers.js';
 

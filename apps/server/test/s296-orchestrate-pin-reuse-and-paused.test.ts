@@ -10,10 +10,10 @@ import {
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { dispatchOarWorker } from '../src/runtime/oar/oar-worker-dispatch.js';
 import { orchestrateTodo } from '../src/runtime/tasks/orchestrate.js';
 import { createTodo } from '../src/runtime/tasks/todos.js';
-import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

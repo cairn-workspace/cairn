@@ -3,10 +3,10 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { build, chiefMessage, chiefThread, todo } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { getTodo } from '../src/runtime/tasks/todo-read.js';
-import { setTodoPhase } from '../src/runtime/tasks/todos.js';
 import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/service.js';
 import { addChiefWatch, postThreadReport } from '../src/runtime/coordinator/wakes.js';
+import { getTodo } from '../src/runtime/tasks/todo-read.js';
+import { setTodoPhase } from '../src/runtime/tasks/todos.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

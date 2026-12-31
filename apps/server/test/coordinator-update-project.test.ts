@@ -14,11 +14,11 @@ import {
 } from '../src/db/schema.js';
 import { formatMachinesRoutingPromptSection } from '../src/machines/machine-health.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { buildOarAppendSystemPrompt } from '../src/runtime/oar/oar-control-plane-hooks.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
 } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
+import { buildOarAppendSystemPrompt } from '../src/runtime/oar/oar-control-plane-hooks.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 describe('Coordinator list_machines, update_project, and structured role metadata (#6142)', () => {

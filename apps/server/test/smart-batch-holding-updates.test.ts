@@ -8,8 +8,6 @@ import {
   project,
   todo,
 } from '../src/db/schema.js';
-import { enqueueCoalescedWorkerWake } from '../src/runtime/oar/oar-worker-wake-coalesce.js';
-import { recordClientPresence } from '../src/runtime/tasks/thread-presence.js';
 import { setCoordinatorWake } from '../src/runtime/coordinator/coordinator-context.js';
 import {
   ACTIVE_CHAT_QUIET_WINDOW_MS,
@@ -27,6 +25,8 @@ import {
   ensureChief,
   sendChiefMessageFromComposer,
 } from '../src/runtime/coordinator/service.js';
+import { enqueueCoalescedWorkerWake } from '../src/runtime/oar/oar-worker-wake-coalesce.js';
+import { recordClientPresence } from '../src/runtime/tasks/thread-presence.js';
 import { bootServer, req, seedRoute, type TestServer } from './helpers.js';
 
 const cleanups: Array<() => void> = [];

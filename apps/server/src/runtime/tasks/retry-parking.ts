@@ -12,8 +12,8 @@ import { build, chiefMessage, message, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { taskDefaultModel } from '../../runtime/oar/oar-worker-dispatch.js';
-import { coordinatorThreadRow, ensureChief } from '../coordinator/coordinator-store.js';
 import { reconcileOwners } from '../../system/owner.js';
+import { coordinatorThreadRow, ensureChief } from '../coordinator/coordinator-store.js';
 import type { BuildDeps } from './build-core.js';
 import {
   assertPermanentRefusalCleared,

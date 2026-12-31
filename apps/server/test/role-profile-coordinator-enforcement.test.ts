@@ -1,7 +1,6 @@
 import { type AgentRole, roleHasCapability } from '@cairn/oar-runtime';
 import { DUNE_ROLES } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import {
   buildCoordinatorCommunicationTools,
   type CommunicationToolDeps,
@@ -16,6 +15,7 @@ import {
 } from '../src/runtime/coordinator/oar-coordinator-mcp-dispatch.js';
 import { handleAskUser } from '../src/runtime/coordinator/oar-coordinator-mcp-query.js';
 import type { CoordinatorMcpDeps } from '../src/runtime/coordinator/oar-coordinator-mcp-validation.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
 
 function makeStubRuntime(): CoordinatorDispatchRuntime {

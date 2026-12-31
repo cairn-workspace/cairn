@@ -21,10 +21,6 @@ import {
   grantWorkerAttachments,
 } from '../../runtime/oar/oar-worker-dispatch.js';
 import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
-import {
-  ASK_CLOSED_BY_MESSAGE_REASON,
-  closeTaskCardsForSession,
-} from '../coordinator/coordinator-question-store.js';
 import { projectOfTodo } from '../../state/projects/git.js';
 import { addUserMessageAttachmentGrants } from '../conversations/attachment-authorization.js';
 import {
@@ -34,6 +30,10 @@ import {
   replayAfterConflict,
 } from '../conversations/client-message.js';
 import { insertMessageRow } from '../conversations/transcript.js';
+import {
+  ASK_CLOSED_BY_MESSAGE_REASON,
+  closeTaskCardsForSession,
+} from '../coordinator/coordinator-question-store.js';
 import {
   BuildContinuationPhaseError,
   type BuildDeps,
