@@ -54,11 +54,11 @@ test("native cloud migration sheet and post-migration summary render cleanly on 
   await app.wait(400);
   await app.screenshot(`${shotDir}/01-cloud-migration-sheet-light.png`).catch(() => undefined);
 
-  await app.keyboard.press("Escape");
+  await app.press("pairing-cancel");
+  await app.press("settings-nav-remote");
   await app.waitFor("migration-summary-card");
   expect(app.texts().join(" ")).toContain("litestream restore");
   await app.wait(400);
   await app.screenshot(`${shotDir}/02-cloud-migration-summary-light.png`).catch(() => undefined);
 
-  await app.close();
 });

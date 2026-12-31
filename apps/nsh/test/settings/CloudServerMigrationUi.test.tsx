@@ -140,5 +140,4 @@ test("one-click cloud migration sheet forwards bootstrap/cleanup/litestream opti
   await app.wait(300);
   await app.screenshot(`${shotDir}/cloud-migration-summary-light.png`).catch(() => undefined);
 
-  await app.close();
 });
