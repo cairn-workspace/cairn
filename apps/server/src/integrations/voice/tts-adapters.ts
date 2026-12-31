@@ -18,8 +18,6 @@ import {
   VoiceTtsError,
 } from './cloud-tts.js';
 import {
-  type LocalTtsRunnerCandidate,
-  type LocalTtsSynthesizeInput,
   type LocalTtsSynthesizer,
   listLocalTtsRunners,
   selectLocalTtsRunner,
@@ -31,12 +29,7 @@ import {
   type SystemTtsSynthesizer,
 } from './system-tts.js';
 
-export type {
-  LocalTtsRunnerCandidate,
-  LocalTtsSynthesizeInput,
-  LocalTtsSynthesizer,
-  SynthesizedAudioChunk,
-};
+export type { LocalTtsSynthesizer };
 export {
   CLOUD_TTS_PROVIDER_SPECS,
   listLocalTtsRunners,

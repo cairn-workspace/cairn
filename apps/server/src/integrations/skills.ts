@@ -8,20 +8,16 @@ import {
 
 export {
   createLocalSkill,
-  type DeleteSkillOpts,
   deleteLocalSkill,
   listLocalSkillVersions,
-  type RollbackSkillResult,
   rollbackLocalSkill,
   rollbackLocalSkillCreate,
   SKILL_ARCHIVE_DIR,
   type SkillAuditActor,
-  type SkillVersionSummary,
   updateLocalSkill,
 } from './skills-crud.js';
 export {
   assertCairnWritable,
-  type DiscoveredSkill,
   invalidateSkillScanCache,
   type LocalSkill,
   listSkillFiles,
@@ -29,7 +25,6 @@ export {
   readSkillFile,
   resolveLocalSkill,
   type ScannedLocalSkill,
-  type SkillOrigin,
   scanLocalSkills,
   scanLocalSkillsWithMeta,
   scanSkillsRoot,
@@ -40,7 +35,6 @@ export {
   hashSkillDirForSync,
   invalidateSkillHashCache,
   invalidateSkillHashCacheUnder,
-  type SkillIntegrityResult,
   verifySkillIntegrity,
 } from './skills-integrity.js';
 
@@ -76,13 +70,4 @@ export function resolveTeamSkill(
   if (id === '' || id === '.' || id === '..' || id.includes('/') || id.includes('\\')) return null;
   const skill = scanTeamSkills(deps).find((s) => s.id === id);
   return skill === undefined ? null : { skill, dir: skill.dir };
-}
-
-export interface SkillDocument {
-  id: string;
-  name: string;
-  description: string | null;
-  path: string;
-  content: string;
-  files: string[];
 }
