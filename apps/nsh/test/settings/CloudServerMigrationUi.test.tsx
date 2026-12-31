@@ -1,4 +1,5 @@
 import { expect, test, type StubRequest } from "nsh/test";
+import { assertZeroLayoutShift, captureLayoutSnapshot } from "../assert-layout-stability";
 import { open } from "../open-app";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 
@@ -114,7 +115,10 @@ test("one-click cloud migration sheet forwards bootstrap/cleanup/litestream opti
   await app.wait(300);
   await app.screenshot(`${shotDir}/cloud-migration-sheet-light.png`).catch(() => undefined);
 
+  const layoutOpts = { siblingTestIds: ["migration-bootstrap-toggle", "migration-delete-local-toggle"] };
+  const beforeModeSnap = captureLayoutSnapshot(app, layoutOpts);
   await app.press("pairing-mode-token");
+  assertZeroLayoutShift(beforeModeSnap, captureLayoutSnapshot(app, layoutOpts), 1);
   await app.type("pairing-url-input", CLOUD_SERVER);
   await app.type("pairing-token-input", CLOUD_TOKEN);
   await app.press("pairing-confirm");
