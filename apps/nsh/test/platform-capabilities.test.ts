@@ -8,6 +8,7 @@ import {
   localHostConfigPath,
   normalizeDesktopOs,
   PLATFORM_CAPABILITIES,
+  platformSystemSummary,
   quickLookCommand,
 } from "../src/lib/platform/index";
 
@@ -59,5 +60,13 @@ describe("platform adapter and capabilities manifest", () => {
       command: "/usr/bin/qlmanage",
       args: ["-p", "/tmp/a.txt"],
     });
+  });
+
+  test("normalizes Windows 10 and Windows 11 kernel build numbers in platformSystemSummary", () => {
+    expect(platformSystemSummary("x86_64", "windows", "10.0.19045")).toBe("Windows 10 x86_64");
+    expect(platformSystemSummary("x86_64", "windows", "10.0.22000")).toBe("Windows 11 x86_64");
+    expect(platformSystemSummary("x86_64", "windows", "10.0.26200")).toBe("Windows 11 x86_64");
+    expect(platformSystemSummary("arm64", "macos", "15.4")).toBe("macOS 15.4 arm64");
+    expect(platformSystemSummary("x86_64", "linux", "0.0")).toBe("linux x86_64");
   });
 });

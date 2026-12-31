@@ -51,6 +51,7 @@ export const zhCNApiStoreB = {
   "storeProjects.sec.working": "进行中",
   "storeProjects.sec.upNext": "待开始",
   "storeProjects.sec.resolved": "已完成",
+  "storeProjects.sec.stopped": "已停止",
   "storeProjects.sec.archived": "已归档",
   "storeProjects.moveFailed": "无法移动项目，请重试",
   "storeProjects.renameFailed": "重命名项目失败，请重试",

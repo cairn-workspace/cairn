@@ -14,7 +14,7 @@ import {
 import { batch, signal, Storage } from "nsh";
 import { createProject, fetchGithubRepos, fetchProjectBranches, patchProject, pickLocalFolder } from "../../api/cairn-client";
 import type { CairnProject, CairnTodo, CreateProjectInput, GithubReposResponse, PatchProjectInput, ProjectBranchesResponse } from "../../api/types";
-import { isArchivedSidebarTodo, isCompletedSidebarTodo } from "../../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
+import { isArchivedSidebarTodo, isCompletedSidebarTodo, isStoppedSidebarTodo } from "../../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import { hostConfig, bootstrapData, selectedModelChoice, settingsProjectId, activeProjects, activeTodos, allTodos, errorText, sessionBridge, foldedGroups } from "./state";
 import type { HostActionResult } from "./state";
 import { enqueueOptimisticMutation } from "./mutation-outbox";
@@ -22,6 +22,7 @@ import { openSettings } from "./settings";
 
 export function todoSection(t: CairnTodo): string {
   if (isArchivedSidebarTodo(t)) return "archived";
+  if (isStoppedSidebarTodo(t)) return "stopped";
   if (isCompletedSidebarTodo(t)) return "resolved";
   const raw = (t.section ?? "").trim();
   if (raw) return raw;
@@ -32,11 +33,15 @@ export function todoSection(t: CairnTodo): string {
   return "up_next";
 }
 
-export function tasksUnderWay(todos: readonly CairnTodo[]): { working: number; waiting: number } {
+export function tasksUnderWay(
+  todos: readonly CairnTodo[],
+): { working: number; waiting: number; failed: number; upNext: number } {
   const sections = todos.map(todoSection);
   return {
     working: sections.filter((one) => one === "working").length,
     waiting: sections.filter((one) => one === "needs_input").length,
+    failed: sections.filter((one) => one === "failed").length,
+    upNext: sections.filter((one) => one === "up_next").length,
   };
 }
 
@@ -52,6 +57,7 @@ export function tasksBySection(): {
     { id: "working", label: t("storeProjects.sec.working"), tone: "running" },
     { id: "up_next", label: t("storeProjects.sec.upNext"), tone: "done" },
     { id: "resolved", label: t("storeProjects.sec.resolved"), tone: "done" },
+    { id: "stopped", label: t("storeProjects.sec.stopped"), tone: "done" },
     { id: "archived", label: t("storeProjects.sec.archived"), tone: "done" },
   ];
   const buckets = new Map<string, CairnTodo[]>();

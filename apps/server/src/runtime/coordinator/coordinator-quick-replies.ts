@@ -12,7 +12,7 @@ import type { ConversationStreamHub } from '../../system/events.js';
 import { repliesInOwnerLanguage } from './coordinator-steps.js';
 import { upsertChiefMessage } from './coordinator-store.js';
 import { normalizeTeamCoordinatorTaskLinks } from './coordinator-task-links.js';
-import { takeTurnOutcomeSuggestedReplies } from './turn-outcome.js';
+import { takeTurnOutcomeDeliveryExtras } from './turn-outcome.js';
 
 const metrics = {
   stored: 0,
@@ -108,6 +108,7 @@ export function storeQuickReplies(
 
 export interface CoordinatorReplyPostProcessResult {
   readonly answerText: string;
+  readonly attachmentIds?: readonly string[] | undefined;
   readonly persistQuickReplies: (replyCreatedAt: number, allowQuickReplies: boolean) => void;
 }
 
@@ -134,17 +135,20 @@ export function postProcessCoordinatorReply(
   const answerText = markEscapedOutputsInReply(
     normalizeTeamCoordinatorTaskLinks(deps.db, input.teamId, visibleText, input.scopeProjectId),
   );
-  const toolOutcomeReplies = input.fromClosingTool
-    ? takeTurnOutcomeSuggestedReplies(deps.db, input.stepId)
+  const toolOutcomeExtras = input.fromClosingTool
+    ? takeTurnOutcomeDeliveryExtras(deps.db, input.stepId)
     : undefined;
   const suggestedReplies =
-    toolOutcomeReplies?.suggestedReplies ??
+    toolOutcomeExtras?.suggestedReplies ??
     input.streamSuggestedReplies ??
     (extracted.suggestedReplies.length > 0 ? extracted.suggestedReplies : undefined);
   const droppedCount =
-    toolOutcomeReplies?.droppedCount ?? input.streamDroppedCount ?? extracted.droppedCount;
+    toolOutcomeExtras?.droppedCount ?? input.streamDroppedCount ?? extracted.droppedCount;
   return {
     answerText,
+    ...(toolOutcomeExtras?.attachmentIds !== undefined
+      ? { attachmentIds: toolOutcomeExtras.attachmentIds }
+      : {}),
     persistQuickReplies: (replyCreatedAt: number, allowQuickReplies: boolean) => {
       if (!allowQuickReplies) return;
       if (suggestedReplies !== undefined) {

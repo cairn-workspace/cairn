@@ -158,6 +158,8 @@ export const enUSCore: Record<keyof typeof zhCNCore, string> = {
   "hover.coordinator.idle": "No tasks running",
   "hover.tasks.working": "{count} running",
   "hover.tasks.waiting": "{count} waiting",
+  "hover.tasks.failed": "{count} failed",
+  "hover.tasks.upNext": "{count} up next",
   "hover.model.fast": "Fast supported",
   "hover.model.inUse": "Selected here",
   "hover.model.favorite": "Favorite",

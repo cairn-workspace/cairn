@@ -1,4 +1,5 @@
 import { antigravityQuotaGroupOfModel, type MachineAccountUsageWindow } from '@cairn/shared';
+import { normalizeQuotaSignal } from './quota-signal-normalizer.js';
 
 interface AntigravityObservedQuota {
   readonly vendor: 'antigravity';
@@ -12,8 +13,6 @@ const DAY_MS = 24 * HOUR_MS;
 const WEEK_MS = 7 * DAY_MS;
 const GEMINI_GROUP = 'Gemini Models';
 const THIRD_PARTY_GROUP = 'Claude and GPT models';
-const NOTICE_RE =
-  /(Individual|Third-party) quota reached\. Please(?: switch to Gemini models or)? upgrade your subscription to increase your limits\. Resets in (?=\d)(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?\./u;
 
 const asRecord = (v: unknown): Record<string, unknown> | null =>
   v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -250,26 +249,31 @@ function parseNotice(
   text: string,
   receivedAt: number | undefined,
   standalone: boolean,
+  model?: string,
 ): AntigravityObservedQuota | null {
-  const m = NOTICE_RE.exec(text);
-  if (m === null) return null;
-  if (standalone && text.trim() !== `⚠ ${m[0]}`) return null;
-  const secs = Number(m[2] ?? 0) * 3600 + Number(m[3] ?? 0) * 60 + Number(m[4] ?? 0);
   const base =
     typeof receivedAt === 'number' && Number.isFinite(receivedAt) && receivedAt > 0
       ? receivedAt
       : Date.now();
-  const isGemini = m[1] === 'Individual';
-  const groupName = isGemini ? GEMINI_GROUP : THIRD_PARTY_GROUP;
+  const signal = normalizeQuotaSignal({
+    vendor: 'antigravity',
+    model,
+    text,
+    standalone,
+    now: base,
+  });
+  if (signal === null) return null;
+  const isThirdParty = signal.quotaGroup === '3p';
+  const groupName = isThirdParty ? THIRD_PARTY_GROUP : GEMINI_GROUP;
   return {
     vendor: 'antigravity',
     windows: [
       {
-        id: isGemini ? 'gemini-quota' : '3p-quota',
+        id: isThirdParty ? '3p-quota' : 'gemini-quota',
         name: `${groupName} · Quota`,
         scope: { kind: 'models', name: groupName },
         usedPercent: 100,
-        resetsAt: new Date(base + secs * 1000).toISOString(),
+        resetsAt: new Date(signal.resetsAtMs).toISOString(),
       },
     ],
   };
@@ -279,6 +283,7 @@ export function extractAntigravityObservedQuota(
   type: string,
   body: Record<string, unknown>,
   receivedAt?: number,
+  model?: string,
 ): AntigravityObservedQuota | null {
   if (type === 'agent_message_chunk') {
     const events = Array.isArray(body.events) ? body.events : [];
@@ -287,7 +292,7 @@ export function extractAntigravityObservedQuota(
       const r = asRecord(ev);
       if (r?.kind === 'text_delta' && typeof r.text === 'string') text += r.text;
     }
-    return text === '' ? null : parseNotice(text, receivedAt, true);
+    return text === '' ? null : parseNotice(text, receivedAt, true, model);
   }
   const native = asRecord(body.native);
   if (native === null) return null;
@@ -297,7 +302,7 @@ export function extractAntigravityObservedQuota(
       (typeof native.message === 'string' ? native.message : undefined) ??
       (typeof native.reason === 'string' ? native.reason : undefined) ??
       (typeof errObj?.message === 'string' ? errObj.message : undefined);
-    const fromErr = msg !== undefined ? parseNotice(msg, receivedAt, false) : null;
+    const fromErr = msg !== undefined ? parseNotice(msg, receivedAt, false, model) : null;
     if (fromErr !== null) return fromErr;
   }
   return parseStructured(native);

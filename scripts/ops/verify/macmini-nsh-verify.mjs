@@ -27,7 +27,9 @@ import {
 export const DEFAULT_SSH_HOST = 'macmini';
 export const DEFAULT_REMOTE_REPO_DIR = '$HOME/Code/cairn';
 export const DEFAULT_LOCK_DIR = '/tmp/cairn-qa-macmini-nsh.lock';
-export const DEFAULT_SLOT_PREFIX = '/tmp/cairn-nsh-slot-';
+export const DEFAULT_WORKTREE_ROOT = '$HOME/.cache/cairn-worktrees';
+export const DEFAULT_CARGO_TARGET_DIR = '$HOME/.cache/cairn-cargo-target';
+export const DEFAULT_SLOT_PREFIX = `${DEFAULT_WORKTREE_ROOT}/cairn-nsh-slot-`;
 export const DEFAULT_SLOT_COUNT = 2;
 export const DEFAULT_SCCACHE_CACHE_SIZE = '10G';
 export const DEFAULT_CARGO_TARGET_MAX_BYTES = 16 * 1024 * 1024 * 1024;
@@ -330,10 +332,12 @@ function buildLockAndWorktreePrelude({ paths, repoDirExpr }) {
   return `
 REPO_DIR=${repoDirExpr}
 LOCK_DIR=${shQuote(paths.lockDir)}
-SLOT_PREFIX=${shQuote(DEFAULT_SLOT_PREFIX)}
+WORKTREE_ROOT="\${CAIRN_WORKTREE_ROOT:-$HOME/.cache/cairn-worktrees}"
+mkdir -p "$WORKTREE_ROOT"
+SLOT_PREFIX="$WORKTREE_ROOT/cairn-nsh-slot-"
 SLOT_COUNT=${DEFAULT_SLOT_COUNT}
-SLOT_LOCK_DIR=${shQuote(paths.slotLockDir)}
-WORKTREE=${shQuote(paths.worktreeDir)}
+SLOT_LOCK_DIR="$WORKTREE_ROOT/cairn-nsh-slot-1.lock"
+WORKTREE="$WORKTREE_ROOT/cairn-nsh-slot-1"
 CARGO_TARGET_MAX_BYTES=${DEFAULT_CARGO_TARGET_MAX_BYTES}
 SRC_TAR=${shQuote(paths.tarPath)}
 GC_SCRIPT=${shQuote(paths.gcScriptPath)}
@@ -345,7 +349,9 @@ export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
 command -v fnm >/dev/null 2>&1 && eval "$(fnm env --shell bash)"
 
 free_kb_for_tmp() {
-  df -k /tmp 2>/dev/null | awk 'NR==2 {print $4}'
+  local probe_dir="$WORKTREE_ROOT"
+  [[ -d "$probe_dir" ]] || probe_dir="/tmp"
+  df -k "$probe_dir" 2>/dev/null | awk 'NR==2 {print $4}'
 }
 
 ensure_disk_headroom() {
@@ -400,6 +406,8 @@ ensure_disk_headroom() {
 }
 
 configure_cargo_cache() {
+  export CARGO_TARGET_DIR="\${CARGO_TARGET_DIR:-$HOME/.cache/cairn-cargo-target}"
+  mkdir -p "$CARGO_TARGET_DIR"
   if command -v sccache >/dev/null 2>&1; then
     export SCCACHE_CACHE_SIZE="\${SCCACHE_CACHE_SIZE:-${DEFAULT_SCCACHE_CACHE_SIZE}}"
     export RUSTC_WRAPPER="\${RUSTC_WRAPPER:-$(command -v sccache)}"
@@ -504,6 +512,7 @@ cleanup() {
   rm -f "$SRC_TAR" "$NSH_LOG" "\${GC_SCRIPT:-}"
   if [[ -d "$WORKTREE" ]]; then
     git -C "$REPO_DIR" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || rm -rf "$WORKTREE"
+    git -C "$REPO_DIR" worktree prune >/dev/null 2>&1 || true
   fi
   rm -rf "$SLOT_LOCK_DIR" "$LOCK_DIR"
   exit $ec
@@ -617,6 +626,7 @@ cleanup() {
   rm -rf "$SRC_TAR" "$NSH_LOG" "$HANDSHAKE_DIR" "\${GC_SCRIPT:-}"
   if [[ -d "$WORKTREE" ]]; then
     git -C "$REPO_DIR" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || rm -rf "$WORKTREE"
+    git -C "$REPO_DIR" worktree prune >/dev/null 2>&1 || true
   fi
   rm -rf "$SLOT_LOCK_DIR" "$LOCK_DIR"
   exit $ec

@@ -2,7 +2,7 @@ import type { SecretBox } from '@cairn/shared';
 import { afterEach, expect, test, vi } from 'vitest';
 import * as app from '../src/integrations/github-app-token.js';
 import {
-  autonomousToken,
+  autonomousCredential,
   githubReadToken,
   githubReadTokenAccess,
 } from '../src/integrations/github-autonomous-token.js';
@@ -18,7 +18,7 @@ test('each resolver requests the narrowest policy for its use', async () => {
   const db = openMemoryDb();
   const provider = vi.spyOn(app, 'appTokenOrNull').mockResolvedValue('fake-app' as AppToken);
   await githubReadToken({ db }, 'team', repo);
-  await autonomousToken({ db }, 'team', repo);
+  await autonomousCredential({ db }, 'team', repo);
   expect(provider.mock.calls.map((call) => call[4])).toEqual(['server-read', 'server-write']);
   expect(provider.mock.calls.map((call) => call[2])).toEqual([false, false]);
 });
@@ -26,20 +26,33 @@ test('each resolver requests the narrowest policy for its use', async () => {
 test('autonomous resolver prefers App and records only safe fallback context', async () => {
   const db = openMemoryDb();
   const log = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-  const user = vi.spyOn(connection, 'userTokenOrNull').mockResolvedValue('fake-user' as UserToken);
+  const user = vi.spyOn(connection, 'teamUserToken').mockResolvedValue({
+    token: 'fake-user' as UserToken,
+    box: {} as SecretBox,
+    expiresAt: 1_900_000_000_000,
+  });
   const provider = vi.spyOn(app, 'appTokenOrNull').mockResolvedValue('fake-app' as AppToken);
   const deps = { db };
-  expect(await autonomousToken(deps, 'team', repo)).toBe('fake-app');
+  expect(await autonomousCredential(deps, 'team', repo)).toEqual({
+    token: 'fake-app',
+    expiresAt: null,
+  });
   expect(user).not.toHaveBeenCalled();
   provider.mockImplementation(async (input) => {
     input.onReason?.({ ...repo, reason: 'repo-not-installed' });
     return null;
   });
-  expect(await autonomousToken(deps, 'team', repo)).toBe('fake-user');
+  expect(await autonomousCredential(deps, 'team', repo)).toEqual({
+    token: 'fake-user',
+    expiresAt: 1_900_000_000_000,
+  });
   expect(user).toHaveBeenLastCalledWith(deps, 'team', { minimumValidityMs: 300_000 });
   expect(
-    await autonomousToken(deps, 'team', repo, false, 300_000, { forceUserRefresh: true }),
-  ).toBe('fake-user');
+    await autonomousCredential(deps, 'team', repo, false, 300_000, { forceUserRefresh: true }),
+  ).toEqual({
+    token: 'fake-user',
+    expiresAt: 1_900_000_000_000,
+  });
   expect(user).toHaveBeenLastCalledWith(deps, 'team', {
     minimumValidityMs: 300_000,
     forceRefresh: true,
@@ -53,11 +66,11 @@ test('autonomous resolver prefers App and records only safe fallback context', a
     }),
   );
   expect(JSON.stringify(log.mock.calls).includes('fake-user')).toBe(false);
-  user.mockResolvedValue(null);
-  expect(await autonomousToken(deps, 'team', repo)).toBeNull();
+  user.mockResolvedValue({ reason: 'no-github-connection' });
+  expect(await autonomousCredential(deps, 'team', repo)).toBeNull();
 });
 
-test.each([autonomousToken, githubReadToken])(
+test.each([autonomousCredential, githubReadToken])(
   'resolved config socket is used and explicit null overrides environment: %s',
   async (resolve) => {
     const db = openMemoryDb();
@@ -82,7 +95,7 @@ test('githubReadTokenAccess returns App token directly and falls back to teamUse
   const provider = vi.spyOn(app, 'appTokenOrNull').mockResolvedValue('fake-app' as AppToken);
   const teamUser = vi
     .spyOn(connection, 'teamUserToken')
-    .mockResolvedValue({ token: 'fake-user' as UserToken, box: {} as SecretBox });
+    .mockResolvedValue({ token: 'fake-user' as UserToken, box: {} as SecretBox, expiresAt: null });
   expect(await githubReadTokenAccess({ db }, 'team', repo)).toEqual({
     token: 'fake-app',
     reason: null,

@@ -244,4 +244,55 @@ describe('extractObservedAccountQuota (antigravity)', () => {
     expect(observed?.rateLimited).toBe(true);
     expect(observed?.windows).toHaveLength(2);
   });
+
+  test('isolates Individual quota reached on 3p models to 3p-quota and matches 5-hour third-party day countdowns', () => {
+    const at = Date.parse('2026-12-26T12:24:14.000Z');
+    const individualOnSonnet = agyFrame('agent_message_chunk', null, {
+      receivedAt: at,
+      events: [
+        {
+          kind: 'text_delta',
+          text: 'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 1d2h30m.',
+        },
+      ],
+    });
+    expect(
+      extractObservedAccountQuota('antigravity', individualOnSonnet, {
+        model: 'claude-sonnet-5',
+      }),
+    ).toEqual({
+      vendor: 'antigravity',
+      windows: [
+        {
+          id: '3p-quota',
+          name: 'Claude and GPT models · Quota',
+          scope: { kind: 'models', name: 'Claude and GPT models' },
+          usedPercent: 100,
+          resetsAt: '2026-12-27T14:54:14.000Z',
+        },
+      ],
+    });
+
+    const fiveHourNotice = agyFrame('agent_message_chunk', null, {
+      receivedAt: at,
+      events: [
+        {
+          kind: 'text_delta',
+          text: '\u26a0 5-hour third-party usage limit reached. Switch to Gemini models or wait for your limit to reset. Resets in 3h26m51s.',
+        },
+      ],
+    });
+    expect(extractObservedAccountQuota('antigravity', fiveHourNotice)).toEqual({
+      vendor: 'antigravity',
+      windows: [
+        {
+          id: '3p-quota',
+          name: 'Claude and GPT models · Quota',
+          scope: { kind: 'models', name: 'Claude and GPT models' },
+          usedPercent: 100,
+          resetsAt: '2026-12-26T15:51:05.000Z',
+        },
+      ],
+    });
+  });
 });

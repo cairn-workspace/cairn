@@ -21,6 +21,7 @@ const MEMORY_SEARCH_INPUT_SCHEMA = {
     query: { type: 'string' },
     path: { type: 'string' },
     cursor: { type: 'string' },
+    scope: { type: 'string', enum: ['global', 'project'] },
     projectId: { type: 'string' },
     limit: { type: 'number' },
   },
@@ -40,6 +41,7 @@ const MEMORY_WRITE_INPUT_SCHEMA = {
     content: { type: 'string' },
     oldText: { type: 'string' },
     newText: { type: 'string' },
+    scope: { type: 'string', enum: ['global', 'project'] },
     projectId: { type: 'string' },
     baseVersion: { type: 'string' },
   },
@@ -54,6 +56,7 @@ const MEMORY_WRITE_BASE_DESCRIPTION = [
 
 const COORDINATOR_MEMORY_WRITE_DESCRIPTION = [
   MEMORY_WRITE_BASE_DESCRIPTION,
+  'Pass scope "global" for cross-project owner/team preferences (writes team MEMORY.md) and scope "project" (or omit on a project thread) for repo-specific facts, conventions, or lessons (writes project MEMORY.md; structured project settings like shipInstruction/baseBranch/proactivity belong in update_project).',
   `Team memory holds at most ${TEAM_MEMORY_MAX_CHARS.toLocaleString('en-US')} characters and a write past that fails, so merge or delete old entries first. Before you change an existing file, read its latest baseVersion with ${TOOL_NAMES.memorySearch}; an old one returns 409.`,
 ].join('\n');
 

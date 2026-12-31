@@ -29,6 +29,7 @@ import {
   notifyHelperSlotChange,
   promoteNextQueuedHelper,
 } from '../../runtime/oar/hierarchical-workers.js';
+import { resumePrerequisiteDeferredTodos } from '../../runtime/oar/memory-deferred-resume.js';
 import {
   closeOarWorkerCardsForSession,
   isCoordinatorWatchedWorker,
@@ -63,6 +64,7 @@ import { notifyWorkerRoleCompaction } from '../../runtime/oar/worker-compaction.
 import { settleFixedTaskApp } from '../../runtime/tasks/task-apps.js';
 import {
   advanceMergeQueueOfSession,
+  isPendingShipAlreadyLandedInEpoch,
   settleOarSessionShipIfPending,
 } from '../../runtime/tasks/task-ship.js';
 import { oarFailureReasonOf, readOarStreamTail } from '../../runtime/tasks/todo-read.js';
@@ -269,23 +271,36 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
         }),
       );
     }
-    const autoSwitched = await settleAutomaticAccountSwitchOnTurnEnd(ctx, {
-      row,
-      runEpoch: body.runEpoch,
-      reportedStatus: body.status,
-      ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
-      store: oarStreamStoreOf(ctx),
-      dispatchDeps: oarWorkerDispatchOf(ctx),
-      quotaDeps: oarControlPlaneDepsOf(ctx),
-      recordFailure: (targetRow, payload) => {
-        const evidence = providerFailureEvidenceOf(payload);
-        recordWorkerFailure(
-          ctx,
-          targetRow,
-          evidence.failure === 'auth' ? evidence : { ...evidence, failure: 'quota' },
-        );
-      },
-    });
+    const alreadyShippedOnFailure =
+      row.kind === 'worker' &&
+      (body.status === 'failed' || body.status === 'rate_limited') &&
+      isPendingShipAlreadyLandedInEpoch({
+        db: ctx.db,
+        store: oarStreamStoreOf(ctx),
+        sessionId,
+        runEpoch: body.runEpoch,
+      });
+    const autoSwitched = alreadyShippedOnFailure
+      ? null
+      : await settleAutomaticAccountSwitchOnTurnEnd(ctx, {
+          row,
+          runEpoch: body.runEpoch,
+          reportedStatus: body.status,
+          ...(body.runtimeSessionId !== undefined
+            ? { runtimeSessionId: body.runtimeSessionId }
+            : {}),
+          store: oarStreamStoreOf(ctx),
+          dispatchDeps: oarWorkerDispatchOf(ctx),
+          quotaDeps: oarControlPlaneDepsOf(ctx),
+          recordFailure: (targetRow, payload) => {
+            const evidence = providerFailureEvidenceOf(payload);
+            recordWorkerFailure(
+              ctx,
+              targetRow,
+              evidence.failure === 'auth' ? evidence : { ...evidence, failure: 'quota' },
+            );
+          },
+        });
     if (autoSwitched !== null) {
       if (autoSwitched.kind === 'parked_rate_limited' && autoSwitched.session.kind === 'worker') {
         clearSessionPreparing(ctx, autoSwitched.session.id);
@@ -325,9 +340,18 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
         }),
       );
     }
+    if (alreadyShippedOnFailure) {
+      const store = oarStreamStoreOf(ctx);
+      holdAccountUntilQuotaReset(ctx, {
+        row,
+        store,
+        payload: store.readLatestErrorPayload(row.id),
+      });
+    }
+    const effectiveStatus = alreadyShippedOnFailure ? 'completed' : body.status;
     const updated = await oarStreamStoreOf(ctx).updateSessionStatus({
       sessionId,
-      status: body.status,
+      status: effectiveStatus,
       ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
     });
     if (
@@ -609,6 +633,26 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
           },
           'OAR worker todo sync failed after status committed',
         );
+      }
+      if (updated.status === 'completed') {
+        try {
+          const completedTodo = ctx.db
+            .select({ id: todo.id, phase: todo.phase })
+            .from(todo)
+            .where(eq(todo.latestBuildId, updated.id))
+            .get();
+          if (
+            completedTodo !== undefined &&
+            (completedTodo.phase === 'done' || completedTodo.phase === 'waiting_merge')
+          ) {
+            await resumePrerequisiteDeferredTodos(ctx, updated.teamId, completedTodo.id);
+          }
+        } catch (error) {
+          ctx.logger?.warn(
+            { err: error, sessionId, status: updated.status },
+            'prerequisite deferred todo auto-start failed after completion',
+          );
+        }
       }
     }
     if (updated.kind === 'worker') {

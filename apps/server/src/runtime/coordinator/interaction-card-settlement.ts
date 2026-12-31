@@ -4,6 +4,8 @@ import {
   type AskUserQuestionContent,
   type CodeCardContent,
   type CodeRequestAnswer,
+  type ConnectorCardContent,
+  type ConnectorRequestAnswer,
   decisionOfAnswer,
   type ProjectCreateAnswer,
   type ProjectCreateCardContent,
@@ -29,7 +31,6 @@ import {
 import {
   type OarApprovalSettlement,
   oarApprovalRefOf,
-  oarQuestionAnswerText,
   oarQuestionOwnerAnswerTexts,
   oarQuestionRefOf,
   settleOarApproval,
@@ -42,8 +43,13 @@ import {
   reopenTodoForFollowup,
 } from '../../runtime/oar/oar-worker-dispatch.js';
 import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
+import {
+  formatWorkerQuestionAnswerPrompt,
+  maybeAutoApproveMergeQuestionPr,
+} from '../../runtime/tasks/worker-question-answer.js';
 import type { ProjectPatchDeps } from '../../state/projects/project-validation.js';
 import { answerCodeCard } from './code-cards.js';
+import { answerConnectorCard } from './connector-cards.js';
 import {
   askQuestionContentOf,
   cancelQuestion,
@@ -74,6 +80,7 @@ type ProjectCreateCardDeps = Parameters<typeof answerProjectCreateCard>[0];
 export interface SettleInteractionCardDeps extends ChiefDeps {
   reposDir: string;
   dataDir?: string;
+  githubAppTokenSocket?: string | null | undefined;
   logger?: Logger;
   oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
   syncOarApproval?: ((settled: OarApprovalSettlement) => Promise<void> | void) | undefined;
@@ -121,6 +128,12 @@ export interface SettleCodeCardInput {
   projectPatchDeps: ProjectPatchDeps;
 }
 
+export interface SettleConnectorCardInput {
+  kind: 'connector';
+  teamId: string;
+  answer: ConnectorRequestAnswer;
+}
+
 export interface SettleProjectCreateCardInput {
   kind: 'project_create';
   teamId: string;
@@ -134,6 +147,7 @@ export type SettleInteractionCardInput =
   | SettleProposalCardInput
   | SettleSecretCardInput
   | SettleCodeCardInput
+  | SettleConnectorCardInput
   | SettleProjectCreateCardInput;
 
 export type SettleInteractionCardResult =
@@ -148,6 +162,7 @@ export type SettleInteractionCardResult =
   | { kind: 'chief_question'; content: AskUserQuestionContent | null; cancelled?: true }
   | { kind: 'secret'; result: SecretRequestAnswered }
   | { kind: 'code'; card: CodeCardContent }
+  | { kind: 'connector'; card: ConnectorCardContent }
   | { kind: 'project_create'; card: ProjectCreateCardContent };
 
 const inFlightSettlementsByDb = new WeakMap<object, Map<string, Promise<unknown>>>();
@@ -297,6 +312,34 @@ async function settleQuestionCard(
     throw notFound(`chief thread ${input.threadId}`);
   }
   const answers = input.answers ?? [];
+  const maybeApproveWorkerMerge = (
+    workerRow: { id: string; teamId: string; projectId: string | null },
+    answered: AskUserQuestionContent,
+  ) => {
+    if (deps.sentByAgent === true) return;
+    const workers = deps.oarWorkers?.();
+    void maybeAutoApproveMergeQuestionPr(
+      {
+        db: deps.db,
+        ...(workers !== undefined ? { store: workers.store } : {}),
+        githubAppTokenSocket: deps.githubAppTokenSocket,
+        logger: deps.logger,
+      },
+      workerRow,
+      answered,
+      {
+        kind: 'human-owner',
+        userId: deps.user.id,
+        displayName: deps.user.displayName,
+        sentByAgent: deps.sentByAgent,
+      },
+    ).catch((error: unknown) => {
+      deps.logger?.warn(
+        { err: error, sessionId: workerRow.id, requestId: input.requestId },
+        'merge-question PR auto-approval failed',
+      );
+    });
+  };
   if (input.action === 'answer') {
     assertAnswerAttachmentTeam(input.teamId, answers);
   }
@@ -428,7 +471,7 @@ async function settleQuestionCard(
           answers,
         }),
       );
-      const text = oarQuestionAnswerText(answered);
+      const text = formatWorkerQuestionAnswerPrompt(deps.db, workerRow, answered);
       const ownerAnswerTexts = oarQuestionOwnerAnswerTexts(answered);
       await deliverParkedQuestionOutcome(requireOarWorkers(deps), {
         sessionId: workerRow.id,
@@ -436,6 +479,7 @@ async function settleQuestionCard(
         clientMessageId: `${QUESTION_ANSWER_FOLLOWUP_PREFIX}${input.requestId}`,
         grantAttachmentTexts: ownerAnswerTexts,
       });
+      maybeApproveWorkerMerge(workerRow, answered);
       deps.markNotesSent?.(input.teamId, answerTexts(answered.answers ?? []));
       const result: SettleInteractionCardResult = { kind: 'oar_question', content: answered };
       input.onSettled?.(result);
@@ -473,6 +517,7 @@ async function settleQuestionCard(
     if (resumed && deps.oarWorkers !== undefined) {
       reopenTodoForFollowup(deps.oarWorkers(), workerRow.id);
     }
+    maybeApproveWorkerMerge(workerRow, answered);
     deps.markNotesSent?.(input.teamId, answerTexts(answers));
     const result: SettleInteractionCardResult = { kind: 'oar_question', content: answered };
     input.onSettled?.(result);
@@ -576,6 +621,10 @@ export async function settleInteractionCard(
       input.pairedDeviceId,
     );
     return { kind: 'code', card };
+  }
+  if (input.kind === 'connector') {
+    const card = answerConnectorCard(deps, input.teamId, input.answer);
+    return { kind: 'connector', card };
   }
   if (input.kind === 'project_create') {
     const card = await answerProjectCreateCard(

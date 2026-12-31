@@ -43,7 +43,8 @@ export type GithubConnectionPin = Pick<
   'teamId' | 'createdAt' | 'connectionGeneration'
 >;
 export type GithubTokenAccess =
-  { token: string; box: SecretBox; pin: GithubConnectionPin } | { reason: GithubTokenReason };
+  | { token: string; box: SecretBox; pin: GithubConnectionPin; expiresAt: number | null }
+  | { reason: GithubTokenReason };
 
 function connectionPin(row: GithubConnectionPin): GithubConnectionPin {
   const { teamId, createdAt, connectionGeneration } = row;
@@ -140,19 +141,21 @@ export function saveRefreshedTokens(
   deps: GithubConnectionDeps,
   row: typeof githubConnection.$inferSelect,
   tokens: { accessToken: string; refreshToken: string | null; expiresInSeconds: number | null },
-): number {
-  return deps.db
+): { changes: number; expiresAt: number | null } {
+  const expiresAt =
+    tokens.expiresInSeconds === null ? null : nowMs() + tokens.expiresInSeconds * 1000;
+  const changes = deps.db
     .update(githubConnection)
     .set({
       accessTokenCipher: deps.box.seal(tokens.accessToken),
       refreshTokenCipher:
         tokens.refreshToken === null ? row.refreshTokenCipher : deps.box.seal(tokens.refreshToken),
-      accessTokenExpiresAt:
-        tokens.expiresInSeconds === null ? null : nowMs() + tokens.expiresInSeconds * 1000,
+      accessTokenExpiresAt: expiresAt,
       disconnectedReason: null,
     })
     .where(and(sameConnectionRow(row), isNull(githubConnection.appClientId)))
     .run().changes;
+  return { changes, expiresAt };
 }
 
 export function deleteGithubConnection(deps: GithubConnectionDeps, teamId: string): boolean {
@@ -259,7 +262,7 @@ export async function connectionToken(
     row.refreshTokenCipher !== null &&
     (options?.forceRefresh === true ||
       (row.accessTokenExpiresAt !== null && Date.now() >= row.accessTokenExpiresAt - skewMs));
-  if (!expired) return { token, box, pin: connectionPin(row) };
+  if (!expired) return { token, box, pin: connectionPin(row), expiresAt: row.accessTokenExpiresAt };
   const access = await refreshConnectionToken(deps, connectionDeps, row, token);
   if (pin !== undefined && 'token' in access && !matchesConnection(access.pin, pin)) {
     return { reason: 'no-github-connection' };
@@ -301,9 +304,15 @@ async function refreshStaleConnectionToken(
 ): Promise<GithubTokenAccess> {
   const { box } = connectionDeps;
   const pin = connectionPin(row);
+  const stale: GithubTokenAccess = {
+    token: staleToken,
+    box,
+    pin,
+    expiresAt: row.accessTokenExpiresAt,
+  };
   const client = deps.oauthClient ?? null;
   if (row.refreshTokenCipher === null || (client === null && row.appClientId === null))
-    return { token: staleToken, box, pin };
+    return stale;
   const fetchImpl = deps.githubFetch ?? globalThis.fetch;
   let refreshToken: string;
   try {
@@ -321,7 +330,7 @@ async function refreshStaleConnectionToken(
       refreshToken,
       staleToken,
     );
-  if (client === null) return { token: staleToken, box, pin };
+  if (client === null) return stale;
   try {
     const tokens = await refreshOAuthAccessToken(fetchImpl, {
       tokenUrl: onGithubOauthBase(GITHUB_CONNECTION_OAUTH.tokenUrl),
@@ -329,9 +338,9 @@ async function refreshStaleConnectionToken(
       clientSecret: client.clientSecret,
       refreshToken,
     });
-    if (saveRefreshedTokens(connectionDeps, row, tokens) === 0)
-      return currentConnectionToken(connectionDeps, row.teamId);
-    return { token: tokens.accessToken, box, pin };
+    const saved = saveRefreshedTokens(connectionDeps, row, tokens);
+    if (saved.changes === 0) return currentConnectionToken(connectionDeps, row.teamId);
+    return { token: tokens.accessToken, box, pin, expiresAt: saved.expiresAt };
   } catch (err) {
     const why = err instanceof Error ? err.message : String(err);
     connectionDeps.db
@@ -356,7 +365,12 @@ async function refreshDeviceGrant(
     grant = await refreshGithubDeviceToken({ fetch: fetchImpl }, clientId, refreshToken);
   } catch (err) {
     if (!(err instanceof HttpError && err.status === 401))
-      return { token: staleToken, box: deps.box, pin: connectionPin(row) };
+      return {
+        token: staleToken,
+        box: deps.box,
+        pin: connectionPin(row),
+        expiresAt: row.accessTokenExpiresAt,
+      };
     deps.db
       .update(githubConnection)
       .set({ disconnectedReason: 'GitHub authorization expired' })
@@ -365,19 +379,20 @@ async function refreshDeviceGrant(
     return currentConnectionToken(deps, row.teamId);
   }
   const now = nowMs();
+  const expiresAt = now + grant.expiresInSeconds * 1000;
   const saved = deps.db
     .update(githubConnection)
     .set({
       accessTokenCipher: deps.box.seal(grant.accessToken),
       refreshTokenCipher: deps.box.seal(grant.refreshToken),
-      accessTokenExpiresAt: now + grant.expiresInSeconds * 1000,
+      accessTokenExpiresAt: expiresAt,
       refreshTokenExpiresAt: now + grant.refreshTokenExpiresInSeconds * 1000,
       disconnectedReason: null,
     })
     .where(sameConnectionRow(row))
     .run().changes;
   if (saved === 0) return currentConnectionToken(deps, row.teamId);
-  return { token: grant.accessToken, box: deps.box, pin: connectionPin(row) };
+  return { token: grant.accessToken, box: deps.box, pin: connectionPin(row), expiresAt };
 }
 
 function currentConnectionToken(deps: GithubConnectionDeps, teamId: string): GithubTokenAccess {
@@ -389,6 +404,7 @@ function currentConnectionToken(deps: GithubConnectionDeps, teamId: string): Git
       token: deps.box.open(current.accessTokenCipher),
       box: deps.box,
       pin: connectionPin(current),
+      expiresAt: current.accessTokenExpiresAt,
     };
   } catch (err) {
     if (!(err instanceof SecretBoxError)) throw err;
@@ -522,9 +538,13 @@ export async function teamUserToken(
   deps: GithubTokenDeps,
   teamId: string,
   options?: ConnectionTokenOptions,
-): Promise<{ token: UserToken; box: SecretBox } | { reason: GithubTokenReason }> {
+): Promise<
+  { token: UserToken; box: SecretBox; expiresAt: number | null } | { reason: GithubTokenReason }
+> {
   const access = await connectionToken(deps, teamId, undefined, options);
-  return 'token' in access ? { token: access.token as UserToken, box: access.box } : access;
+  return 'token' in access
+    ? { token: access.token as UserToken, box: access.box, expiresAt: access.expiresAt }
+    : access;
 }
 
 export async function userTokenOrNull(

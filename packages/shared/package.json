@@ -22,6 +22,7 @@
     "./client-host/tray": "./src/node/client-host/tray.ts",
     "./client-host/notifications": "./src/node/client-host/notifications.ts",
     "./machine-display-name": "./src/tools/machine-display-name.ts",
+    "./os-version": "./src/tools/os-version.ts",
     "./temp-environment": "./src/node/temp-environment.ts",
     "./node-exec-path": "./src/node/node-exec-path.ts",
     "./prompt-cache-audit": "./src/node/prompt-cache-audit.ts",

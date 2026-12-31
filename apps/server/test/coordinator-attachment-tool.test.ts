@@ -496,7 +496,7 @@ describe('coordinator attachment tool', () => {
       expect(read).toMatchObject({
         id: attached.id,
         filename: 'oar-ff8eb99f5018bf5d3db914f6bc35b920.html',
-        mimeType: 'text/plain',
+        mimeType: 'text/html',
         encoding: 'utf8',
         content: html,
       });

@@ -8,7 +8,7 @@ export interface TurnTitleLabels {
 
 export interface MinimalWorkStep {
   key: string;
-  kind: "thinking" | "tool" | "note";
+  kind: "thinking" | "tool" | "note" | "card";
   tool?: string;
 }
 
@@ -91,6 +91,7 @@ export function setWorkTracePeeking(
 }
 
 export function reactivateWorkTrace(ui: WorkTraceDisclosureUiState): WorkTraceDisclosureUiState {
+  if (ui.userExpanded) return ui;
   return {
     ...ui,
     userExpanded: false,

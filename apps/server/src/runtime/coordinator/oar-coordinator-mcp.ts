@@ -25,10 +25,7 @@ import type { Db } from '../../db/client.js';
 import { executeWebFetch } from '../../integrations/web-fetch.js';
 import { executeWebSearch } from '../../integrations/web-search.js';
 import { BUNDLED_FORM } from '../../system/bundle-form.js';
-import {
-  buildAgentSettingsControlPlaneTools,
-  FORBIDDEN_COORDINATOR_TOOL_NAMES,
-} from './agent-settings-control-plane.js';
+import { FORBIDDEN_COORDINATOR_TOOL_NAMES } from './agent-settings-control-plane.js';
 import {
   buildCoordinatorCommunicationTools,
   COORDINATOR_COMMUNICATION_TOOL_NAMES,
@@ -53,7 +50,7 @@ import {
   handleAskUser,
   handleAutomations,
   handleCreateProject,
-  handleGetRuntimeInfo,
+  handleGetRuntimeAndQuota,
   handleInspectTask,
   handleListMachines,
   handleListModels,
@@ -123,7 +120,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.dispatchTask,
       description:
-        'Delegate coding, prototyping, or verification asynchronously to a fresh isolated Worker; end your turn to wait. Route via list_tasks (includeArchived: true for archived): unarchived w/ session -> message_task; unstarted -> dispatch_task with taskId (start: false updates Up next); archived -> dispatch_task with sourceTaskId; bare dispatch_task is only for genuinely independent new deliverables (distinct title). Lookup follow-ups: small fix -> message_task(taskId, mode: "execute"); larger/separate -> dispatch_task(sourceTaskId). Offline target machine -> ask_user (wait vs online). Low runner memory saves to Up next for auto-start. Multi-project thread naming no project -> ask_user.',
+        'Delegate coding, prototyping, or verification asynchronously to a fresh isolated Worker; end your turn to wait. Route via list_tasks (includeArchived: true for archived): unarchived w/ session -> message_task; unstarted -> dispatch_task with taskId (start: false updates Up next); archived -> dispatch_task with sourceTaskId; bare dispatch_task is only for genuinely independent new deliverables (distinct title). Lookup follow-ups: small fix -> message_task(taskId, mode: "execute"); larger/separate -> dispatch_task(sourceTaskId). Offline target machine -> ask_user (wait -> dispatch targeting it to park, vs online). Low runner memory saves to Up next for auto-start. Multi-project thread naming no project -> ask_user.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -196,6 +193,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Default true. Pass false to save a new task or append to an unstarted taskId under Up next without starting a Worker (e.g. "先记下来，先别开始"). Start later with dispatch_task and its taskId.',
           },
+          autoStartAfterTaskId: {
+            type: 'string',
+            description:
+              'Optional prerequisite task ID when start is false: once that task finishes, the server automatically launches this Up next task (falling back to memory-deferred auto-start if runner memory is low).',
+          },
           ownerMessageIds: {
             type: 'array',
             items: { type: 'string' },
@@ -241,6 +243,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             enum: [...TODO_MODES],
             description:
               'Optional mode update when messaging an unarchived task (e.g. mode: "execute" promotes lookup -> execute or plan -> execute in place).',
+          },
+          autoStartAfterTaskId: {
+            type: 'string',
+            description:
+              'Optional prerequisite task ID when updating an unstarted Up next task (phase="todo"): once that task finishes, the server automatically launches this task.',
           },
           mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
           clientMessageId: { type: 'string' },
@@ -308,7 +315,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.listTasks,
       description:
-        'Read-only list of team tasks (taskId, sessionId, link [title](todo:<id>) for citations, status group, model, accountId, machine online state, archived flag, last activity, newest first) plus online computers, totalCount, and explicit window metadata; call when the owner refers to a task or before dispatching. By default returns non-archived open tasks plus non-archived tasks resolved in the last 24 hours (window + omittedOlderResolved + totalCount are always reported so totals are never misstated); sinceHours overrides the 24h cutoff; includeArchived: true includes archived tasks (archived: true) and lifts that cutoff; non-empty query searches non-archived resolved tasks of any age. Logs: inspect_task.',
+        'Read-only list of team tasks (taskId, sessionId, link [title](todo:<id>) for citations, status group, model, accountId, machine online state, archived flag, last activity, newest first) plus online computers, pendingQuestions/pendingApprovals cards awaiting owner input, totalCount, and explicit window metadata; call when the owner refers to a task or before dispatching. By default returns non-archived open tasks plus non-archived tasks resolved in the last 24 hours (window + omittedOlderResolved + totalCount are always reported so totals are never misstated); sinceHours overrides the 24h cutoff; includeArchived: true includes archived tasks (archived: true) and lifts that cutoff; non-empty query searches non-archived resolved tasks of any age. Logs: inspect_task.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -419,15 +426,15 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
       invoke: (args) => handleListMachines(deps, args),
     },
     {
-      name: TOOL_NAMES.getRuntimeInfo,
+      name: TOOL_NAMES.getRuntimeAndQuota,
       description:
-        'Read-only sanitized runtime identity for the active Coordinator harness (harness, vendor, execution machine, and active account label without secrets or tokens).',
+        'Read-only runtime identity and account quota overview: returns active Coordinator harness/model/machine/account plus (when read-settings permission is enabled) every machine and vendor account pool with 5h/weekly quota windows and reset times, quotaSummary, providers, tool permissions, and project configs (shipInstruction, landingMode, proactivity, baseBranch). Never returns API keys, tokens, cookies, localPath, or secrets.',
       inputSchema: {
         type: 'object',
         properties: {},
         additionalProperties: false,
       },
-      invoke: () => handleGetRuntimeInfo(deps),
+      invoke: () => handleGetRuntimeAndQuota(deps),
     },
     {
       name: TOOL_NAMES.createProject,
@@ -438,7 +445,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.updateProject,
       description:
-        'Update regular project settings (name, description, instructions, shipInstruction, baseBranch, proactivity, maxConcurrent, group, icon, color). Call get_settings_snapshot first when inspecting existing project settings. Restricted or high-risk settings (repoKind, githubRepo, localPath, localMachineId, repositories, landingMode, evidenceStore, modelOverrides) are refused and return a direct link button to Project Settings.',
+        'Update structured project settings (name, description, instructions, shipInstruction, baseBranch, proactivity, maxConcurrent, group, icon, color)—not repo facts/lessons or owner preferences (use memory_write for those). Call get_runtime_and_quota first when inspecting existing project settings. Restricted or high-risk settings (repoKind, githubRepo, localPath, localMachineId, repositories, landingMode, evidenceStore, modelOverrides) are refused and return a direct link button to Project Settings.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -483,7 +490,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     },
     {
       name: MEMORY_TOOL_CATALOG.memoryWrite.name,
-      description: MEMORY_TOOL_CATALOG.memoryWrite.description,
+      description: MEMORY_TOOL_CATALOG.memoryWrite.coordinatorDescription,
       inputSchema: MEMORY_TOOL_CATALOG.memoryWrite.inputSchema,
       invoke: (args) => handleMemoryWrite(deps, queryRuntime, args),
     },
@@ -609,7 +616,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     searchHistoryTool(deps),
     cairnDocsSearchTool(),
     ...buildCoordinatorCommunicationTools(deps),
-    ...buildAgentSettingsControlPlaneTools(deps),
   ].map((tool) => {
     const cleanDesc = tool.description?.replace(
       'Quiet automation results end with exactly <noop/>.',

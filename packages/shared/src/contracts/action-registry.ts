@@ -108,7 +108,7 @@ export const todoDeleteAction: ActionEntry<TodoDeleteInput, unknown> = {
   class: 'confirm-once',
   standingGrant: false,
   inverse: null,
-  surfaces: ['coordinator'],
+  surfaces: [],
   targetOf: (input) => input.todoIds.join(','),
 };
 

@@ -77,6 +77,26 @@ function isPartialClone(cwd) {
 function hydratePartialCloneRange(cwd, base, head) {
   if (!isPartialClone(cwd)) return;
   const range = `${base}..${head}`;
+  const raw = git(cwd, ['log', '--format=', '--raw', '--no-abbrev', '-m', range]);
+  const oidSet = new Set();
+  for (const line of raw.split('\n')) {
+    if (!line.startsWith(':')) continue;
+    const [meta] = line.split('\t');
+    const parts = meta.split(' ');
+    if (parts.length < 4 || parts[0] === ':160000' || parts[1] === '160000') continue;
+    for (const oid of [parts[2], parts[3]]) {
+      if (/^[0-9a-f]{40}$/.test(oid) && !/^0+$/.test(oid)) oidSet.add(oid);
+    }
+  }
+  const oids = [...oidSet].sort();
+  if (oids.length > 0) {
+    execFileSync('git', ['fetch', '--no-tags', '--no-write-fetch-head', '--stdin', 'origin'], {
+      cwd,
+      env: process.env,
+      input: `${oids.join('\n')}\n`,
+      stdio: ['pipe', 'ignore', 'pipe'],
+    });
+  }
   execFileSync('git', ['log', '--format=', '--text', '--diff-merges=remerge', '-p', range], {
     cwd,
     env: process.env,

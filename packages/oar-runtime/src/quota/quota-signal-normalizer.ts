@@ -1,3 +1,4 @@
+import type { RawEvent } from '@botiverse/oar';
 import { antigravityQuotaGroupOfModel, type ModelFamilyQuotaGroup } from '@cairn/shared';
 import type { AcpStreamRecordPart } from '../harnesses/acp/translate.js';
 
@@ -22,6 +23,7 @@ export interface QuotaSignalInput {
   readonly resetsAt?: string | number | null | undefined;
   readonly retryAfterMs?: number | null | undefined;
   readonly quotaGroup?: string | null | undefined;
+  readonly standalone?: boolean | undefined;
   readonly now?: number | undefined;
 }
 
@@ -32,10 +34,22 @@ const RESETS_AT_ISO_RE =
   /resets?\s+at\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))/i;
 
 const QUOTA_LIMIT_TEXT_RE =
-  /\b(?:third[- ]party\s+usage\s+limit(?:\s+reached)?|usage\s+limit(?:\s+reached)?|5-hour\s+(?:third[- ]party\s+)?(?:usage\s+)?limit|quota\s+(?:exceeded|exhausted|limit)|rate[\s_-]*limit(?:ed)?|too\s+many\s+requests)\b/i;
+  /\b(?:third[- ]party\s+(?:usage\s+limit|quota)(?:\s+reached)?|individual\s+quota\s+reached|usage\s+limit(?:\s+reached)?|5-hour\s+(?:third[- ]party\s+)?(?:usage\s+)?limit|quota\s+(?:reached|exceeded|exhausted|limit)|rate[\s_-]*limit(?:ed)?|too\s+many\s+requests)\b/i;
 
+const STANDALONE_QUOTA_LEAD_RE =
+  /^(?:(?:individual|third[- ]party)\s+quota\s+reached|(?:5-hour\s+)?(?:third[- ]party\s+)?usage\s+limit(?:\s+reached)?|(?:gemini\s+)?(?:usage\s+limit|quota\s+(?:reached|exceeded|exhausted|limit))|rate[\s_-]*limit(?:ed)?|too\s+many\s+requests|you(?:'ve| have)\s+(?:hit|reached|exceeded)\s+(?:your\s+)?(?:[\p{L}\p{N}_-]+\s+){0,3}(?:usage\s+)?(?:limit|quota))\b/iu;
+
+const STANDALONE_QUOTA_MAX_CHARS = 320;
 const THIRD_PARTY_POOL_RE = /\b(?:third[- ]party|3p\b|claude\s+and\s+gpt)\b/i;
 const GEMINI_POOL_RE = /\bgemini\s+(?:usage\s+limit|quota|models?\s+limit)\b/i;
+
+export function isStandaloneQuotaNoticeText(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed === '' || trimmed.length > STANDALONE_QUOTA_MAX_CHARS) return false;
+  if (trimmed.includes('```') || /\n\s*\n/.test(trimmed)) return false;
+  const cleaned = trimmed.replace(/^(?:\u26a0\ufe0f?|\u26a0|!)\s*/u, '').trimStart();
+  return STANDALONE_QUOTA_LEAD_RE.test(cleaned);
+}
 
 export function parseResetsInDurationMs(text: string): number | null {
   const match = RESETS_IN_RE.exec(text);
@@ -105,7 +119,10 @@ export function normalizeQuotaSignal(input: QuotaSignalInput): NormalizedQuotaSi
   const now = input.now ?? Date.now();
   const text = typeof input.text === 'string' ? input.text.trim() : '';
   const statusIs429 = input.status === 429 || input.code === 429 || input.code === '429';
-  const textMatches = text !== '' && QUOTA_LIMIT_TEXT_RE.test(text);
+  const textMatches =
+    text !== '' &&
+    QUOTA_LIMIT_TEXT_RE.test(text) &&
+    (input.standalone !== true || isStandaloneQuotaNoticeText(text));
   if (!statusIs429 && !textMatches) return null;
 
   const vendor =
@@ -172,6 +189,7 @@ export function createQuotaSignalTurnNormalizer(options: {
         vendor: options.vendor,
         model: options.getModel?.() ?? options.model,
         text,
+        standalone: isAssistantText,
         code: isErrorRecord
           ? ((payload as { code?: string | number }).code ?? undefined)
           : undefined,
@@ -192,6 +210,135 @@ export function createQuotaSignalTurnNormalizer(options: {
           quotaGroup: signal.quotaGroup,
           resetsAt: signal.resetsAtMs,
           message: signal.reason,
+        },
+      };
+    },
+  };
+}
+
+export interface NativeOarQuotaTurnNormalizer {
+  resetTurn(): void;
+  processRawEvent(record: RawEvent): RawEvent | null;
+}
+
+export function createNativeOarQuotaTurnNormalizer(options: {
+  readonly vendor: string;
+  readonly model?: string | undefined;
+  readonly getModel?: () => string | undefined;
+  readonly now?: () => number;
+}): NativeOarQuotaTurnNormalizer {
+  const nowFn = options.now ?? Date.now;
+  let stepText = '';
+  let detectedSignal: NormalizedQuotaSignal | null = null;
+
+  const resetStep = (): void => {
+    stepText = '';
+    detectedSignal = null;
+  };
+
+  return {
+    resetTurn: resetStep,
+    processRawEvent(record: RawEvent): RawEvent | null {
+      if (record.kind !== 'frame' || record.agentPath.length > 0) return record;
+      const events = record.body.events;
+      if (events.length === 0) {
+        if (record.body.type === 'session/prompt') resetStep();
+        return record;
+      }
+
+      const eventNow =
+        typeof record.receivedAt === 'number' &&
+        Number.isFinite(record.receivedAt) &&
+        record.receivedAt > 0
+          ? record.receivedAt
+          : nowFn();
+      const activeModel = options.getModel?.() ?? options.model;
+
+      let changed = false;
+      const outEvents: Array<(typeof events)[number]> = [];
+      for (const event of events) {
+        if (
+          event.kind === 'tool_call_started' ||
+          event.kind === 'tool_call_ended' ||
+          event.kind === 'retry'
+        ) {
+          resetStep();
+          outEvents.push(event);
+          continue;
+        }
+        if (event.kind === 'text_delta') {
+          if (detectedSignal !== null) {
+            const dupSignal = normalizeQuotaSignal({
+              vendor: options.vendor,
+              model: activeModel,
+              text: event.text,
+              standalone: true,
+              now: eventNow,
+            });
+            if (dupSignal !== null) {
+              changed = true;
+              continue;
+            }
+          }
+          stepText += event.text;
+          const signal = normalizeQuotaSignal({
+            vendor: options.vendor,
+            model: activeModel,
+            text: stepText,
+            standalone: true,
+            now: eventNow,
+          });
+          if (signal !== null) {
+            detectedSignal ??= signal;
+            changed = true;
+            continue;
+          }
+          outEvents.push(event);
+          continue;
+        }
+        if (event.kind === 'turn_ended') {
+          const finalSignal =
+            event.outcome.kind === 'completed'
+              ? (detectedSignal ??
+                normalizeQuotaSignal({
+                  vendor: options.vendor,
+                  model: activeModel,
+                  text: stepText,
+                  standalone: true,
+                  now: eventNow,
+                }))
+              : null;
+          resetStep();
+          if (finalSignal !== null) {
+            changed = true;
+            const failedOutcome = {
+              kind: 'failed' as const,
+              failure: 'quota' as const,
+              reason: finalSignal.reason,
+              resetsAt: new Date(finalSignal.resetsAtMs).toISOString(),
+              ...(finalSignal.quotaGroup !== 'default'
+                ? { quotaGroup: finalSignal.quotaGroup }
+                : {}),
+            };
+            outEvents.push({
+              ...event,
+              outcome: failedOutcome as typeof event.outcome,
+            });
+            continue;
+          }
+          outEvents.push(event);
+          continue;
+        }
+        outEvents.push(event);
+      }
+
+      if (!changed) return record;
+      if (outEvents.length === 0) return null;
+      return {
+        ...record,
+        body: {
+          ...record.body,
+          events: outEvents,
         },
       };
     },

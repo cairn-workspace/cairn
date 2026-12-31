@@ -67,4 +67,4 @@ export const rightToolbarWidth = (hasHtmlPreview: boolean): number =>
   TOOLBAR_ACTIONS_PX +
   (annotatable() ? TOOLBAR_ACTION_PX : 0) +
   (runningApp() ? TOOLBAR_ACTION_PX : 0) +
-  (hasHtmlPreview ? TOOLBAR_ACTION_PX * 2 : 0);
+  (hasHtmlPreview ? TOOLBAR_ACTION_PX : 0);

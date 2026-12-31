@@ -546,17 +546,27 @@ export const askUserAnswerSchema = z
     header: z.string(),
     choices: z.array(z.string().min(1)).optional(),
     text: z.string().optional(),
+    skipped: z.literal(true).optional(),
     attachments: z
       .array(askUserAnswerAttachmentTokenSchema)
       .max(ASK_USER_ANSWER_MAX_ATTACHMENTS)
       .optional(),
   })
   .refine(
-    (a) =>
-      !(a.choices !== undefined && a.text !== undefined) &&
-      (a.choices !== undefined || a.text !== undefined || (a.attachments?.length ?? 0) > 0),
+    (a) => {
+      if (a.skipped === true) {
+        return (
+          a.choices === undefined && a.text === undefined && (a.attachments?.length ?? 0) === 0
+        );
+      }
+      return (
+        !(a.choices !== undefined && a.text !== undefined) &&
+        (a.choices !== undefined || a.text !== undefined || (a.attachments?.length ?? 0) > 0)
+      );
+    },
     {
-      message: 'answer carries choices, text, or attachments (not both choices and text)',
+      message:
+        'answer carries skipped: true alone, or choices/text/attachments (not both choices and text)',
     },
   );
 export type AskUserAnswer = z.infer<typeof askUserAnswerSchema>;
@@ -567,12 +577,14 @@ export function formatAskUserAnswerText(
         readonly header?: string | undefined;
         readonly text?: string | undefined;
         readonly choices?: readonly string[] | undefined;
+        readonly skipped?: true | undefined;
         readonly attachments?: readonly string[] | undefined;
       }
     | undefined,
   choiceSeparator = ', ',
 ): string {
   if (answer === undefined) return '';
+  if (answer.skipped === true) return '(skipped)';
   const body = (answer.text ?? answer.choices?.join(choiceSeparator) ?? '').trim();
   const attachments = (answer.attachments ?? [])
     .map((item) => item.trim())

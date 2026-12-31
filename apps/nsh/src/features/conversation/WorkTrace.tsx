@@ -1,4 +1,4 @@
-import { cleanup, computed, createAnimatedValue, Easing, effect, Image, reduceMotion, signal, Text, untracked, View, type JSX } from "nsh";
+import { cleanup, computed, createAnimatedValue, Easing, effect, reduceMotion, signal, Text, untracked, View, type JSX } from "nsh";
 import { animateLayout } from "../../lib/animate-layout";
 import { holdTraceScroll } from "../../lib/trace-scroll-hold";
 import { Button, Collapsible } from "nsh/base";
@@ -13,8 +13,10 @@ import { InlineErrorSlot } from "../../ui/feedback";
 import { Appear } from "../../ui/appear";
 import { FoldChevron } from "../../ui/fold-chevron";
 import { Icon } from "../../ui/icons";
+import { openImageContextMenu } from "../../ui/image-menu";
 import { ShimmerText } from "../../ui/loading";
-import { READING } from "../../ui/surface-tokens";
+import { INTERACTION_CURSOR, READING } from "../../ui/surface-tokens";
+import { LoadedImage } from "../../ui/loaded-image";
 import {
   deriveWorkTraceDisclosure,
   INITIAL_WORK_TRACE_UI_STATE,
@@ -25,7 +27,7 @@ import {
   toggleWorkTraceTurn,
 } from "../../lib/work-trace-disclosure";
 import { MEASURE, TYPE } from "../../ui/typography-tokens";
-import { imageFileNameOf, localImage, localImageSrc } from "../../lib/message-attachments";
+import { imageFileNameOf, localImage } from "../../lib/message-attachments";
 import { isRememberedStep } from "../../lib/remembered-memory";
 import { RememberedStepRow } from "./RememberedStepRow";
 import { MarkdownBody } from "../../ui/markdown";
@@ -80,14 +82,23 @@ function TraceDisclosure(props: {
               holdTraceScroll();
               props.toggle();
             }}
-            class={`group self-start max-w-full flex-row items-center ${props.level === "turn" ? "-mx-2 gap-1 px-2 py-2" : "-mx-2 gap-2 px-2 py-2"}`}
+            style={{ userSelect: "none" }}
+            class={`group self-start max-w-full flex-row items-center ${
+              props.level === "turn"
+                ? "-mx-2 gap-1 rounded-[7px] px-2 py-2 hover:bg-foreground/[0.055] active:bg-foreground/[0.12]"
+                : "-mx-2 gap-2 px-2 py-2"
+            }`}
           >
             {props.children}
             <If when={!props.fixed}>
               <View
                 testID={`${props.testID}-chevron`}
                 class={`${props.level === "turn" ? "" : "-ml-1"} transition-opacity duration-150 ${
-                  props.open ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                  props.open
+                    ? "opacity-100"
+                    : props.level === "turn"
+                      ? "opacity-55 group-hover:opacity-100 group-focus-visible:opacity-100"
+                      : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
                 }`}
               >
                 <FoldChevron open={props.open} ms={150} />
@@ -403,16 +414,17 @@ function ImageStepGrid(props: { paths: string[] }) {
       <Each of={props.paths} key={(p) => p}>
         {(rawPath) => {
           const name = () => imageFileNameOf(rawPath());
-          const uri = () => localImageSrc(rawPath());
+          const item = () => localImage(rawPath(), `trace:${rawPath()}`);
           return (
             <Button
               testID={`trace-image-tile-${name()}`}
               accessibilityLabel={traceText().viewImage(name())}
-              onPress={() => void openAttachment(localImage(rawPath(), `trace:${rawPath()}`), attachments())}
-              style={{ borderCurve: "continuous", width: 120, cursor: "pointer" }}
-              class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-foreground/[0.03] hover:bg-foreground/[0.055] hover:opacity-90 active:opacity-85 transition-opacity duration-150"
+              onPress={() => void openAttachment(item(), attachments())}
+              onContextMenu={(e) => openImageContextMenu(item(), e)}
+              style={{ borderCurve: "continuous", width: 120, cursor: INTERACTION_CURSOR.media }}
+              class="overflow-hidden rounded-[12px] border-[0.5px] border-hairline bg-foreground/[0.03] hover:bg-foreground/[0.055] hover:opacity-90 active:opacity-85 transition-opacity duration-150"
             >
-              <Image src={uri()} style={{ width: 120, height: 72, objectFit: "cover" }} />
+              <LoadedImage image={item()} radius={0} cursor={INTERACTION_CURSOR.media} box={() => ({ width: 120, height: 72 })} />
               <Text class="px-2 py-1 text-[11px] font-mono text-muted-foreground" style={{ numberOfLines: 1 }}>
                 {name()}
               </Text>
@@ -566,6 +578,7 @@ export function WorkTraceDisclosure(props: {
   triggerTestID?: string;
   label?: string;
   header?: JSX.Element;
+  renderCard?: (messageId: string) => JSX.Element | null;
   state?: TraceItem["state"];
 }) {
   const uiState = signal(INITIAL_WORK_TRACE_UI_STATE);
@@ -586,18 +599,29 @@ export function WorkTraceDisclosure(props: {
     (settled() && didWork() && isRememberedStep(step)) ||
     (didWork() && step.kind === "thinking" && !step.underway && step.detail.trim() === "");
   const sections = computed(() => {
-    const blocks: { key: string; note?: string; steps: WorkStep[] }[] = [];
+    const blocks: { key: string; note?: string; cardMessageId?: string; steps: WorkStep[] }[] = [];
     for (const step of props.steps) {
-      if (step.kind === "note") blocks.push({ key: step.key, note: step.detail, steps: [] });
-      else {
-        if (!blocks.length) blocks.push({ key: step.key, steps: [] });
-        if (!hidden(step)) blocks[blocks.length - 1].steps.push(step);
+      if (step.kind === "note") {
+        const trimmed = step.detail.trim();
+        if (trimmed) blocks.push({ key: step.key, note: trimmed, steps: [] });
+      } else if (step.kind === "card" && step.cardMessageId) {
+        blocks.push({ key: step.key, cardMessageId: step.cardMessageId, steps: [] });
+      } else {
+        if (!blocks.length || blocks[blocks.length - 1]!.cardMessageId) {
+          blocks.push({ key: step.key, steps: [] });
+        }
+        if (!hidden(step)) blocks[blocks.length - 1]!.steps.push(step);
       }
     }
-    return blocks.filter((block) => block.note || block.steps.length > 0);
+    return blocks.filter((block) => block.note || block.cardMessageId || block.steps.length > 0);
   });
-  const onlyRow = () => sections().length === 1 && !sections()[0]?.note;
+  const cardSteps = computed(() =>
+    props.steps.filter((s) => s.kind === "card" && Boolean(s.cardMessageId)),
+  );
+  const hasCard = () => cardSteps().length > 0;
+  const onlyRow = () => !hasCard() && sections().length === 1 && !sections()[0]?.note;
   const singleQuietStep = () =>
+    !hasCard() &&
     isSingleQuietStep({
       settled: settled(),
       hasHeader: Boolean(props.header),
@@ -628,7 +652,7 @@ export function WorkTraceDisclosure(props: {
       wasActive = true;
       everActive = true;
       const current = untracked(uiState);
-      if (current.userExpanded || current.flat || current.userToggled) {
+      if (!current.userExpanded && (current.flat || current.userToggled)) {
         queueMicrotask(() => {
           if (untracked(active)) uiState.update(reactivateWorkTrace);
         });
@@ -668,7 +692,14 @@ export function WorkTraceDisclosure(props: {
                   <Appear fresh={live() && idx() > 0}>
                   <View class="gap-3">
                     <If when={Boolean(section().note)}>
-                      <Text class={`${READING} text-foreground/85`}>{section().note}</Text>
+                      <MarkdownBody
+                        compact
+                        markdown={section().note!}
+                        class={`${READING} text-foreground/85`}
+                      />
+                    </If>
+                    <If when={section().cardMessageId && props.renderCard ? section().cardMessageId : null}>
+                      {(id) => props.renderCard!(id())}
                     </If>
                     <If when={section().steps.length === 1 ? section().steps[0] : null}>
                       {(only) => (
@@ -711,6 +742,13 @@ export function WorkTraceDisclosure(props: {
         >
           <Text class={`${ROW_LABEL} ${isStopped() ? "opacity-60 group-hover:opacity-100" : ""}`}>{title()}</Text>
         </TraceDisclosure>
+        <If when={!disclosure().open && cardSteps().length > 0 && Boolean(props.renderCard)}>
+          <View testID="work-trace-pinned-cards" class="gap-3 pt-3">
+            <Each of={cardSteps()} key={(s) => s.key}>
+              {(s) => props.renderCard!(s().cardMessageId!)}
+            </Each>
+          </View>
+        </If>
         <If when={remembered().length > 0}>
           <View class="pt-2">
             <Each of={remembered()} key={(s) => s.key}>

@@ -13918,39 +13918,117 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                   "additionalProperties": false,
                   "properties": {
                     "deferredStart": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "accountId": {
-                          "maxLength": 128,
-                          "minLength": 1,
-                          "type": "string",
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "accountId": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "message": {
+                              "maxLength": 500,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "reason": {
+                              "const": "runner_memory_low",
+                              "type": "string",
+                            },
+                            "requestedAt": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer",
+                            },
+                            "threadId": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                          },
+                          "required": [
+                            "reason",
+                            "message",
+                            "requestedAt",
+                          ],
+                          "type": "object",
                         },
-                        "message": {
-                          "maxLength": 500,
-                          "minLength": 1,
-                          "type": "string",
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "accountId": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "message": {
+                              "maxLength": 500,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "reason": {
+                              "const": "runner_offline",
+                              "type": "string",
+                            },
+                            "requestedAt": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer",
+                            },
+                            "threadId": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                          },
+                          "required": [
+                            "reason",
+                            "message",
+                            "requestedAt",
+                          ],
+                          "type": "object",
                         },
-                        "reason": {
-                          "const": "runner_memory_low",
-                          "type": "string",
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "accountId": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "afterTaskId": {
+                              "type": "string",
+                            },
+                            "message": {
+                              "maxLength": 500,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "reason": {
+                              "const": "prerequisite_task",
+                              "type": "string",
+                            },
+                            "requestedAt": {
+                              "maximum": 9007199254740991,
+                              "minimum": -9007199254740991,
+                              "type": "integer",
+                            },
+                            "threadId": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                          },
+                          "required": [
+                            "reason",
+                            "afterTaskId",
+                            "message",
+                            "requestedAt",
+                          ],
+                          "type": "object",
                         },
-                        "requestedAt": {
-                          "maximum": 9007199254740991,
-                          "minimum": -9007199254740991,
-                          "type": "integer",
-                        },
-                        "threadId": {
-                          "maxLength": 128,
-                          "minLength": 1,
-                          "type": "string",
-                        },
-                      },
-                      "required": [
-                        "reason",
-                        "message",
-                        "requestedAt",
                       ],
-                      "type": "object",
                     },
                     "effort": {
                       "enum": [
@@ -14109,6 +14187,7 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                     "up_next",
                     "working",
                     "resolved",
+                    "stopped",
                   ],
                   "type": "string",
                 },
@@ -28907,6 +28986,18 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     ],
                     "type": "string",
                   },
+                  "availableVersion": {
+                    "anyOf": [
+                      {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                      {
+                        "type": "null",
+                      },
+                    ],
+                  },
                   "binSha256": {
                     "pattern": "^[a-fA-F0-9]{64}$",
                     "type": "string",
@@ -30844,6 +30935,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
       "minimum": 0,
       "type": "integer",
     },
+    "running": {
+      "type": "boolean",
+    },
     "skipIfRunning": {
       "type": "boolean",
     },
@@ -32522,39 +32616,117 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
           "additionalProperties": false,
           "properties": {
             "deferredStart": {
-              "additionalProperties": false,
-              "properties": {
-                "accountId": {
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "type": "string",
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accountId": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "message": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "reason": {
+                      "const": "runner_memory_low",
+                      "type": "string",
+                    },
+                    "requestedAt": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer",
+                    },
+                    "threadId": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "reason",
+                    "message",
+                    "requestedAt",
+                  ],
+                  "type": "object",
                 },
-                "message": {
-                  "maxLength": 500,
-                  "minLength": 1,
-                  "type": "string",
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accountId": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "message": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "reason": {
+                      "const": "runner_offline",
+                      "type": "string",
+                    },
+                    "requestedAt": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer",
+                    },
+                    "threadId": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "reason",
+                    "message",
+                    "requestedAt",
+                  ],
+                  "type": "object",
                 },
-                "reason": {
-                  "const": "runner_memory_low",
-                  "type": "string",
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accountId": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "afterTaskId": {
+                      "type": "string",
+                    },
+                    "message": {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "reason": {
+                      "const": "prerequisite_task",
+                      "type": "string",
+                    },
+                    "requestedAt": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer",
+                    },
+                    "threadId": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "reason",
+                    "afterTaskId",
+                    "message",
+                    "requestedAt",
+                  ],
+                  "type": "object",
                 },
-                "requestedAt": {
-                  "maximum": 9007199254740991,
-                  "minimum": -9007199254740991,
-                  "type": "integer",
-                },
-                "threadId": {
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "type": "string",
-                },
-              },
-              "required": [
-                "reason",
-                "message",
-                "requestedAt",
               ],
-              "type": "object",
             },
             "effort": {
               "enum": [
@@ -32713,6 +32885,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
             "up_next",
             "working",
             "resolved",
+            "stopped",
           ],
           "type": "string",
         },

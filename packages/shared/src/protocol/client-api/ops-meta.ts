@@ -44,6 +44,12 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     'Code request answer payload',
   ),
   teamCardAnswerOp(
+    'answer-connector',
+    'connector-requests',
+    'Answer a pending connector suggestion card.',
+    'Connector request answer payload',
+  ),
+  teamCardAnswerOp(
     'answer-project-create',
     'project-create-requests',
     'Answer a pending project creation confirmation card.',

@@ -5,6 +5,7 @@ import type { AskUserQuestion, ImPlatform, Locale, ServerTextKey } from '@cairn/
 import {
   chatBlockSchema,
   codeCardOf,
+  connectorCardOf,
   isAllowedAttachmentExt,
   isChiefStepReplyId,
   projectCreateCardOf,
@@ -126,7 +127,8 @@ function isNonTextAssistantRow(id: string, content: unknown): boolean {
     askQuestionContentOf(content) !== null ||
     secretCardOf(content) !== null ||
     codeCardOf(content) !== null ||
-    projectCreateCardOf(content) !== null
+    projectCreateCardOf(content) !== null ||
+    connectorCardOf(content) !== null
   );
 }
 

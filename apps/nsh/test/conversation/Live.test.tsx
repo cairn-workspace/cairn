@@ -141,7 +141,10 @@ test("a stream left behind by switching tasks writes nothing into the next one",
   await app.press("worker-row-t1");
   await app.waitFor("甲记录");
   await app.press("worker-row-t2");
+  await app.waitFor("oar-error-divider");
+  await app.press("oar-error-detail-oar-2-1-2");
   await app.waitFor("乙更新");
+  expect(app.count("oar-error-divider")).toBe(1);
   expect(app.shows("乙记录")).toBe(true);
   expect(app.shows("甲迟到")).toBe(false);
   expect(app.shows("甲记录")).toBe(false);
@@ -239,14 +242,14 @@ test("a message sent to a running worker shows once, before and after the worker
 
 test("live records follow the end of the transcript, but leave an owner reading earlier rows in place", async () => {
   const rows = Array.from({ length: 24 }, (_, i) =>
-    rec("oar-1", i + 1, "error", { message: `第 ${i} 条：${"用来撑高的内容。".repeat(12)}` }),
+    rec("oar-1", i + 1, "user", { text: `第 ${i} 条：${"用来撑高的内容。".repeat(12)}` }),
   );
   const app = await start(
     {
       "GET *api/oar/sessions/oar-1/records*": page(...rows),
       "GET *api/oar/sessions/oar-1/events*": sse([
-        { delay: 1500, body: frame(rec("oar-1", 25, "error", { message: "跟随到底" })) },
-        { delay: 3000, body: frame(rec("oar-1", 26, "error", { message: "不要打断" })) },
+        { delay: 1500, body: frame(rec("oar-1", 25, "user", { text: "跟随到底" })) },
+        { delay: 3000, body: frame(rec("oar-1", 26, "user", { text: "不要打断" })) },
       ]),
     },
     600,
@@ -304,9 +307,11 @@ test("stopping, failing and waiting each settle the live trace without a reload"
   await app.waitFor("命令已停止");
   expect(app.shows("正在运行命令")).toBe(false);
   await app.press("worker-row-t2");
-  await app.waitFor("额度用尽");
+  await app.waitFor("模型额度用完了");
   expect(app.shows("用哪个分支？")).toBe(true);
   expect(app.shows("正在运行命令")).toBe(false);
+  await app.press("oar-error-detail-oar-2-1-3");
+  await app.waitFor("额度用尽");
 });
 
 test("long streamed output stays collapsible while records keep arriving", async () => {

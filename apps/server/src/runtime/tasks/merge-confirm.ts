@@ -11,7 +11,10 @@ import { and, eq } from 'drizzle-orm';
 import { todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import type { OarWorkerDispatchDeps } from '../../runtime/oar/oar-worker-dispatch.js';
-import { resolveQuestionAttachments } from '../conversations/question-attachments.js';
+import {
+  resolveQuestionAttachments,
+  resolveWorkerDeliverablesSince,
+} from '../conversations/question-attachments.js';
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
 import { shipPlanOf, startOarSessionShip } from './task-ship.js';
 
@@ -55,6 +58,11 @@ export function mergeCardOf(
     .from(todo)
     .where(and(eq(todo.latestBuildId, input.sessionId), eq(todo.teamId, deps.teamId)))
     .get();
+  const deliverablesSince = resolveWorkerDeliverablesSince(deps.db, {
+    teamId: deps.teamId,
+    sessionId: input.sessionId,
+    todoId: todoRow?.id ?? null,
+  });
   const resolved = resolveQuestionAttachments({
     db: deps.db,
     teamId: deps.teamId,
@@ -62,7 +70,10 @@ export function mergeCardOf(
     ...(input.attachmentIds !== undefined ? { explicitAttachmentIds: input.attachmentIds } : {}),
     sessionId: input.sessionId,
     todoId: todoRow?.id ?? null,
-    includeSessionDeliverables: true,
+    ...(deliverablesSince !== undefined
+      ? { deliverablesSince }
+      : { includeSessionDeliverables: true }),
+    dedupeAutoHtml: input.attachmentIds === undefined || input.attachmentIds.length === 0,
     stripUnsafe: false,
   });
   return {

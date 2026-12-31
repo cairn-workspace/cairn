@@ -1,7 +1,18 @@
 import { INLINE_IMAGE_MIME_BY_EXT, isImageAttachmentExt, parseAttachmentTokenLines } from "../../../../packages/shared/src/protocol/attachment-token";
+import { parseLegacyQuestionAnswerPrompt } from "../../../../packages/shared/src/protocol/question-answer-record";
 import type { CairnBootstrap, CairnMessage, CairnTodo } from "../api/types";
 import { mentionPieces, mentionToken } from "./mentions";
 import type { Attachment } from "./message-attachments";
+import {
+  getCollapsedQuestionIds,
+  hydrateCollapsedQuestions,
+  isQuestionCollapsed,
+  MAX_COLLAPSED_QUESTIONS,
+  parseCollapsedQuestionIds,
+  pruneCollapsedQuestionIds,
+  resetCollapsedQuestions,
+  setQuestionCollapsed,
+} from "./collapsed-questions";
 
 const OAR_QUESTION_SESSION_PREFIX = "oar-question-session:";
 
@@ -35,6 +46,7 @@ export interface QuestionAnswer {
   header: string;
   choices?: string[];
   text?: string;
+  skipped?: true;
   attachments?: string[];
 }
 
@@ -81,19 +93,49 @@ export interface QuestionCard {
   merge?: QuestionMergeMeta;
 }
 
-const collapsedQuestions = new Map<string, boolean>();
+export {
+  getCollapsedQuestionIds,
+  hydrateCollapsedQuestions,
+  isQuestionCollapsed,
+  MAX_COLLAPSED_QUESTIONS,
+  parseCollapsedQuestionIds,
+  resetCollapsedQuestions,
+  setQuestionCollapsed,
+};
 
-export function isQuestionCollapsed(requestId: string): boolean {
-  return collapsedQuestions.get(requestId) === true;
+export function pruneCollapsedQuestions(
+  messages: readonly CairnMessage[],
+  settled: ReadonlyMap<string, SettledQuestion>,
+  bootstrap?: CairnBootstrap | null,
+): boolean {
+  const settledIds = new Set<string>(settled.keys());
+  for (const message of messages) {
+    const asked = questionCardOf(message.content);
+    if (!asked) continue;
+    const card = settledCard(asked, settled.get(asked.requestId));
+    if (card.status !== "pending") settledIds.add(card.requestId);
+  }
+  const singleThread = bootstrap !== undefined && bootstrap !== null && (bootstrap.chiefThreads?.length ?? 0) <= 1;
+  if (!singleThread) {
+    return pruneCollapsedQuestionIds(settledIds);
+  }
+  const liveIds = new Set<string>();
+  for (const card of pendingQuestions(messages, settled)) {
+    liveIds.add(card.requestId);
+  }
+  for (const entry of bootstrap.tasks?.entries ?? []) {
+    const raw = entry.kind === "question" ? entry.content : entry.kind === "todo" ? entry.question?.content : undefined;
+    if (raw === undefined) continue;
+    const asked = questionCardOf(raw);
+    if (!asked) continue;
+    const card = settledCard(asked, settled.get(asked.requestId));
+    if (card.status === "pending") liveIds.add(card.requestId);
+  }
+  return pruneCollapsedQuestionIds(settledIds, liveIds);
 }
 
-export function setQuestionCollapsed(requestId: string, next: boolean): void {
-  if (next) collapsedQuestions.set(requestId, true);
-  else collapsedQuestions.delete(requestId);
-}
-
-export function resetCollapsedQuestions(): void {
-  collapsedQuestions.clear();
+export function askAttachmentScope(requestId: string, step: number): string {
+  return `ask:${requestId}:step:${step}`;
 }
 
 function parseQuestionOrigin(raw: unknown): QuestionOrigin | undefined {
@@ -206,6 +248,17 @@ export function questionHasPerQuestionAttachments(card: QuestionCard): boolean {
   return card.questions.some((prompt) => (prompt.attachments?.length ?? 0) > 0);
 }
 
+export function questionUnboundCardAttachments(card: QuestionCard): QuestionAttachment[] {
+  if (card.attachments.length === 0) return [];
+  const boundIds = new Set<string>();
+  for (const q of card.questions) {
+    for (const att of q.attachments ?? []) {
+      boundIds.add(att.attachmentId);
+    }
+  }
+  return questionAttachmentsUncitedAcrossCard(card).filter((att) => !boundIds.has(att.attachmentId));
+}
+
 export function questionAttachmentsForPrompt(card: QuestionCard, index: number): QuestionAttachment[] {
   const prompt = card.questions[index];
   if (!prompt) return [];
@@ -228,7 +281,7 @@ export function questionAttachmentsForPrompt(card: QuestionCard, index: number):
     seen.add(att.attachmentId);
     out.push(att);
   }
-  if (index === 0) {
+  if (index === 0 && !(card.questions.length > 1 && questionHasPerQuestionAttachments(card))) {
     for (const att of questionAttachmentsUncitedAcrossCard(card)) {
       if (boundIds.has(att.attachmentId) || seen.has(att.attachmentId)) continue;
       seen.add(att.attachmentId);
@@ -303,7 +356,7 @@ function sameQuestionPrompt(a: QuestionPrompt, b: QuestionPrompt): boolean {
 }
 
 function sameQuestionAnswer(a: QuestionAnswer, b: QuestionAnswer): boolean {
-  if (a.header !== b.header || a.text !== b.text) return false;
+  if (a.header !== b.header || a.text !== b.text || Boolean(a.skipped) !== Boolean(b.skipped)) return false;
   const ac = a.choices ?? [], bc = b.choices ?? [], aa = a.attachments ?? [], ba = b.attachments ?? [];
   return ac.length === bc.length && ac.every((c, i) => c === bc[i]) && aa.length === ba.length && aa.every((x, i) => x === ba[i]);
 }
@@ -645,4 +698,26 @@ export function questionTaskOf(card: QuestionCard, todos: readonly CairnTodo[]):
 export function choosesMergeOption(card: QuestionCard, settled: SettledQuestion): boolean {
   if (settled === "dismissed" || !card.merge) return false;
   return settled.answers[0]?.choices?.includes(card.merge.option) === true;
+}
+
+export interface ParsedWorkerQuestionAnswerItem {
+  header: string;
+  question: string;
+  answer: string;
+}
+
+export interface ParsedWorkerQuestionAnswer {
+  items: ParsedWorkerQuestionAnswerItem[];
+}
+
+export function parseWorkerQuestionAnswer(rawText: string): ParsedWorkerQuestionAnswer | null {
+  const payload = parseLegacyQuestionAnswerPrompt(rawText);
+  if (!payload) return null;
+  return {
+    items: payload.items.map((item) => ({
+      header: item.header,
+      question: item.question,
+      answer: [item.answerText, ...(item.attachments ?? [])].filter(Boolean).join("\n"),
+    })),
+  };
 }

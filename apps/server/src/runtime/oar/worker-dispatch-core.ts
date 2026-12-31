@@ -11,7 +11,7 @@ import {
   type RequiredCapabilities,
   runnerOutOfWindow,
 } from '@cairn/shared';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { machine, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
@@ -591,7 +591,7 @@ export function resumeParkedOarWorkersForMachine(
         eq(session.teamId, deps.teamId),
         eq(session.kind, 'worker'),
         eq(session.status, 'parked_offline'),
-        isNull(session.machineId),
+        or(isNull(session.machineId), eq(session.machineId, machineId)),
       ),
     )
     .orderBy(asc(session.createdAt))

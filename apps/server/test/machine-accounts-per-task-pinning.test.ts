@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ACCOUNT_SWITCH_EVENT, SYSTEM_INPUT } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { createProvider } from '../src/accounts/providers/provider-store.js';
@@ -9,6 +10,7 @@ import {
   session as sessionTable,
   tokenUsage as tokenUsageTable,
 } from '../src/db/schema.js';
+import { moveMachineVendorSessions } from '../src/machines/machine-accounts.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { buildPiAgentCredential } from '../src/runtime/oar/oar-pi-agent-dir.js';
@@ -413,8 +415,31 @@ describe('s234 per-task account pinning & isolation', () => {
     expect(events).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ type: 'oar.worker.dispose', sessionId: workerSessionId }),
+        expect.objectContaining({
+          type: 'oar.worker',
+          sessionId: workerSessionId,
+          promptOrigin: SYSTEM_INPUT.quotaSwitched,
+        }),
       ]),
     );
+    const warmSwitchRecord = oarStreamStoreOf(s.ctx)
+      .readAll(workerSessionId)
+      .find(
+        (r) =>
+          r.kind === 'lifecycle' &&
+          (r.payload as { event?: string }).event === ACCOUNT_SWITCH_EVENT,
+      );
+    expect(warmSwitchRecord?.payload).toMatchObject({
+      event: ACCOUNT_SWITCH_EVENT,
+      state: 'switched',
+      vendor: 'claude',
+      fromAccountId: 'acct-a',
+      toAccountId: 'acct-b',
+      fromLabel: 'Account A',
+      toLabel: 'Account B',
+      machineName: 'runner-s234-edges',
+      automatic: false,
+    });
 
     s.db
       .update(sessionTable)
@@ -481,5 +506,94 @@ describe('s234 per-task account pinning & isolation', () => {
       body: JSON.stringify({ accountId: 'acct-b' }),
     });
     expect(agySwitch.status).toBe(409);
+  });
+
+  test('moveMachineVendorSessions appends account_switch lifecycle record and quotaSwitched promptOrigin', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'runner-s234-move' });
+    seedTwoAccounts(s, machineId);
+
+    const events: Array<Record<string, unknown>> = [];
+    disposables.push(
+      s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
+        events.push(event as Record<string, unknown>);
+      }),
+    );
+
+    const createRes = await s.app.request('/api/oar/worker-sessions', {
+      method: 'POST',
+      headers: { ...authHeaders(), 'content-type': 'application/json' },
+      body: JSON.stringify({
+        machineId,
+        runtime: 'claude',
+        prompt: 'Move vendor session task',
+        accountId: 'acct-a',
+        clientMessageId: 's234-move-1',
+      }),
+    });
+    expect(createRes.status).toBe(200);
+    const { workerSessionId } = (await createRes.json()) as { workerSessionId: string };
+
+    const existing = s.db
+      .select({ capabilities: machineTable.capabilities })
+      .from(machineTable)
+      .where(eq(machineTable.id, machineId))
+      .get();
+    s.db
+      .update(machineTable)
+      .set({
+        capabilities: {
+          ...(existing?.capabilities ?? {}),
+          accounts: {
+            claude: {
+              activeAccountId: 'acct-b',
+              accounts: [
+                { id: 'acct-a', label: 'Account A', state: 'signed-in', paused: false },
+                { id: 'acct-b', label: 'Account B', state: 'signed-in', paused: false },
+              ],
+            },
+          },
+        } as NonNullable<typeof existing>['capabilities'],
+      })
+      .where(eq(machineTable.id, machineId))
+      .run();
+
+    const moved = await moveMachineVendorSessions(s.ctx, {
+      teamId: s.team.id,
+      machineId,
+      vendor: 'claude',
+      sessionIds: [workerSessionId],
+    });
+    expect(moved).toEqual({ ok: true, moved: [workerSessionId], skipped: [] });
+
+    const switchRecord = oarStreamStoreOf(s.ctx)
+      .readAll(workerSessionId)
+      .find(
+        (r) =>
+          r.kind === 'lifecycle' &&
+          (r.payload as { event?: string }).event === ACCOUNT_SWITCH_EVENT,
+      );
+    expect(switchRecord?.payload).toMatchObject({
+      event: ACCOUNT_SWITCH_EVENT,
+      state: 'switched',
+      vendor: 'claude',
+      fromAccountId: 'acct-a',
+      toAccountId: 'acct-b',
+      fromLabel: 'Account A',
+      toLabel: 'Account B',
+      machineName: 'runner-s234-move',
+      automatic: false,
+    });
+    expect(events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'oar.worker',
+          sessionId: workerSessionId,
+          accountId: 'acct-b',
+          promptOrigin: SYSTEM_INPUT.quotaSwitched,
+        }),
+      ]),
+    );
   });
 });

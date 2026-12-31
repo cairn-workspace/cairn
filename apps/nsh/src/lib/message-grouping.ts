@@ -79,7 +79,15 @@ export interface OarGroupableEntry {
   state?: string;
 }
 
-const RESPONSE_CONTINUATION_KINDS = new Set(["work", "assistant", "approval", "question", "error"]);
+const RESPONSE_CONTINUATION_KINDS = new Set([
+  "work",
+  "assistant",
+  "approval",
+  "question",
+  "error",
+  "account_switch",
+  "compaction",
+]);
 
 function entryEndMs(entry: Pick<OarGroupableEntry, "kind" | "at" | "durationMs">): number | null {
   const startMs = toMs(entry.at);
@@ -135,7 +143,7 @@ export function oarEntryGroupState(
 } {
   const firstUserIdx = firstUserIndex ?? entries.findIndex((entry) => entry.kind === "user");
   const entry = entries[idx];
-  const isFirstUser = entry?.kind === "user" && idx === firstUserIdx;
+  const isFirstUser = !hasEarlier && entry?.kind === "user" && idx === firstUserIdx;
   const roleOf = (item: OarGroupableEntry | undefined, itemIdx: number) => {
     if (!item) return null;
     if (item.kind === "user") {

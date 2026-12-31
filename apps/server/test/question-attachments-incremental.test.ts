@@ -1,10 +1,16 @@
 import { type AskUserQuestion, oarSessionCreator } from '@cairn/shared';
 import { afterAll, describe, expect, test } from 'vitest';
 import { attachment as attachmentTable } from '../src/db/schema.js';
-import { newRecordId } from '../src/lib/ids.js';
-import { resolveQuestionAttachments } from '../src/runtime/conversations/question-attachments.js';
+import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import {
+  resolveQuestionAttachments,
+  resolveWorkerDeliverablesSince,
+} from '../src/runtime/conversations/question-attachments.js';
 import { forwardOarQuestion } from '../src/runtime/oar/oar-control-plane-hooks.js';
+import { mergeCardOf } from '../src/runtime/tasks/merge-confirm.js';
 import { bootServer, type TestServer } from './helpers.js';
+import { board } from './task-merge-harness.js';
 
 const disposables: (() => void)[] = [];
 afterAll(() => {
@@ -141,5 +147,124 @@ describe('ask_user incremental attachments per round', () => {
     });
     expect(reasked.requestId).toBe(initial.requestId);
     expect(reasked.content.attachments?.map((a) => a.attachmentId)).toEqual([v2.id]);
+  });
+
+  test('mergeCardOf excludes prior-round prototype HTML after an earlier ask_user round', async () => {
+    const t = await board();
+    disposables.push(t.srv.dispose);
+    const sessionId = 'sess_box';
+    const base = nowMs();
+    const t1 = base - 60_000;
+    const t2 = base - 30_000;
+    const t3 = base - 5_000;
+
+    seedSessionHtml(t.srv, {
+      sessionId,
+      fileName: 'task-hover-redesign-preview.html',
+      createdAt: t1,
+    });
+    const deps = { db: t.srv.db, hub: t.srv.hub, convHub: t.srv.convHub, user: t.srv.user };
+    forwardOarQuestion(deps, {
+      teamId: t.srv.team.id,
+      sessionId,
+      createdAt: t2,
+      skipSanitize: true,
+      record: {
+        kind: 'ask_user',
+        requestId: 'req-round1-preview',
+        questions: [makeQuestion('Pick a hover redesign option')],
+      },
+    });
+    const reportHtml = seedSessionHtml(t.srv, {
+      sessionId,
+      fileName: 'task-hover-acceptance-report.html',
+      createdAt: t3,
+    });
+
+    const card = mergeCardOf(oarWorkerDispatchOf(t.srv.ctx), {
+      sessionId,
+      question: 'Merge hover redesign?',
+      locale: 'zh',
+    });
+    expect(card.attachments?.map((a) => a.label)).toEqual(['task-hover-acceptance-report.html']);
+    expect(card.attachments?.map((a) => a.attachmentId)).toEqual([reportHtml.id]);
+  });
+
+  test('isolates round boundary per worker session on the same Coordinator thread', async () => {
+    const srv = await bootServer();
+    disposables.push(srv.dispose);
+    const t1 = 1_700_000_200_000;
+    const t2 = t1 + 10_000;
+    const aReport = seedSessionHtml(srv, {
+      sessionId: 'sess_a',
+      fileName: 'a-report.html',
+      createdAt: t1,
+    });
+    const deps = { db: srv.db, hub: srv.hub, convHub: srv.convHub, user: srv.user };
+    forwardOarQuestion(deps, {
+      teamId: srv.team.id,
+      sessionId: 'sess_b',
+      createdAt: t2,
+      skipSanitize: true,
+      record: {
+        kind: 'ask_user',
+        requestId: 'req-sess-b-round1',
+        questions: [makeQuestion('Question from sibling task B')],
+      },
+    });
+
+    const sinceA = resolveWorkerDeliverablesSince(srv.db, {
+      teamId: srv.team.id,
+      sessionId: 'sess_a',
+    });
+    expect(sinceA).toBeUndefined();
+    const resolvedA = resolveQuestionAttachments({
+      db: srv.db,
+      teamId: srv.team.id,
+      questions: [makeQuestion('Confirm task A')],
+      sessionId: 'sess_a',
+      ...(sinceA !== undefined
+        ? { deliverablesSince: sinceA }
+        : { includeSessionDeliverables: true }),
+    });
+    expect(resolvedA.attachments.map((a) => a.attachmentId)).toEqual([aReport.id]);
+  });
+
+  test('advances worker ask_user round boundary using prior ask_user card without followup row', async () => {
+    const srv = await bootServer();
+    disposables.push(srv.dispose);
+    const sessionId = 'sess_inband_1';
+    const t1 = 1_700_000_300_000;
+    const t2 = t1 + 10_000;
+    const t3 = t2 + 10_000;
+    seedSessionHtml(srv, { sessionId, fileName: 'draft.html', createdAt: t1 });
+    const deps = { db: srv.db, hub: srv.hub, convHub: srv.convHub, user: srv.user };
+    forwardOarQuestion(deps, {
+      teamId: srv.team.id,
+      sessionId,
+      createdAt: t2,
+      skipSanitize: true,
+      record: {
+        kind: 'ask_user',
+        requestId: 'req-inband-round1',
+        questions: [makeQuestion('Review draft.html')],
+      },
+    });
+    const finalHtml = seedSessionHtml(srv, { sessionId, fileName: 'final.html', createdAt: t3 });
+
+    const since = resolveWorkerDeliverablesSince(srv.db, {
+      teamId: srv.team.id,
+      sessionId,
+      excludeRequestId: 'req-inband-round2',
+    });
+    expect(since).toBe(t2);
+    const resolved = resolveQuestionAttachments({
+      db: srv.db,
+      teamId: srv.team.id,
+      questions: [makeQuestion('Approve final.html')],
+      sessionId,
+      deliverablesSince: since,
+    });
+    expect(resolved.attachments.map((a) => a.attachmentId)).toEqual([finalHtml.id]);
   });
 });

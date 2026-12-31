@@ -169,9 +169,8 @@ test('only the registry directories and the gate script are protected, matched b
   }
 });
 
-test('architecture contract SSOT files and docs/tla/ require the approved label while routine implementation files stay open', () => {
+test('architecture contract SSOT files require the approved label while docs/tla/ and routine implementation files stay open', () => {
   const lockedPaths = [
-    'docs/tla/runtime/Task.tla',
     'apps/server/src/runtime/coordinator/prompt-split.ts',
     'apps/server/src/state/projects/project-instructions.ts',
     'packages/shared/src/protocol/tool-names.ts',
@@ -197,11 +196,15 @@ test('architecture contract SSOT files and docs/tla/ require the approved label 
     );
   }
   for (const path of [
+    'docs/tla/runtime/Task.tla',
+    'docs/tla/runtime/Task.cfg',
+    'docs/tla/README.md',
     'apps/server/src/services/oar/worker-dispatch-core.ts',
     'apps/server/src/memory/memory-files.ts',
     'apps/server/src/app.ts',
   ]) {
     assert.equal(isPromptApprovalPath(path), false, path);
+    assert.equal(evaluatePromptApproval({ changedFiles: [path], labels: [] }).ok, true, path);
   }
 });
 

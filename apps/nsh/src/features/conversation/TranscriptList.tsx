@@ -85,7 +85,7 @@ export function SideChatTranscriptBody(props: {
           <EmptyState title={t("btw.title")} detail={t("btw.emptyState")} />
         </View>
       </If>
-      <View selectable onSelectionChange={props.selectionHandlers.onSelectionChange} selectionMenu={props.selectionHandlers.selectionMenu} class="gap-4">
+      <View class="gap-4">
         <Each of={props.turns()} key={(turn) => String(turn.id)}>
           {(turn) => (
             <View testID={`side-chat-turn-${turn().id}`} class="w-full gap-3">
@@ -93,7 +93,12 @@ export function SideChatTranscriptBody(props: {
               <If when={turn().loading && !turn().answer}><LoadingLine testID="side-chat-loading" label={t("btw.thinking")} /></If>
               <If when={turn().answer}>
                 {(answer) => (
-                  <View ref={(el) => { props.onReplyView(`side-chat-${turn().id}`, el); }}>
+                  <View
+                    selectable
+                    onSelectionChange={props.selectionHandlers.onSelectionChange}
+                    selectionMenu={props.selectionHandlers.selectionMenu}
+                    ref={(el) => { props.onReplyView(`side-chat-${turn().id}`, el); }}
+                  >
                     <AssistantReply text={answer()} msgId={`side-chat-${turn().id}`} at={turn().createdAt} streaming={turn().loading} drawnPages={props.drawnPages()} />
                   </View>
                 )}
@@ -134,7 +139,7 @@ export function LegacyTaskMessagesBody(props: {
           action={{ testID: "task-thread-retry", label: t("taskThread.retry"), onPress: props.onRetry }}
         />
       </If>
-      <View selectable onSelectionChange={props.selectionHandlers.onSelectionChange} selectionMenu={props.selectionHandlers.selectionMenu} class="gap-0">
+      <View class="gap-0">
         <Each of={props.messages()} key={(m) => m.id}>
           {(msg, idx) => {
             const isUser = () => msg().role === "user";
@@ -191,7 +196,14 @@ export function LegacyTaskMessagesBody(props: {
                   <WorkTraceDisclosure testID="task-thread-work-group" steps={trace().steps} durationMs={trace().durationMs} />
                 </If>
                 <If when={!isUser() && text().length > 0}>
-                  <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} drawnPages={props.drawnPages()} />
+                  <View
+                    selectable
+                    onSelectionChange={props.selectionHandlers.onSelectionChange}
+                    selectionMenu={props.selectionHandlers.selectionMenu}
+                    class="w-full"
+                  >
+                    <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} drawnPages={props.drawnPages()} />
+                  </View>
                 </If>
               </View>
             );

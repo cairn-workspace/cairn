@@ -127,14 +127,20 @@ const isSaidByHeading = (section: string | null | undefined, standing: string) =
   (section === "working" && standing === t("format.phase.running")) ||
   (section === "failed" && standing === t("format.phase.failed")) ||
   (section === "resolved" && standing === t("format.phase.done")) ||
+  (section === "stopped" && standing === t("format.phase.stopped")) ||
   (section === "archived" && standing === t("format.phase.closed"));
 
 export function rowDetail(todo: CairnTodo, projectName: string): string {
   const archived = isArchivedSidebarTodo(todo);
   const standing = taskStanding(todo);
-  const effectiveSection = archived ? "archived" : todo.section;
-  const ended = archived || todo.section === "failed" || todo.section === "resolved";
-  const state = isSaidByHeading(effectiveSection, standing) ? "" : standing;
+  const effectiveSection = archived ? "archived" : todo.section === "stopped" || todo.phase === "stopped" ? "stopped" : todo.section;
+  const ended = archived || effectiveSection === "failed" || effectiveSection === "resolved" || effectiveSection === "stopped";
+  const state =
+    effectiveSection === "resolved" && todo.phase === "done" && todo.hasChanges
+      ? t("standing.changesOnly")
+      : isSaidByHeading(effectiveSection, standing)
+        ? ""
+        : standing;
   const ageAt = archived ? (todo.archivedAt ?? todo.lastRunAt ?? todo.phaseAt) : todo.lastRunAt;
   const parts = [projectName, state, ended ? formatRelativeAge(ageAt) : ""].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : standing;

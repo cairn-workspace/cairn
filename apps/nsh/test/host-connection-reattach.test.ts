@@ -136,3 +136,72 @@ test("reattachLocalHost does not restart this-computer after sign-out clears hos
   expect(startCalls).toBe(0);
   expect(hostConfig()).toBe(null);
 });
+
+test("reattachLocalHost retries with bounded exponential backoff when local host fails transiently during restart", async () => {
+  const stale = localHost(41101);
+  const fresh = localHost(42102);
+  hostConfig.set(stale);
+  selectedHost.set(stale);
+
+  let attempts = 0;
+  const delays: number[] = [];
+  try {
+    const result = await reattachLocalHost(stale, {
+      force: true,
+      maxAttempts: 4,
+      baseDelayMs: 100,
+      maxDelayMs: 500,
+      sleep: async (ms: number) => {
+        delays.push(ms);
+      },
+      start: async () => {
+        attempts += 1;
+        if (attempts < 3) throw new Error(`host restarting (${attempts})`);
+        return fresh;
+      },
+    } as never);
+    expect(attempts).toBe(3);
+    expect(delays).toEqual([100, 200]);
+    expect(result?.url).toBe(fresh.url);
+    expect(hostConfig()?.url).toBe(fresh.url);
+    expect(selectedHost()?.url).toBe(fresh.url);
+  } finally {
+    hostConfig.set(null);
+    selectedHost.set(null);
+  }
+});
+
+test("reattachLocalHost surfaces concise error after exhausting bounded retries", async () => {
+  const stale = localHost(41111);
+  hostConfig.set(stale);
+  selectedHost.set(stale);
+
+  let attempts = 0;
+  const delays: number[] = [];
+  const exhaustedMessages: string[] = [];
+  try {
+    const result = await reattachLocalHost(stale, {
+      force: true,
+      maxAttempts: 3,
+      baseDelayMs: 50,
+      maxDelayMs: 150,
+      sleep: async (ms: number) => {
+        delays.push(ms);
+      },
+      onExhausted: (msg: string) => {
+        exhaustedMessages.push(msg);
+      },
+      start: async () => {
+        attempts += 1;
+        throw new Error("ECONNREFUSED local host down");
+      },
+    } as never);
+    expect(result).toBe(null);
+    expect(attempts).toBe(3);
+    expect(delays).toEqual([50, 100]);
+    expect(exhaustedMessages).toEqual(["ECONNREFUSED local host down"]);
+  } finally {
+    hostConfig.set(null);
+    selectedHost.set(null);
+  }
+});

@@ -10,7 +10,15 @@ import { cairnFetch, fetchOarHandoffTargets, fetchOarRecords, fetchOarSession, h
 import { batch, computed, signal } from "nsh";
 import type { CairnTodo, HostConfig, OarHandoffTarget, OarQueuedInput, OarStreamRecord } from "../../api/types";
 import { phaseTone } from "../../lib/format";
-import { changesSessionStatus, joinNewestPage, mergeRecords, openRecordStream } from "../../lib/record-stream";
+import {
+  changesSessionStatus,
+  hasMoreEarlierRecords,
+  joinNewestPage,
+  mergeRecords,
+  openRecordStream,
+  resolveInitialEarlierCursor,
+  resolveNextEarlierCursor,
+} from "../../lib/record-stream";
 import { hostConfig, activeView, helperSessions, nativeAgents, helperView, oarReconnecting, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, earlierLoading, earlierError, handoffTargets, handoffTargetsLoading, handoffTargetsError, handoffBusyMachineId, handoffError, currentTodo, currentConversationId, sessionBridge, messages } from "./state";
 
 interface FollowedSession {
@@ -22,6 +30,8 @@ interface FollowedSession {
 let recordRequest = 0;
 
 let workerSessionId: string | null = null;
+const workerEarlierNextBeforeSeq = signal<number | null>(null);
+const workerEarlierExhausted = signal(false);
 
 let workerStream: FollowedSession | null = null;
 
@@ -153,6 +163,8 @@ export async function loadWorkerRecords(host: HostConfig, id: string) {
     oarRecords.set([]);
     currentOarSession.set(null);
     earlierError.set(null);
+    workerEarlierNextBeforeSeq.set(null);
+    workerEarlierExhausted.set(false);
   }
   workerSessionId = id;
   void loadChildren(host, id, request);
@@ -165,9 +177,12 @@ export async function loadWorkerRecords(host: HostConfig, id: string) {
     ]);
     if (request !== recordRequest || currentTodo()?.oarSessionId !== id) return;
     if (sessionMeta) currentOarSession.set(sessionMeta);
+    const cursor = resolveInitialEarlierCursor(res.records, res.nextBeforeSeq);
     batch(() => {
       nativeAgents.set(res.nativeAgents);
       oarRecords.set(joinNewestPage(oarRecords(), res.records));
+      workerEarlierNextBeforeSeq.set(cursor.nextBeforeSeq);
+      workerEarlierExhausted.set(cursor.exhausted);
       dropEchoedInputs(res.records);
     });
     if (workerStream) return;
@@ -396,23 +411,44 @@ export async function runMachineHandoff(
   }
 }
 
-export const hasEarlierRecords = () => (oarRecords()[0]?.globalSeq ?? 1) > 1;
+export const hasEarlierRecords = () =>
+  hasMoreEarlierRecords(oarRecords(), workerEarlierNextBeforeSeq(), workerEarlierExhausted());
+
+const MAX_COMPACT_SKIP_PAGES = 2;
 
 export async function loadEarlierRecords(): Promise<boolean> {
   const host = hostConfig();
   const id = workerSessionId;
-  const first = oarRecords()[0]?.globalSeq ?? 1;
-  if (!host || !id || first <= 1 || earlierLoading()) return false;
+  let cursor = workerEarlierNextBeforeSeq() ?? oarRecords()[0]?.globalSeq ?? 1;
+  if (!host || !id || workerEarlierExhausted() || cursor <= 1 || earlierLoading()) return false;
   earlierLoading.set(true);
   earlierError.set(null);
   try {
-    const page = await fetchOarRecords(host, id, 200, first);
-    if (workerSessionId === id && oarRecords()[0]?.globalSeq === first) {
-      oarRecords.update((prev) => mergeRecords(page.records, prev));
-      earlierError.set(null);
-      return true;
+    let addedAny = false;
+    for (let attempt = 0; attempt < MAX_COMPACT_SKIP_PAGES; attempt += 1) {
+      const page = await fetchOarRecords(host, id, 200, cursor);
+      if (workerSessionId !== id) return false;
+      const currentRecords = oarRecords();
+      const next = resolveNextEarlierCursor({
+        requestedBeforeSeq: cursor,
+        prevRecords: currentRecords,
+        pageRecords: page.records,
+        serverNextBeforeSeq: page.nextBeforeSeq,
+      });
+      batch(() => {
+        if (next.advanced) oarRecords.set(next.merged);
+        workerEarlierNextBeforeSeq.set(next.nextBeforeSeq);
+        workerEarlierExhausted.set(next.exhausted);
+        earlierError.set(null);
+      });
+      if (next.advanced) {
+        addedAny = true;
+        break;
+      }
+      if (next.exhausted || next.nextBeforeSeq === null) break;
+      cursor = next.nextBeforeSeq;
     }
-    return false;
+    return addedAny;
   } catch (err) {
     if (workerSessionId === id) {
       earlierError.set(errorText(err) || t("storeOar.earlierLoadFailed"));
@@ -431,6 +467,8 @@ export function resetWorkerRecordState() {
   recordRequest++;
   workerSessionId = null;
   earlierError.set(null);
+  workerEarlierNextBeforeSeq.set(null);
+  workerEarlierExhausted.set(false);
 }
 
 export const taskSteps = signal<Record<string, string>>({});
