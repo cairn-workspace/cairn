@@ -1,0 +1,17 @@
+---
+interface Props { home: '/' | '/zh-cn/' }
+const { home } = Astro.props;
+---
+<!doctype html>
+<html lang={home === '/' ? 'en' : 'zh-CN'}>
+  <head>
+    <meta charset="utf-8" />
+    <title>Cairn</title>
+    <meta name="robots" content="noindex" />
+    <script is:inline define:vars={{ home }}>
+      location.replace(home + location.search + location.hash);
+    </script>
+    <noscript><meta http-equiv="refresh" content={'0; url=' + home} /></noscript>
+  </head>
+  <body><a href={home}>Cairn</a></body>
+</html>
