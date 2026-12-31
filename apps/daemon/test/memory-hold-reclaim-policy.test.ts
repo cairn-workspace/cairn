@@ -108,4 +108,83 @@ describe('MemoryHold selective worker reclamation (#8453)', () => {
     resolvers.get('sess-waiting-question-active')?.();
     await dispatcher.dispose({ force: true });
   });
+
+  test('reclaimIdleSessions skips warm_idle sessions with pending steer input even under includeProtected (#9014)', async () => {
+    const disposed: string[] = [];
+    const controls = new Map<
+      string,
+      { setWarmIdle: (warm: boolean, retention?: 'reclaim_promptly' | 'preserve') => void }
+    >();
+    const resolvers = new Map<string, () => void>();
+
+    const dispatcher = new OarWorkerSessionDispatcher({
+      append: async (req) => ({
+        sessionId: req.sessionId,
+        runEpoch: req.runEpoch,
+        accepted: 0,
+        duplicates: 0,
+        lastGlobalSeq: 0,
+      }),
+      reportStatus: async () => ({ ok: true }),
+      runSession: async (input, options) => {
+        if (options.control !== undefined) {
+          controls.set(input.sessionId, options.control);
+          const sessionStub: OarRuntimeSession = {
+            id: `rt-${input.sessionId}`,
+            rawEvents: () => () => {},
+            async prompt() {
+              return { kind: 'accepted' };
+            },
+            async deliver() {
+              return { landed: 'rejected', inputId: 'in-1', code: 'unsupported', reason: 'stub' };
+            },
+            async abort() {
+              return { kind: 'accepted' };
+            },
+            async dispose() {
+              disposed.push(input.sessionId);
+              resolvers.get(input.sessionId)?.();
+            },
+          };
+          options.control.attach(sessionStub);
+        }
+        await new Promise<void>((resolve) => {
+          resolvers.set(input.sessionId, resolve);
+        });
+        return {
+          status: 'completed',
+          runtimeSessionId: `rt-${input.sessionId}`,
+          unackedRecords: [],
+        };
+      },
+    });
+
+    for (const sessionId of ['sess-steered', 'sess-idle']) {
+      dispatcher.enqueue({
+        type: 'oar.worker',
+        sessionId,
+        runEpoch: 1,
+        runtime: 'codex',
+        prompt: 'initial',
+      });
+    }
+
+    await new Promise((r) => setTimeout(r, 20));
+    controls.get('sess-steered')?.setWarmIdle(true, 'reclaim_promptly');
+    controls.get('sess-idle')?.setWarmIdle(true, 'reclaim_promptly');
+
+    dispatcher.input({
+      type: 'oar.worker.input',
+      sessionId: 'sess-steered',
+      runEpoch: 1,
+      text: 'owner steer message',
+    });
+
+    const reclaimed = await dispatcher.reclaimIdleSessions({ includeProtected: true });
+    expect(reclaimed).toBe(1);
+    expect(disposed).toEqual(['sess-idle']);
+
+    resolvers.get('sess-steered')?.();
+    await dispatcher.dispose({ force: true });
+  });
 });

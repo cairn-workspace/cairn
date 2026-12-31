@@ -67,6 +67,7 @@ export interface OarWorkerInput {
 
 export interface OarWorkerInputQueue {
   next(): Promise<OarWorkerInput | null>;
+  hasPending?(): boolean;
 }
 
 export class OarWorkerInputSource {
@@ -109,6 +110,10 @@ export class OarWorkerInputSource {
       };
       void cancel.then(onCancel, onCancel);
     });
+  }
+
+  hasPending(): boolean {
+    return this.held.length > 0 || this.inner.hasPending?.() === true;
   }
 
   putBack(input: OarWorkerInput): void {
@@ -213,6 +218,7 @@ export class OarWorkerControl {
   private warmIdleValue = false;
   private warmIdleSinceValue: number | undefined;
   private warmRetentionValue: WorkerWarmRetention = 'reclaim_promptly';
+  private pendingInputValue = false;
 
   get warmIdle(): boolean {
     return this.warmIdleValue;
@@ -226,7 +232,22 @@ export class OarWorkerControl {
     return this.warmRetentionValue;
   }
 
+  get hasPendingInput(): boolean {
+    return this.pendingInputValue;
+  }
+
+  noteInputActivity(): void {
+    this.pendingInputValue = true;
+    this.warmIdleValue = false;
+    this.warmIdleSinceValue = undefined;
+  }
+
+  clearPendingInput(): void {
+    this.pendingInputValue = false;
+  }
+
   setWarmIdle(warm: boolean, retention?: WorkerWarmRetention): void {
+    if (warm && this.pendingInputValue) return;
     this.warmIdleValue = warm;
     this.warmIdleSinceValue = warm ? Date.now() : undefined;
     this.warmRetentionValue = warm ? (retention ?? 'reclaim_promptly') : 'reclaim_promptly';
