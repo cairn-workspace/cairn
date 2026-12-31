@@ -1,5 +1,6 @@
 import {
   formatProjectInstructionsSection,
+  type ProjectRepository,
   projectMergeConfigSchema,
   projectRepositoryLabel,
   WORKSPACE_MARKERS,
@@ -112,6 +113,10 @@ export function projectTurnContextTraced(
 
 const MAX_WORKSPACE_PROJECTS_IN_PROMPT = 20;
 
+export function coordinatorRepositoryLabel(repo: ProjectRepository): string {
+  return repo.repoKind === 'github' ? (repo.githubRepo?.trim() ?? '') : 'local';
+}
+
 export function formatWorkspaceProjectsPromptSection(
   db: Db,
   teamId: string,
@@ -143,7 +148,7 @@ export function formatWorkspaceProjectsPromptSection(
   }
   const lines = rows.slice(0, MAX_WORKSPACE_PROJECTS_IN_PROMPT).map((row) => {
     const repos = repositoriesOfProjectRow(row) ?? [];
-    const primaryRepo = repos[0] !== undefined ? projectRepositoryLabel(repos[0]).trim() : '';
+    const primaryRepo = repos[0] !== undefined ? coordinatorRepositoryLabel(repos[0]).trim() : '';
     const repoPart = primaryRepo !== '' ? ` (${primaryRepo})` : '';
     return `- \`${sanitize(row.name)}\`${repoPart}`;
   });

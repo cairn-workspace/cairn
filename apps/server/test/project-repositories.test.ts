@@ -329,6 +329,38 @@ describe('multi-repo dispatch, briefs and partial ship reporting (#6369)', () =>
     expect(shipSection).toContain('example/server (default)');
     expect(shipSection).toContain('example/website');
 
+    s.db
+      .insert(project)
+      .values({
+        id: 'proj-local-ship',
+        teamId: s.team.id,
+        name: 'local-multi',
+        repoKind: 'local',
+        localPath: '/tmp/secret-ship-root/app',
+        repositories: [
+          {
+            repoKind: 'local',
+            githubRepo: null,
+            localPath: '/tmp/secret-ship-root/app',
+            localMachineId: 'mach-1',
+            baseBranch: 'main',
+          },
+          {
+            repoKind: 'local',
+            githubRepo: null,
+            localPath: '/tmp/secret-ship-root/docs',
+            localMachineId: 'mach-1',
+            baseBranch: 'main',
+          },
+        ],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      })
+      .run();
+    const localShipSection = buildCoordinatorShipPromptSection(s.db, s.team.id, 'proj-local-ship');
+    expect(localShipSection).toContain('local (default), local');
+    expect(localShipSection).not.toContain('/tmp/secret-ship-root');
+
     const defaultOnly = buildOarWorkerEventPlan(
       { db: s.db, store, secretBox: s.secretBox },
       {

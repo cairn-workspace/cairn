@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { project } from '../src/db/schema.js';
-import { COORDINATOR_PROTOCOL_PROMPT } from '../src/prompts/coordinator.js';
+import {
+  COORDINATOR_PROTOCOL_PROMPT,
+  DEFAULT_COORDINATOR_REANCHOR_NOTE,
+} from '../src/prompts/coordinator.js';
 import { defaultAppendSystemPromptLoader } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
 import { formatWorkspaceProjectsPromptSection } from '../src/state/projects/project-instructions.js';
 import { bootServer, type TestServer } from './helpers.js';
@@ -102,5 +105,28 @@ describe('formatWorkspaceProjectsPromptSection', () => {
   test('COORDINATOR_PROTOCOL_PROMPT includes concise English principles for scoping and multi-project threads', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('read-only research/scoping task');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('multiple projects');
+  });
+
+  test('does not leak localPath for local projects in Coordinator workspace prompt', () => {
+    const secretLocalPath = '/tmp/secret-owner-checkout/my-local-app';
+    s.db
+      .insert(project)
+      .values({
+        id: 'proj-local-secret',
+        teamId: s.team.id,
+        name: 'my-local-app',
+        repoKind: 'local',
+        localPath: secretLocalPath,
+      })
+      .run();
+
+    const section = formatWorkspaceProjectsPromptSection(s.db, s.team.id, null);
+    expect(section).toContain('- `my-local-app` (local)');
+    expect(section).not.toContain(secretLocalPath);
+  });
+
+  test('forbids Coordinator from inspecting or editing repo files directly when dispatch fails', () => {
+    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/never inspect or edit repository files directly/i);
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toMatch(/dispatch_task.*fails/i);
   });
 });
