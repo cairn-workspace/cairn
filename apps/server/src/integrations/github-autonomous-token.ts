@@ -5,7 +5,11 @@ import { type AppTokenPolicy, appTokenOrNull } from './github-app-token.js';
 
 export { githubAppUpdatePermissionsUrl } from './github-app-token.js';
 
-import { type GithubTokenDeps, type GithubTokenReason, teamUserToken } from './github-connection.js';
+import {
+  type GithubTokenDeps,
+  type GithubTokenReason,
+  teamUserToken,
+} from './github-connection.js';
 
 export interface AutonomousCredential {
   readonly token: AutonomousToken;

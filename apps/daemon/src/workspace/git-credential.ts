@@ -73,8 +73,10 @@ export class OarSessionGitCredential {
   private readonly configDir: string;
   private readonly timer: ReturnType<typeof setInterval>;
   private readonly lifetime = new AbortController();
-  private pending: { readonly force: boolean; readonly promise: Promise<BoundGitCredentials> } | null =
-    null;
+  private pending: {
+    readonly force: boolean;
+    readonly promise: Promise<BoundGitCredentials>;
+  } | null = null;
   private hasGhConfig = false;
 
   constructor(private readonly options: OarSessionGitCredentialOptions) {
@@ -285,7 +287,9 @@ export async function openOarSessionGitCredential(input: {
     fetchFresh: async (forceGitRefresh, signal) => {
       const response = await input.fetchCredential(
         request(forceGitRefresh),
-        input.lifetimeSignal === undefined ? signal : AbortSignal.any([signal, input.lifetimeSignal]),
+        input.lifetimeSignal === undefined
+          ? signal
+          : AbortSignal.any([signal, input.lifetimeSignal]),
       );
       if (response.git === undefined) {
         throw new Error('GitHub credential refresh unavailable');

@@ -142,7 +142,8 @@ export function saveRefreshedTokens(
   row: typeof githubConnection.$inferSelect,
   tokens: { accessToken: string; refreshToken: string | null; expiresInSeconds: number | null },
 ): { changes: number; expiresAt: number | null } {
-  const expiresAt = tokens.expiresInSeconds === null ? null : nowMs() + tokens.expiresInSeconds * 1000;
+  const expiresAt =
+    tokens.expiresInSeconds === null ? null : nowMs() + tokens.expiresInSeconds * 1000;
   const changes = deps.db
     .update(githubConnection)
     .set({
@@ -303,7 +304,12 @@ async function refreshStaleConnectionToken(
 ): Promise<GithubTokenAccess> {
   const { box } = connectionDeps;
   const pin = connectionPin(row);
-  const stale: GithubTokenAccess = { token: staleToken, box, pin, expiresAt: row.accessTokenExpiresAt };
+  const stale: GithubTokenAccess = {
+    token: staleToken,
+    box,
+    pin,
+    expiresAt: row.accessTokenExpiresAt,
+  };
   const client = deps.oauthClient ?? null;
   if (row.refreshTokenCipher === null || (client === null && row.appClientId === null))
     return stale;

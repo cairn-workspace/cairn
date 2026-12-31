@@ -233,8 +233,18 @@ function seededWorktree(originUrl: string): string {
 
 describe('gitCredentialEnv — the helper answers only for the repository the credential was issued to (#1484, #8966)', () => {
   test.each([
-    ['https://github.com/o/r.git', 'https', 'github.com', ['https://github.com/o/r', 'https://github.com/o/r.git']],
-    ['https://github.com:443/o/r', 'https', 'github.com:443', ['https://github.com:443/o/r', 'https://github.com:443/o/r.git']],
+    [
+      'https://github.com/o/r.git',
+      'https',
+      'github.com',
+      ['https://github.com/o/r', 'https://github.com/o/r.git'],
+    ],
+    [
+      'https://github.com:443/o/r',
+      'https',
+      'github.com:443',
+      ['https://github.com:443/o/r', 'https://github.com:443/o/r.git'],
+    ],
     [
       'http://127.0.0.1:8787/git/team/r',
       'http',
@@ -246,15 +256,28 @@ describe('gitCredentialEnv — the helper answers only for the repository the cr
         'https://127.0.0.1:8787/git/team/r.git',
       ],
     ],
-    ['https://x-access-token@GitHub.com/o/r.git', 'https', 'GitHub.com', ['https://GitHub.com/o/r', 'https://GitHub.com/o/r.git']],
-    ['https://github.com/o/r.git/', 'https', 'github.com', ['https://github.com/o/r', 'https://github.com/o/r.git']],
+    [
+      'https://x-access-token@GitHub.com/o/r.git',
+      'https',
+      'GitHub.com',
+      ['https://GitHub.com/o/r', 'https://GitHub.com/o/r.git'],
+    ],
+    [
+      'https://github.com/o/r.git/',
+      'https',
+      'github.com',
+      ['https://github.com/o/r', 'https://github.com/o/r.git'],
+    ],
     ['https://github.com', 'https', 'github.com', ['https://github.com']],
-  ])('失败方式 1：绑定 %s → protocol %s、host %s，只重置并接管这个仓库的 URL', (url, protocol, host, contexts) => {
-    const env = gitCredentialEnv({ ...CRED, url }, {});
-    expectScopedHelpers(env, contexts);
-    expect(env.CAIRN_GIT_CRED_PROTOCOL).toBe(protocol);
-    expect(env.CAIRN_GIT_CRED_HOST).toBe(host);
-  });
+  ])(
+    '失败方式 1：绑定 %s → protocol %s、host %s，只重置并接管这个仓库的 URL',
+    (url, protocol, host, contexts) => {
+      const env = gitCredentialEnv({ ...CRED, url }, {});
+      expectScopedHelpers(env, contexts);
+      expect(env.CAIRN_GIT_CRED_PROTOCOL).toBe(protocol);
+      expect(env.CAIRN_GIT_CRED_HOST).toBe(host);
+    },
+  );
 
   test.each([
     '',
@@ -274,13 +297,20 @@ describe('gitCredentialEnv — the helper answers only for the repository the cr
   test('#8966: real git — a cairn-workspace/cairn credential never answers for xiechimon/cairn-evidence; the machine helper does', () => {
     const home = testTempDir('cairn-git-cross-repo-');
     const machineHelper = join(home, 'machine-helper.sh');
-    writeFileSync(machineHelper, '#!/bin/sh\necho username=owner\necho password=MACHINE_OWN_TOKEN\n');
+    writeFileSync(
+      machineHelper,
+      '#!/bin/sh\necho username=owner\necho password=MACHINE_OWN_TOKEN\n',
+    );
     chmodSync(machineHelper, 0o755);
     writeFileSync(
       join(home, '.gitconfig'),
       `[credential "https://github.com"]\n\thelper =\n\thelper = ${machineHelper}\n`,
     );
-    const base: NodeJS.ProcessEnv = { ...envWithoutGitConfig(), HOME: home, GIT_CONFIG_NOSYSTEM: '1' };
+    const base: NodeJS.ProcessEnv = {
+      ...envWithoutGitConfig(),
+      HOME: home,
+      GIT_CONFIG_NOSYSTEM: '1',
+    };
     const session = {
       username: 'x-access-token',
       password: 'ghs_single_repo_session_token',
