@@ -114,7 +114,7 @@ test("visual acceptance: answered Ask User renders localized structured Q&A with
     }),
   ];
 
-  const ws = createFakeTeamWs({ teamId: "team-demo" });
+  const ws = createFakeTeamWs({});
   const app = await open("../../App.tsx", {
     platform: "macos",
     width: 1280,
