@@ -1,4 +1,4 @@
-import { effect, signal, Text, untracked, View } from "nsh";
+import { effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../i18n";
 import { Icon, type IconSize } from "./icons";
@@ -14,6 +14,8 @@ interface ErrorProps {
   onRetry?: () => void;
   retryLabel?: string;
   retryTestID?: string;
+  updatePermissionsUrl?: string | null;
+  updatePermissionsLabel?: string;
   onDismiss?: () => void;
   dismissTestID?: string;
   compact?: boolean;
@@ -22,6 +24,7 @@ interface ErrorProps {
 
 function InlineError(props: ErrorProps) {
   const retryId = () => props.retryTestID ?? (props.testID ? `${props.testID}-retry` : undefined);
+  const updatePermId = () => (props.testID ? `${props.testID}-update-permissions` : "github-update-permissions-btn");
   const dismissId = () => props.dismissTestID ?? (props.testID ? `${props.testID}-dismiss` : undefined);
   return (
     <View
@@ -47,6 +50,16 @@ function InlineError(props: ErrorProps) {
           </Text>
         </If>
       </View>
+      <If when={Boolean(props.updatePermissionsUrl)}>
+        <MacButton
+          testID={updatePermId()}
+          label={props.updatePermissionsLabel ?? t("apps.updateGithubPermissions")}
+          onPress={() => {
+            const url = props.updatePermissionsUrl;
+            if (url) void openUrl(url);
+          }}
+        />
+      </If>
       <If when={Boolean(props.onRetry)}>
         <MacButton
           testID={retryId()}
@@ -79,6 +92,8 @@ export function InlineErrorSlot(props: {
   onRetry?: () => void;
   retryLabel?: string;
   retryTestID?: string;
+  updatePermissionsUrl?: string | null;
+  updatePermissionsLabel?: string;
   onDismiss?: () => void;
   dismissTestID?: string;
   compact?: boolean;
@@ -99,6 +114,8 @@ export function InlineErrorSlot(props: {
         onRetry: props.onRetry,
         retryLabel: props.retryLabel,
         retryTestID: props.retryTestID,
+        updatePermissionsUrl: props.updatePermissionsUrl,
+        updatePermissionsLabel: props.updatePermissionsLabel,
         onDismiss: props.onDismiss,
         dismissTestID: props.dismissTestID,
         compact: props.compact,
@@ -122,6 +139,8 @@ export function InlineErrorSlot(props: {
             onRetry={props.onRetry}
             retryLabel={props.retryLabel}
             retryTestID={props.retryTestID}
+            updatePermissionsUrl={props.updatePermissionsUrl}
+            updatePermissionsLabel={props.updatePermissionsLabel}
             onDismiss={props.onDismiss}
             dismissTestID={props.dismissTestID}
             compact={props.compact}
@@ -150,6 +169,8 @@ export function InlineErrorSlot(props: {
               onRetry={props.message ? props.onRetry : snap().onRetry}
               retryLabel={props.message ? props.retryLabel : snap().retryLabel}
               retryTestID={props.message ? props.retryTestID : snap().retryTestID}
+              updatePermissionsUrl={props.message ? props.updatePermissionsUrl : snap().updatePermissionsUrl}
+              updatePermissionsLabel={props.message ? props.updatePermissionsLabel : snap().updatePermissionsLabel}
               onDismiss={props.message ? props.onDismiss : snap().onDismiss}
               dismissTestID={props.message ? props.dismissTestID : snap().dismissTestID}
               compact={props.compact ?? snap().compact}

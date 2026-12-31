@@ -186,7 +186,7 @@ export function GithubRepoField(props: GithubRepoFieldProps) {
             </View>
           </If>
 
-          <InlineErrorSlot slotTestID="github-repo-error-slot" testID="github-repo-error" compact class="px-3" message={loading() ? null : loadError()} retryTestID="github-repo-retry" retryLabel={t("githubRepo.retry")} onRetry={() => void fetchRepos()} />
+          <InlineErrorSlot slotTestID="github-repo-error-slot" testID="github-repo-error" compact class="px-3" message={loading() ? null : loadError()} updatePermissionsUrl={loading() ? null : fetchAction.updatePermissionsUrl()} retryTestID="github-repo-retry" retryLabel={t("githubRepo.retry")} onRetry={() => void fetchRepos()} />
 
           <If when={!loading() && !loadError() && settled()}>
             <If when={repos().length === 0}>

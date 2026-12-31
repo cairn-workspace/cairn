@@ -11334,7 +11334,17 @@ exports[`body/envelope schema snapshots > githubConnectionStatus > githubConnect
     "login": {
       "type": "string",
     },
+    "missingPermissions": {
+      "items": {
+        "type": "string",
+      },
+      "type": "array",
+    },
     "scope": {
+      "type": "string",
+    },
+    "updatePermissionsUrl": {
+      "maxLength": 4096,
       "type": "string",
     },
   },

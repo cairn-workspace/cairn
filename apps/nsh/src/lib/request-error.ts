@@ -2,6 +2,18 @@ import { COORDINATOR_NOT_READY } from "../../../../packages/shared/src/protocol/
 import { t } from "../i18n";
 import { hostLabel } from "./sign-in";
 
+function safeGithubPermissionsUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("https://github.com/")) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" && parsed.hostname === "github.com" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 export class RequestError extends Error {
   constructor(
     readonly status: number,
@@ -9,13 +21,22 @@ export class RequestError extends Error {
     readonly reason: string | null = null,
     readonly code: string | null = null,
     readonly fallback: string | null = null,
+    readonly missingPermissions: readonly string[] = [],
+    readonly updatePermissionsUrl: string | null = null,
   ) {
     super(message);
     this.name = "RequestError";
   }
 }
 
-function serverAnswer(body: string): { text: string | null; reason: string | null; code: string | null; fallback: string | null } {
+function serverAnswer(body: string): {
+  text: string | null;
+  reason: string | null;
+  code: string | null;
+  fallback: string | null;
+  missingPermissions: readonly string[];
+  updatePermissionsUrl: string | null;
+} {
   try {
     const parsed = JSON.parse(body) as {
       error?: unknown;
@@ -23,16 +44,30 @@ function serverAnswer(body: string): { text: string | null; reason: string | nul
       reason?: unknown;
       code?: unknown;
       fallback?: unknown;
+      missingPermissions?: unknown;
+      updatePermissionsUrl?: unknown;
     } | null;
     const text = parsed?.error ?? parsed?.message;
+    const missingPermissions = Array.isArray(parsed?.missingPermissions)
+      ? parsed.missingPermissions.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      : [];
     return {
       text: typeof text === "string" && text.trim() ? text.trim() : null,
       reason: typeof parsed?.reason === "string" ? parsed.reason : null,
       code: typeof parsed?.code === "string" ? parsed.code : null,
       fallback: typeof parsed?.fallback === "string" ? parsed.fallback : null,
+      missingPermissions,
+      updatePermissionsUrl: safeGithubPermissionsUrl(parsed?.updatePermissionsUrl),
     };
   } catch {
-    return { text: null, reason: null, code: null, fallback: null };
+    return {
+      text: null,
+      reason: null,
+      code: null,
+      fallback: null,
+      missingPermissions: [],
+      updatePermissionsUrl: null,
+    };
   }
 }
 
@@ -47,8 +82,16 @@ function byStatus(status: number): string {
 
 export function requestError(status: number, body: string): RequestError {
   if (status === 401) return new RequestError(status, t("reqErr.401"));
-  const { text, reason, code, fallback } = serverAnswer(body);
-  return new RequestError(status, text ?? byStatus(status), reason, code, fallback);
+  const { text, reason, code, fallback, missingPermissions, updatePermissionsUrl } = serverAnswer(body);
+  return new RequestError(
+    status,
+    text ?? byStatus(status),
+    reason,
+    code,
+    fallback,
+    missingPermissions,
+    updatePermissionsUrl,
+  );
 }
 
 export function unreachableError(url: string): RequestError {
@@ -65,3 +108,6 @@ export const needsModel = (err: unknown): boolean => err instanceof RequestError
 export const isNoCapableRunnerError = (err: unknown): boolean =>
   err instanceof RequestError &&
   (err.code === "no_capable_runner" || err.fallback === "system-speech");
+
+export const githubUpdatePermissionsUrlOf = (err: unknown): string | null =>
+  err instanceof RequestError ? err.updatePermissionsUrl : null;
