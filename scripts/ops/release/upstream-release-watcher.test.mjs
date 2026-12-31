@@ -116,3 +116,65 @@ test('checkUpstreamReleases fails closed on upstream HTTP errors', async () => {
     /HTTP 502/,
   );
 });
+
+test('checkUpstreamReleases uses dependencies label and falls back if label is missing', async () => {
+  const fetchImpl = async (url) => {
+    if (String(url).includes('longbridge/nsh')) {
+      return new Response(JSON.stringify(makeRelease('v0.12.0')), { status: 200 });
+    }
+    return new Response(JSON.stringify({ version: '0.159.1', description: 'same' }), {
+      status: 200,
+    });
+  };
+
+  const createdCalls = [];
+  const res = await checkUpstreamReleases({
+    fetchImpl,
+    env: {},
+    apply: true,
+    overrideNshVersion: 'v0.11.1',
+    overrideOarVersion: '0.159.1',
+    ghRunner: (args) => {
+      if (args[1] === 'list') return '[]';
+      createdCalls.push(args);
+      if (args.includes('--label')) {
+        const err = new Error("Command failed: could not add label: 'dependencies' not found");
+        err.stderr = "could not add label: 'dependencies' not found\n";
+        throw err;
+      }
+      return 'https://github.com/cairn-workspace/cairn/issues/10001';
+    },
+  });
+
+  assert.equal(res.results[0].action, 'created_issue');
+  assert.equal(createdCalls.length, 2);
+  assert.equal(createdCalls[0][createdCalls[0].indexOf('--label') + 1], 'dependencies');
+  assert.equal(createdCalls[1].includes('--label'), false);
+});
+
+test('checkUpstreamReleases rethrows non-label gh issue create errors', async () => {
+  const fetchImpl = async (url) => {
+    if (String(url).includes('longbridge/nsh')) {
+      return new Response(JSON.stringify(makeRelease('v0.12.0')), { status: 200 });
+    }
+    return new Response(JSON.stringify({ version: '0.159.1', description: 'same' }), {
+      status: 200,
+    });
+  };
+
+  await assert.rejects(
+    () =>
+      checkUpstreamReleases({
+        fetchImpl,
+        env: {},
+        apply: true,
+        overrideNshVersion: 'v0.11.1',
+        overrideOarVersion: '0.159.1',
+        ghRunner: (args) => {
+          if (args[1] === 'list') return '[]';
+          throw new Error('HTTP 500 Internal Server Error');
+        },
+      }),
+    /HTTP 500/,
+  );
+});

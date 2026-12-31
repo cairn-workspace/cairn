@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util';
 const DEFAULT_ROOT = resolve(import.meta.dirname, '../../..');
 const NSH_RELEASE_URL = 'https://api.github.com/repos/longbridge/nsh/releases/latest';
 const OAR_REGISTRY_URL = 'https://registry.npmjs.org/@botiverse/oar/latest';
+export const DEFAULT_ISSUE_LABEL = 'dependencies';
 const NSH_ASSETS = [
   'nsh-linux-x86_64.tar.gz',
   'nsh-macos-arm64.tar.gz',
@@ -95,6 +96,27 @@ function defaultGhRunner(args) {
   return execFileSync('gh', args, { encoding: 'utf8' });
 }
 
+function isMissingLabelError(error) {
+  const detail = [error?.stderr, error?.message]
+    .map((part) => (part == null ? '' : String(part)))
+    .join('\n');
+  return /could not add label/i.test(detail);
+}
+
+function createNotificationIssue(ghRunner, notification, issueLabel) {
+  const baseArgs = ['issue', 'create', '--title', notification.title, '--body', notification.body];
+  if (!issueLabel) {
+    ghRunner(baseArgs);
+    return;
+  }
+  try {
+    ghRunner([...baseArgs, '--label', issueLabel]);
+  } catch (error) {
+    if (!isMissingLabelError(error)) throw error;
+    ghRunner(baseArgs);
+  }
+}
+
 export async function checkUpstreamReleases({
   root = DEFAULT_ROOT,
   fetchImpl = fetch,
@@ -102,6 +124,7 @@ export async function checkUpstreamReleases({
   apply = false,
   overrideNshVersion,
   overrideOarVersion,
+  issueLabel = DEFAULT_ISSUE_LABEL,
   ghRunner = defaultGhRunner,
 } = {}) {
   const currentNsh =
@@ -192,16 +215,7 @@ export async function checkUpstreamReleases({
         action = 'skipped_duplicate_open_issue';
         existingIssueNumber = matched.number;
       } else {
-        ghRunner([
-          'issue',
-          'create',
-          '--title',
-          notification.title,
-          '--body',
-          notification.body,
-          '--label',
-          'task',
-        ]);
+        createNotificationIssue(ghRunner, notification, issueLabel);
         action = 'created_issue';
       }
     }
