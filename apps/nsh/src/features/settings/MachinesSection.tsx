@@ -3,6 +3,7 @@ import {
   collectActiveRuntimeUpdates,
   collectPendingRuntimeUpdates,
   computeCrossMachineRuntimeUnion,
+  runtimeInstallShare,
   runtimeUpdateSummaryProgress,
 } from "../../lib/runtime-updates";
 import { openCairnDocs } from "../../lib/docs-links";
@@ -42,6 +43,7 @@ import { collectRunnerInstallOrigins, type RunnerInstallCandidate } from "../../
 import { PUBLISHED_PACKAGES } from "../../../../../packages/shared/src/ui-tokens/brand";
 import { MANAGED_UPDATE_RUNTIMES } from "../../../../../packages/shared/src/models/model-source";
 import {
+  appZoom,
   bootstrapData,
   checkMachineRuntimeUpdates,
   computers,
@@ -73,9 +75,11 @@ import { ClippedText } from "../../ui/clipped-text";
 import { CopyButton } from "../../ui/copy-button";
 import { CuaDriverPermissionsCard } from "../../ui/cua-permissions-card";
 import { InlineErrorSlot } from "../../ui/feedback";
-import { Icon, MachineMark, Mark, SourceMark } from "../../ui/icons";
+import { Icon, MachineMark, Mark, SourceMark, UpdateProgressRing } from "../../ui/icons";
+import { Spinner } from "../../ui/loading";
+import { NativePressButton } from "../../ui/floating-primitives";
 import { SegmentedControl } from "../../ui/option-row";
-import { GlassIconButton, GlassPillGroup, MacButton, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, SettingsRow, StatusBadge, StatusDot } from "../../ui/primitives";
+import { GlassIconButton, GlassPillGroup, MacButton, NativePopover, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, SettingsRow, StatusBadge, StatusDot } from "../../ui/primitives";
 import { ToggleSwitch } from "../../ui/settings-parts";
 import { BackButton } from "../../ui/top-bar";
 import { RefreshButton } from "../../ui/refresh-button";
@@ -144,6 +148,8 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   const updatingRuntime = signal("");
   const updatingAll = signal(false);
   const syncingUnion = signal(false);
+  const listUpdatePopoverOpen = signal(false);
+  const detailUpdatePopoverOpen = signal(false);
   const addTab = signal<"desktop" | "tailnet" | "cli">("desktop");
   const resolvingRoute = signal(false);
   const candidates = signal<RunnerInstallCandidate[]>([]);
@@ -330,7 +336,14 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   effect(() => {
     if (addOpen()) untracked(prepareAdd);
   });
-  cleanup(() => addOpen.set(false));
+  effect(() => {
+    if (!selected()) untracked(() => detailUpdatePopoverOpen.set(false));
+  });
+  cleanup(() => {
+    addOpen.set(false);
+    listUpdatePopoverOpen.set(false);
+    detailUpdatePopoverOpen.set(false);
+  });
 
   const runCheckUpdates = async (machineId: string) => {
     checkingUpdates.set(true);
@@ -390,7 +403,8 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
     const pending = allPendingUpdates();
     const union = unionPlan();
     if (active.length > 0) {
-      parts.push(t("machinesSec.updatingCountShort", { count: active.length }));
+      const pct = allUpdateShare() !== null ? ` · ${Math.round(allUpdateShare()! * 100)}%` : "";
+      parts.push(`${t("machinesSec.updatingCountShort", { count: active.length })}${pct}`);
     } else if (pending.length === 1) {
       parts.push(
         t("machinesSec.updatesAvailableOne", {
@@ -410,6 +424,60 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
       );
     }
     return parts.join(" · ");
+  };
+
+  const listPopoverItems = () => {
+    const active = allActiveUpdates();
+    if (active.length > 0) {
+      return active.map((item) => ({
+        key: `active:${item.key}`,
+        runtime: item.runtime,
+        primary: `${item.machineName} · ${item.label}`,
+        secondary: `${Math.round(runtimeInstallShare(item.progress) * 100)}%`,
+      }));
+    }
+    const items: Array<{ key: string; runtime: string; primary: string; secondary: string }> = [];
+    const seen = new Set<string>();
+    for (const upd of allPendingUpdates()) {
+      seen.add(upd.key);
+      items.push({
+        key: `upd:${upd.key}`,
+        runtime: upd.runtime,
+        primary: `${upd.machineName} · ${upd.label}`,
+        secondary: upd.installedVersion
+          ? t("machinesSec.runtimeUpdateVersion", { from: upd.installedVersion, to: upd.availableVersion })
+          : t("machinesSec.runtimeUpdateNew", { to: upd.availableVersion }),
+      });
+    }
+    for (const gap of unionPlan().gaps) {
+      if (seen.has(gap.key)) continue;
+      items.push({
+        key: `gap:${gap.key}`,
+        runtime: gap.runtime,
+        primary: `${gap.machineName} · ${gap.label}`,
+        secondary:
+          gap.kind === "missing"
+            ? t("machinesSec.popoverMissingArrow", { version: gap.targetVersion })
+            : t("machinesSec.runtimeUpdateVersion", { from: gap.installedVersion ?? "—", to: gap.targetVersion }),
+      });
+    }
+    return items;
+  };
+
+  const listTriggerLabel = () => {
+    const active = allActiveUpdates();
+    const share = allUpdateShare();
+    if (active.length > 0 && share !== null) {
+      return t("machinesSec.updatingTriggerPct", { percent: Math.round(share * 100) });
+    }
+    if (syncingUnion() || updatingAll() || active.length > 0) {
+      return t("machinesSec.updatingTriggerBusy");
+    }
+    const hasPending = allPendingUpdates().length > 0;
+    const hasGaps = unionPlan().gaps.length > 0;
+    if (hasPending && hasGaps) return t("machinesSec.updateAndSyncTrigger");
+    if (hasGaps) return t("machinesSec.unionSyncOneBtn");
+    return t("machinesSec.updatesReadyTrigger");
   };
 
   const submitRename = async () => {
@@ -436,49 +504,116 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         <If when={allPendingUpdates().length > 0 || allActiveUpdates().length > 0 || unionPlan().gaps.length > 0}>
           <View
             testID="runtime-updates-banner"
-            class="gap-2 rounded-[14px] border-[0.5px] border-border bg-card px-4 py-2.5"
+            class="flex-row items-center justify-between gap-3 rounded-[14px] border-[0.5px] border-border bg-card px-4 py-2.5"
             style={{ borderCurve: "continuous" }}
           >
-            <View class="flex-row items-center justify-between gap-3">
-              <Text class="min-w-0 flex-1 text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-                {listBannerText()}
-              </Text>
-              <View class="shrink-0 flex-row items-center gap-2">
-                <If when={unionPlan().gaps.length > 0}>
-                  <MacButton
-                    testID="runtime-sync-union-btn"
-                    variant={allPendingUpdates().length === 0 ? "primary" : undefined}
-                    label={t("machinesSec.unionSyncOneBtn")}
-                    busy={syncingUnion()}
-                    disabled={syncingUnion() || updatingAll() || checkingUpdates() || Boolean(updatingRuntime())}
-                    onPress={() => void runSyncUnion()}
-                  />
-                </If>
-                <If when={allPendingUpdates().length > 0}>
-                  <MacButton
-                    testID={allPendingUpdates().length === 1 ? "runtime-banner-update-one" : "runtime-banner-update-all"}
-                    variant="primary"
-                    label={allPendingUpdates().length === 1 ? t("machinesSec.updateNow") : t("machinesSec.updateAll")}
-                    busy={updatingAll()}
-                    disabled={updatingAll() || syncingUnion() || checkingUpdates() || Boolean(updatingRuntime())}
-                    onPress={() => void runUpdatePending(allPendingUpdates())}
-                  />
-                </If>
-              </View>
-            </View>
-            <If when={allActiveUpdates().length > 0}>
-              <View testID="runtime-banner-progress" class="flex-row items-center gap-2.5">
-                <View class="h-1.5 flex-1 overflow-hidden rounded-full bg-foreground/[0.10]">
-                  <View
-                    class="h-full rounded-full bg-primary"
-                    style={{ width: `${Math.round((allUpdateShare() ?? 0) * 100)}%` }}
-                  />
+            <Text class="min-w-0 flex-1 text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+              {listBannerText()}
+            </Text>
+            <NativePopover
+              testID="runtime-list-update-popover"
+              open={listUpdatePopoverOpen()}
+              onOpenChange={(next) => listUpdatePopoverOpen.set(next)}
+              zoom={appZoom()}
+              width={300}
+              estimatedHeight={210}
+              placement="bottom"
+              align="end"
+              offset={6}
+              trigger={({ measure, toggle, warmAnchor }) => (
+                <NativePressButton
+                  testID="runtime-list-update-trigger"
+                  active={listUpdatePopoverOpen()}
+                  onHover={warmAnchor}
+                  onPressDown={toggle}
+                  class="h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-[7px] bg-foreground/[0.06] px-2.5"
+                >
+                  {measure}
+                  <If when={allActiveUpdates().length > 0 && allUpdateShare() !== null}>
+                    <UpdateProgressRing progress={allUpdateShare()!} size={14} />
+                  </If>
+                  <If when={(syncingUnion() || updatingAll()) && !(allActiveUpdates().length > 0 && allUpdateShare() !== null)}>
+                    <Spinner size={12} />
+                  </If>
+                  <If when={allActiveUpdates().length > 0 && allUpdateShare() === null && !syncingUnion() && !updatingAll()}>
+                    <Spinner size={12} />
+                  </If>
+                  <Text class="text-[12px] font-medium text-foreground" style={TABULAR_STYLE}>
+                    {listTriggerLabel()}
+                  </Text>
+                </NativePressButton>
+              )}
+            >
+              <View class="gap-3 p-3.5">
+                <View class="flex-row items-center justify-between gap-2">
+                  <Text class="text-[13px] font-semibold text-foreground">
+                    {t("machinesSec.runtimePopoverTitle")}
+                  </Text>
+                  <Text class="text-[11px] font-medium text-muted-foreground" style={TABULAR_STYLE}>
+                    {allActiveUpdates().length > 0
+                      ? `${Math.round((allUpdateShare() ?? 0) * 100)}%`
+                      : t("machinesSec.popoverItemCount", { count: listPopoverItems().length })}
+                  </Text>
                 </View>
-                <Text class="w-10 text-right text-[12px] text-muted-foreground" style={TABULAR_STYLE}>
-                  {`${Math.round((allUpdateShare() ?? 0) * 100)}%`}
-                </Text>
+                <View class="gap-2">
+                  <Text class="text-[12px] leading-4 text-muted-foreground">
+                    {listBannerText()}
+                  </Text>
+                  <If when={allActiveUpdates().length > 0}>
+                    <View testID="runtime-banner-progress" class="h-[3px] w-full overflow-hidden rounded-full bg-foreground/[0.08]">
+                      <View
+                        class="h-full rounded-full bg-update-accent"
+                        style={{ width: `${Math.round((allUpdateShare() ?? 0) * 100)}%` }}
+                      />
+                    </View>
+                  </If>
+                  <If when={listPopoverItems().length > 0}>
+                    <View class="gap-1.5 pt-0.5">
+                      <Each of={listPopoverItems().slice(0, 4)} key={(item) => item.key}>
+                        {(item) => (
+                          <View class="flex-row items-center gap-2">
+                            <SourceMark provider={item().runtime} size={13} />
+                            <Text class="min-w-0 flex-1 text-[12px] text-foreground" style={{ numberOfLines: 1 }}>
+                              {item().primary}
+                            </Text>
+                            <Text class="shrink-0 font-mono text-[11px] text-muted-foreground" style={TABULAR_STYLE}>
+                              {item().secondary}
+                            </Text>
+                          </View>
+                        )}
+                      </Each>
+                      <If when={listPopoverItems().length > 4}>
+                        <Text class="text-[11px] text-muted-foreground">
+                          {t("machinesSec.popoverMoreItems", { count: listPopoverItems().length - 4 })}
+                        </Text>
+                      </If>
+                    </View>
+                  </If>
+                </View>
+                <View class="flex-row items-center justify-end gap-2">
+                  <If when={unionPlan().gaps.length > 0}>
+                    <MacButton
+                      testID="runtime-sync-union-btn"
+                      variant={allPendingUpdates().length === 0 ? "primary" : "default"}
+                      label={t("machinesSec.unionSyncOneBtn")}
+                      busy={syncingUnion()}
+                      disabled={syncingUnion() || updatingAll() || checkingUpdates() || Boolean(updatingRuntime())}
+                      onPress={() => void runSyncUnion()}
+                    />
+                  </If>
+                  <If when={allPendingUpdates().length > 0}>
+                    <MacButton
+                      testID={allPendingUpdates().length === 1 ? "runtime-banner-update-one" : "runtime-banner-update-all"}
+                      variant="primary"
+                      label={allPendingUpdates().length === 1 ? t("machinesSec.updateNow") : t("machinesSec.updateAll")}
+                      busy={updatingAll()}
+                      disabled={updatingAll() || syncingUnion() || checkingUpdates() || Boolean(updatingRuntime())}
+                      onPress={() => void runUpdatePending(allPendingUpdates())}
+                    />
+                  </If>
+                </View>
               </View>
-            </If>
+            </NativePopover>
           </View>
         </If>
         <MachinesEmptyOrLoading state={machineCollectionState(list().length)} onAdd={() => addOpen.set(true)} />
@@ -666,7 +801,8 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                 : t("machinesSec.runtimesEmpty"),
             ];
             if (machineActive().length > 0) {
-              parts.push(t("machinesSec.updatingCountShort", { count: machineActive().length }));
+              const pct = machineUpdateShare() !== null ? ` · ${Math.round(machineUpdateShare()! * 100)}%` : "";
+              parts.push(`${t("machinesSec.updatingCountShort", { count: machineActive().length })}${pct}`);
             } else if (machinePending().length > 0) {
               parts.push(t("machinesSec.updatesCountShort", { count: machinePending().length }));
             }
@@ -674,6 +810,60 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
               parts.push(t("machinesSec.unionGapCount", { count: machineUnionGaps().length }));
             }
             return parts.join(" · ");
+          };
+          const detailPopoverItems = () => {
+            const active = machineActive();
+            if (active.length > 0) {
+              return active.map((item) => ({
+                key: `active:${item.key}`,
+                runtime: item.runtime,
+                primary: item.label,
+                secondary: `${Math.round(runtimeInstallShare(item.progress) * 100)}%`,
+              }));
+            }
+            const items: Array<{ key: string; runtime: string; primary: string; secondary: string }> = [];
+            const seen = new Set<string>();
+            for (const upd of machinePending()) {
+              seen.add(upd.key);
+              items.push({
+                key: `upd:${upd.key}`,
+                runtime: upd.runtime,
+                primary: upd.label,
+                secondary: upd.installedVersion
+                  ? t("machinesSec.runtimeUpdateVersion", { from: upd.installedVersion, to: upd.availableVersion })
+                  : t("machinesSec.runtimeUpdateNew", { to: upd.availableVersion }),
+              });
+            }
+            for (const gap of machineUnionGaps()) {
+              if (seen.has(gap.key)) continue;
+              items.push({
+                key: `gap:${gap.key}`,
+                runtime: gap.runtime,
+                primary: gap.label,
+                secondary:
+                  gap.kind === "missing"
+                    ? t("machinesSec.popoverMissingArrow", { version: gap.targetVersion })
+                    : t("machinesSec.runtimeUpdateVersion", { from: gap.installedVersion ?? "—", to: gap.targetVersion }),
+              });
+            }
+            return items;
+          };
+          const detailTriggerLabel = () => {
+            const active = machineActive();
+            const share = machineUpdateShare();
+            if (active.length > 0 && share !== null) {
+              return t("machinesSec.updatingTriggerPct", { percent: Math.round(share * 100) });
+            }
+            if (checkingUpdates()) return t("machinesSec.checkingTrigger");
+            if (syncingUnion() || updatingAll() || active.length > 0) {
+              return t("machinesSec.updatingTriggerBusy");
+            }
+            const hasPending = machinePending().length > 0;
+            const hasGaps = machineUnionGaps().length > 0;
+            if (hasPending && hasGaps) return t("machinesSec.updateAndSyncTrigger");
+            if (hasGaps) return t("machinesSec.unionSyncMachineBtn");
+            if (hasPending) return t("machinesSec.updatesReadyTrigger");
+            return t("machinesSec.checkUpdates");
           };
           const accounts = () =>
             Object.entries(machine().capabilities?.accounts ?? {}).flatMap(([vendor, slot]) =>
@@ -759,64 +949,133 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
               <SettingsGroup title={t("machinesSec.runtimesGroup")}>
                 <View
                   testID={hasBannerState() ? "runtime-updates-banner" : undefined}
-                  class="gap-2 border-b-[0.5px] border-hairline py-2"
+                  class="flex-row items-center justify-between gap-2.5 border-b-[0.5px] border-hairline py-2"
                 >
-                  <View class="flex-row items-center justify-between gap-2.5">
-                    <Text class="min-w-0 flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                      {runtimeHeaderText()}
-                    </Text>
-                    <View class="shrink-0 flex-row items-center gap-2">
-                      <MacButton
-                        testID={`machine-check-updates-${machine().id}`}
-                        label={t("machinesSec.checkUpdates")}
-                        busy={checkingUpdates()}
-                        disabled={!machine().online || updatingAll() || syncingUnion()}
-                        onPress={() => void runCheckUpdates(machine().id)}
-                      />
-                      <If when={machineUnionGaps().length > 0}>
-                        <MacButton
-                          testID={`runtime-sync-machine-${machine().id}`}
-                          variant={hasBannerAction() ? undefined : "primary"}
-                          label={t("machinesSec.unionSyncMachineBtn")}
-                          busy={syncingUnion()}
-                          disabled={!machine().online || syncingUnion() || updatingAll() || checkingUpdates() || Boolean(updatingRuntime())}
-                          onPress={() => void runSyncUnion(machine().id)}
-                        />
-                      </If>
-                      <If when={hasBannerAction()}>
-                        <MacButton
-                          testID={machinePending().length === 1 ? "runtime-banner-update-one" : "runtime-banner-update-all"}
-                          variant="primary"
-                          label={machinePending().length === 1 ? t("machinesSec.updateNow") : t("machinesSec.updateAll")}
-                          busy={updatingAll()}
-                          disabled={!machine().online || updatingAll() || syncingUnion() || checkingUpdates() || Boolean(updatingRuntime())}
-                          onPress={() => void runUpdatePending(machinePending())}
-                        />
-                      </If>
-                      <If when={!hasBannerAction() && updatable().length > 0 && machinePending().length === 0 && machineActive().length === 0}>
-                        <MacButton
-                          testID={`machine-update-all-${machine().id}`}
-                          label={t("machinesSec.updateAll")}
-                          busy={updatingAll()}
-                          disabled={!machine().online || checkingUpdates() || syncingUnion() || Boolean(updatingRuntime())}
-                          onPress={() => void runUpdateAll(machine().id, updatable().map((r) => r.runtime))}
-                        />
-                      </If>
-                    </View>
-                  </View>
-                  <If when={machineActive().length > 0}>
-                    <View testID="runtime-banner-progress" class="flex-row items-center gap-2.5">
-                      <View class="h-1.5 flex-1 overflow-hidden rounded-full bg-foreground/[0.10]">
-                        <View
-                          class="h-full rounded-full bg-primary"
-                          style={{ width: `${Math.round((machineUpdateShare() ?? 0) * 100)}%` }}
-                        />
+                  <Text class="min-w-0 flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                    {runtimeHeaderText()}
+                  </Text>
+                  <NativePopover
+                    testID="runtime-detail-update-popover"
+                    open={detailUpdatePopoverOpen()}
+                    onOpenChange={(next) => detailUpdatePopoverOpen.set(next)}
+                    zoom={appZoom()}
+                    width={300}
+                    estimatedHeight={204}
+                    placement="bottom"
+                    align="end"
+                    offset={6}
+                    trigger={({ measure, toggle, warmAnchor }) => (
+                      <NativePressButton
+                        testID="runtime-detail-update-trigger"
+                        active={detailUpdatePopoverOpen()}
+                        onHover={warmAnchor}
+                        onPressDown={toggle}
+                        class="h-[28px] shrink-0 flex-row items-center gap-1.5 rounded-[7px] bg-foreground/[0.06] px-2.5"
+                      >
+                        {measure}
+                        <If when={machineActive().length > 0 && machineUpdateShare() !== null}>
+                          <UpdateProgressRing progress={machineUpdateShare()!} size={14} />
+                        </If>
+                        <If when={(checkingUpdates() || syncingUnion() || updatingAll()) && !(machineActive().length > 0 && machineUpdateShare() !== null)}>
+                          <Spinner size={12} />
+                        </If>
+                        <If when={machineActive().length > 0 && machineUpdateShare() === null && !checkingUpdates() && !syncingUnion() && !updatingAll()}>
+                          <Spinner size={12} />
+                        </If>
+                        <Text class="text-[12px] font-medium text-foreground" style={TABULAR_STYLE}>
+                          {detailTriggerLabel()}
+                        </Text>
+                      </NativePressButton>
+                    )}
+                  >
+                    <View class="gap-3 p-3.5">
+                      <View class="flex-row items-center justify-between gap-2">
+                        <Text class="min-w-0 flex-1 text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
+                          {`${deviceName(machine())} · ${t("machinesSec.runtimesGroup")}`}
+                        </Text>
+                        <Text class="shrink-0 text-[11px] font-medium text-muted-foreground" style={TABULAR_STYLE}>
+                          {machineActive().length > 0
+                            ? `${Math.round((machineUpdateShare() ?? 0) * 100)}%`
+                            : detailPopoverItems().length > 0
+                              ? t("machinesSec.popoverItemCount", { count: detailPopoverItems().length })
+                              : t("machinesSec.runtimesUpToDate")}
+                        </Text>
                       </View>
-                      <Text class="w-10 text-right text-[12px] text-muted-foreground" style={TABULAR_STYLE}>
-                        {`${Math.round((machineUpdateShare() ?? 0) * 100)}%`}
-                      </Text>
+                      <View class="gap-2">
+                        <Text class="text-[12px] leading-4 text-muted-foreground">
+                          {runtimeHeaderText()}
+                        </Text>
+                        <If when={machineActive().length > 0}>
+                          <View testID="runtime-banner-progress" class="h-[3px] w-full overflow-hidden rounded-full bg-foreground/[0.08]">
+                            <View
+                              class="h-full rounded-full bg-update-accent"
+                              style={{ width: `${Math.round((machineUpdateShare() ?? 0) * 100)}%` }}
+                            />
+                          </View>
+                        </If>
+                        <If when={detailPopoverItems().length > 0}>
+                          <View class="gap-1.5 pt-0.5">
+                            <Each of={detailPopoverItems().slice(0, 4)} key={(item) => item.key}>
+                              {(item) => (
+                                <View class="flex-row items-center gap-2">
+                                  <SourceMark provider={item().runtime} size={13} />
+                                  <Text class="min-w-0 flex-1 text-[12px] text-foreground" style={{ numberOfLines: 1 }}>
+                                    {item().primary}
+                                  </Text>
+                                  <Text class="shrink-0 font-mono text-[11px] text-muted-foreground" style={TABULAR_STYLE}>
+                                    {item().secondary}
+                                  </Text>
+                                </View>
+                              )}
+                            </Each>
+                            <If when={detailPopoverItems().length > 4}>
+                              <Text class="text-[11px] text-muted-foreground">
+                                {t("machinesSec.popoverMoreItems", { count: detailPopoverItems().length - 4 })}
+                              </Text>
+                            </If>
+                          </View>
+                        </If>
+                      </View>
+                      <View class="flex-row items-center justify-end gap-2">
+                        <MacButton
+                          testID={`machine-check-updates-${machine().id}`}
+                          label={t("machinesSec.checkUpdates")}
+                          busy={checkingUpdates()}
+                          disabled={!machine().online || updatingAll() || syncingUnion()}
+                          onPress={() => void runCheckUpdates(machine().id)}
+                        />
+                        <If when={machineUnionGaps().length > 0}>
+                          <MacButton
+                            testID={`runtime-sync-machine-${machine().id}`}
+                            variant={hasBannerAction() ? "default" : "primary"}
+                            label={t("machinesSec.unionSyncMachineBtn")}
+                            busy={syncingUnion()}
+                            disabled={!machine().online || syncingUnion() || updatingAll() || checkingUpdates() || Boolean(updatingRuntime())}
+                            onPress={() => void runSyncUnion(machine().id)}
+                          />
+                        </If>
+                        <If when={hasBannerAction()}>
+                          <MacButton
+                            testID={machinePending().length === 1 ? "runtime-banner-update-one" : "runtime-banner-update-all"}
+                            variant="primary"
+                            label={machinePending().length === 1 ? t("machinesSec.updateNow") : t("machinesSec.updateAll")}
+                            busy={updatingAll()}
+                            disabled={!machine().online || updatingAll() || syncingUnion() || checkingUpdates() || Boolean(updatingRuntime())}
+                            onPress={() => void runUpdatePending(machinePending())}
+                          />
+                        </If>
+                        <If when={!hasBannerAction() && updatable().length > 0 && machinePending().length === 0 && machineActive().length === 0}>
+                          <MacButton
+                            testID={`machine-update-all-${machine().id}`}
+                            label={t("machinesSec.updateAll")}
+                            busy={updatingAll()}
+                            disabled={!machine().online || checkingUpdates() || syncingUnion() || Boolean(updatingRuntime())}
+                            onPress={() => void runUpdateAll(machine().id, updatable().map((r) => r.runtime))}
+                          />
+                        </If>
+                      </View>
                     </View>
-                  </If>
+                  </NativePopover>
                 </View>
                 <Each of={installed()} key={(r) => r.runtime}>
                   {(r) => {

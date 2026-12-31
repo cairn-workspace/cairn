@@ -239,7 +239,8 @@ test("browser is a first-class right tab that auto-launches with retry and reuse
   await live.app.keyboard.press("alt+shift+mod+b");
   await live.app.waitFor("computer-live-switch");
   expect(live.ensureCalls()).toBe(0);
-  expect(live.app.texts().join(" ")).toContain("要自己操作，点「你」或直接点画面");
+  expect(live.app.shows("computer-live-takeover-overlay")).toBe(true);
+  expect(live.app.shows("computer-live-say")).toBe(false);
 });
 
 test("ComputerLiveTab transitions observe -> click-in takeover -> narrow/wide -> click-out release", async () => {
@@ -250,14 +251,16 @@ test("ComputerLiveTab transitions observe -> click-in takeover -> narrow/wide ->
   await app.waitFor("computer-live-frame-narrow");
 
   await app.press("computer-live-takeover-overlay");
-  await app.waitFor("Cairn 已暂停。点画面外或「Cairn」交还");
+  await app.waitFor("computer-live-backdrop");
+  expect(app.shows("computer-live-say")).toBe(false);
   await app.waitUntil(() => stats().acquired === 1);
 
   await app.press("right-expand-btn");
   await app.waitFor("computer-live-frame-wide");
 
   await app.press("computer-live-backdrop", { position: { x: 8, y: 8 } });
-  await app.waitFor("要自己操作，点「你」或直接点画面");
+  await app.waitFor("computer-live-takeover-overlay");
+  expect(app.shows("computer-live-say")).toBe(false);
   await app.waitUntil(() => stats().released === 1);
 });
 
@@ -267,11 +270,13 @@ test("the switch under the screen hands it over and back, and choosing the same 
   await app.waitFor("computer-live-switch");
   await app.press("computer-live-seat-cairn");
   await app.press("computer-live-seat-owner");
-  await app.waitFor("Cairn 已暂停。点画面外或「Cairn」交还");
+  await app.waitFor("computer-live-backdrop");
+  expect(app.shows("computer-live-say")).toBe(false);
   await app.waitUntil(() => stats().acquired === 1);
   await app.press("computer-live-seat-owner");
   await app.press("computer-live-seat-cairn");
-  await app.waitFor("要自己操作，点「你」或直接点画面");
+  await app.waitFor("computer-live-takeover-overlay");
+  expect(app.shows("computer-live-say")).toBe(false);
   await app.waitUntil(() => stats().released === 1);
   expect(stats()).toEqual({ acquired: 1, released: 1 });
 });
@@ -302,7 +307,8 @@ test("leaving the screen while controlling hands control back", async () => {
   await app.keyboard.press("alt+shift+mod+b");
   await app.waitFor("computer-live-switch");
   await app.press("computer-live-takeover-overlay");
-  await app.waitFor("Cairn 已暂停。点画面外或「Cairn」交还");
+  await app.waitFor("computer-live-backdrop");
+  expect(app.shows("computer-live-say")).toBe(false);
   await app.keyboard.press("alt+shift+mod+c");
   await app.waitFor("computers-machines-section");
   expect(stats().released).toBe(1);
@@ -400,18 +406,21 @@ test("handing control back does not emit a closed-screen error and stale 409 lea
   await app.keyboard.press("alt+shift+mod+b");
   await app.waitFor("computer-live-switch");
   await app.press("computer-live-seat-owner");
-  await app.waitFor("Cairn 已暂停。点画面外或「Cairn」交还");
+  await app.waitFor("computer-live-backdrop");
+  expect(app.shows("computer-live-say")).toBe(false);
   await app.waitUntil(() => stats().acquired === 1);
 
   // Hand back to Cairn and assert no error banner appears.
   await app.press("computer-live-seat-cairn");
-  await app.waitFor("要自己操作，点「你」或直接点画面");
+  await app.waitFor("computer-live-takeover-overlay");
+  expect(app.shows("computer-live-say")).toBe(false);
   await app.waitUntil(() => stats().released === 1);
   expect(app.shows("computer-live-control-error")).toBe(false);
 
   // Re-taking control when the server rejects a stale lease acquires a fresh one cleanly.
   await app.press("computer-live-seat-owner");
-  await app.waitFor("Cairn 已暂停。点画面外或「Cairn」交还");
+  await app.waitFor("computer-live-backdrop");
+  expect(app.shows("computer-live-say")).toBe(false);
   await app.waitUntil(() => stats().acquired >= 2);
   expect(app.shows("computer-live-control-error")).toBe(false);
 });

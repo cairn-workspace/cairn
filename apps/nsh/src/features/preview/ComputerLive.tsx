@@ -33,7 +33,6 @@ import { isSelfMachine } from "../../lib/machine-surfaces";
 import { panelHandleDragging } from "../../lib/panel-resize";
 import { takeoverClock } from "../../lib/takeover-clock";
 import {
-  COMPUTER_SAY_GAP,
   computeComputerStage,
   paintTakeover,
   pointerHome,
@@ -49,7 +48,7 @@ import { MenuButton } from "../../ui/menu-button";
 import { EmptyState } from "../../ui/search-field";
 import { Spinner } from "../../ui/loading";
 import { DOT_VIEWPORT_GROUND, DOT_VIEWPORT_SHADOW, FILL, TAKEOVER_COLORS } from "../../ui/surface-tokens";
-import { TakeoverHint, TakeoverSwitch } from "../../ui/takeover-seat";
+import { TakeoverSwitch } from "../../ui/takeover-seat";
 
 const SCREEN_RATIO = 1.6;
 const FULL_POINTER_FROM = 820;
@@ -508,38 +507,6 @@ export function ComputerLive(props: {
             <Icon name="forward" size={20} tone="fg" />
           </Button>
         </View>
-        <If when={props.onSelectMachine ? activeMachine() : null}>
-          {(machine) => (
-            <MenuButton
-              testID="browser-machine-picker"
-              accessibilityLabel={`${t("computerLive.switchMachine")} · ${deviceName(machine())}`}
-              disabled={machineList().length <= 1}
-              items={() =>
-                machineList().map((m) => {
-                  const hint = isSelfMachine(m, selfMachineId())
-                    ? t("computerLive.localBadge")
-                    : machinePageHint(m.id);
-                  return {
-                    label: hint ? `${deviceName(m)} · ${hint}` : deviceName(m),
-                    checked: m.id === machine().id,
-                    onSelect: () => props.onSelectMachine?.(m.id),
-                  };
-                })
-              }
-              class={`h-8 shrink-0 flex-row items-center gap-1 rounded-full border-[0.5px] border-border bg-foreground/[0.04] ${compactBar() ? "px-1.5" : "px-2.5"} ${FILL.idle}`}
-            >
-              <MachineMark machine={machine()} size={14} />
-              <If when={!compactBar()}>
-                <Text class="max-w-[96px] text-[12px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-                  {deviceName(machine())}
-                </Text>
-              </If>
-              <If when={machineList().length > 1}>
-                <Icon name="chevron-down" size={12} tone="muted" />
-              </If>
-            </MenuButton>
-          )}
-        </If>
         <View class="min-w-0 flex-1 flex-row items-center gap-1">
           <Each of={browserTabs()} key={(tab) => tab.id}>
             {(tab) => (
@@ -755,11 +722,71 @@ export function ComputerLive(props: {
           palette={palette()}
           onSelect={(next) => void ask(next)}
         />
-        <TakeoverHint
-          testID="computer-live-say"
-          top={stage().seat.y + SEAT.height + COMPUTER_SAY_GAP}
-          controlling={controlling()}
-        />
+        <If when={isBrowser() && props.onSelectMachine ? activeMachine() : null}>
+          {(machine) => {
+            const wideLeft = () => stage().seat.x + SEAT.width + 36;
+            const rightRoom = () => Math.max(44, pane().width - wideLeft() - 16);
+            const showWideName = () => rightRoom() >= 104;
+            return (
+              <View
+                style={
+                  stage().narrow
+                    ? {
+                        position: "absolute",
+                        left: 0,
+                        right: 0,
+                        top: stage().seat.y + SEAT.height + 12,
+                        alignItems: "center",
+                        pointerEvents: "box-none",
+                      }
+                    : {
+                        position: "absolute",
+                        left: wideLeft(),
+                        top: stage().seat.y + Math.round((SEAT.height - 32) / 2),
+                        pointerEvents: "box-none",
+                      }
+                }
+              >
+                <MenuButton
+                  testID="browser-machine-picker"
+                  accessibilityLabel={`${t("computerLive.switchMachine")} · ${deviceName(machine())}`}
+                  disabled={machineList().length <= 1}
+                  items={() =>
+                    machineList().map((m) => {
+                      const hint = isSelfMachine(m, selfMachineId())
+                        ? t("computerLive.localBadge")
+                        : machinePageHint(m.id);
+                      return {
+                        label: hint ? `${deviceName(m)} · ${hint}` : deviceName(m),
+                        checked: m.id === machine().id,
+                        onSelect: () => props.onSelectMachine?.(m.id),
+                      };
+                    })
+                  }
+                  class={`shrink-0 flex-row items-center gap-1.5 rounded-full border-[0.5px] border-border bg-foreground/[0.04] ${
+                    stage().narrow ? "h-7 px-2.5" : "h-8 px-2.5"
+                  } ${FILL.idle}`}
+                >
+                  <MachineMark machine={machine()} size={14} />
+                  <If when={stage().narrow || showWideName()}>
+                    <Text
+                      class="text-[12px] font-medium text-foreground"
+                      style={{
+                        numberOfLines: 1,
+                        maxWidth: stage().narrow ? 168 : Math.min(136, rightRoom() - 44),
+                      }}
+                    >
+                      {deviceName(machine())}
+                    </Text>
+                  </If>
+                  <If when={machineList().length > 1}>
+                    <Icon name="chevron-down" size={12} tone="muted" />
+                  </If>
+                </MenuButton>
+              </View>
+            );
+          }}
+        </If>
         <View
           class="absolute left-3 right-3 top-3"
           style={{ pointerEvents: controlAction.error() !== null ? "auto" : "none" }}

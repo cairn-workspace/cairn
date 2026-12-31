@@ -28,8 +28,8 @@ export function InstallProgressLine(props: { runtime: string; progress: InstallP
           <Text class="text-[12px] text-status-error">{t("install.failed")}</Text>
         </If>
         <If when={!failed()}>
-          <View class="h-1 overflow-hidden rounded-full bg-foreground/[0.12]" style={{ width: BAR_PX }}>
-            <View class="h-1 rounded-full bg-primary" style={{ width: BAR_PX * installShare(props.progress) }} />
+          <View class="h-[3px] overflow-hidden rounded-full bg-foreground/[0.08]" style={{ width: BAR_PX }}>
+            <View class="h-full rounded-full bg-update-accent" style={{ width: BAR_PX * installShare(props.progress) }} />
           </View>
           <Text
             class="w-9 text-right text-[12px] text-muted-foreground"
