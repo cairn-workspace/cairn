@@ -1,11 +1,10 @@
 import { expect, test } from "nsh/test";
 import { t } from "../../src/i18n";
+import { enUSAccounts } from "../../src/i18n/en-US/accounts";
+import { zhCNAccounts } from "../../src/i18n/zh-CN/accounts";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { assertZeroLayoutShift, captureLayoutSnapshot } from "../assert-layout-stability";
 import { open } from "../open-app";
-
-const ONE_PIXEL_PNG =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 
 function doubaoBootstrap(opts: { online?: boolean; extraAccount?: boolean } = {}) {
   const online = opts.online ?? true;
@@ -60,7 +59,7 @@ function doubaoBootstrap(opts: { online?: boolean; extraAccount?: boolean } = {}
   };
 }
 
-test("Sidebar Doubao QR button opens AccountLoginSheet in main window with live scan spinner and scanned status", async () => {
+test("Sidebar Doubao web login button opens native WKWebView in AccountLoginSheet with Doubao/Feishu copy", async () => {
   let pollStep = 0;
   let loginStartBody: Record<string, unknown> | null = null;
   const app = await open("../../App.tsx", {
@@ -80,10 +79,7 @@ test("Sidebar Doubao QR button opens AccountLoginSheet in main window with live 
       },
       "GET *machines/m1/accounts/logins/login-sidebar-1": () => {
         pollStep += 1;
-        if (pollStep === 1) {
-          return { status: 200, body: { state: "scan", qr: ONE_PIXEL_PNG } };
-        }
-        return { status: 200, body: { state: "scan", qr: ONE_PIXEL_PNG, identity: "qr:scanned" } };
+        return { status: 200, body: { state: "scan", url: "https://www.doubao.com/" } };
       },
       "POST *machines/m1/accounts/logins/login-sidebar-1/cancel": { status: 200, body: { ok: true } },
     },
@@ -104,10 +100,16 @@ test("Sidebar Doubao QR button opens AccountLoginSheet in main window with live 
   expect(app.shows("settings-window")).toBe(false);
   expect(loginStartBody).toMatchObject({ mode: "web_quota", accountId: "db-1" });
   expect(app.shows("account-login-scan-status")).toBe(true);
-  await app.waitUntil(
-    () => app.texts().some((line) => line.includes(t("accountLogin.state.scanned"))),
-    { timeout: 5_000 },
-  );
+  await app.waitFor("account-login-webview");
+  expect(app.shows("account-login-webview")).toBe(true);
+  await app.screenshot("dist/nsh-screenshots/doubao-webview-login-sheet.png").catch(() => undefined);
+  expect(zhCNAccounts["accountLogin.state.webQuotaScan"]).toContain("豆包");
+  expect(zhCNAccounts["accountLogin.state.webQuotaScan"]).toContain("飞书");
+  expect(zhCNAccounts["accountLogin.state.webQuotaScan"]).not.toContain("抖音");
+  expect(enUSAccounts["accountLogin.state.webQuotaScan"]).toContain("Doubao");
+  expect(enUSAccounts["accountLogin.state.webQuotaScan"]).toContain("Feishu");
+  expect(enUSAccounts["accountLogin.state.webQuotaScan"]).not.toContain("Douyin");
+  expect(app.texts().some((line) => line.includes(t("accountLogin.state.webQuotaScan")))).toBe(true);
 });
 
 test("AccountParts web quota scan enforces offline disabled state, 3-state inline error, and zero layout shift", async () => {
@@ -174,7 +176,7 @@ test("ModelsSection Doubao empty-state CTA passes existing accountId and disable
       },
       "GET *machines/m1/accounts/logins/login-empty-1": {
         status: 200,
-        body: { state: "scan", qr: ONE_PIXEL_PNG },
+        body: { state: "scan", url: "https://www.doubao.com/" },
       },
       "POST *machines/m1/accounts/logins/login-empty-1/cancel": { status: 200, body: { ok: true } },
     },

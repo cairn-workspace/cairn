@@ -5,9 +5,8 @@ import type { AccountUsageReadOptions, AvailableInstallation } from '@botiverse/
 import {
   accountDirFor,
   DOUBAO_OVERVIEW_URL,
-  DOUBAO_QR_CHECK_URL,
-  DOUBAO_QR_GET_URL,
   DOUBAO_SUMMARY_URL,
+  DOUBAO_WEB_LOGIN_URL,
   readDoubaoAccountUsage,
   readDoubaoWebSession,
   writeDoubaoWebSession,
@@ -33,13 +32,10 @@ interface MockNet {
   summaryCookies: string[];
   doubaoInstallationSpy: ReturnType<typeof vi.fn>;
   antigravityUsageSpy: ReturnType<typeof vi.fn>;
-  checkBehavior?: () => 'new' | 'scanned' | 'confirmed' | 'expired' | 'refused';
 }
 
-function makeMockNet(pollScript?: readonly string[]): MockNet {
+function makeMockNet(): MockNet {
   const summaryCookies: string[] = [];
-  let pollIdx = 0;
-  let qrCounter = 0;
   const net: MockNet = {
     summaryCookies,
     doubaoInstallationSpy: vi.fn(async () => ({
@@ -66,41 +62,6 @@ function makeMockNet(pollScript?: readonly string[]): MockNet {
       init?: RequestInit,
     ): Promise<Response> => {
       const url = String(input instanceof Request ? input.url : input);
-      if (url.startsWith(DOUBAO_QR_GET_URL)) {
-        qrCounter += 1;
-        const token = `qr-tok-${qrCounter}`;
-        return new Response(
-          JSON.stringify({
-            code: 0,
-            data: {
-              token,
-              qrcode: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==',
-              expire_time: Math.floor((Date.now() + 600_000) / 1000),
-            },
-          }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        );
-      }
-      if (url.startsWith(DOUBAO_QR_CHECK_URL)) {
-        const token = new URL(url).searchParams.get('token') ?? 'tok-unknown';
-        const status = net.checkBehavior
-          ? net.checkBehavior()
-          : (pollScript?.[Math.min(pollIdx, (pollScript?.length ?? 1) - 1)] ?? 'confirmed');
-        pollIdx += 1;
-        if (status !== 'confirmed') {
-          return new Response(JSON.stringify({ code: 0, data: { status } }), {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          });
-        }
-        const headers = new Headers({ 'content-type': 'application/json' });
-        headers.append('set-cookie', `sessionid=${token}; Path=/; HttpOnly`);
-        headers.append('set-cookie', `sid_tt=sid-${token}; Path=/; HttpOnly`);
-        return new Response(JSON.stringify({ code: 0, data: { status: 'confirmed' } }), {
-          status: 200,
-          headers,
-        });
-      }
       const headers = new Headers(init?.headers as NonNullable<RequestInit['headers']>);
       const cookie = headers.get('cookie') ?? '';
       if (url.startsWith(DOUBAO_SUMMARY_URL)) {
@@ -198,15 +159,15 @@ function makeAntigravityRuntime(net: MockNet, home: string): RunnerAccountRuntim
   };
 }
 
-function makeManager(opts?: { pollScript?: readonly string[]; fetchImpl?: typeof fetch }) {
+function makeManager(opts?: { doubaoWebLoginTimeoutMs?: number; fetchImpl?: typeof fetch }) {
   const home = mkdtempSync(join(tmpdir(), 'cairn-doubao-web-q-'));
   tempDirs.push(home);
-  const net = makeMockNet(opts?.pollScript);
+  const net = makeMockNet();
   if (opts?.fetchImpl) net.fetchImpl = opts.fetchImpl;
   const manager = new RunnerAccountsManager({
     home,
     probeTimeoutMs: 3_000,
-    doubaoWebPollIntervalMs: 1,
+    doubaoWebLoginTimeoutMs: opts?.doubaoWebLoginTimeoutMs ?? 5_000,
     doubaoUsageDeps: { fetchImpl: net.fetchImpl },
     runtimes: {
       doubao: makeDoubaoRuntime(net),
@@ -239,9 +200,7 @@ describe('Doubao web_quota protocol schema (#8090)', () => {
 
 describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () => {
   it('web_quota emits starting/scan/completed, persists session before completed, refreshes only target account and leaves sibling untouched', async () => {
-    const { manager, net, sessionFileOf } = makeManager({
-      pollScript: ['new', 'scanned', 'confirmed'],
-    });
+    const { manager, net, sessionFileOf } = makeManager();
     const a1 = manager.ensureAccount('doubao', 'acct_d1', 'Primary Doubao');
     const a2 = manager.ensureAccount('doubao', 'acct_d2', 'Sibling Doubao');
     const siblingPath = sessionFileOf(a2.id);
@@ -262,6 +221,11 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
       mode: 'web_quota',
       onEvent: (ev) => {
         events.push(ev);
+        if (ev.state === 'scan') {
+          queueMicrotask(() =>
+            manager.submitLoginCode('lg-web-1', 'sessionid=wk-tok-1; sid_tt=sid-wk-1'),
+          );
+        }
         if (ev.state === 'completed') {
           cookieReadyAtCompleted.push(
             existsSync(a1Path) && Boolean(readDoubaoWebSession(a1Path)?.cookie),
@@ -273,13 +237,14 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
     expect(cookieReadyAtCompleted).toEqual([true]);
     expect(events.map((e) => e.state)).toContain('scan');
     const scanEv = events.find((e) => e.state === 'scan');
-    expect(scanEv?.qr).toBe('iVBORw0KGgoAAAANSUhEUg==');
+    expect(scanEv?.url).toBe(DOUBAO_WEB_LOGIN_URL);
+    expect(scanEv?.qr).toBeUndefined();
     const last = events.at(-1);
     expect(last?.state).toBe('completed');
     expect(last?.accountId).toBe(a1.id);
 
     const readSaved = readDoubaoWebSession(a1Path);
-    expect(readSaved?.cookie).toContain('sessionid=qr-tok-');
+    expect(readSaved?.cookie).toContain('sessionid=wk-tok-');
 
     await vi.waitFor(
       () => {
@@ -299,14 +264,13 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
 
     expect(readFileSync(siblingPath, 'utf8')).toBe(siblingBefore);
     expect(net.summaryCookies.length).toBeGreaterThan(0);
-    expect(net.summaryCookies.some((c) => c.includes('sessionid=qr-tok-'))).toBe(true);
+    expect(net.summaryCookies.some((c) => c.includes('sessionid=wk-tok-'))).toBe(true);
     expect(net.summaryCookies.every((c) => !c.includes('sibling-cookie=keep-me-123'))).toBe(true);
     expect(net.doubaoInstallationSpy).not.toHaveBeenCalled();
   });
 
   it('cancel leaves pre-existing web session intact, creates no orphan account, and supports immediate retry', async () => {
-    const { manager, net, sessionFileOf } = makeManager();
-    net.checkBehavior = () => 'new';
+    const { manager, sessionFileOf } = makeManager();
     const existing = manager.ensureAccount('doubao', 'acct_keep', 'Keep');
     const keepPath = sessionFileOf(existing.id);
     writeDoubaoWebSession(
@@ -332,7 +296,6 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
     expect(events1.at(-1)?.state).toBe('cancelled');
     expect(readDoubaoWebSession(keepPath)?.cookie).toBe('old-cookie=111');
 
-    net.checkBehavior = () => 'new';
     const events2: MachineAccountLoginEventBody[] = [];
     const p2 = manager.startLogin({
       loginId: 'lg-cancel-fresh',
@@ -348,7 +311,6 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
     expect(events2.at(-1)?.state).toBe('cancelled');
     expect(manager.listVendorAccounts('doubao').length).toBe(countBefore);
 
-    net.checkBehavior = undefined;
     const events3: MachineAccountLoginEventBody[] = [];
     await manager.startLogin({
       loginId: 'lg-retry',
@@ -357,11 +319,16 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
       mode: 'web_quota',
       onEvent: (ev) => {
         events3.push(ev);
+        if (ev.state === 'scan') {
+          queueMicrotask(() =>
+            manager.submitLoginCode('lg-retry', 'sessionid=wk-tok-retry; sid_tt=sid-retry'),
+          );
+        }
       },
     });
     expect(events3.at(-1)?.state).toBe('completed');
     expect(readDoubaoWebSession(keepPath)?.cookie).not.toBe('old-cookie=111');
-    expect(readDoubaoWebSession(keepPath)?.cookie).toContain('sessionid=qr-tok-');
+    expect(readDoubaoWebSession(keepPath)?.cookie).toContain('sessionid=wk-tok-');
   });
 
   it('unscoped panel_open ensureFresh fans out to Antigravity and Doubao, sets quotaSync lastError=auth when cookie missing', async () => {
@@ -417,6 +384,45 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
     expect(events[0]?.state).toBe('failed');
   });
 
+  it('rejects invalid cookie submission and timeout without clobbering existing session', async () => {
+    const { manager, sessionFileOf } = makeManager({ doubaoWebLoginTimeoutMs: 40 });
+    const existing = manager.ensureAccount('doubao', 'acct_safe', 'Safe');
+    const safePath = sessionFileOf(existing.id);
+    writeDoubaoWebSession(
+      { cookie: 'sessionid=keep-safe', updatedAt: new Date().toISOString() },
+      safePath,
+    );
+
+    const invalidEvents: MachineAccountLoginEventBody[] = [];
+    await manager.startLogin({
+      loginId: 'lg-invalid-cookie',
+      vendor: 'doubao',
+      accountId: existing.id,
+      mode: 'web_quota',
+      onEvent: (ev) => {
+        invalidEvents.push(ev);
+        if (ev.state === 'scan') {
+          queueMicrotask(() => manager.submitLoginCode('lg-invalid-cookie', 'ttwid=anon-only'));
+        }
+      },
+    });
+    expect(invalidEvents.at(-1)?.state).toBe('failed');
+    expect(readDoubaoWebSession(safePath)?.cookie).toBe('sessionid=keep-safe');
+
+    const timeoutEvents: MachineAccountLoginEventBody[] = [];
+    await manager.startLogin({
+      loginId: 'lg-timeout',
+      vendor: 'doubao',
+      accountId: existing.id,
+      mode: 'web_quota',
+      onEvent: (ev) => {
+        timeoutEvents.push(ev);
+      },
+    });
+    expect(timeoutEvents.at(-1)?.state).toBe('failed');
+    expect(readDoubaoWebSession(safePath)?.cookie).toBe('sessionid=keep-safe');
+  });
+
   it('deterministic seeded interleaving keeps sibling cookies isolated and session JSON always valid', async () => {
     let seed = 0x5eed1234;
     const randInt = (max: number) => {
@@ -430,44 +436,10 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
       ['seed-s1', s1Id],
       ['seed-s2', s2Id],
     ]);
-    const statusByToken = new Map<string, string>();
     let issuedCounter = 0;
-    const QR_PREFIX = 'iVBORw0KGgo:';
 
     const customFetch: typeof fetch = async (input: Parameters<typeof fetch>[0]) => {
       const url = String(input instanceof Request ? input.url : input);
-      if (url.startsWith(DOUBAO_QR_GET_URL)) {
-        const token = `tok_${++issuedCounter}`;
-        statusByToken.set(token, 'new');
-        const pngB64 = Buffer.from(`${QR_PREFIX}${token}`, 'utf8').toString('base64');
-        return new Response(
-          JSON.stringify({
-            code: 0,
-            data: {
-              token,
-              qrcode: `data:image/png;base64,${pngB64}`,
-              expire_time: Math.floor((Date.now() + 600_000) / 1000),
-            },
-          }),
-          { status: 200, headers: { 'content-type': 'application/json' } },
-        );
-      }
-      if (url.startsWith(DOUBAO_QR_CHECK_URL)) {
-        const token = new URL(url).searchParams.get('token') ?? '';
-        const status = statusByToken.get(token) ?? 'new';
-        if (status !== 'confirmed') {
-          return new Response(JSON.stringify({ code: 0, data: { status } }), {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          });
-        }
-        const headers = new Headers({ 'content-type': 'application/json' });
-        headers.append('set-cookie', `sessionid=${token}; Path=/; HttpOnly`);
-        return new Response(JSON.stringify({ code: 0, data: { status: 'confirmed' } }), {
-          status: 200,
-          headers,
-        });
-      }
       if (url.startsWith(DOUBAO_SUMMARY_URL)) {
         return new Response(
           JSON.stringify({
@@ -502,7 +474,7 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
     const manager = new RunnerAccountsManager({
       home,
       probeTimeoutMs: 3_000,
-      doubaoWebPollIntervalMs: 1,
+      doubaoWebLoginTimeoutMs: 2_000,
       doubaoUsageDeps: { fetchImpl: customFetch },
       runtimes: { doubao: makeDoubaoRuntime(net) },
     });
@@ -536,43 +508,43 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
       }
     };
 
-    const inFlight: Array<{ loginId: string; promise: Promise<void> }> = [];
+    const inFlight: Array<{ loginId: string; accountId: string; promise: Promise<void> }> = [];
     for (let step = 0; step < 40; step += 1) {
-      const action = randInt(6);
+      const action = randInt(5);
       if (action <= 1) {
         const accountId = randInt(2) === 0 ? s1Id : s2Id;
         const loginId = `lg-iso-${step}`;
-        const outcome =
-          (['confirmed', 'expired', 'refused', 'cancel'] as const)[randInt(4)] ?? 'cancel';
+        const outcome = (['confirmed', 'invalid', 'cancel'] as const)[randInt(3)] ?? 'cancel';
         const promise = manager.startLogin({
           loginId,
           vendor: 'doubao',
           accountId,
           mode: 'web_quota',
           onEvent: (ev) => {
-            if (ev.state === 'scan' && ev.qr) {
-              const decoded = Buffer.from(ev.qr, 'base64').toString('utf8');
-              const tok = decoded.startsWith(QR_PREFIX) ? decoded.slice(QR_PREFIX.length) : '';
-              if (tok) {
+            if (ev.state === 'scan') {
+              if (outcome === 'confirmed') {
+                const tok = `tok_${++issuedCounter}`;
                 tokenTarget.set(tok, accountId);
-                if (outcome !== 'cancel') statusByToken.set(tok, outcome);
+                setTimeout(() => manager.submitLoginCode(loginId, `sessionid=${tok}`), 4);
+              } else if (outcome === 'invalid') {
+                setTimeout(() => manager.submitLoginCode(loginId, 'ttwid=bad'), 4);
+              } else {
+                setTimeout(() => manager.cancelLogin(loginId), 4);
               }
             }
           },
         });
-        if (outcome === 'cancel') setTimeout(() => manager.cancelLogin(loginId), 12);
-        inFlight.push({ loginId, promise });
+        inFlight.push({ loginId, accountId, promise });
       } else if (action === 2 && inFlight.length > 0) {
         const victim = inFlight[randInt(inFlight.length)];
         if (victim) manager.cancelLogin(victim.loginId);
-      } else if (action === 3 && statusByToken.size > 0) {
-        const tokens = [...statusByToken.keys()];
-        const tok = tokens[randInt(tokens.length)];
-        if (tok) statusByToken.set(tok, 'confirmed');
-      } else if (action === 4 && statusByToken.size > 0) {
-        const tokens = [...statusByToken.keys()];
-        const tok = tokens[randInt(tokens.length)];
-        if (tok) statusByToken.set(tok, randInt(2) === 0 ? 'expired' : 'refused');
+      } else if (action === 3 && inFlight.length > 0) {
+        const target = inFlight[randInt(inFlight.length)];
+        if (target) {
+          const tok = `tok_${++issuedCounter}`;
+          tokenTarget.set(tok, target.accountId);
+          manager.submitLoginCode(target.loginId, `sessionid=${tok}`);
+        }
       } else {
         manager.ensureFreshQuota({ vendor: 'doubao', trigger: 'panel_open' });
       }
@@ -610,7 +582,7 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
       disableHostProbes: false,
       now: () => baseNow,
       doubaoUsageDeps: { fetchImpl: customFetch },
-      doubaoWebPollIntervalMs: 5,
+      doubaoWebLoginTimeoutMs: 5,
       runtimes: {
         doubao: {
           ...defaultRunnerAccountRuntime('doubao'),
@@ -719,7 +691,7 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
       disableHostProbes: false,
       now: () => nowMs,
       doubaoUsageDeps: { fetchImpl: customFetch },
-      doubaoWebPollIntervalMs: 5,
+      doubaoWebLoginTimeoutMs: 5,
       runtimes: {
         doubao: {
           ...defaultRunnerAccountRuntime('doubao'),
@@ -795,7 +767,7 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
     const manager = new RunnerAccountsManager({
       home,
       probeTimeoutMs: 3_000,
-      doubaoWebPollIntervalMs: 1,
+      doubaoWebLoginTimeoutMs: 1,
       doubaoUsageDeps: { fetchImpl: net.fetchImpl },
       runtimes: {
         doubao: {
