@@ -21,6 +21,10 @@ import {
   requireWritableThread,
   turnErrorRecordOf,
 } from './helpers.js';
+import {
+  formatResumedAskUserPrompt,
+  hotHoldAnsweredCoordinatorCardsForStep,
+} from './settled-worker-decisions.js';
 import { toLiveChiefThreadRecord } from './status.js';
 
 export { TURN_ERROR_ID_PREFIX };
@@ -101,12 +105,14 @@ export function failedTurnsSinceLastRun(
       break;
     }
     const steers = consumedSteers(db, input.stepId);
+    const hotHold = hotHoldAnsweredCoordinatorCardsForStep(db, threadId, input.stepId);
+    const baseContent = hotHold.length > 0 ? formatResumedAskUserPrompt(hotHold) : input.content;
     const ownerMessageIds = [...new Set([...input.ownerMessageIds, ...steers.ownerMessageIds])];
     failed.unshift({
       stepId: input.stepId,
-      initialContent: input.content,
+      initialContent: baseContent,
       steerContents: steers.contents,
-      content: [input.content, ...steers.contents].join('\n\n'),
+      content: [baseContent, ...steers.contents].join('\n\n'),
       ownerMessageIds,
       projectId: error.projectId,
     });

@@ -45,6 +45,7 @@ import { formatWorkspaceProjectsPromptSection } from '../../../state/projects/pr
 import { askQuestionContentOf } from '../coordinator-question-store.js';
 import { assertCoordinatorStablePrefix } from '../prompt-split.js';
 import {
+  formatSettledCoordinatorDecision,
   formatSettledWorkerDecision,
   settledWorkerDecisionsBlock,
 } from '../settled-worker-decisions.js';
@@ -107,7 +108,8 @@ function extractMessageText(rawContent: unknown): string | null {
     return text === '' ? null : text;
   }
   const card = askQuestionContentOf(rawContent);
-  if (card !== null) return formatSettledWorkerDecision(card);
+  if (card !== null)
+    return formatSettledWorkerDecision(card) ?? formatSettledCoordinatorDecision(card);
   return null;
 }
 

@@ -43,6 +43,7 @@ import { restrictedTurnKind } from '../report-turn.js';
 import { noteHandoffOwed, threadAccountId } from '../thread-account.js';
 import { classifyTtftBucket } from '../ttft-metrics.js';
 import { readTurnOutcome } from '../turn-outcome.js';
+import { createAskUserProgressTracker, resolveHotHoldRecoveryPrompt } from './ask-user-recovery.js';
 import {
   applyReadyShadowSwap,
   compactAfterOverflow,
@@ -180,6 +181,7 @@ export async function executeTurn(
   let maxSealedAt: number | null = null;
   let minNextCreatedAt = 0;
   let sawToolCall = false;
+  const askUserProgress = createAskUserProgressTracker();
   let pendingParagraphBreak = false;
   let lastActivityKey: string | null = null;
   const activeTools = new Map<string, string>();
@@ -319,6 +321,7 @@ export async function executeTurn(
     minNextCreatedAt = Math.max(minNextCreatedAt, createdAt);
     assistantText = '';
     sawToolCall = false;
+    askUserProgress.reset();
     pendingParagraphBreak = false;
     lastActivityKey = null;
     return true;
@@ -444,6 +447,7 @@ export async function executeTurn(
           sawToolCall = true;
           const toolName = normalizeActivityTool(event.tool);
           activeTools.set(event.callId, toolName);
+          askUserProgress.onToolStarted(toolName);
           publishActivity('tool', toolName);
           const now = Date.now();
           const existing = toolCalls.get(event.callId);
@@ -500,6 +504,7 @@ export async function executeTurn(
               event.result === 'failed' ||
               ('exitCode' in event && typeof event.exitCode === 'number' && event.exitCode !== 0);
             syncNativeToolAudit(entry);
+            askUserProgress.onToolEnded(entry.name, sealedSegments.length, assistantText.length);
           }
           const remainingTool = [...activeTools.values()].at(-1);
           if (remainingTool !== undefined) {
@@ -889,11 +894,21 @@ export async function executeTurn(
               sessionId: managed.sessionId,
             },
           );
-          if (!hasTurnProgress()) {
+          const retryBody = !hasTurnProgress()
+            ? combinedPromptText
+            : resolveHotHoldRecoveryPrompt(
+                state.deps.db,
+                managed.threadId,
+                input.messageId,
+                askUserProgress,
+                sealedSegments.length,
+                assistantText,
+              );
+          if (retryBody !== null) {
             await reopenFreshSession(state, managed);
             resetTurn();
             quotaFailure = undefined;
-            nextPrompt = composeTurnPrompt(state, managed, combinedPromptText, {
+            nextPrompt = composeTurnPrompt(state, managed, retryBody, {
               handoff: { since: null },
               includeMemoryTail: false,
             }).text;
