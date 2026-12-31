@@ -710,6 +710,7 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
                   </If>
                   <If when={!isUser() && workTrace().steps.length > 0}>
                     <WorkTraceDisclosure
+                      traceKey={msg().id}
                       testID="chief-work-group"
                       steps={workTrace().steps}
                       state={props.chiefWorkState(msg().id, workTrace().steps)}
