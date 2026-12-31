@@ -24,7 +24,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       run: ${{ steps.decision.outputs.run }}
-      sha: ${{ steps.decision.outputs.sha }}
     steps:
       - name: Decide whether to capture canary screenshots
         id: decision
@@ -34,24 +33,19 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
-          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
           RUN_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
-          FALLBACK_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "sha=$FALLBACK_SHA" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$RUN_HEAD_REPO" != "$GATE_REPO" ]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "sha=$FALLBACK_SHA" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$RUN_CONCLUSION" != "success" ] || [ -z "$RUN_ID" ]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "sha=${RUN_SHA:-$FALLBACK_SHA}" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           released=$(gh api "repos/$GATE_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '[.jobs[] | select(.name == "release" and .conclusion == "success")] | length')
@@ -60,7 +54,6 @@ jobs:
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
-          echo "sha=${RUN_SHA:-$FALLBACK_SHA}" >> "$GITHUB_OUTPUT"
 
   screenshots-macos:
     needs: [decide]
@@ -74,7 +67,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ needs.decide.outputs.sha || github.sha }}
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
@@ -136,7 +128,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ needs.decide.outputs.sha || github.sha }}
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
