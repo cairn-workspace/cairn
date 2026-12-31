@@ -12,11 +12,11 @@ import {
   sleep,
   webProviderSchema,
 } from '@cairn/shared';
-import { and, desc, eq, like, ne } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { workPolicyFor } from '../../accounts/providers/routing-rules.js';
-import { chiefMessage, oarSessionFollowup, session, todo } from '../../db/schema.js';
+import { session, todo } from '../../db/schema.js';
 import {
   connectorToolDescriptorsForTeam,
   executeConnectorToolCall,
@@ -32,7 +32,10 @@ import { executeWebSearch } from '../../integrations/web-search.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { proposalCardId } from '../../runtime/actions/action-proposals.js';
-import { resolveQuestionAttachments } from '../../runtime/conversations/question-attachments.js';
+import {
+  resolveQuestionAttachments,
+  resolveWorkerDeliverablesSince,
+} from '../../runtime/conversations/question-attachments.js';
 import {
   chiefQuestionWakeups,
   publishQuestion,
@@ -181,44 +184,29 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
     });
     const cardCreatedAt =
       surfaced.latestCreatedAt === null ? nowMs() : Math.max(nowMs(), surfaced.latestCreatedAt + 1);
-    const latestFollowup = ctx.db
-      .select({ createdAt: oarSessionFollowup.createdAt })
-      .from(oarSessionFollowup)
-      .where(eq(oarSessionFollowup.sessionId, bound.id))
-      .orderBy(desc(oarSessionFollowup.createdAt))
-      .limit(1)
-      .get();
-    const latestPriorQuestion = ctx.db
-      .select({ createdAt: chiefMessage.createdAt })
-      .from(chiefMessage)
-      .where(
-        and(
-          eq(chiefMessage.threadId, targetThread.id),
-          eq(chiefMessage.role, 'system'),
-          ne(chiefMessage.id, body.requestId),
-          like(chiefMessage.content, '%"kind":"ask_user"%'),
-        ),
-      )
-      .orderBy(desc(chiefMessage.createdAt))
-      .limit(1)
-      .get();
-    const sessionMeta = ctx.db
-      .select({ createdAt: session.createdAt })
-      .from(session)
-      .where(eq(session.id, bound.id))
-      .get();
-    const roundSince = Math.max(
-      sessionMeta?.createdAt ?? 0,
-      latestFollowup?.createdAt ?? 0,
-      latestPriorQuestion?.createdAt ?? 0,
-    );
+    const linkedTodoId =
+      ctx.db
+        .select({ id: todo.id })
+        .from(todo)
+        .where(and(eq(todo.latestBuildId, bound.id), eq(todo.teamId, runner.teamId)))
+        .get()?.id ?? null;
+    const roundSince = resolveWorkerDeliverablesSince(ctx.db, {
+      teamId: runner.teamId,
+      sessionId: bound.id,
+      todoId: linkedTodoId,
+      threadId: targetThread.id,
+      excludeRequestId: body.requestId,
+    });
     const resolvedAttachments = resolveQuestionAttachments({
       db: ctx.db,
       teamId: runner.teamId,
       questions: body.questions,
       ...(body.attachmentIds !== undefined ? { explicitAttachmentIds: body.attachmentIds } : {}),
       sessionId: bound.id,
-      deliverablesSince: roundSince,
+      todoId: linkedTodoId,
+      ...(roundSince !== undefined
+        ? { deliverablesSince: roundSince }
+        : { includeSessionDeliverables: true }),
     });
     const forwarded = forwardOarQuestion(controlDeps, {
       teamId: runner.teamId,

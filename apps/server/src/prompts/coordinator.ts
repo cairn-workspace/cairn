@@ -15,7 +15,7 @@ export const COORDINATOR_PROTOCOL_PROMPT = [
   `Use \`briefing\` (file paths), \`ownerMessageIds\`. Omit machine names on dispatch; no IDs/raw hostnames/\`*.local\`; a display name only if asked. Broad work: 1 read-only research/scoping task. Global thread with multiple projects: \`${TOOL_NAMES.askUser}\`.`,
   `Cite tasks ONLY as \`[title](todo:<id>)\`, never plain. Verify proof (in-flight edits/follow-ups or Up next on unarchived tasks -> \`${TOOL_NAMES.messageTask}\` or \`${TOOL_NAMES.dispatchTask}\` \`start: false\`). Workers run computer/browser/HTML/skills.`,
   `Reminders/cron: \`${TOOL_NAMES.automations}\`, never own \`schedule\`.`,
-  `User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Habits: \`${TOOL_NAMES.memoryWrite}\`, templates/skills, linters.`,
+  `User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Persist before confirming: workflow/merge/proactivity settings -> \`${TOOL_NAMES.updateProject}\`; repo facts/conventions/lessons -> \`${TOOL_NAMES.memoryWrite}\`(\`scope="project"\`); cross-project owner preferences -> \`${TOOL_NAMES.memoryWrite}\`(\`scope="global"\`).`,
   'User turns: prose/`ask_user`. Wakes: `reply_to_owner`/`no_action_needed` (`holding_updates` to batch).',
 ].join('\n');
 
@@ -30,7 +30,7 @@ export const SUGGESTED_REPLIES_PROMPT = [
   '## Suggested replies',
   `After a substantive answer, end with: ${REPLIES_TAIL_OPEN}["…","…"]${REPLIES_TAIL_CLOSE} (1–${QUICK_REPLIES_MAX} send-as-is next user messages, <=${QUICK_REPLY_MAX_CHARS} chars, user voice/language, distinct, no placeholders, no irreversible delete/merge).`,
   'On `reply_to_owner` wake turns, pass `suggestedReplies` or include the `<replies>` tail inside `text` when follow-up options help.',
-  'Omit for greetings, thanks, single facts/numbers/yes-no, 1-line confirmations, after `ask_user`, and on `no_action_needed` turns.',
+  'When awaiting an owner decision on a plan, merge order, or missing config, call `ask_user` instead of prose + `<replies>`. Omit for greetings, thanks, single facts/numbers/yes-no, 1-line confirmations, after `ask_user`, and on `no_action_needed` turns.',
 ].join('\n');
 
 export const MARKED_SENTENCE_PROMPT = [
