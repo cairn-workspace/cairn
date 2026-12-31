@@ -142,10 +142,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Optional concise factual clues from chat, memory, or a recent related task not already in the owner’s message—such as known target file paths or confirmed coordinates to skip blind repo search (1–3 short lines max; never pre-diagnose code, never write a step-by-step plan, and never repeat generic coding rules).',
           },
-          scopeQuote: {
-            type: 'string',
+          scopeQuotes: {
+            type: 'array',
+            items: { type: 'string' },
             description:
-              'Optional exact substring copied verbatim from the current owner message to scope THIS dispatch to that part only, when one owner message asks for multiple independent deliverables. Server rejects non-verbatim text; not valid on wake/automation turns.',
+              'Optional array of exact substrings copied verbatim from the current owner message(s) to slice and freely recombine non-contiguous items (e.g. shared preamble + items 1 and 3) without rewriting. Choose task granularity autonomously: keep shared-context work together to reuse context; split independent deliverables or approval/lock boundaries into separate dispatches. Required when dispatching 2+ new tasks from the same owner turn so each Worker receives only its own scope and matching attachments; omit when forwarding the whole turn as one task. Server rejects non-verbatim entries and rejects a 2nd unscoped dispatch in the same turn.',
           },
           projectId: {
             type: 'string',

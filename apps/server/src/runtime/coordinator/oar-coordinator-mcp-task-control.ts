@@ -35,6 +35,8 @@ export interface CoordinatorDispatchRuntime {
   readonly dispatchDeps: OarWorkerDispatchDeps;
   machineNameOf(id: string | null | undefined): string | null;
   dispatchOncePerTurn(args: Readonly<Record<string, unknown>>, run: () => unknown): unknown;
+  getUnscopedTurnDispatch(turnId: string | null): { todoId: string; title: string } | undefined;
+  recordUnscopedTurnDispatch(turnId: string | null, info: { todoId: string; title: string }): void;
   reopenSteeredTodo(sessionId: string): void;
   addChiefWatchForResumedTodo(sessionRow: typeof session.$inferSelect): void;
 }
@@ -47,6 +49,18 @@ export function createCoordinatorDispatchRuntime(
   const turnDispatches: { turnId: string | null; calls: Map<string, Promise<unknown>> } = {
     turnId: null,
     calls: new Map(),
+  };
+  const unscopedByTurn = new Map<string, { todoId: string; title: string }>();
+  const getUnscopedTurnDispatch = (
+    turnId: string | null,
+  ): { todoId: string; title: string } | undefined =>
+    turnId === null ? undefined : unscopedByTurn.get(turnId);
+  const recordUnscopedTurnDispatch = (
+    turnId: string | null,
+    info: { todoId: string; title: string },
+  ): void => {
+    if (turnId === null) return;
+    unscopedByTurn.set(turnId, info);
   };
   const dispatchOncePerTurn = (
     args: Readonly<Record<string, unknown>>,
@@ -61,12 +75,14 @@ export function createCoordinatorDispatchRuntime(
     const ownerMessageIdsKey = Array.isArray(args.ownerMessageIds)
       ? args.ownerMessageIds.map((id) => (typeof id === 'string' ? id.trim() : String(id)))
       : null;
+    const scopeQuotesKey = Array.isArray(args.scopeQuotes)
+      ? args.scopeQuotes.map((q) => (typeof q === 'string' ? q.trim() : String(q)))
+      : null;
     const key = JSON.stringify([
       ...[
         'title',
         'prompt',
         'briefing',
-        'scopeQuote',
         'projectId',
         'taskId',
         'sourceTaskId',
@@ -79,6 +95,7 @@ export function createCoordinatorDispatchRuntime(
         'accountId',
         'clientMessageId',
       ].map((name) => str(args, name) ?? null),
+      scopeQuotesKey,
       ownerMessageIdsKey,
       ...(args.start === false ? ['record'] : []),
     ]);
@@ -129,6 +146,8 @@ export function createCoordinatorDispatchRuntime(
     dispatchDeps,
     machineNameOf,
     dispatchOncePerTurn,
+    getUnscopedTurnDispatch,
+    recordUnscopedTurnDispatch,
     reopenSteeredTodo,
     addChiefWatchForResumedTodo,
   };

@@ -252,7 +252,7 @@ describe('message_task archived boundary and session/todo consistency', () => {
   });
 });
 
-describe('dispatch_task scopeQuote verbatim intent scoping', () => {
+describe('dispatch_task scopeQuotes verbatim slicing, attachment binding & anti-clone guard', () => {
   const USER_TEXT = '把订单导出加上 xlsx 格式支持；另外单独写一个浏览器书签整理小工具页。';
 
   test('scopes two sibling dispatches to their exact verbatim quotes without cross-contamination or turn dedup collapse', async () => {
@@ -264,12 +264,12 @@ describe('dispatch_task scopeQuote verbatim intent scoping', () => {
 
     const a = (await handleDispatchTask(deps, runtime, {
       title: '拆单开发任务',
-      scopeQuote: '把订单导出加上 xlsx 格式支持',
+      scopeQuotes: ['把订单导出加上 xlsx 格式支持'],
       projectId: undefined,
     } as Record<string, unknown>)) as Record<string, unknown>;
     const b = (await handleDispatchTask(deps, runtime, {
       title: '拆单开发任务',
-      scopeQuote: '另外单独写一个浏览器书签整理小工具页',
+      scopeQuotes: ['另外单独写一个浏览器书签整理小工具页'],
       projectId: undefined,
     } as Record<string, unknown>)) as Record<string, unknown>;
 
@@ -296,7 +296,122 @@ describe('dispatch_task scopeQuote verbatim intent scoping', () => {
     expect(specB).not.toContain('xlsx');
   });
 
-  test('supports scopeQuote alongside sourceTodoId by scoping only the new turn delta appended to inherited requirement', async () => {
+  test('supports non-contiguous recombination with shared preamble (1.+3. vs 2.+4.)', async () => {
+    const { s } = createRig();
+    const threadId = 'chief-scope-recombine';
+    const numberedText = [
+      '在设置页里有四个问题：',
+      '1. 深色模式下边框太亮',
+      '2. 快捷键保存后刷新丢失',
+      '3. 深色模式下标题对比度不够',
+      '4. 导出配置按钮点完没反馈',
+    ].join('\n');
+    seedOwnerTurn(s, threadId, 'msg-scope-recombine', numberedText);
+    const deps = depsOf(s, threadId, ['msg-scope-recombine'], 'turn-scope-recombine');
+    const runtime = createCoordinatorDispatchRuntime(deps);
+
+    const theme = (await handleDispatchTask(deps, runtime, {
+      title: '修复设置页深色对比度',
+      scopeQuotes: [
+        '在设置页里有四个问题：',
+        '1. 深色模式下边框太亮',
+        '3. 深色模式下标题对比度不够',
+      ],
+    } as Record<string, unknown>)) as Record<string, unknown>;
+    const logic = (await handleDispatchTask(deps, runtime, {
+      title: '修复设置页快捷键与导出',
+      scopeQuotes: [
+        '在设置页里有四个问题：',
+        '2. 快捷键保存后刷新丢失',
+        '4. 导出配置按钮点完没反馈',
+      ],
+    } as Record<string, unknown>)) as Record<string, unknown>;
+
+    const themeSpec = String(
+      s.db
+        .select()
+        .from(todoTable)
+        .where(eq(todoTable.id, String(theme.todoId)))
+        .get()?.spec ?? '',
+    );
+    const logicSpec = String(
+      s.db
+        .select()
+        .from(todoTable)
+        .where(eq(todoTable.id, String(logic.todoId)))
+        .get()?.spec ?? '',
+    );
+    expect(themeSpec).toContain('在设置页里有四个问题：');
+    expect(themeSpec).toContain('1. 深色模式下边框太亮');
+    expect(themeSpec).toContain('3. 深色模式下标题对比度不够');
+    expect(themeSpec).not.toContain('2. 快捷键保存后刷新丢失');
+    expect(themeSpec).not.toContain('4. 导出配置按钮点完没反馈');
+    expect(logicSpec).toContain('在设置页里有四个问题：');
+    expect(logicSpec).toContain('2. 快捷键保存后刷新丢失');
+    expect(logicSpec).toContain('4. 导出配置按钮点完没反馈');
+    expect(logicSpec).not.toContain('1. 深色模式下边框太亮');
+    expect(logicSpec).not.toContain('3. 深色模式下标题对比度不够');
+  });
+
+  test('binds attachments strictly to the matched owner message segment when splitting a multi-message batch', async () => {
+    const { s } = createRig();
+    const threadId = 'chief-scope-attach-bind';
+    const tok1 = `![feedback.png](attachment:${s.team.id}/att-feedback-1.png)`;
+    const tok2 = `![composer.png](attachment:${s.team.id}/att-composer-2.png)`;
+    seedOwnerTurn(s, threadId, 'msg-att-1', `提交反馈界面的问题：\n1. 精简文案\n${tok1}`);
+    seedOwnerTurn(s, threadId, 'msg-att-2', `发送后信息还留在输入框里\n${tok2}`);
+    const deps = depsOf(s, threadId, ['msg-att-1', 'msg-att-2'], 'turn-scope-att');
+    const runtime = createCoordinatorDispatchRuntime(deps);
+
+    const a = (await handleDispatchTask(deps, runtime, {
+      title: '精简提交反馈界面',
+      scopeQuotes: ['提交反馈界面的问题：\n1. 精简文案'],
+    } as Record<string, unknown>)) as Record<string, unknown>;
+    const b = (await handleDispatchTask(deps, runtime, {
+      title: '修复发送后输入框残留',
+      scopeQuotes: ['发送后信息还留在输入框里'],
+    } as Record<string, unknown>)) as Record<string, unknown>;
+
+    const specA = String(
+      s.db
+        .select()
+        .from(todoTable)
+        .where(eq(todoTable.id, String(a.todoId)))
+        .get()?.spec ?? '',
+    );
+    const specB = String(
+      s.db
+        .select()
+        .from(todoTable)
+        .where(eq(todoTable.id, String(b.todoId)))
+        .get()?.spec ?? '',
+    );
+    expect(specA).toContain('att-feedback-1.png');
+    expect(specA).not.toContain('att-composer-2.png');
+    expect(specB).toContain('att-composer-2.png');
+    expect(specB).not.toContain('att-feedback-1.png');
+  });
+
+  test('rejects a 2nd unscoped new dispatch in the same turn to prevent cloning the full prompt', async () => {
+    const { s } = createRig();
+    const threadId = 'chief-scope-anticlone';
+    seedOwnerTurn(s, threadId, 'msg-anticlone', USER_TEXT);
+    const deps = depsOf(s, threadId, ['msg-anticlone'], 'turn-scope-anticlone');
+    const runtime = createCoordinatorDispatchRuntime(deps);
+
+    const first = (await handleDispatchTask(deps, runtime, {
+      title: '订单导出支持 xlsx',
+    } as Record<string, unknown>)) as Record<string, unknown>;
+    expect(first.todoId).toBeTruthy();
+
+    await expect(
+      handleDispatchTask(deps, runtime, {
+        title: '书签整理工具页',
+      } as Record<string, unknown>),
+    ).rejects.toThrow(/scopeQuotes/);
+  });
+
+  test('supports scopeQuotes alongside sourceTodoId by scoping only the new turn delta appended to inherited requirement', async () => {
     const { s } = createRig();
     const threadId = 'chief-scope-lineage';
     seedOwnerTurn(s, threadId, 'msg-scope-lineage', USER_TEXT);
@@ -319,7 +434,7 @@ describe('dispatch_task scopeQuote verbatim intent scoping', () => {
     const res = (await handleDispatchTask(deps, runtime, {
       title: '订单导出新增 xlsx',
       sourceTaskId: prior.id,
-      scopeQuote: '把订单导出加上 xlsx 格式支持',
+      scopeQuotes: ['把订单导出加上 xlsx 格式支持'],
     } as Record<string, unknown>)) as Record<string, unknown>;
     expect(res.todoId).toBeTruthy();
     expect(res.todoId).not.toBe(prior.id);
@@ -335,7 +450,7 @@ describe('dispatch_task scopeQuote verbatim intent scoping', () => {
     expect(childSpec).not.toContain('书签');
   });
 
-  test('rejects non-verbatim scopeQuote or scopeQuote outside a user chat turn', async () => {
+  test('rejects non-verbatim, empty, or out-of-turn scopeQuotes', async () => {
     const { s } = createRig();
     const threadId = 'chief-scope-bad';
     seedOwnerTurn(s, threadId, 'msg-scope-bad', USER_TEXT);
@@ -343,24 +458,30 @@ describe('dispatch_task scopeQuote verbatim intent scoping', () => {
     const depsUser = depsOf(s, threadId, ['msg-scope-bad'], 'turn-scope-3');
     await expect(
       handleDispatchTask(depsUser, createCoordinatorDispatchRuntime(depsUser), {
-        title: '改写需求',
-        scopeQuote: '用户从来没有说过的这句话不属于原文',
+        title: '空数组',
+        scopeQuotes: [],
       } as Record<string, unknown>),
-    ).rejects.toThrow(/scopeQuote/);
+    ).rejects.toThrow(/scopeQuotes/);
+    await expect(
+      handleDispatchTask(depsUser, createCoordinatorDispatchRuntime(depsUser), {
+        title: '改写需求',
+        scopeQuotes: ['用户从来没有说过的这句话不属于原文'],
+      } as Record<string, unknown>),
+    ).rejects.toThrow(/scopeQuotes/);
 
     const depsWake = depsOf(s, undefined, undefined, 'turn-scope-4');
     await expect(
       handleDispatchTask(depsWake, createCoordinatorDispatchRuntime(depsWake), {
         title: 'wake scope',
         prompt: 'do something',
-        scopeQuote: 'do something',
+        scopeQuotes: ['do something'],
       } as Record<string, unknown>),
-    ).rejects.toThrow(/scopeQuote/);
+    ).rejects.toThrow(/scopeQuotes/);
 
     void buildCoordinatorMcpTools;
   });
 
-  test('dispatchOncePerTurn dedup key distinguishes different scopeQuote values on same-turn same-title calls', async () => {
+  test('dispatchOncePerTurn dedup key distinguishes different scopeQuotes values on same-turn same-title calls', async () => {
     const { s } = createRig();
     const threadId = 'chief-scope-dedup-key';
     seedOwnerTurn(s, threadId, 'msg-scope-dedup', USER_TEXT);
@@ -371,11 +492,11 @@ describe('dispatch_task scopeQuote verbatim intent scoping', () => {
     const tool = tools.find((t) => t.name === 'dispatch_task')!;
     const r1 = (await tool.invoke({
       title: '同名任务',
-      scopeQuote: '把订单导出加上 xlsx 格式支持',
+      scopeQuotes: ['把订单导出加上 xlsx 格式支持'],
     })) as Record<string, unknown>;
     const r2 = (await tool.invoke({
       title: '同名任务',
-      scopeQuote: '另外单独写一个浏览器书签整理小工具页',
+      scopeQuotes: ['另外单独写一个浏览器书签整理小工具页'],
     })) as Record<string, unknown>;
     expect(r1.todoId).toBeTruthy();
     expect(r2.todoId).toBeTruthy();

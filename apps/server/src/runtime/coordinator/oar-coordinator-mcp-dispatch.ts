@@ -3,6 +3,7 @@ import {
   DISPATCH_REJECT_CODES,
   devinSweVariant,
   neutralizeIssueAttachmentTokens,
+  parseAttachmentTokenLines,
   type RouteOverride,
   renderForwardedWorkerPrompt,
   renderTaskText,
@@ -220,17 +221,31 @@ async function dispatchTask(
   const targetTodoId = str(args, 'taskId');
   const sourceTodoId = str(args, 'sourceTaskId');
   const supersedesTodoId = str(args, 'supersedesTaskId');
-  const rawScopeQuote = str(args, 'scopeQuote');
-  if (args.scopeQuote !== undefined && rawScopeQuote === undefined) {
-    throw new HttpError(
-      400,
-      'scopeQuote must be a non-empty verbatim substring of the owner message',
-    );
+  const rawScopeQuotesArg = args.scopeQuotes;
+  let rawScopeQuotes: string[] | undefined;
+  if (rawScopeQuotesArg !== undefined) {
+    if (!Array.isArray(rawScopeQuotesArg) || rawScopeQuotesArg.length === 0) {
+      throw new HttpError(
+        400,
+        'scopeQuotes must be a non-empty array of verbatim substrings from the owner message(s)',
+      );
+    }
+    const normalized: string[] = [];
+    for (const item of rawScopeQuotesArg) {
+      if (typeof item !== 'string' || item.trim() === '') {
+        throw new HttpError(
+          400,
+          'scopeQuotes entries must be non-empty verbatim substrings from the owner message(s)',
+        );
+      }
+      normalized.push(item.trim());
+    }
+    rawScopeQuotes = normalized;
   }
-  if (args.start === false && rawScopeQuote !== undefined) {
+  if (args.start === false && rawScopeQuotes !== undefined) {
     throw new HttpError(
       400,
-      'scopeQuote scopes a Worker dispatch now; omit start: false (or use prompt/briefing to record a task)',
+      'scopeQuotes scopes a Worker dispatch now; omit start: false (or use prompt/briefing to record a task)',
     );
   }
   if (
@@ -586,27 +601,58 @@ async function dispatchTask(
     ? turnRequest
     : undefined;
 
-  let scopedTurnSegment: TaskSegment | undefined;
-  if (rawScopeQuote !== undefined) {
-    const quote = rawScopeQuote.trim();
-    const ownerSegments = (turnRequest?.segments ?? []).filter(
-      (seg) => seg.author === 'owner' && seg.text.includes(quote),
-    );
-    const matched = substantiveTurnRequest !== undefined ? ownerSegments[0] : undefined;
-    if (matched === undefined) {
+  const currentTurnId = deps.turnId?.() ?? null;
+  let scopedTurnSegments: TaskSegment[] | undefined;
+  if (rawScopeQuotes !== undefined) {
+    if (substantiveTurnRequest === undefined) {
       throw new HttpError(
         400,
-        substantiveTurnRequest === undefined
-          ? 'scopeQuote requires a current owner chat message; on automation/wake turns pass prompt instead'
-          : 'scopeQuote must be copied verbatim (exact substring) from the current owner message',
+        'scopeQuotes requires a current owner chat message; on automation/wake turns pass prompt instead',
       );
     }
-    scopedTurnSegment = {
-      ...matched,
-      text: quote,
-      source:
-        matched.source.kind === 'chat' ? { ...matched.source, span: 'quote' } : matched.source,
-    };
+    const ownerSegments = (turnRequest?.segments ?? []).filter((seg) => seg.author === 'owner');
+    const groupedBySeg = new Map<TaskSegment, string[]>();
+    const segmentOrder: TaskSegment[] = [];
+    for (const quote of rawScopeQuotes) {
+      const matched = ownerSegments.find((seg) => seg.text.includes(quote));
+      if (matched === undefined) {
+        throw new HttpError(
+          400,
+          `scopeQuotes entry "${quote.slice(0, 60)}" must be copied verbatim (exact substring) from the current owner message(s)`,
+        );
+      }
+      let bucket = groupedBySeg.get(matched);
+      if (bucket === undefined) {
+        bucket = [];
+        groupedBySeg.set(matched, bucket);
+        segmentOrder.push(matched);
+      }
+      if (!bucket.includes(quote)) bucket.push(quote);
+    }
+    scopedTurnSegments = segmentOrder.map((seg) => {
+      const quotes = groupedBySeg.get(seg) ?? [];
+      const hasExplicitAttachment = quotes.some((q) => parseAttachmentTokenLines(q).length > 0);
+      const segAttachments = hasExplicitAttachment
+        ? []
+        : parseAttachmentTokenLines(seg.text).map((ref) => ref.line.trim());
+      const combinedLines = [...quotes];
+      for (const tok of segAttachments) {
+        if (!combinedLines.some((line) => line.includes(tok))) combinedLines.push(tok);
+      }
+      return {
+        ...seg,
+        text: combinedLines.join('\n'),
+        source: seg.source.kind === 'chat' ? { ...seg.source, span: 'quote' } : seg.source,
+      };
+    });
+  } else if (originTodoRow === null && substantiveTurnRequest !== undefined) {
+    const priorUnscoped = runtime.getUnscopedTurnDispatch(currentTurnId);
+    if (priorUnscoped !== undefined) {
+      throw new HttpError(
+        400,
+        `This turn already dispatched task "${priorUnscoped.title}" (${priorUnscoped.todoId}) with the full owner message(s). To dispatch another task from this same turn without cloning the entire prompt and attachments, pass scopeQuotes (exact verbatim substrings from the owner's message(s)).`,
+      );
+    }
   }
 
   if (originTodoRow !== null) {
@@ -617,7 +663,7 @@ async function dispatchTask(
         rawPrompt,
         rawBriefing,
         turnOrigin,
-        ...(scopedTurnSegment !== undefined ? { scopedTurnSegment } : {}),
+        ...(scopedTurnSegments !== undefined ? { scopedTurnSegments } : {}),
         includePriorWorkerHandoff: lineageTodoRow !== null && targetTodoRow === null,
       },
     );
@@ -630,8 +676,8 @@ async function dispatchTask(
     inheritedUserSpecAttachmentIds = resolved.inheritedUserSpecAttachmentIds;
   } else if (substantiveTurnRequest !== undefined) {
     const baseTurnRequest =
-      scopedTurnSegment !== undefined
-        ? { ...substantiveTurnRequest, segments: [scopedTurnSegment] }
+      scopedTurnSegments !== undefined
+        ? { ...substantiveTurnRequest, segments: scopedTurnSegments }
         : substantiveTurnRequest;
     finalOrigin =
       rawBriefing !== undefined
@@ -677,8 +723,8 @@ async function dispatchTask(
   const titleSourceText =
     originTodoRow !== null
       ? (rawPrompt ?? rawBriefing ?? storedPrompt)
-      : scopedTurnSegment !== undefined
-        ? scopedTurnSegment.text
+      : scopedTurnSegments !== undefined
+        ? scopedTurnSegments.map((s) => s.text).join('\n')
         : substantiveTurnRequest !== undefined
           ? renderTaskText(substantiveTurnRequest)
           : (rawPrompt ?? rawBriefing ?? storedPrompt);
@@ -853,6 +899,18 @@ async function dispatchTask(
         }
       : {};
   const deduplicated = dispatched.deduplicated === true;
+  if (
+    !deduplicated &&
+    linkedTodo !== null &&
+    originTodoRow === null &&
+    substantiveTurnRequest !== undefined &&
+    rawScopeQuotes === undefined
+  ) {
+    runtime.recordUnscopedTurnDispatch(currentTurnId, {
+      todoId: linkedTodo.id,
+      title: linkedTodo.title,
+    });
+  }
   let dispatchCallMessageId: string | undefined;
   if (!deduplicated && linkedTodo !== null && deps.threadId?.startsWith('chief-')) {
     const threadRow = deps.db
@@ -925,7 +983,7 @@ async function dispatchTask(
     ? `Reused existing in-flight task "${linkedTodo.title}" (${linkedTodo.id}) instead of starting a duplicate; an identical dispatch (same title and prompt in this coordinator thread) is still active within the 2-minute dedup window.`
     : 'Reused an existing in-flight worker session instead of starting a duplicate worker (2-minute active dedup window).';
   const dedupNote =
-    'No new worker was started for this call (deduplicated: true); the returned workerSessionId, taskId, and todoId belong to that existing task, not a newly created one. To add or change work on that existing task, use message_task with its taskId. To intentionally start a separate task in the same turn, call dispatch_task with a distinct title or an explicit clientMessageId.';
+    'No new worker was started for this call (deduplicated: true); the returned workerSessionId, taskId, and todoId belong to that existing task, not a newly created one. To add or change work on that existing task, use message_task with its taskId. To intentionally start a separate task for a different part of this turn, call dispatch_task with scopeQuotes containing the exact verbatim substring(s) for that task.';
   return {
     ...dispatched,
     ...todoResult,

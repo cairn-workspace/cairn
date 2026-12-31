@@ -142,7 +142,7 @@ export function inheritTodoRequestState(
     rawPrompt?: string | undefined;
     rawBriefing?: string | undefined;
     turnOrigin: DispatchOrigin;
-    scopedTurnSegment?: TaskSegment | undefined;
+    scopedTurnSegments?: readonly TaskSegment[] | undefined;
     includePriorWorkerHandoff?: boolean | undefined;
   },
 ): ResolvedDispatchRequest {
@@ -206,8 +206,8 @@ export function inheritTodoRequestState(
   const seenKeys = new Set(baseSegments.map((seg) => segmentKey(seg.source)));
   const seenTexts = new Set(baseSegments.map((seg) => seg.text.normalize('NFC').trim()));
   const extraTurnSegments =
-    opts.scopedTurnSegment !== undefined
-      ? [opts.scopedTurnSegment].filter((seg) => {
+    opts.scopedTurnSegments !== undefined && opts.scopedTurnSegments.length > 0
+      ? opts.scopedTurnSegments.filter((seg) => {
           const norm = seg.text.normalize('NFC').trim();
           if (seenTexts.has(norm)) return false;
           seenTexts.add(norm);
