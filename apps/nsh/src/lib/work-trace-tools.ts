@@ -117,6 +117,27 @@ export function taskCheckoutBranch(records: OarStreamRecord[]): string | null {
   return fallback;
 }
 
+export function taskReceiptChangedFiles(records: readonly OarStreamRecord[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (raw: string) => {
+    const cleaned = raw.trim().replace(/\\/g, "/").replace(/^\.\//, "");
+    if (!cleaned || seen.has(cleaned)) return;
+    seen.add(cleaned);
+    out.push(cleaned);
+  };
+  for (const rec of records) {
+    if (rec.kind !== "tool") continue;
+    const receipt = gitReceiptOfStreamPayload(rec.payload);
+    if (!receipt) continue;
+    for (const file of receipt.files) push(file);
+    for (const extra of receipt.additionalReceipts ?? []) {
+      for (const file of extra.files) push(file);
+    }
+  }
+  return out;
+}
+
 function diffChunkLines(before: string, after: string): string[] {
   if (before === after) return [];
   const oldLines = before ? before.split("\n") : [];

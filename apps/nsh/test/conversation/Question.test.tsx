@@ -255,8 +255,10 @@ test("skipping one question in a multi-question card keeps the rest and submits 
     { header: "通知", choices: ["通知"] },
   ]);
   await app.waitFor("question-receipt-ask-1");
+  await app.press("question-receipt-toggle-ask-1");
+  await app.waitFor("通知");
   const receiptText = app.texts().join(" ");
   expect(receiptText).toContain("稳定版");
-  expect(receiptText).toContain("没有回答");
+  expect(receiptText).toContain("已跳过");
   expect(receiptText).toContain("通知");
 });

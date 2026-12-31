@@ -219,20 +219,21 @@ test("B2/B3/B4: coordinator briefing fuses origin link with collapse toggle, and
 
   await app.waitFor("worker-row-t-b2");
   await app.press("worker-row-t-b2");
-  await app.waitFor("coordinator-briefing-block");
+  await app.waitFor("coordinator-message-origin");
 
-  // Origin fused into coordinator-briefing-block (no duplicate origin link for the briefing message).
-  expect(app.count("coordinator-briefing-block")).toBe(1);
-  expect(app.shows("id:coordinator-briefing-block >> coordinator-message-origin")).toBe(true);
+  // Unified origin row in footer for both briefing and non-briefing messages (no amber dot indicator).
   expect(app.count("coordinator-message-origin")).toBe(1);
-  // First message without briefing still shows origin link in compact footer alongside copy & time.
   expect(app.count("task-origin-link")).toBe(1);
+  expect(app.count("coordinator-briefing-indicator")).toBe(0);
 
-  // Long briefing (>4 lines) starts collapsed and expands on toggle press.
-  expect(app.shows("coordinator-briefing-toggle")).toBe(true);
-  expect(app.texts().join("\n")).not.toContain("第五行隐藏内容");
-  await app.press("coordinator-briefing-toggle");
+  // Hovering origin badge with briefing shows Coordinator 附注 tooltip with full lines.
+  await app.hover("coordinator-message-origin");
+  await app.waitFor("coordinator-briefing-tooltip");
   await app.waitUntil(() => app.texts().join("\n").includes("第五行隐藏内容"));
+
+  // Hovering origin badge without briefing shows 没有附注.
+  await app.hover("task-origin-link");
+  await app.waitUntil(() => app.texts().join("\n").includes("没有附注"));
 
   // B4: clickable timestamp copies formatted timestamp to clipboard.
   expect(app.shows("copy-reply-time")).toBe(true);
@@ -387,8 +388,8 @@ test("B13: SideChat focus routing prioritizes side-chat when unfocused, respects
   const uMain = registerShortcutTarget(mk("conversation", "conversation", () => mainFocused));
   const uSide = registerShortcutTarget(mk("side-chat:chief", "side-chat"));
 
-  // Unfocused: side-chat wins over conversation.
-  expect(resolveActiveShortcutTarget()?.id).toBe("side-chat:chief");
+  // Unfocused with no explicit interaction: conversation (parent) stays primary instead of registration-order hijack by side-chat.
+  expect(resolveActiveShortcutTarget()?.id).toBe("conversation");
 
   // Explicit focus on Main stays Main.
   mainFocused = true;

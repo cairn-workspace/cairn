@@ -57,7 +57,7 @@ import { OarRecordRow } from "./ConversationMessageParts";
 import { COLLAPSED_ACTIONS_RIGHT } from "../shell/Sidebar";
 import { traceText } from "./WorkTrace";
 
-interface ComposerAction {
+export interface ComposerAction {
   id: string;
   label: string;
   icon: string;
@@ -86,6 +86,9 @@ export function ComposerPlusMenu(props: {
   onOpenChange?: (open: boolean) => void;
   popoverTestID?: string;
   triggerTestID?: string;
+  onPickFiles?: () => void;
+  onPickImages?: () => void;
+  extraActions?: () => ComposerAction[];
 }) {
   const internalOpen = signal(false);
   const open = () => (props.open ? props.open() : internalOpen());
@@ -125,8 +128,18 @@ export function ComposerPlusMenu(props: {
 
   const actions = (): ComposerAction[] => {
     const list: ComposerAction[] = [
-      { id: "files", label: t("convMenu.files"), icon: "file", run: () => void pickAndUploadFiles() },
-      { id: "images", label: t("convMenu.images"), icon: "image", run: () => void pickAndUploadImages() },
+      {
+        id: "files",
+        label: t("convMenu.files"),
+        icon: "file",
+        run: () => (props.onPickFiles ? props.onPickFiles() : void pickAndUploadFiles()),
+      },
+      {
+        id: "images",
+        label: t("convMenu.images"),
+        icon: "image",
+        run: () => (props.onPickImages ? props.onPickImages() : void pickAndUploadImages()),
+      },
       { id: "computers", label: t("convMenu.computers"), icon: "monitor", run: () => setRightTab("computers") },
       {
         id: "mcp",
@@ -135,6 +148,7 @@ export function ComposerPlusMenu(props: {
         hint: mcpCount() > 0 ? t("convMenu.mcpCount", { count: mcpCount() }) : t("convMenu.mcpSetup"),
         run: () => openSettings("apps"),
       },
+      ...(props.extraActions ? props.extraActions() : []),
     ];
     const q = query().trim().toLowerCase();
     return q ? list.filter((a) => `${a.label} ${a.hint ?? ""}`.toLowerCase().includes(q)) : list;

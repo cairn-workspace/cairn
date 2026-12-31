@@ -17,20 +17,27 @@ import { t, type I18nKey } from "../../i18n";
 import type { SettingsSectionId } from "../../api/types";
 import { FILL, SIDEBAR_GROUND, WINDOW_BACKDROP } from "../../ui/surface-tokens";
 import {
+  activeProjects,
   appZoom,
   appsCategory,
+  bootstrapData,
   hostConfig,
   refreshAllAccountLogins,
   resetZoom,
+  settingsMachineId,
+  settingsProjectId,
   settingsQuery,
   settingsOpen,
   settingsSection,
+  settingsSkillId,
   setSettingsSection,
   shortcutsOpen,
   stepZoom,
   createPairingCode,
   secretFormOpen,
 } from "../../store/app-store";
+import { deviceName } from "../../lib/format";
+import { resolveSettingsSubpage } from "../../lib/settings-subpage";
 import { SHORTCUTS } from "../../lib/shortcuts";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
@@ -101,8 +108,9 @@ const refreshModels = async () => {
 
 export function PageActions(props: { section: SettingsSectionId }) {
   const plainGitPage = () => props.section === "git" && !worktreesOpen();
+  const inSkillDetail = () => props.section === "skills" && Boolean(settingsSkillId());
   const hint = () => {
-    if (plainGitPage()) return undefined;
+    if (plainGitPage() || inSkillDetail()) return undefined;
     const key = SEARCH_HINT[props.section];
     return key ? t(key) : undefined;
   };
@@ -161,7 +169,7 @@ export function PageActions(props: { section: SettingsSectionId }) {
           ]}
         />
       </If>
-      <If when={props.section === "skills"}>
+      <If when={props.section === "skills" && !inSkillDetail()}>
         <GlassCircleButton testID="skill-import" icon="plus" accessibilityLabel={t("settings.action.importSkill")} onPress={() => importSkillOpen.set(true)} />
       </If>
     </View>
@@ -249,6 +257,48 @@ export function SettingsWindow() {
   const actionsWidth = signal(0);
   const histIdx = signal(0);
   const currentTitle = () => ALL_SETTINGS_NAV_ITEMS.find((s) => s.id === activeId())?.label ?? t("settings.fallbackTitle");
+  const activeSubpage = () =>
+    resolveSettingsSubpage({
+      section: activeId(),
+      skillId: settingsSkillId(),
+      machineId: settingsMachineId(),
+      projectId: settingsProjectId(),
+      worktreesOpen: worktreesOpen(),
+      skills: bootstrapData()?.skills ?? [],
+      machines: bootstrapData()?.machines ?? [],
+      projects: activeProjects(),
+      labels: {
+        skills: t("settings.nav.skills"),
+        machines: t("settings.nav.machines"),
+        projects: t("settings.nav.projects"),
+        git: "Git",
+        allWorktrees: t("worktrees.allTitle"),
+      },
+      formatMachineName: (m) => deviceName(m as never),
+      closeSkill: () => {
+        settingsSkillId.set("");
+        scroll?.scrollTo({ y: 0, animated: false });
+      },
+      closeMachine: () => {
+        settingsMachineId.set("");
+        scroll?.scrollTo({ y: 0, animated: false });
+      },
+      closeProject: () => {
+        settingsProjectId.set("");
+        scroll?.scrollTo({ y: 0, animated: false });
+      },
+      closeWorktrees: () => {
+        settingsQuery.set("");
+        worktreesOpen.set(false);
+        scroll?.scrollTo({ y: 0, animated: false });
+      },
+    });
+  const clearOtherSubpages = (target: SettingsSectionId) => {
+    if (target !== "skills") settingsSkillId.set("");
+    if (target !== "machines") settingsMachineId.set("");
+    if (target !== "projects") settingsProjectId.set("");
+    if (target !== "git") worktreesOpen.set(false);
+  };
   const sidebarSearch = signal("");
   const searching = () => sidebarSearch().trim().length > 0;
   const navItems = () =>
@@ -282,8 +332,11 @@ export function SettingsWindow() {
 
   const navigateTo = (raw: SettingsSectionId) => {
     const id: SettingsSectionId = raw === "account" ? "usage" : raw;
-    if (activeId() !== id) resetPage();
-    if (activeId() !== id) {
+    clearOtherSubpages(id);
+    if (activeId() === id) {
+      activeSubpage()?.close();
+    } else {
+      resetPage();
       const next = history().slice(0, histIdx() + 1);
       next.push(id);
       rawHistory.set(next);
@@ -295,11 +348,17 @@ export function SettingsWindow() {
   };
 
   const goBack = () => {
+    const sub = activeSubpage();
+    if (sub) {
+      sub.close();
+      return;
+    }
     const i = histIdx();
     if (i <= 0) return;
     const prev = history()[i - 1]!;
     histIdx.set(i - 1);
     resetPage();
+    clearOtherSubpages(prev);
     setSettingsSection(prev);
     loadDataForSection(prev);
     scroll?.scrollTo({ y: 0, animated: false });
@@ -312,6 +371,7 @@ export function SettingsWindow() {
     const next = list[i + 1]!;
     histIdx.set(i + 1);
     resetPage();
+    clearOtherSubpages(next);
     setSettingsSection(next);
     loadDataForSection(next);
     scroll?.scrollTo({ y: 0, animated: false });
@@ -404,7 +464,7 @@ export function SettingsWindow() {
                   class={`flex-1 flex-row items-center gap-3 max-w-[1600px] w-full self-center ${layout().compact ? "px-3.5" : settingsWidth() < 760 ? "px-5" : settingsWidth() < 1200 ? "px-6" : "px-8"}`}
                 >
                   <NavHistoryPill
-                    canBack={histIdx() > 0}
+                    canBack={Boolean(activeSubpage()) || histIdx() > 0}
                     canForward={histIdx() < history().length - 1}
                     onBack={goBack}
                     onForward={goForward}
@@ -418,11 +478,34 @@ export function SettingsWindow() {
                       >
                         <Text class="text-[15px] font-medium text-muted-foreground">{t("settings.group.advanced")}</Text>
                       </Button>
-                      <Icon name="chevron-right" size={12} tone="muted" />
+                      <Text class="px-0.5 text-[15px] font-normal text-muted-foreground/45" style={{ userSelect: "none" }}>/</Text>
                     </If>
-                    <Text testID="settings-title" class="min-w-0 shrink text-[15px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-                      {currentTitle()}
-                    </Text>
+                    <If
+                      when={activeSubpage()}
+                      else={
+                        <Text testID="settings-title" class="min-w-0 shrink text-[15px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                          {currentTitle()}
+                        </Text>
+                      }
+                    >
+                      {(sub) => (
+                        <>
+                          <Button
+                            testID={sub().backTestID}
+                            onPress={() => sub().close()}
+                            class={`${isAdvancedSettingsSection(activeId()) ? "" : "-ml-1.5 "}h-7 shrink-0 justify-center rounded-[8px] px-1.5 ${FILL.idle} active:bg-foreground/[0.14]`}
+                          >
+                            <Text class="text-[15px] font-medium text-muted-foreground" style={{ numberOfLines: 1 }}>
+                              {sub().parentLabel}
+                            </Text>
+                          </Button>
+                          <Text class="px-0.5 text-[15px] font-normal text-muted-foreground/45" style={{ userSelect: "none" }}>/</Text>
+                          <Text testID="settings-title" class="min-w-0 shrink text-[15px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
+                            {sub().detailTitle}
+                          </Text>
+                        </>
+                      )}
+                    </If>
                   </View>
                   <View class="flex-row items-center" onLayout={(e) => actionsWidth.set(e.bounds.size.width)}>
                   <Each of={[activeId()]} key={(id) => id}>

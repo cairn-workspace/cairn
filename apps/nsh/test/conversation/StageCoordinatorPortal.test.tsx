@@ -465,57 +465,54 @@ test("Stage Coordinator Portal v2 visual acceptance across HTML, TaskApp, and Me
       return;
     }
 
-    // 1. Expand HTML preview -> Full Liquid Glass composer (shortcut caps hidden until hover)
+    // 1. Expand HTML preview -> Quiet compact glass pill by default (hover opens composer)
     await app.press("page-card-spec-1");
     await app.waitFor("sandbox-webview");
     await app.press("right-expand-btn");
-    await app.waitFor("stage-portal-composer");
+    await app.waitFor("stage-portal-compact-pill");
     await app.waitFor("stage-portal-history-btn");
+    expect(app.shows("stage-portal-composer")).toBe(false);
+    expect(app.shows("stage-portal-whisper")).toBe(false);
     expect(app.shows("btn-bottom-collapse")).toBe(false);
     expect(app.shows("tooltip-stage-history")).toBe(false);
     expect(app.shows("tooltip-stage-restore-split")).toBe(false);
     expect(app.shows("tooltip-stage-compact")).toBe(false);
     const historyBtnText = app.texts().join(" ");
     expect(historyBtnText).not.toContain("⇧⌘L");
-    await app.wait(settleMs(650));
+    await app.wait(settleMs(450));
+    await maybeShoot(app, "02-after-html-scroll-compact");
+    await maybeShoot(app, "motion-02-compact");
+    record("HTML 放大预览", "展开右侧面板默认静默", "stage-portal-compact-pill", "open", "PASS · 默认静默为透明原生单胶囊，对话信息一体融合");
+
+    // 1b. Hover compact pill -> expands to unified Liquid Glass composer (history button integrated inside, zero glued top tab)
+    await app.hover("stage-portal-compact-btn");
+    await app.waitFor("stage-portal-composer");
+    await app.waitFor("stage-portal-history-btn");
+    expect(app.shows("stage-portal-history-pill")).toBe(false);
+    await app.wait(settleMs(550));
     await maybeShoot(app, "01-after-html-expanded-full");
     await maybeShoot(app, "motion-01-full");
-    record("HTML 放大预览", "展开右侧面板", "right-expand-btn", "press", "PASS · 浮现液态玻璃灵动舱与对话微标（默认隐藏快捷键）");
+    record("HTML 放大预览", "悬浮单胶囊展开输入框", "stage-portal-compact-btn", "hover", "PASS · 自动展开一体化液态玻璃输入框且无凸出顶部标签");
 
-    // 1b. Hover history pill -> reveal shortcut tooltip
+    // 1c. Hover history pill -> reveal shortcut tooltip
     await app.hover("stage-portal-history-btn");
     await app.wait(settleMs(500));
     await app.waitFor("tooltip-stage-history");
     await maybeShoot(app, "01b-after-history-hover-tooltip");
     record("HTML 放大预览", "悬浮对话微标显示快捷键", "stage-portal-history-btn", "hover", "PASS · Hover 后弹出 ⇧⌘L 提示");
 
-    // Move cursor off dock before scroll retract
+    // Move cursor off dock -> auto-retracts back to quiet compact pill
     await app.hover("right-expand-btn");
-    await app.wait(settleMs(180));
-
-    // 2. Scroll down -> auto-retract to 30px pill (no inline ⌘L badge)
-    await app.keyboard.press("f8");
     await app.waitFor("stage-portal-compact-btn");
     expect(app.shows("stage-portal-composer")).toBe(false);
-    await app.wait(settleMs(350));
-    await maybeShoot(app, "02-after-html-scroll-compact");
-    await maybeShoot(app, "motion-02-compact");
-    record("HTML 放大预览", "下滑自动收拢", "stage-portal-compact-btn", "scroll-down", "PASS · 自动收为 30px 玻璃药丸");
+    await app.wait(settleMs(300));
+    record("HTML 放大预览", "移开鼠标自动收回静默态", "right-expand-btn", "hover-leave", "PASS · 无保护锁时静默退回小胶囊");
 
-    // 3. Hover compact pill -> auto-expand (on HTML surface)
-    await app.hover("stage-portal-compact-btn");
-    await app.waitFor("stage-portal-composer");
-    await app.wait(settleMs(350));
-    await maybeShoot(app, "motion-03-hover-expand");
-    record("HTML 放大预览", "悬浮药丸自动展开", "stage-portal-compact-btn", "hover", "PASS · 自动展开完整输入框");
-
-    // 4. Move pointer off dock, scroll down -> click compact pill -> expand & focus
-    await app.hover("right-expand-btn");
-    await app.wait(settleMs(150));
-    await app.keyboard.press("f8");
-    await app.waitFor("stage-portal-compact-btn");
+    // 2. Click compact pill -> expand & focus
     await app.press("stage-portal-compact-btn");
     await app.waitFor("stage-portal-composer");
+    await app.wait(settleMs(250));
+    await maybeShoot(app, "motion-03-hover-expand");
     record("HTML 放大预览", "点击药丸展开并聚焦", "stage-portal-compact-btn", "press", "PASS · 展开并聚焦输入框");
 
     // 5. Open floating conversation tail via history pill (restore split hides shortcut until hover)
@@ -539,6 +536,8 @@ test("Stage Coordinator Portal v2 visual acceptance across HTML, TaskApp, and Me
     await app.waitUntil(() => !app.shows("stage-portal-composer"));
     record("总管对话浮层", "回到分栏按钮", "stage-portal-restore-split", "press", "PASS · 平滑还原分栏");
     await app.press("right-expand-btn");
+    await app.waitFor("stage-portal-compact-btn");
+    await app.press("stage-portal-compact-btn");
     await app.waitFor("stage-portal-composer");
 
     // 7. Reuse + menu popover
@@ -613,7 +612,7 @@ test("Stage Coordinator Portal v2 visual acceptance across HTML, TaskApp, and Me
       "PASS · 单一玻璃条零重叠",
     );
 
-    // 13. MediaViewer defaults to compact pill, hover shows tooltip without expanding, click expands & Esc retracts
+    // 13. MediaViewer defaults to compact pill, hover expands to unified composer, leave retracts back
     await app.press("right-close-btn");
     await app.waitFor("message-image-chart-1");
     await app.press("message-image-chart-1");
@@ -625,11 +624,15 @@ test("Stage Coordinator Portal v2 visual acceptance across HTML, TaskApp, and Me
     record("MediaViewer", "打开大图默认收起为小药丸", "stage-portal-compact-btn", "open", "PASS · 默认收起不遮挡画面");
 
     await app.hover("stage-portal-compact-btn");
-    await app.wait(settleMs(500));
-    expect(app.shows("stage-portal-composer")).toBe(false);
-    await app.waitFor("tooltip-stage-compact");
+    await app.waitFor("stage-portal-composer");
+    await app.wait(settleMs(450));
     await maybeShoot(app, "08b-after-media-viewer-hover");
-    record("MediaViewer", "悬浮小药丸不展开仅提示快捷键", "stage-portal-compact-btn", "hover", "PASS · 保持收起并弹出 ⌘L 提示");
+    record("MediaViewer", "悬浮小药丸展开统一输入框", "stage-portal-compact-btn", "hover", "PASS · 与 HTML 预览一致，悬浮自动展开");
+
+    await app.hover("media-viewer-close");
+    await app.waitFor("stage-portal-compact-btn");
+    expect(app.shows("stage-portal-composer")).toBe(false);
+    record("MediaViewer", "移开鼠标自动收回小药丸", "media-viewer-close", "hover-leave", "PASS · 无保护锁时退回精简态");
 
     await app.press("stage-portal-compact-btn");
     await app.waitFor("stage-portal-composer");
@@ -644,7 +647,7 @@ test("Stage Coordinator Portal v2 visual acceptance across HTML, TaskApp, and Me
     await app.keyboard.press("escape");
     await app.waitFor("stage-portal-compact-btn");
     expect(app.shows("stage-portal-composer")).toBe(false);
-    record("MediaViewer", "清空后 Esc 收回小药丸", "stage-portal-input", "escape", "PASS · 无草稿时退回精简态");
+    record("MediaViewer", "清空后按 Esc 收回小药丸", "stage-portal-input", "escape", "PASS · 无草稿时退回精简态");
 
     await mkdir(SHOT_DIR, { recursive: true });
     await writeFile(`${SHOT_DIR}/button-audit-html.json`, JSON.stringify(audit, null, 2));
@@ -672,6 +675,8 @@ test("Stage Coordinator Portal v2 supports TaskApp target toggle and protects Me
   }
   await app.waitFor("task-app-tab");
   await app.press("right-expand-btn");
+  await app.waitFor("stage-portal-compact-btn");
+  await app.press("stage-portal-compact-btn");
   await app.waitFor("stage-portal-composer");
   await app.keyboard.press("mod+shift+l");
   await app.waitFor("stage-portal-target-worker");
@@ -699,6 +704,7 @@ test("Stage Coordinator Portal v2 supports TaskApp target toggle and protects Me
   await app.keyboard.press("mod+a");
   await app.keyboard.press("backspace");
   await app.keyboard.press("escape");
+  await app.hover("media-viewer-close");
   await app.waitFor("stage-portal-compact-btn");
   expect(app.shows("stage-portal-composer")).toBe(false);
   await app.keyboard.press("escape");

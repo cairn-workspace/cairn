@@ -1746,6 +1746,8 @@ test("tray deduplicates subscription vendors, hides empty queue label, copy butt
   await app.press("add-machine-sheet-confirm");
   await app.waitFor("inspect-m1");
   await app.press("inspect-m1");
+  await app.waitFor("runtime-detail-update-trigger");
+  await app.press("runtime-detail-update-trigger");
   await app.waitFor("machine-update-all-m1");
   await app.press("machine-update-all-m1");
   await app.waitUntil(() => updates.includes("claude") && updates.includes("codex"));

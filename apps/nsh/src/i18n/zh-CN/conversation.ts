@@ -240,6 +240,7 @@ export const zhCNConversation = {
   "attachments.sendFailedOffline": "发送失败",
   "attachments.retry": "重试",
   "attachments.coordinatorBriefing": "Coordinator 附注",
+  "attachments.noBriefing": "没有附注",
   "attachments.expandBriefing": "展开全部",
   "attachments.collapseBriefing": "收起",
   "attachments.remove": "移除",

@@ -11,8 +11,6 @@ export function loadDataForSection(id: SettingsSectionId) {
   } else if (id === "models") {
     void loadServerAccounts();
     void refreshBootstrapQuiet();
-  } else if (id === "machines") {
-    void refreshBootstrapQuiet();
   } else if (id === "git") {
     void refreshBootstrapQuiet();
   } else if (id === "web-search") {

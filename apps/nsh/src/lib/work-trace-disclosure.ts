@@ -91,6 +91,7 @@ export function setWorkTracePeeking(
 }
 
 export function reactivateWorkTrace(ui: WorkTraceDisclosureUiState): WorkTraceDisclosureUiState {
+  if (ui.userExpanded) return ui;
   return {
     ...ui,
     userExpanded: false,

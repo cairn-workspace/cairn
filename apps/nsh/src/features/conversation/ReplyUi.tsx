@@ -1,8 +1,8 @@
-import { createMotion, type JSX, reduceMotion, signal, Text, type TextStyle, View } from "nsh";
+import { context, createMotion, type JSX, reduceMotion, signal, Text, type TextStyle, View } from "nsh";
 import { t } from "../../i18n";
 import { Button, Checkbox, Input } from "nsh/base";
 import { parseAttachmentTokenLines } from "../../../../../packages/shared/src/protocol/attachment-token";
-import { attachmentOf } from "../../lib/message-attachments";
+import { type Attachment, attachmentOf, localImage } from "../../lib/message-attachments";
 import { type InlineUiBundle, tableOf, type UiItem, type UiView } from "../../lib/reply-ui/element";
 import { diffWords, wordDiff } from "../../lib/reply-ui/word-diff";
 import { APPEAR_MS, Appear } from "../../ui/appear";
@@ -582,16 +582,36 @@ const Diff: Part = (props) => {
   );
 };
 
+export const ReplyMediaContext = context<readonly Attachment[]>([]);
+
 const Picture: Part = (props) => {
+  const mediaPool = ReplyMediaContext();
+  const width = signal(420);
   const image = () => {
-    const src = props.view.words("src");
+    const src = props.view.words("src").trim();
+    if (!src) return null;
+    if (src.startsWith("local:") || src.startsWith("file://") || src.startsWith("/")) {
+      const cleaned = src.replace(/^local:/, "").replace(/^file:\/\//i, "");
+      let decoded = cleaned;
+      try {
+        decoded = decodeURI(cleaned);
+      } catch {
+        // keep raw path
+      }
+      return localImage(decoded, `ui-img-${decoded}`, props.view.words("alt") || undefined);
+    }
     const ref = parseAttachmentTokenLines(`![${props.view.words("alt") || t("replyUi.imageFallback")}](${src})`)[0];
     const file = ref ? attachmentOf(ref, 0) : null;
     return file?.kind === "image" ? file : null;
   };
   return (
-    <View class="min-w-0 shrink gap-1.5">
-      <If when={image()}>{(file) => <AttachmentImage image={file()} />}</If>
+    <View
+      class="min-w-0 w-full shrink gap-1.5"
+      onLayout={(e) => {
+        if (e.bounds.size.width > 0) width.set(e.bounds.size.width);
+      }}
+    >
+      <If when={image()}>{(file) => <AttachmentImage image={file()} maxWidth={width()} among={mediaPool.length > 0 ? mediaPool : [file()]} align="start" />}</If>
       <If when={props.view.words("caption")}>
         <Text class="text-[13px] text-muted-foreground">{props.view.words("caption")}</Text>
       </If>
