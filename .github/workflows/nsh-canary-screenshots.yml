@@ -8,13 +8,7 @@ on:
       - completed
     branches:
       - main
-  workflow_dispatch:
-    inputs:
-      ref:
-        description: Git ref or commit SHA to capture canary screenshots for
-        required: false
-        default: main
-        type: string
+  workflow_dispatch: {}
 
 permissions:
   contents: read
@@ -41,13 +35,18 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
-          DISPATCH_REF: ${{ inputs.ref }}
+          RUN_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
           FALLBACK_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "sha=${DISPATCH_REF:-$FALLBACK_SHA}" >> "$GITHUB_OUTPUT"
+            echo "sha=$FALLBACK_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$RUN_HEAD_REPO" != "$GATE_REPO" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "sha=$FALLBACK_SHA" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$RUN_CONCLUSION" != "success" ] || [ -z "$RUN_ID" ]; then
@@ -82,7 +81,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: pnpm
 
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -145,7 +143,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: pnpm
 
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
