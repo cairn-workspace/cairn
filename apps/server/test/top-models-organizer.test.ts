@@ -613,7 +613,38 @@ describe('AI top-models organizer and role-note routing', () => {
     });
     const now = Date.now();
     const insertMachineWithAccount = (paused: boolean) => {
-      s.db.delete(machine).run();
+      const capabilities = {
+        mcpServers: [],
+        skills: [],
+        runnerProtocolVersion: 6,
+        accounts: {
+          antigravity: {
+            activeAccountId: 'ag-iso',
+            accounts: [
+              {
+                id: 'ag-iso',
+                label: 'Isolated',
+                state: 'signed-in',
+                paused,
+                usage: {
+                  updatedAt: now,
+                  windows: paused
+                    ? [
+                        {
+                          name: '5h',
+                          id: '5h',
+                          usedPercent: 100,
+                          resetsAt: new Date(now + 3600_000).toISOString(),
+                          scope: { kind: 'account' },
+                        },
+                      ]
+                    : [],
+                },
+              },
+            ],
+          },
+        },
+      } as never;
       s.db
         .insert(machine)
         .values({
@@ -624,41 +655,14 @@ describe('AI top-models organizer and role-note routing', () => {
           tokenHash: 'hash-iso',
           online: true,
           acceptsAutoDispatch: true,
-          capabilities: {
-            mcpServers: [],
-            skills: [],
-            runnerProtocolVersion: 6,
-            accounts: {
-              antigravity: {
-                activeAccountId: 'ag-iso',
-                accounts: [
-                  {
-                    id: 'ag-iso',
-                    label: 'Isolated',
-                    state: 'signed-in',
-                    paused,
-                    usage: {
-                      updatedAt: now,
-                      windows: paused
-                        ? [
-                            {
-                              name: '5h',
-                              id: '5h',
-                              usedPercent: 100,
-                              resetsAt: new Date(now + 3600_000).toISOString(),
-                              scope: { kind: 'account' },
-                            },
-                          ]
-                        : [],
-                    },
-                  },
-                ],
-              },
-            },
-          } as never,
+          capabilities,
           createdAt: now,
           updatedAt: now,
         } as never)
+        .onConflictDoUpdate({
+          target: machine.id,
+          set: { capabilities },
+        })
         .run();
     };
 

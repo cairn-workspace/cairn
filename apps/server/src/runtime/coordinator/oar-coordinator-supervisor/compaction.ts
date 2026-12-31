@@ -1,6 +1,6 @@
 import { accountVendorOfHarnessRuntime, parseStoredCapabilities } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { chiefThread } from '../../../db/schema.js';
+import { chiefThread, session } from '../../../db/schema.js';
 import { notFound } from '../../../lib/errors.js';
 import { nowMs } from '../../../lib/ids.js';
 import { isRunnerVendorAccountUsable } from '../../../machines/runner-account-eligibility.js';
@@ -163,6 +163,14 @@ export function applyReadyShadowSwap(
   managed.sessionId = prepared.live.sessionId;
   managed.credentialFingerprint = prepared.credentialFingerprint;
   if (prepared.accountId !== undefined) managed.accountId = prepared.accountId;
+  if (prepared.accountMachineId !== undefined) {
+    managed.accountMachineId = prepared.accountMachineId;
+    state.deps.db
+      .update(session)
+      .set({ machineId: prepared.accountMachineId })
+      .where(eq(session.id, managed.sessionId))
+      .run();
+  }
   if (prepared.accountEnv !== undefined) managed.accountEnv = prepared.accountEnv;
   if (prepared.env !== undefined) managed.env = prepared.env;
   managed.compactDue = false;
@@ -282,6 +290,7 @@ export function startShadowCompaction(
           });
           const nextEnv = fresh.env;
           const nextAccountId = fresh.accountId;
+          const nextAccountMachineId = fresh.accountMachineId;
           const nextAccountEnv = fresh.accountEnv;
           const nextCredentialFingerprint = fresh.credentialFingerprint;
 
@@ -289,6 +298,7 @@ export function startShadowCompaction(
             teamId: managed.teamId,
             kind: 'coordinator',
             runtime: managed.runtime,
+            ...(nextAccountMachineId !== undefined ? { machineId: nextAccountMachineId } : {}),
             parentChiefThreadId: managed.threadId,
             dispatchClientMessageId: `${managed.threadId}:shadow:${shadowEpoch}:${nowMs()}`,
           });
@@ -303,6 +313,9 @@ export function startShadowCompaction(
             live: prewarmedLiveRef.current,
             credentialFingerprint: nextCredentialFingerprint,
             ...(nextAccountId !== undefined ? { accountId: nextAccountId } : {}),
+            ...(nextAccountMachineId !== undefined
+              ? { accountMachineId: nextAccountMachineId }
+              : {}),
             ...(nextAccountEnv !== undefined ? { accountEnv: nextAccountEnv } : {}),
             ...(nextEnv !== undefined ? { env: nextEnv } : {}),
             flush: flushResult,

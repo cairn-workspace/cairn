@@ -457,12 +457,13 @@ export function OarRecordRow(props: {
 }) {
   const detailOpen = signal(false);
   const it = () => props.item;
-  const isCoord = () => it().kind === "user" && Boolean(props.groupState ? props.groupState.isCoordinator : props.isCoordinator);
+  const isMainCatchUp = () => it().kind === "user" && it().systemKind === "main-catch-up";
+  const isCoord = () => it().kind === "user" && !isMainCatchUp() && Boolean(props.groupState ? props.groupState.isCoordinator : props.isCoordinator);
   const isFirstOrigin = () => props.groupState ? props.groupState.isFirstUser && props.coordinatorOrigin !== null && props.coordinatorOrigin !== undefined : Boolean(props.isFirstOrigin);
   const coordOrigin = () =>
     isCoord() ? coordinatorOriginProps(props.coordinatorOrigin, { isFirst: isFirstOrigin() }) : null;
   const workerQa = () => {
-    if (it().kind !== "user") return null;
+    if (it().kind !== "user" || isMainCatchUp()) return null;
     if (it().questionAnswer) return { payload: it().questionAnswer!, parsed: null };
     const parsed = parseWorkerQuestionAnswer(it().text);
     return parsed ? { payload: null, parsed } : null;
@@ -488,8 +489,8 @@ export function OarRecordRow(props: {
   );
 
   return (
-    <View class={it().kind === "user" ? "items-end" : "items-start gap-2 w-full"}>
-      <If when={it().kind === "user"}>
+    <View class={it().kind === "user" && !isMainCatchUp() ? "items-end" : "items-start gap-2 w-full"}>
+      <If when={it().kind === "user" && !isMainCatchUp()}>
         <If
           when={workerQa()}
           else={
@@ -507,6 +508,35 @@ export function OarRecordRow(props: {
         >
           {(qa) => <WorkerQuestionAnswerReceipt payload={qa().payload} parsed={qa().parsed} origin={coordOrigin()} />}
         </If>
+      </If>
+
+      <If when={isMainCatchUp()}>
+        <View class="w-full gap-2">
+          <EventDivider testID="oar-main-catch-up-divider">
+            <Icon name="git-branch" size={15} tone="muted" />
+            <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              {t("convParts.mainCatchUpTitle")}
+            </Text>
+            <DividerAction
+              testID={`oar-main-catch-up-detail-${it().key}`}
+              label={detailOpen() ? t("convParts.hideDetails") : t("convParts.details")}
+              onPress={() => detailOpen.update((open) => !open)}
+            />
+          </EventDivider>
+          <If when={detailOpen()}>
+            <View
+              testID={`oar-main-catch-up-card-${it().key}`}
+              class="self-center w-full max-w-[560px] bg-card border-[0.5px] border-hairline rounded-[12px] p-3 gap-1.5"
+            >
+              <Text
+                class="font-mono text-[12px] leading-[18px] text-muted-foreground"
+                style={{ userSelect: "text" }}
+              >
+                {it().text}
+              </Text>
+            </View>
+          </If>
+        </View>
       </If>
 
       <If when={it().kind === "work"}>

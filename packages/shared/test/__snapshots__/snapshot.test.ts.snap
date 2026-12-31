@@ -11890,6 +11890,11 @@ exports[`body/envelope schema snapshots > startBuildsBody > startBuildsBody.json
     "routeOverride": {
       "additionalProperties": false,
       "properties": {
+        "accountId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string",
+        },
         "effort": {
           "enum": [
             "off",
@@ -13917,6 +13922,11 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 {
                   "additionalProperties": false,
                   "properties": {
+                    "accountId": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string",
+                    },
                     "deferredStart": {
                       "oneOf": [
                         {
@@ -32615,6 +32625,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         {
           "additionalProperties": false,
           "properties": {
+            "accountId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string",
+            },
             "deferredStart": {
               "oneOf": [
                 {

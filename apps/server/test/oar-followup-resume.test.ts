@@ -1892,7 +1892,7 @@ describe('oar follow-up resume lifecycle', () => {
         .run();
       const briefResult = await buildWorkerHandoffContinuationBrief(
         { db: ctx.s.db, store: streamStore, teamId: ctx.s.team.id },
-        { sessionId: ctx.sessionId },
+        { sessionId: ctx.sessionId, reason: 'followup_resume' },
       );
       expect(briefResult.brief).toContain('Initial user input via payload.input');
       expect(briefResult.brief).toContain('chunk-0 chunk-1');

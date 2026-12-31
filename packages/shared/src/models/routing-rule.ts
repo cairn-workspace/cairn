@@ -16,6 +16,7 @@ const SESSION_STEP_KINDS: ReadonlySet<StepKind> = new Set(['plan', 'build', 'ses
 
 export const routeOverrideSchema = z.object({
   machineId: recordId.optional(),
+  accountId: z.string().min(1).max(128).optional(),
   requiredCapabilities: requiredCapabilitiesSchema.optional(),
   model: topModelSchema.optional(),
   effort: thinkingLevelSchema.optional(),

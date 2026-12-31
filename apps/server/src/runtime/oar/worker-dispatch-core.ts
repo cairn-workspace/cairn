@@ -25,7 +25,6 @@ import {
   buildOarWorkerEvent,
   buildOarWorkerEventPlan,
   grantWorkerAttachments,
-  preserveContinuationPrompt,
   resolveLocalProjectDispatchTarget,
   workspaceOnRunner,
 } from './worker-dispatch-event-plan.js';
@@ -665,7 +664,6 @@ export function redispatchMeteredWorker(
     throw new HttpError(409, `OAR session is ${row.status}.`);
   }
   const runner = workerDispatchRunner(deps, row.machineId ?? undefined);
-  const priorMetadata = deps.store.readSessionMetadata(row.id);
   const runEpoch = row.runEpoch + 1;
   const committed = deps.db.transaction(
     () => {
@@ -706,7 +704,6 @@ export function redispatchMeteredWorker(
     restart: committed.epochRestart,
   });
   committed.eventPlan.recordMetadata();
-  preserveContinuationPrompt(deps, row.id, priorMetadata?.prompt);
   deps.machineHub.sendToMachine(runner.id, committed.eventPlan.event);
   return { runEpoch };
 }

@@ -95,7 +95,9 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
           );
         }
         try {
-          await resendUnconfirmedOarWorkerInputsForMachine(oarWorkerDispatchOf(ctx), row.id);
+          await resendUnconfirmedOarWorkerInputsForMachine(oarWorkerDispatchOf(ctx), row.id, {
+            immediate: true,
+          });
         } catch (error) {
           ctx.logger?.warn(
             { err: error, machineId: row.id },

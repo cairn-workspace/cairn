@@ -18,7 +18,6 @@ import { isSupersededWorkerSession } from './superseded-session.js';
 import {
   buildOarWorkerEvent,
   buildOarWorkerEventPlan,
-  preserveContinuationPrompt,
   runnerRef,
   sessionWorkspaceOnRunner,
 } from './worker-dispatch-event-plan.js';
@@ -386,7 +385,7 @@ export function reconcileOarWorkerPresence(
             ...(pendingShipSpec !== undefined ? { ship: pendingShipSpec } : {}),
             resumesTurn: true,
           });
-          return { restartFollowup, restartPlan, continuationPrompt: meta.prompt };
+          return { restartFollowup, restartPlan };
         },
         { behavior: 'immediate' },
       );
@@ -397,7 +396,6 @@ export function reconcileOarWorkerPresence(
           restart: committed.restartFollowup,
         });
         committed.restartPlan.recordMetadata();
-        preserveContinuationPrompt(deps, row.id, committed.continuationPrompt);
         if (deps.machineHub.isConnected(machineId)) {
           deps.machineHub.sendToMachine(machineId, committed.restartPlan.event);
         }
@@ -685,7 +683,6 @@ export async function resumeQuotaParkedWorker(
     restart: committed.epochRestart,
   });
   committed.eventPlan.recordMetadata();
-  preserveContinuationPrompt(deps, row.id, priorMetadata?.prompt);
   if (linkedTodo !== undefined && linkedTodo.phase === 'queued') {
     const refreshed = deps.readTodo?.(linkedTodo.id) ?? null;
     if (refreshed !== null && deps.hub) {

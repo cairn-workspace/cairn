@@ -1,5 +1,9 @@
 import { stripStandaloneAntigravityQuotaNotice } from "../../../../packages/shared/src/models/runner-accounts";
-import { inputRepeatFilter } from "../../../../packages/shared/src/protocol/input-record";
+import {
+  inputRepeatFilter,
+  isMainCatchUpClientMessageId,
+  systemInputSourceOf,
+} from "../../../../packages/shared/src/protocol/input-record";
 import {
   parseLegacyQuestionAnswerPrompt,
   questionAnswerRecordPayloadSchema,
@@ -565,7 +569,13 @@ export function hasCheckoutWorkStep(items: readonly TraceItem[]): boolean {
   );
 }
 
+function isMainCatchUpUserRecord(p: Data): boolean {
+  const clientId = str(p.clientMessageId);
+  return isMainCatchUpClientMessageId(clientId) || systemInputSourceOf(p) === "main-catch-up";
+}
+
 function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" | undefined {
+  if (isMainCatchUpUserRecord(p)) return "system";
   if (typeof p.origin === "string") {
     const raw = p.origin.trim();
     if (raw === "user" || raw === "owner") return "owner";
@@ -582,8 +592,7 @@ function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" |
         source === "synthetic" ||
         source === "message_task" ||
         source === "steer_task" ||
-        source === "ship" ||
-        source === "main-catch-up"
+        source === "ship"
       ) {
         return "coordinator";
       }
@@ -595,8 +604,7 @@ function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" |
     clientId.startsWith("steer-followup-") ||
     clientId.startsWith("message_task-") ||
     clientId.startsWith("steer_task-") ||
-    clientId.startsWith("ship-") ||
-    clientId.startsWith("main-catch-up-")
+    clientId.startsWith("ship-")
   ) {
     return "coordinator";
   }
@@ -803,10 +811,13 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       rec.kind === "approval"
     ) {
       const text = str(p.text, p.message, p.question, p.input, p.reason, displayRaw(p));
+      const mainCatchUp = rec.kind === "user" && isMainCatchUpUserRecord(p);
       const parsedQa =
-        rec.kind === "user" ? questionAnswerRecordPayloadSchema.safeParse(p.questionAnswer) : null;
+        rec.kind === "user" && !mainCatchUp
+          ? questionAnswerRecordPayloadSchema.safeParse(p.questionAnswer)
+          : null;
       const questionAnswer =
-        rec.kind === "user"
+        rec.kind === "user" && !mainCatchUp
           ? (parsedQa?.success ? parsedQa.data : null) ??
             parseLegacyQuestionAnswerPrompt(text, str(p.clientMessageId))
           : null;
@@ -823,18 +834,23 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       }
       const sender =
         rec.kind === "user"
-          ? questionAnswer
-            ? "owner"
-            : classifyUserRecordSender(p)
+          ? mainCatchUp
+            ? "system"
+            : questionAnswer
+              ? "owner"
+              : classifyUserRecordSender(p)
           : undefined;
       const briefing =
-        rec.kind === "user" && !questionAnswer ? extractCoordinatorBriefing(text) : undefined;
+        rec.kind === "user" && !mainCatchUp && !questionAnswer
+          ? extractCoordinatorBriefing(text)
+          : undefined;
       out.push({
         key,
         at,
         kind: rec.kind,
         title: str(p.title),
         ...(sender ? { sender } : {}),
+        ...(mainCatchUp ? { systemKind: "main-catch-up" as const } : {}),
         ...(briefing ? { briefing } : {}),
         ...(questionAnswer ? { questionAnswer } : {}),
         ...(rec.kind === "approval" ? { approval: approvalOf(rec.sessionId, p) } : {}),

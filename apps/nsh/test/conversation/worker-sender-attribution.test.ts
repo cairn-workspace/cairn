@@ -56,11 +56,34 @@ test("groupOarRecords classifies string origins, structured InputOrigin objects,
     "coordinator",
     "coordinator",
     "coordinator",
-    "coordinator",
+    "system",
     "system",
     "system",
     "system",
   ]);
+});
+
+test("groupOarRecords forces main-catch-up records with legacy origin=coordinator to system/main-catch-up", () => {
+  const items = groupOarRecords([
+    userRec(1, {
+      text: "The owner asked to merge this task, but main moved after you finished.",
+      clientMessageId: "main-catch-up-sha-old",
+      origin: "coordinator",
+    }),
+  ]);
+  expect(items[0]?.sender).toBe("system");
+  expect(items[0]?.systemKind).toBe("main-catch-up");
+});
+
+test("groupOarRecords does not misclassify an owner message that quotes main-catch-up wording without protocol fields", () => {
+  const items = groupOarRecords([
+    userRec(1, {
+      text: "The owner asked to merge this task, but let's inspect why that message showed up.",
+      origin: { kind: "user", source: "owner" },
+    }),
+  ]);
+  expect(items[0]?.sender).toBe("owner");
+  expect(items[0]?.systemKind).toBeUndefined();
 });
 
 test("lastSentOarText skips both coordinator and system prompts", () => {

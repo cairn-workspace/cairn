@@ -141,6 +141,7 @@ export const enUSConversation: Record<keyof typeof zhCNConversation, string> = {
   "timeDivider.date": "{monthShort} {day} {time}",
   "timeDivider.yearDate": "{monthShort} {day}, {year} {time}",
   "convParts.switchedTo": "Switched to {label}",
+  "convParts.mainCatchUpTitle": "Base branch updated — resolving merge conflicts",
   "convParts.swapModel": "Switch model",
   "convParts.retrying": "Retrying…",
   "convParts.retry": "Retry",
