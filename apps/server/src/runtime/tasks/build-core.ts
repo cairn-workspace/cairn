@@ -13,16 +13,6 @@ import type { OarWorkerDispatchDeps } from '../../runtime/oar/oar-worker-dispatc
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import type { Replacement } from './queued-send.js';
 
-export type MergeRequestOutcome =
-  | {
-      state: 'merged';
-      prNumber: number | null;
-      commit: string | null;
-      alreadyMerged: boolean;
-    }
-  | { state: 'requested'; stepId: string | null }
-  | { state: 'unconfirmed'; prNumber: number };
-
 export interface BuildDeps extends CommitEffects {
   githubAppTokenSocket?: string | null | undefined;
   githubAppIdentity?: GitIdentity | null | undefined;

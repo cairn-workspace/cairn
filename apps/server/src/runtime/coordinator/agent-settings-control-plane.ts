@@ -48,8 +48,6 @@ export const patchAgentToolGroupsBodySchema = z
   })
   .strict();
 
-export type PatchAgentToolGroupsBody = z.infer<typeof patchAgentToolGroupsBodySchema>;
-
 export interface DesensitizedQuotaWindow {
   readonly name: string;
   readonly usedPercent: number;

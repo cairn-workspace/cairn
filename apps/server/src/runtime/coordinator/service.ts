@@ -1,7 +1,6 @@
 export { existingProjectChannelThread, openProjectChannel } from './channels.js';
 export {
   type ChiefDeps,
-  type ChiefResourceDeps,
   coordinatorThreadRow,
   ensureChief,
   insertChiefMessageOnce,
@@ -16,12 +15,9 @@ export {
   requireWritableQuestionTarget,
   requireWritableThread,
   safeTaskLink,
-  type ThreadTurnErrorRecord,
 } from './helpers.js';
 export {
   answerChiefQuestion,
-  type ChiefSendBody,
-  type ChiefSendResult,
   sendChiefMessage,
   sendChiefMessageFromComposer,
 } from './messages.js';
@@ -38,12 +34,7 @@ export {
   promoteSilentResultReply,
   sweepAbandonedChiefSteps,
 } from './steps.js';
-export {
-  type ChiefHandoffInput,
-  type ChiefHandoffPayload,
-  type ChiefHandoffResult,
-  handoffChiefThread,
-} from './thread-handoff.js';
+export { handoffChiefThread } from './thread-handoff.js';
 export {
   addChiefWatch,
   enqueueOwnershipWake,
@@ -51,7 +42,6 @@ export {
   postThreadReport,
   removeChiefWatches,
   rewatchCreatingThread,
-  type ScheduleChiefTurnInput,
   scheduleChiefThreadTurn,
   triggerChiefWakes,
 } from './wakes.js';

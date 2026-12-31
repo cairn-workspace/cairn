@@ -20,7 +20,6 @@ export {
   listSchedules,
   setScheduleEnabled,
   toScheduleRecord,
-  type UpdateScheduleResult,
   updateSchedule,
 } from './schedule-crud.js';
 export {
@@ -39,7 +38,6 @@ export {
   finishScheduledStep,
   formatScheduleFailureNotice,
   notifyScheduleTarget,
-  type QuietScheduledTurnSet,
   quietChiefMessageSql,
   quietScheduledTurns,
   recordScheduledSessionFailure,

@@ -15,5 +15,4 @@ export {
   createProvider,
   openProviderKey,
   type ProviderBody,
-  type ProviderDeps,
 } from './provider-store.js';
