@@ -30,7 +30,7 @@ export function computeComputerStage(width: number, height: number, ratio: numbe
   const w = Math.min(
     Math.max(SEAT.width, width - side * 2),
     Math.round(Math.max(150, height - COMPUTER_FOOT - 40) * ratio),
-    920,
+    1440,
   );
   const h = Math.round(w / ratio);
   const x = Math.round((width - w) / 2);

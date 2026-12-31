@@ -88,7 +88,7 @@ import {
 import { ComputerLive } from "../preview/ComputerLive";
 import { MobileLiveTab } from "../preview/MobileLiveTab";
 import { OutputCard, OutputFile, quantizeThumbnailWidth } from "../conversation/MessageAttachments";
-import { activeHtmlPreviewTab, outputPreviewMenu, OutputPreviewTab, tabViewportOf, toggleTabViewport } from "../preview/OutputPreview";
+import { activeHtmlPreviewTab, outputPreviewMenu, OutputPreviewTab } from "../preview/OutputPreview";
 import { appMenu, TaskAppCard, TaskAppTab } from "../tasks/TaskApp";
 import { SideChatTab } from "../conversation/SideChatTab";
 import { TaskThreadTab } from "../tasks/TaskThreadTab";
@@ -964,20 +964,6 @@ export function RightToolbar() {
                 tooltipPlacement="bottom"
                 tooltipTestID="tooltip-right-annotate"
                 onPress={() => annotating.set(annotating() === id() ? null : id())}
-              />
-            )}
-          </If>
-          <If when={activeHtmlPreviewTab()}>
-            {(tab) => (
-              <GlassIconButton
-                testID="right-viewport-btn"
-                icon={tabViewportOf(tab().id) === "mobile" ? "monitor" : "smartphone"}
-                active={tabViewportOf(tab().id) === "mobile"}
-                accessibilityLabel={tabViewportOf(tab().id) === "mobile" ? t("outputPreview.toggleDesktop") : t("outputPreview.toggleMobile")}
-                tooltip={tabViewportOf(tab().id) === "mobile" ? t("outputPreview.toggleDesktop") : t("outputPreview.toggleMobile")}
-                tooltipPlacement="bottom"
-                tooltipTestID="tooltip-right-viewport"
-                onPress={() => toggleTabViewport(tab().id)}
               />
             )}
           </If>

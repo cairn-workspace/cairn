@@ -1,8 +1,10 @@
 import { describe, expect, test } from "nsh/test";
 import {
   MAIN_WINDOW_MIN_SIZE,
+  SETTINGS_CONTENT_MAX_WIDTH,
   SETTINGS_WINDOW_MIN_SIZE,
   mainWindowPanelBounds,
+  modelsSplitCardHeight,
   modelsSplitLayout,
   outputsGridColumns,
   settingsLayoutMetrics,
@@ -35,13 +37,16 @@ describe("window responsive layout and zoom scaling", () => {
     expect(SETTINGS_WINDOW_MIN_SIZE.height).toBeLessThanOrEqual(440);
   });
 
-  test("mainWindowPanelBounds uses relaxed bounds when wide and prevents overflow when zoomed or narrow", () => {
+  test("mainWindowPanelBounds lets the right panel resize freely on wide screens and prevents overflow when narrow", () => {
     const wide = mainWindowPanelBounds(1280, { sidebarVisible: true, rightVisible: true });
     expect(wide.sidebarMin).toBe(220);
     expect(wide.sidebarMax).toBe(420);
     expect(wide.centerMin).toBe(320);
     expect(wide.rightMin).toBe(280);
-    expect(wide.rightMax).toBe(760);
+    expect(wide.rightMax).toBe(1280 - 4 - 220 - 320);
+
+    const ultraWide = mainWindowPanelBounds(1920, { sidebarVisible: false, rightVisible: true });
+    expect(ultraWide.rightMax).toBe(1920 - 4 - 320);
 
     for (const width of [800, 680, 613, 520]) {
       const b = mainWindowPanelBounds(width, { sidebarVisible: true, rightVisible: true });
@@ -61,10 +66,22 @@ describe("window responsive layout and zoom scaling", () => {
     expect(outputsGridColumns(900)).toBe(4);
   });
 
-  test("settingsLayoutMetrics shrinks sidebar and padding smoothly on narrow or zoomed viewports", () => {
-    const wide = settingsLayoutMetrics(960);
-    expect(wide.sidebarWidth).toBe(212);
+  test("settingsLayoutMetrics scales sidebar, padding, and max-width smoothly across viewports", () => {
+    expect(SETTINGS_CONTENT_MAX_WIDTH).toBe(1360);
+
+    const standard = settingsLayoutMetrics(960);
+    expect(standard.sidebarWidth).toBe(212);
+    expect(standard.compact).toBe(false);
+    expect(standard.contentPaddingClass).toContain("max-w-[1360px]");
+
+    const wide = settingsLayoutMetrics(1440);
+    expect(wide.sidebarWidth).toBe(228);
     expect(wide.compact).toBe(false);
+    expect(wide.contentPaddingClass).toContain("px-8");
+
+    const medium = settingsLayoutMetrics(700);
+    expect(medium.sidebarWidth).toBeGreaterThanOrEqual(168);
+    expect(medium.compact).toBe(false);
 
     const zoomed = settingsLayoutMetrics(480);
     expect(zoomed.sidebarWidth).toBeLessThan(180);
@@ -73,14 +90,26 @@ describe("window responsive layout and zoom scaling", () => {
     expect(zoomed.toastRoom).toBeLessThanOrEqual(480 - zoomed.sidebarWidth);
   });
 
-  test("modelsSplitLayout stacks when narrow or on phone and narrows list column on medium widths", () => {
-    expect(modelsSplitLayout(640, false)).toEqual({ stacked: false, providerListWidth: 188 });
+  test("modelsSplitLayout scales provider column and quota bars on wide windows and stacks when narrow", () => {
+    expect(modelsSplitLayout(640, false)).toEqual({ stacked: false, providerListWidth: 188, quotaBarWidth: 72 });
+    const wide = modelsSplitLayout(1100, false);
+    expect(wide).toEqual({ stacked: false, providerListWidth: 232, quotaBarWidth: 108 });
     const medium = modelsSplitLayout(500, false);
     expect(medium.stacked).toBe(false);
     expect(medium.providerListWidth).toBeLessThan(188);
     expect(medium.providerListWidth).toBeGreaterThanOrEqual(148);
+    expect(medium.quotaBarWidth).toBe(72);
     expect(modelsSplitLayout(420, false).stacked).toBe(true);
     expect(modelsSplitLayout(800, true).stacked).toBe(true);
+  });
+
+  test("modelsSplitCardHeight grows with window height and leaves stacked layouts natural", () => {
+    expect(modelsSplitCardHeight(720, { stacked: true })).toBeUndefined();
+    expect(modelsSplitCardHeight(0)).toBe(460);
+    expect(modelsSplitCardHeight(600)).toBe(460);
+    expect(modelsSplitCardHeight(720)).toBe(468);
+    expect(modelsSplitCardHeight(960)).toBe(708);
+    expect(modelsSplitCardHeight(960, { hasProjectOverrides: true })).toBe(592);
   });
 
   test("frame-0 seeding avoids wide defaults on narrow or zoomed viewports", () => {
@@ -101,12 +130,15 @@ describe("window responsive layout and zoom scaling", () => {
     expect(standardSettingsWidth).toBe(960);
     expect(settingsLayoutMetrics(standardSettingsWidth).sidebarWidth).toBe(212);
     expect(modelsSplitLayout(estimateModelsSplitWidth(standardSettingsWidth), false).stacked).toBe(false);
+
+    expect(estimateModelsSplitWidth(2000)).toBe(1360 - 64);
   });
 
-  test("settingsTopBarRightInset tracks compact, medium, standard, and centered wide topbars", () => {
+  test("settingsTopBarRightInset tracks compact, medium, standard, wide, and centered ultrawide topbars", () => {
     expect(settingsTopBarRightInset(520)).toBe(14);
     expect(settingsTopBarRightInset(700)).toBe(20);
     expect(settingsTopBarRightInset(960)).toBe(24);
-    expect(settingsTopBarRightInset(1232)).toBe(124);
+    expect(settingsTopBarRightInset(1440)).toBe(32);
+    expect(settingsTopBarRightInset(1788)).toBe(132);
   });
 });

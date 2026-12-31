@@ -31,6 +31,8 @@ export const computerScreenPath = (teamId: string, computerId: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/computers/${enc(computerId, 'computerId')}/screen`;
 export const computerControlPath = (teamId: string, computerId: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/computers/${enc(computerId, 'computerId')}/control`;
+export const computerBrowserActionPath = (teamId: string, computerId: string) =>
+  `/api/teams/${enc(teamId, 'teamId')}/computers/${enc(computerId, 'computerId')}/browser-action`;
 export const transcriptionsSessionPath = (teamId: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/transcriptions/session`;
 export const machineSpeechModelPath = (machineId: string, modelId: string) =>

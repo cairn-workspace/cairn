@@ -139,6 +139,7 @@ ${DESKTOP_SCREEN_SCRIPT}
     send: sendBytes,
     live,
     acted: (what) => tell({ type: "act", ...what }),
+    url: (url, title) => tell({ type: "url", url, title }),
     ended: (message) => {
       ended = true;
       canvas.classList.remove("live");
@@ -205,7 +206,13 @@ ${DESKTOP_SCREEN_SCRIPT}
     };
   }
 
-  window.cairnFailed = (message, detail) => setStatus(message, detail || cfg.title || "", true);
+  window.cairnPrepareSwap = () => {
+    swapping = true;
+  };
+  window.cairnFailed = (message, detail) => {
+    swapping = false;
+    setStatus(message, detail || cfg.title || "", true);
+  };
   window.cairnSession = (next) => {
     Object.assign(cfg, next);
     const old = ws;

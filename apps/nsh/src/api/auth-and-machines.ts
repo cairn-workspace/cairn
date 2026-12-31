@@ -6,6 +6,7 @@ import { CAIRN_HEADERS } from "../../../../packages/shared/src/protocol/headers"
 import {
   authPasswordPath,
   authSignoutPath,
+  computerBrowserActionPath,
   computerControlPath,
   computerScreenPath,
   computersPath,
@@ -370,6 +371,19 @@ export function releaseComputerControl(
     host,
     computerControlPath(teamId, computerId),
     { method: "DELETE", body: { leaseId } },
+  );
+}
+
+export function sendBrowserAction(
+  host: HostConfig,
+  teamId: string,
+  computerId: string,
+  action: { action: "open" | "back" | "forward" | "reload" | "tab_new" | "tab_select" | "tab_close"; url?: string; target?: string },
+): Promise<{ ok: boolean }> {
+  return cairnFetch<{ ok: boolean }>(
+    host,
+    computerBrowserActionPath(teamId, computerId),
+    { method: "POST", body: action },
   );
 }
 

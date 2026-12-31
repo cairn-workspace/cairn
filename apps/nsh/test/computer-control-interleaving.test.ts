@@ -1,0 +1,165 @@
+import { describe, expect, test } from "nsh/test";
+import {
+  createComputerControlCoordinator,
+  isBlankBrowserUrl,
+  isLeaseRequiredError,
+  normalizeBrowserUrl,
+} from "../src/lib/computer-control";
+import { RequestError } from "../src/lib/request-error";
+
+function mulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state += 0x6d2b79f5;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+describe("computer-control helpers", () => {
+  test("isLeaseRequiredError detects 409 lease errors and ignores unrelated failures", () => {
+    expect(isLeaseRequiredError(new Error("a live control lease is required"))).toBe(true);
+    expect(isLeaseRequiredError(new Error("control lease expired or lost"))).toBe(true);
+    expect(isLeaseRequiredError(new RequestError(409, "lease invalid"))).toBe(true);
+    expect(isLeaseRequiredError(new RequestError(409, "machine offline"))).toBe(false);
+    expect(isLeaseRequiredError(new Error("network timeout"))).toBe(false);
+  });
+
+  test("normalizeBrowserUrl normalizes valid URLs and rejects invalid inputs", () => {
+    expect(normalizeBrowserUrl("  example.com  ")).toBe("https://example.com/");
+    expect(normalizeBrowserUrl("localhost:3000/app")).toBe("http://localhost:3000/app");
+    expect(normalizeBrowserUrl("http://mac-mini.tail-demo.example.com/path")).toBe(
+      "http://mac-mini.tail-demo.example.com/path",
+    );
+    expect(normalizeBrowserUrl("https://github.com/cairn-workspace/cairn")).toBe(
+      "https://github.com/cairn-workspace/cairn",
+    );
+    expect(normalizeBrowserUrl("")).toBeNull();
+    expect(normalizeBrowserUrl("   ")).toBeNull();
+    expect(normalizeBrowserUrl("not a url")).toBeNull();
+    expect(normalizeBrowserUrl("javascript:alert(1)")).toBeNull();
+    expect(normalizeBrowserUrl("ftp://example.com/file")).toBeNull();
+  });
+
+  test("isBlankBrowserUrl identifies empty and new-tab pages only", () => {
+    expect(isBlankBrowserUrl("")).toBe(true);
+    expect(isBlankBrowserUrl(null)).toBe(true);
+    expect(isBlankBrowserUrl("about:blank")).toBe(true);
+    expect(isBlankBrowserUrl("chrome://newtab")).toBe(true);
+    expect(isBlankBrowserUrl("chrome://new-tab-page/")).toBe(true);
+    expect(isBlankBrowserUrl("https://example.com")).toBe(false);
+  });
+});
+
+describe("computer-control deterministic interleaving across two sibling computers", () => {
+  test("ignores background reconnect during foreground transitions and keeps sibling computers isolated", () => {
+    const coord = createComputerControlCoordinator();
+    const userGenA = coord.begin("comp-a", "user");
+
+    // Sibling comp-b is unaffected by comp-a's foreground transition.
+    expect(coord.shouldIgnore("comp-b", "reconnect")).toBe(false);
+    expect(coord.shouldIgnore("comp-a", "reconnect")).toBe(true);
+    expect(coord.isTransitioning("comp-a")).toBe(true);
+    expect(coord.isTransitioning("comp-b")).toBe(false);
+
+    // Completing comp-a hand-back must not mark comp-a as disconnected.
+    expect(coord.wasDisconnected("comp-a", userGenA)).toBe(false);
+    coord.end("comp-a", "user");
+    expect(coord.shouldIgnore("comp-a", "reconnect")).toBe(false);
+    expect(coord.isTransitioning("comp-a")).toBe(false);
+
+    // A disconnect on comp-a invalidates comp-a's older generation, never comp-b's.
+    const genB = coord.begin("comp-b", "mount");
+    const genA2 = coord.begin("comp-a", "user");
+    coord.markDisconnected("comp-a");
+    expect(coord.isCurrent("comp-a", genA2)).toBe(false);
+    expect(coord.wasDisconnected("comp-a", genA2)).toBe(true);
+    expect(coord.isCurrent("comp-b", genB)).toBe(true);
+    expect(coord.wasDisconnected("comp-b", genB)).toBe(false);
+    coord.end("comp-a", "user");
+    coord.end("comp-b", "mount");
+  });
+
+  test("seeded random interleaving preserves handover, reconnect-suppression, and lease-plan invariants", () => {
+    const rng = mulberry32(0xc41a9001);
+    const coord = createComputerControlCoordinator();
+    const ids = ["comp-a", "comp-b"] as const;
+    const state = {
+      "comp-a": { fgCount: 0, lease: null as string | null, lastGen: 0, active: [] as Array<{ gen: number; source: "user" | "reconnect" | "mount" | "deactivate" }> },
+      "comp-b": { fgCount: 0, lease: null as string | null, lastGen: 0, active: [] as Array<{ gen: number; source: "user" | "reconnect" | "mount" | "deactivate" }> },
+    };
+    let leaseSeq = 0;
+
+    for (let step = 0; step < 300; step += 1) {
+      const id = ids[Math.floor(rng() * ids.length)]!;
+      const siblingId = id === "comp-a" ? "comp-b" : "comp-a";
+      const s = state[id];
+      const sib = state[siblingId];
+      const roll = rng();
+
+      if (roll < 0.28) {
+        const source = rng() < 0.5 ? "user" : rng() < 0.5 ? "mount" : "deactivate";
+        const control = source === "deactivate" ? false : rng() < 0.5;
+        const plan = coord.plan(s.lease, control);
+        if (!control) {
+          expect(plan.releaseBeforeConnect).toBe(s.lease);
+          expect(plan.acquireNewLease).toBe(false);
+          s.lease = null;
+        } else if (s.lease === null) {
+          expect(plan.acquireNewLease).toBe(true);
+          expect(plan.reuseLeaseId).toBeNull();
+          leaseSeq += 1;
+          s.lease = `lease-${leaseSeq}`;
+        } else {
+          expect(plan.acquireNewLease).toBe(false);
+          expect(plan.reuseLeaseId).toBe(s.lease);
+        }
+        const gen = coord.begin(id, source);
+        s.fgCount += 1;
+        s.lastGen = gen;
+        s.active.push({ gen, source });
+        expect(coord.shouldIgnore(id, "reconnect")).toBe(true);
+        // Sibling reconnect gate must remain completely independent.
+        expect(coord.shouldIgnore(siblingId, "reconnect")).toBe(sib.fgCount > 0);
+      } else if (roll < 0.52) {
+        const ignored = coord.shouldIgnore(id, "reconnect");
+        if (s.fgCount > 0) {
+          expect(ignored).toBe(true);
+        } else {
+          expect(ignored).toBe(false);
+          const gen = coord.begin(id, "reconnect");
+          s.lastGen = gen;
+          s.active.push({ gen, source: "reconnect" });
+        }
+      } else if (roll < 0.82 && s.active.length > 0) {
+        const idx = Math.floor(rng() * s.active.length);
+        const [done] = s.active.splice(idx, 1);
+        if (done) {
+          coord.end(id, done.source);
+          if (done.source !== "reconnect") s.fgCount -= 1;
+          expect(coord.shouldIgnore(id, "reconnect")).toBe(s.fgCount > 0);
+        }
+      } else if (roll < 0.94) {
+        const prevSibGen = sib.lastGen;
+        const sibWasCurrent = prevSibGen > 0 ? coord.isCurrent(siblingId, prevSibGen) : false;
+        coord.markDisconnected(id);
+        s.lease = null;
+        expect(coord.wasDisconnected(id, s.lastGen)).toBe(true);
+        if (prevSibGen > 0) {
+          expect(coord.isCurrent(siblingId, prevSibGen)).toBe(sibWasCurrent);
+        }
+      } else {
+        // Stale lease 409 recovery plan: clearing the dead lease yields acquireNewLease=true.
+        s.lease = null;
+        const recovery = coord.plan(s.lease, true);
+        expect(recovery).toEqual({
+          ignore: false,
+          releaseBeforeConnect: null,
+          reuseLeaseId: null,
+          acquireNewLease: true,
+        });
+      }
+    }
+  });
+});

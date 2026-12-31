@@ -37,7 +37,7 @@ import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { SearchField } from "../../ui/search-field";
 import { TooltipZoom } from "../../ui/native-tooltip";
-import { seedSettingsWidth, SETTINGS_WINDOW_DEFAULT_SIZE, SETTINGS_WINDOW_MIN_SIZE, settingsLayoutMetrics, settingsTopBarRightInset, zoomSurfaceStyle } from "../../lib/window-layout";
+import { effectiveZoomedSize, seedSettingsWidth, SETTINGS_WINDOW_DEFAULT_SIZE, SETTINGS_WINDOW_MIN_SIZE, settingsLayoutMetrics, settingsTopBarRightInset, zoomSurfaceStyle } from "../../lib/window-layout";
 import { GlassCircleButton, NavHistoryPill, SettingsIconBadge } from "../../ui/primitives";
 import {
   ADVANCED_NAV_ITEM,
@@ -168,7 +168,7 @@ export function PageActions(props: { section: SettingsSectionId }) {
   );
 }
 
-export function SettingsSectionBody(props: { section: SettingsSectionId; onManageAccounts: () => void; onOpen?: (id: SettingsSectionId) => void }) {
+export function SettingsSectionBody(props: { section: SettingsSectionId; onManageAccounts: () => void; onOpen?: (id: SettingsSectionId) => void; viewportHeight?: number }) {
   return (
     <>
       <If when={props.section === "advanced"}>
@@ -184,7 +184,7 @@ export function SettingsSectionBody(props: { section: SettingsSectionId; onManag
         <UsageSection />
       </If>
       <If when={props.section === "models"}>
-        <ModelsSection />
+        <ModelsSection viewportHeight={props.viewportHeight} />
       </If>
       <If when={props.section === "machines"}>
         <MachinesSection onManageAccounts={props.onManageAccounts} />
@@ -322,10 +322,19 @@ export function SettingsWindow() {
     appZoom();
     return 0;
   });
+  const measuredSettingsHeight = linkedSignal(() => {
+    settingsOpen();
+    appZoom();
+    return 0;
+  });
   const settingsWidth = () =>
     measuredSettingsWidth() > 0
       ? measuredSettingsWidth()
       : seedSettingsWidth(windowSize().width, appZoom());
+  const settingsHeight = () =>
+    measuredSettingsHeight() > 0
+      ? measuredSettingsHeight()
+      : effectiveZoomedSize(windowSize(), appZoom()).height || SETTINGS_WINDOW_DEFAULT_SIZE.height;
   const layout = () => settingsLayoutMetrics(settingsWidth());
 
   return (
@@ -346,9 +355,13 @@ export function SettingsWindow() {
           testID="settings-zoom-surface"
           class="flex-1"
           onLayout={(e) => {
-            const next = Math.round(e.bounds.size.width);
-            if (next > 0 && Math.abs(next - untracked(measuredSettingsWidth)) >= 1) {
-              measuredSettingsWidth.set(next);
+            const nextW = Math.round(e.bounds.size.width);
+            if (nextW > 0 && Math.abs(nextW - untracked(measuredSettingsWidth)) >= 1) {
+              measuredSettingsWidth.set(nextW);
+            }
+            const nextH = Math.round(e.bounds.size.height);
+            if (nextH > 0 && Math.abs(nextH - untracked(measuredSettingsHeight)) >= 1) {
+              measuredSettingsHeight.set(nextH);
             }
           }}
           style={zoomSurfaceStyle(appZoom())}
@@ -388,7 +401,7 @@ export function SettingsWindow() {
               <View class="h-full w-full items-center">
                 <View
                   testID="settings-topbar-content"
-                  class={`flex-1 flex-row items-center gap-3 max-w-[820px] w-full self-center ${layout().compact ? "px-3.5" : settingsWidth() < 760 ? "px-5" : "px-6"}`}
+                  class={`flex-1 flex-row items-center gap-3 max-w-[1360px] w-full self-center ${layout().compact ? "px-3.5" : settingsWidth() < 760 ? "px-5" : settingsWidth() < 1200 ? "px-6" : "px-8"}`}
                 >
                   <NavHistoryPill
                     canBack={histIdx() > 0}
@@ -437,7 +450,7 @@ export function SettingsWindow() {
                   onDismiss={() => refreshModelsAction.clearError()}
                 />
               </If>
-              <SettingsSectionBody section={activeId()} onManageAccounts={() => navigateTo("models")} onOpen={navigateTo} />
+              <SettingsSectionBody section={activeId()} onManageAccounts={() => navigateTo("models")} onOpen={navigateTo} viewportHeight={settingsHeight()} />
             </TopBarScroll>
           </View>
         </View>

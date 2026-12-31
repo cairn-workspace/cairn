@@ -1015,7 +1015,7 @@ test('macOS/iOS glassEffect tokens keep interactive while nsh clips static glass
   assert.match(tokens, /glassEffect\s*:\s*["']regular interactive["']/);
   assert.match(tokens, /glassEffect\s*:\s*["']clear interactive["']/);
 });
-test('OutputPreview keeps one AnnotatedPage, wires RightToolbar viewport/menu actions, and forbids source view (#8267)', () => {
+test('OutputPreview keeps one AnnotatedPage, adapts fluidly without fixed mobile toggle, and forbids source view (#8267)', () => {
   const preview = readFileSync(join(APP, 'src/features/preview/OutputPreview.tsx'), 'utf8');
   const rightPanel = readFileSync(join(APP, 'src/features/shell/RightPanel.tsx'), 'utf8');
   const annotatedPage = readFileSync(join(APP, 'src/features/preview/AnnotatedPage.tsx'), 'utf8');
@@ -1024,17 +1024,19 @@ test('OutputPreview keeps one AnnotatedPage, wires RightToolbar viewport/menu ac
   assert.match(preview, /testID="preview-version-picker"/);
   assert.match(preview, /testID="preview-compare-toggle"/);
   assert.match(preview, /testID="preview-restore-version"/);
-  assert.match(preview, /output-preview-mobile-frame/);
+  assert.match(preview, /testID="output-preview-stage"/);
+  assert.doesNotMatch(preview, /output-preview-mobile-frame/);
+  assert.doesNotMatch(preview, /preview-viewport-mobile/);
   assert.match(preview, /resolvePreviewBarDensity/);
   assert.match(preview, /animateLayout\("fold"/);
   assert.doesNotMatch(preview, /源码|sourceCode|viewSource/i);
   assert.match(annotatedPage, /if \(source === lastSource\) return;/);
 
-  assert.match(rightPanel, /testID="right-viewport-btn"/);
+  assert.doesNotMatch(rightPanel, /testID="right-viewport-btn"/);
   assert.match(rightPanel, /testID="right-output-menu"/);
   const rightPanelTabs = readFileSync(join(APP, 'src/features/shell/right-panel-tabs.ts'), 'utf8');
   assert.match(rightPanel, /rightToolbarWidth\(Boolean\(activeHtmlPreviewTab\(\)\)\)/);
-  assert.match(rightPanelTabs, /hasHtmlPreview \? TOOLBAR_ACTION_PX \* 2 : 0/);
+  assert.match(rightPanelTabs, /hasHtmlPreview \? TOOLBAR_ACTION_PX : 0/);
   assert.match(rightPanel, /const CHROME_SLIDE\b/);
 });
 

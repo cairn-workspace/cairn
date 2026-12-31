@@ -11,6 +11,7 @@ import { defaultAppOpenCommand, quickLookCommand } from "../../lib/platform-guar
 import { markActiveShortcutTarget } from "../../lib/window-shortcuts";
 import { collectOutputs, replyTexts } from "../../lib/outputs";
 import { type Attachment, isMarkdownFile, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
+import { type ComputerConnectSource, createComputerControlCoordinator, isLeaseRequiredError } from "../../lib/computer-control";
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
 import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelMobileDevice, RightPanelTab, RightTabId } from "../../api/types";
 import { hostConfig, bootstrapData, activeView, activeTodos, allTodos, messages, oarRecords, rightOpen, rightExpanded, rightWidth, rightTabs, activeRightTabId, visitedRightTabIds, computerScreenSessions, artifacts, artifactStatus, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
@@ -623,7 +624,15 @@ export async function loadComputers() {
 
 const CONTROL_RENEW_MS = 20_000;
 const controlRenewals = new Map<string, ReturnType<typeof setInterval>>();
-const screenGenerations = new Map<string, number>();
+const controlCoordinator = createComputerControlCoordinator();
+
+function clearStoredControlLease(computerId: string) {
+  computerScreenSessions.update((prev) => {
+    const existing = prev[computerId];
+    if (!existing || existing.leaseId === null) return prev;
+    return { ...prev, [computerId]: { ...existing, leaseId: null } };
+  });
+}
 
 function stopRenewing(computerId: string) {
   clearInterval(controlRenewals.get(computerId));
@@ -637,40 +646,92 @@ function renewWhileControlling(host: HostConfig, teamId: string, computerId: str
     setInterval(() => {
       void renewComputerControl(host, teamId, computerId, leaseId).catch(() => {
         if (computerScreenSessions()[computerId]?.leaseId !== leaseId) return;
-        void connectComputer(computerId, false).catch((err) => showToast(t("storePanels.controlReclaimed", { message: errorText(err) })));
+        stopRenewing(computerId);
+        clearStoredControlLease(computerId);
+        void connectComputer(computerId, false, { source: "reconnect" }).catch((err) => showToast(t("storePanels.controlReclaimed", { message: errorText(err) })));
       });
     }, CONTROL_RENEW_MS),
   );
 }
 
-export async function connectComputer(computerId: string, control: boolean): Promise<void> {
+export async function connectComputer(
+  computerId: string,
+  control: boolean,
+  opts?: { source?: ComputerConnectSource },
+): Promise<void> {
   const host = hostConfig();
   const teamId = bootstrapData()?.teamId;
   if (!host || !teamId) return;
-  const generation = (screenGenerations.get(computerId) ?? 0) + 1;
-  screenGenerations.set(computerId, generation);
+  const source: ComputerConnectSource = opts?.source ?? "user";
+  if (controlCoordinator.shouldIgnore(computerId, source)) return;
+  const generation = controlCoordinator.begin(computerId, source);
   const held = computerScreenSessions()[computerId]?.leaseId ?? null;
-  if (!control) stopRenewing(computerId);
-  if (held && !control) await releaseComputerControl(host, teamId, computerId, held).catch(() => {});
-  const leaseId = control ? (held ?? (await acquireComputerControl(host, teamId, computerId)).leaseId) : null;
+  let activeLeaseId: string | null = control ? held : null;
+  const checkSuperseded = (): boolean => {
+    if (controlCoordinator.isCurrent(computerId, generation)) return false;
+    if (activeLeaseId && activeLeaseId !== held) {
+      void releaseComputerControl(host, teamId, computerId, activeLeaseId).catch(() => {});
+    }
+    if (controlCoordinator.wasDisconnected(computerId, generation)) {
+      throw new Error(t("storePanels.screenClosed"));
+    }
+    return true;
+  };
   try {
+    const plan = controlCoordinator.plan(held, control);
+    if (!control) {
+      stopRenewing(computerId);
+      clearStoredControlLease(computerId);
+    }
+    if (plan.releaseBeforeConnect) {
+      await releaseComputerControl(host, teamId, computerId, plan.releaseBeforeConnect).catch(() => {});
+      if (checkSuperseded()) return;
+    }
+    if (control && plan.acquireNewLease) {
+      activeLeaseId = (await acquireComputerControl(host, teamId, computerId)).leaseId;
+      if (checkSuperseded()) return;
+    }
     const desktop = computers().find((c) => c.id === computerId)?.kind === "desktop";
-    const [info, acts] = await Promise.all([
-      openComputerScreen(host, teamId, computerId, control ? "control" : "view", leaseId ?? undefined),
-      desktop && !control ? openComputerScreen(host, teamId, computerId, "acts").catch(() => null) : null,
-    ]);
-    if (screenGenerations.get(computerId) !== generation) throw new Error(t("storePanels.screenClosed"));
+    const openBoth = (lease: string | null) =>
+      Promise.all([
+        openComputerScreen(host, teamId, computerId, control ? "control" : "view", lease ?? undefined),
+        desktop && !control ? openComputerScreen(host, teamId, computerId, "acts").catch(() => null) : null,
+      ]);
+    let opened: Awaited<ReturnType<typeof openBoth>>;
+    try {
+      opened = await openBoth(activeLeaseId);
+    } catch (err) {
+      if (control && activeLeaseId !== null && isLeaseRequiredError(err)) {
+        clearStoredControlLease(computerId);
+        if (checkSuperseded()) return;
+        activeLeaseId = (await acquireComputerControl(host, teamId, computerId)).leaseId;
+        if (checkSuperseded()) return;
+        opened = await openBoth(activeLeaseId);
+      } else {
+        throw err;
+      }
+    }
+    if (checkSuperseded()) return;
+    const [info, acts] = opened;
     const socket = ({ path, wsProtocols }: ComputerScreenResponse) => ({ wsUrl: new URL(path, host.url).href.replace(/^http/i, "ws"), wsProtocols });
-    computerScreenSessions.update((prev) => ({ ...prev, [computerId]: { info, wsUrl: socket(info).wsUrl, leaseId, acts: acts && socket(acts) } }));
-    if (leaseId) renewWhileControlling(host, teamId, computerId, leaseId);
+    computerScreenSessions.update((prev) => ({ ...prev, [computerId]: { info, wsUrl: socket(info).wsUrl, leaseId: activeLeaseId, acts: acts && socket(acts) } }));
+    if (activeLeaseId) renewWhileControlling(host, teamId, computerId, activeLeaseId);
   } catch (err) {
-    if (leaseId && leaseId !== held) void releaseComputerControl(host, teamId, computerId, leaseId).catch(() => {});
+    if (activeLeaseId && activeLeaseId !== held) {
+      void releaseComputerControl(host, teamId, computerId, activeLeaseId).catch(() => {});
+    }
+    if (control && controlCoordinator.isCurrent(computerId, generation)) {
+      stopRenewing(computerId);
+      clearStoredControlLease(computerId);
+    }
     throw err;
+  } finally {
+    controlCoordinator.end(computerId, source);
   }
 }
 
 export function disconnectComputer(computerId: string) {
-  screenGenerations.set(computerId, (screenGenerations.get(computerId) ?? 0) + 1);
+  controlCoordinator.markDisconnected(computerId);
   stopRenewing(computerId);
   const leaseId = computerScreenSessions()[computerId]?.leaseId;
   const host = hostConfig();

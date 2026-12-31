@@ -13,7 +13,7 @@ import {
   selfMachineId,
 } from "../../store/app-store";
 import { errorText } from "../../store/app-store/state";
-import { SkeletonRows } from "../../ui/loading";
+import { Spinner } from "../../ui/loading";
 import { MacButton } from "../../ui/primitives";
 import { EmptyState } from "../../ui/search-field";
 import { ComputerLive } from "./ComputerLive";
@@ -73,8 +73,11 @@ export function BrowserTab(props: { active?: boolean }) {
   return (
     <View class="flex-1">
       <If when={loadingFirst() || launching()}>
-        <View testID="browser-tab-loading" class="px-4 pt-4">
-          <SkeletonRows label={launching() ? t("rightPanel.startingBrowser") : t("rightPanel.findingBrowsers")} count={2} />
+        <View testID="browser-tab-loading" class="flex-1 items-center justify-center gap-2.5 px-6">
+          <Spinner size={16} />
+          <Text class="text-[12px] text-muted-foreground">
+            {launching() ? t("rightPanel.startingBrowser") : t("rightPanel.findingBrowsers")}
+          </Text>
         </View>
       </If>
       <If when={!loadingFirst() && !launching() && !browser() && Boolean(launchError())}>

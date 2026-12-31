@@ -30,6 +30,7 @@ export interface SettingsLayoutMetrics {
 export interface ModelsSplitLayout {
   readonly stacked: boolean;
   readonly providerListWidth: number;
+  readonly quotaBarWidth: number;
 }
 
 const BASE_SIDEBAR_MIN = 220;
@@ -40,6 +41,7 @@ const BASE_RIGHT_MAX = 760;
 const PANEL_DIVIDER_TOTAL = 4;
 
 export const OUTPUTS_SINGLE_COL_BELOW_PX = 280;
+export const SETTINGS_CONTENT_MAX_WIDTH = 1360;
 
 export function zoomSurfaceStyle(zoom: number): ZoomSurfaceStyle | undefined {
   if (!Number.isFinite(zoom) || zoom <= 0 || zoom === 1) return undefined;
@@ -58,7 +60,9 @@ export function mainWindowPanelBounds(
   containerWidth: number,
   opts?: { readonly sidebarVisible?: boolean; readonly rightVisible?: boolean },
 ): MainWindowPanelBounds {
-  if (!Number.isFinite(containerWidth) || containerWidth <= 0 || containerWidth >= 880) {
+  const sidebarVisible = opts?.sidebarVisible !== false;
+  const rightVisible = opts?.rightVisible !== false;
+  if (!Number.isFinite(containerWidth) || containerWidth <= 0) {
     return {
       sidebarMin: BASE_SIDEBAR_MIN,
       sidebarMax: BASE_SIDEBAR_MAX,
@@ -67,9 +71,22 @@ export function mainWindowPanelBounds(
       rightMax: BASE_RIGHT_MAX,
     };
   }
-  const sidebarVisible = opts?.sidebarVisible !== false;
-  const rightVisible = opts?.rightVisible !== false;
   const available = Math.max(240, Math.floor(containerWidth) - PANEL_DIVIDER_TOTAL);
+  if (containerWidth >= 880) {
+    const rightMax = rightVisible
+      ? Math.max(
+          BASE_RIGHT_MIN,
+          available - (sidebarVisible ? BASE_SIDEBAR_MIN : 0) - BASE_CENTER_MIN,
+        )
+      : BASE_RIGHT_MAX;
+    return {
+      sidebarMin: BASE_SIDEBAR_MIN,
+      sidebarMax: BASE_SIDEBAR_MAX,
+      centerMin: BASE_CENTER_MIN,
+      rightMin: BASE_RIGHT_MIN,
+      rightMax,
+    };
+  }
   const rawTotal =
     (sidebarVisible ? BASE_SIDEBAR_MIN : 0) +
     BASE_CENTER_MIN +
@@ -110,33 +127,75 @@ export function outputsGridColumns(
   return Math.min(max, Math.max(2, Math.floor((containerWidth + gap) / (tile + gap))));
 }
 
+function settingsHorizontalPadding(containerWidth: number): number {
+  if (!Number.isFinite(containerWidth) || containerWidth <= 0) return 24;
+  if (containerWidth < 600) return 14;
+  if (containerWidth < 760) return 20;
+  if (containerWidth < 1200) return 24;
+  return 32;
+}
+
 export function settingsLayoutMetrics(containerWidth: number): SettingsLayoutMetrics {
-  if (!Number.isFinite(containerWidth) || containerWidth <= 0 || containerWidth >= 760) {
+  if (!Number.isFinite(containerWidth) || containerWidth <= 0) {
     return {
       sidebarWidth: 212,
       compact: false,
-      contentPaddingClass: "px-6 pb-8 pt-2 gap-4 max-w-[820px] w-full self-center",
+      contentPaddingClass: "px-6 pb-8 pt-2 gap-4 max-w-[1360px] w-full self-center",
       toastRoom: 440,
     };
   }
-  const sidebarWidth = Math.max(148, Math.min(212, Math.round(containerWidth * 0.28)));
+  if (containerWidth >= 1200) {
+    return {
+      sidebarWidth: 228,
+      compact: false,
+      contentPaddingClass: "px-8 pb-8 pt-2 gap-4 max-w-[1360px] w-full self-center",
+      toastRoom: 440,
+    };
+  }
+  if (containerWidth >= 760) {
+    return {
+      sidebarWidth: 212,
+      compact: false,
+      contentPaddingClass: "px-6 pb-8 pt-2 gap-4 max-w-[1360px] w-full self-center",
+      toastRoom: 440,
+    };
+  }
   const compact = containerWidth < 600;
+  const minSidebar = compact ? 148 : 168;
+  const sidebarWidth = Math.max(minSidebar, Math.min(212, Math.round(containerWidth * 0.28)));
   const contentPaddingClass = compact
-    ? "px-3.5 pb-6 pt-2 gap-3.5 max-w-[820px] w-full self-center"
-    : "px-5 pb-7 pt-2 gap-4 max-w-[820px] w-full self-center";
+    ? "px-3.5 pb-6 pt-2 gap-3.5 max-w-[1360px] w-full self-center"
+    : "px-5 pb-7 pt-2 gap-4 max-w-[1360px] w-full self-center";
   const toastRoom = Math.max(220, Math.min(440, Math.round(containerWidth - sidebarWidth - 36)));
   return { sidebarWidth, compact, contentPaddingClass, toastRoom };
 }
 
 export function modelsSplitLayout(containerWidth: number, isPhone: boolean): ModelsSplitLayout {
-  if (isPhone) return { stacked: true, providerListWidth: 188 };
+  if (isPhone) return { stacked: true, providerListWidth: 188, quotaBarWidth: 72 };
   if (!Number.isFinite(containerWidth) || containerWidth <= 0) {
-    return { stacked: false, providerListWidth: 188 };
+    return { stacked: false, providerListWidth: 188, quotaBarWidth: 72 };
   }
-  if (containerWidth < 460) return { stacked: true, providerListWidth: 188 };
+  if (containerWidth < 460) return { stacked: true, providerListWidth: 188, quotaBarWidth: 72 };
+  if (containerWidth >= 860) {
+    return {
+      stacked: false,
+      providerListWidth: Math.min(232, Math.round(containerWidth * 0.24)),
+      quotaBarWidth: 108,
+    };
+  }
   const providerListWidth =
     containerWidth >= 560 ? 188 : Math.max(148, Math.min(188, Math.round(containerWidth * 0.33)));
-  return { stacked: false, providerListWidth };
+  return { stacked: false, providerListWidth, quotaBarWidth: 72 };
+}
+
+export function modelsSplitCardHeight(
+  viewportHeight: number,
+  opts?: { readonly stacked?: boolean; readonly hasProjectOverrides?: boolean },
+): number | undefined {
+  if (opts?.stacked) return undefined;
+  if (!Number.isFinite(viewportHeight) || viewportHeight <= 0) return 460;
+  const reserve = 252 + (opts?.hasProjectOverrides ? 116 : 0);
+  return Math.max(460, Math.round(viewportHeight - reserve));
 }
 
 export function effectiveZoomedSize(
@@ -171,16 +230,16 @@ export function seedSettingsWidth(
 export function estimateModelsSplitWidth(settingsContainerWidth: number): number {
   if (!Number.isFinite(settingsContainerWidth) || settingsContainerWidth <= 0) return 0;
   const metrics = settingsLayoutMetrics(settingsContainerWidth);
-  const horizontalPadding = metrics.compact ? 28 : settingsContainerWidth < 760 ? 40 : 48;
-  return Math.max(0, Math.round(settingsContainerWidth - metrics.sidebarWidth - horizontalPadding));
+  const pad = settingsHorizontalPadding(settingsContainerWidth);
+  const paneWidth = Math.max(0, settingsContainerWidth - metrics.sidebarWidth);
+  const contentWidth = Math.min(paneWidth, SETTINGS_CONTENT_MAX_WIDTH);
+  return Math.max(0, Math.round(contentWidth - pad * 2));
 }
-
-export const SETTINGS_CONTENT_MAX_WIDTH = 820;
 
 export function settingsTopBarRightInset(settingsContainerWidth: number): number {
   if (!Number.isFinite(settingsContainerWidth) || settingsContainerWidth <= 0) return 24;
   const metrics = settingsLayoutMetrics(settingsContainerWidth);
-  const rightPadding = metrics.compact ? 14 : settingsContainerWidth < 760 ? 20 : 24;
+  const rightPadding = settingsHorizontalPadding(settingsContainerWidth);
   const paneWidth = Math.max(0, settingsContainerWidth - metrics.sidebarWidth);
   const centeringOffset = Math.max(0, Math.round((paneWidth - SETTINGS_CONTENT_MAX_WIDTH) / 2));
   return centeringOffset + rightPadding;
