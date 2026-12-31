@@ -8,7 +8,7 @@ setTimeout(() => {
     bootstrapped: true,
     healthVerified: true,
     localBackup: {
-      path: "/Users/ada/.cairn/backups/host-migration-2026.tar.gz",
+      path: "/tmp/cairn-backups/host-migration-2026.tar.gz",
       bytes: 32768,
       sha256: "abcdef0123456789fedcba9876543210",
     },
