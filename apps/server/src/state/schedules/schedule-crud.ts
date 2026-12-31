@@ -18,10 +18,10 @@ import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { newWebhookToken, webhookSecretOf } from '../../lib/webhook-token.js';
 import { liveCoordinatorInputs } from '../../runtime/coordinator/coordinator-inputs.js';
-import { mergingBuildsOf } from '../../runtime/tasks/build-step-state.js';
 import { projectOfTodo } from '../../state/projects/git.js';
 import { outsideArchivedProject } from '../../state/projects/project-visibility.js';
 import { assertProjectWritable } from '../../state/projects/project-writable.js';
+import { mergingBuildsOf } from '../builds/merging-builds.js';
 import { clearManualTriggerKeySql } from './automation-pipeline.js';
 
 import {
