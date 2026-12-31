@@ -847,6 +847,7 @@ pub(crate) fn install_macos_app_bundle_with_rollback_backup(
     Ok(had_live.then_some(backup_contents))
 }
 
+#[allow(dead_code)]
 pub(crate) fn install_macos_app_bundle_preserving_inode(
     app_bundle: &Path,
     archive: &Path,
@@ -3138,6 +3139,7 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    #[cfg(unix)]
     #[test]
     fn macos_post_boot_healthy_commit_clears_pending_and_removes_rollback_backup() {
         let root = temp_dir("macos-boot-healthy");
@@ -3175,6 +3177,7 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    #[cfg(unix)]
     #[test]
     fn macos_post_boot_rollback_restores_n_minus_1_and_retains_archive() {
         let root = temp_dir("macos-boot-rollback");
