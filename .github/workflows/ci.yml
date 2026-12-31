@@ -518,7 +518,7 @@ jobs:
 
   nsh-build:
     needs: changes
-    if: needs.changes.outputs.native-client == 'true'
+    if: needs.changes.outputs.native-client == 'true' && needs.changes.outputs.nsh-native == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
@@ -568,7 +568,11 @@ jobs:
 
   native-client:
     needs: [changes, nsh-build]
-    if: needs.changes.outputs.native-client == 'true'
+    if: >-
+      always() && !cancelled() &&
+      needs.changes.outputs.native-client == 'true' &&
+      (needs.nsh-build.result == 'success' ||
+       (needs.changes.outputs.nsh-native != 'true' && needs.nsh-build.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -608,7 +612,11 @@ jobs:
         if: matrix.shard == 1
         run: node scripts/site/build-product-scene.mjs "$RUNNER_TEMP/product-scene"
       - name: Select native-client test shard ${{ matrix.shard }}/${{ strategy.job-total }}
-        run: node scripts/testing/nsh-test-shard.mjs --dir apps/nsh --shard ${{ matrix.shard }}/${{ strategy.job-total }} --timings scripts/testing/nsh-test-timings.json --shard1-overhead-ms 25000 --prune
+        run: node scripts/testing/nsh-test-shard.mjs --dir apps/nsh --shard ${{ matrix.shard }}/${{ strategy.job-total }} --timings scripts/testing/nsh-test-timings.json --shard1-overhead-ms 32000 --prune
+      - name: Type check (non-native fast path)
+        if: matrix.shard == 1 && needs.changes.outputs.nsh-native != 'true'
+        run: nsh check
+        working-directory: apps/nsh
       - name: Headless tests
         run: nsh test --jobs 4 < /dev/null
         working-directory: apps/nsh
@@ -654,9 +662,9 @@ jobs:
         run: pnpm --filter @xiechimon/cairn exec vitest run test/env-proxy.test.ts
       - name: Cross-OS golden journey parity test
         run: node --test scripts/ops/verify/cross-os-golden-journey.test.mjs
-      - name: Cache native client Rust build artifacts for cross-OS checks
+      - name: Restore native client Rust build artifacts for cross-OS checks
         if: needs.changes.outputs.nsh-native == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             apps/nsh/target
@@ -664,7 +672,10 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
           key: nsh-cross-os-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
-          restore-keys: nsh-cross-os-${{ runner.os }}-${{ runner.arch }}-
+          restore-keys: |
+            nsh-cross-os-${{ runner.os }}-${{ runner.arch }}-
+            nsh-release-${{ runner.os }}-${{ runner.arch }}-
+            nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-
       - name: Install nsh (sha256-verified)
         if: needs.changes.outputs.nsh-native == 'true'
         shell: bash
@@ -742,6 +753,7 @@ jobs:
           NSH_BUILD_RESULT: ${{ needs.nsh-build.result }}
           NATIVE_CLIENT_RESULT: ${{ needs.native-client.result }}
           NATIVE_CLIENT_ENABLED: ${{ needs.changes.outputs.native-client }}
+          NSH_NATIVE_ENABLED: ${{ needs.changes.outputs.nsh-native }}
           VITEST_LIGHT_ENABLED: ${{ needs.changes.outputs.vitest-light }}
           VITEST_SHARD_COUNT: ${{ needs.changes.outputs.vitest-shard-count }}
           HAS_CODE: ${{ needs.changes.outputs.has-code }}
@@ -762,7 +774,7 @@ jobs:
               ;;
           esac
           [ "$VERIFY_CORE_RESULT" = success ]
-          case "$NSH_BUILD_RESULT/$NATIVE_CLIENT_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
+          case "$NSH_BUILD_RESULT/$NATIVE_CLIENT_ENABLED/$NSH_NATIVE_ENABLED" in success/true/true | skipped/true/false | skipped/false/*) ;; *) exit 1 ;; esac
           case "$NATIVE_CLIENT_RESULT/$NATIVE_CLIENT_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           case "$OPS_TESTS_RESULT/$OPS_TESTS_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac
           case "$TLA_TLC_RESULT/$TLA_TLC_ENABLED" in success/true | skipped/false) ;; *) exit 1 ;; esac

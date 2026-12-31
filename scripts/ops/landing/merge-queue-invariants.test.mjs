@@ -202,16 +202,27 @@ test('merge invariant: a non-draft pull request gets verify-core, vitest-light a
   );
   assert.doesNotMatch(onPullRequest, /for result in "\$OPS_TESTS_RESULT"/);
   const nshBuildBlock = ci.split('\n  nsh-build:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
-  assert.match(nshBuildBlock, /if: needs\.changes\.outputs\.native-client == 'true'/);
+  assert.match(
+    nshBuildBlock,
+    /if: needs\.changes\.outputs\.native-client == 'true' && needs\.changes\.outputs\.nsh-native == 'true'/,
+  );
   assert.match(nshBuildBlock, /run: nsh check\n/);
   const nativeBlock = ci.split('\n  native-client:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
   assert.match(nativeBlock, /needs: \[changes, nsh-build\]/);
-  assert.match(nativeBlock, /if: needs\.changes\.outputs\.native-client == 'true'/);
+  assert.match(
+    nativeBlock,
+    /always\(\) && !cancelled\(\) &&[\s\S]*needs\.changes\.outputs\.native-client == 'true' &&[\s\S]*needs\.nsh-build\.result == 'success' \|\|[\s\S]*needs\.changes\.outputs\.nsh-native != 'true' && needs\.nsh-build\.result == 'skipped'/,
+  );
+  assert.match(
+    nativeBlock,
+    /Type check \(non-native fast path\)\n\s+if: matrix\.shard == 1 && needs\.changes\.outputs\.nsh-native != 'true'\n\s+run: nsh check/,
+  );
   assert.match(nativeBlock, /run: nsh test /);
   assert.match(checkBlock, /needs: \[[^\]]*nsh-build, native-client\]/);
+  assert.match(checkBlock, /NSH_NATIVE_ENABLED: \$\{\{ needs\.changes\.outputs\.nsh-native \}\}/);
   assert.match(
     checkBlock,
-    /case "\$NSH_BUILD_RESULT\/\$NATIVE_CLIENT_ENABLED" in success\/true \| skipped\/false\) ;; \*\) exit 1 ;; esac/,
+    /case "\$NSH_BUILD_RESULT\/\$NATIVE_CLIENT_ENABLED\/\$NSH_NATIVE_ENABLED" in success\/true\/true \| skipped\/true\/false \| skipped\/false\/\*\) ;; \*\) exit 1 ;; esac/,
   );
   assert.match(
     checkBlock,
@@ -236,6 +247,14 @@ test('efficiency invariant: nsh-build restores the directory nsh builds in, and 
   const warm = read('.github/workflows/nsh-cache.yml');
   assert.match(warm, /push:\n {4}branches: \[main\]/);
   assert.match(warm, /save: 'true'/);
+  assert.match(warm, /nsh test test\/typography\.test\.ts < \/dev\/null/);
+  assert.doesNotMatch(warm, /nsh test --jobs 2/);
+  const crossOs =
+    read('.github/workflows/ci.yml')
+      .split('\n  cross-os:')[1]
+      ?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(crossOs, /uses: actions\/cache\/restore@/);
+  assert.doesNotMatch(crossOs, /uses: actions\/cache@/);
 });
 
 test('governance invariant: AGENTS.md points landing edits at the invariant test', () => {
