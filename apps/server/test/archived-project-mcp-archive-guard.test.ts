@@ -2,8 +2,8 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { project, todo } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { setTodoArchived } from '../src/runtime/tasks/todos.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { bootServer, req } from './helpers.js';
 
 describe('archived project blocks MCP archive_tasks (both ways) and setTodoArchived', () => {

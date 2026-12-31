@@ -124,12 +124,12 @@ test('a changed create_todo behavior selects the tests that exercise it without 
   ].join('\n');
   assert.deepEqual(declaredIdentifiers(protocol, [4]), ['CHIEF_REMOTE_TOOLS', 'create_todo']);
   const referencing = (file) =>
-    file === 'apps/server/src/services/coordinator-request.ts'
+    file === 'apps/server/src/runtime/coordinator-request.ts'
       ? exercising.map((candidate) => [candidate, 1])
       : [];
   const selected = selectTests(
     [
-      'apps/server/src/services/coordinator-request.ts',
+      'apps/server/src/runtime/coordinator-request.ts',
       'packages/shared/src/protocol/chief-tools.ts',
     ],
     [...tests, ...exercising],

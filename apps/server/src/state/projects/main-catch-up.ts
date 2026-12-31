@@ -17,6 +17,18 @@ import {
   todo,
 } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import {
+  closeMergeCardsForSession,
+  closeTaskCardsForSession,
+  hasPendingParkedOarQuestion,
+} from '../../runtime/coordinator/coordinator-question-store.js';
+import {
+  type ChiefDeps,
+  coordinatorThreadRow,
+  ensureChief,
+} from '../../runtime/coordinator/coordinator-store.js';
+import { shipLandedOnBase } from '../../runtime/coordinator/delivery-fact.js';
+import { removeChiefWatchesForTodos } from '../../runtime/coordinator/watch-store.js';
 import type { OarStreamStore } from '../../runtime/oar/oar-stream-store.js';
 import {
   type OarWorkerDispatchDeps,
@@ -27,18 +39,6 @@ import type { TestMergeHub } from '../../runtime/oar/oar-worker-dispatch-deps.js
 import { getTodo } from '../../runtime/tasks/todo-read.js';
 import { writeTodoPhase } from '../../runtime/tasks/todo-writers.js';
 import { requestWorkspaceTestMerge } from '../../runtime/tasks/workspace-test-merge.js';
-import {
-  closeMergeCardsForSession,
-  closeTaskCardsForSession,
-  hasPendingParkedOarQuestion,
-} from '../../services/coordinator/coordinator-question-store.js';
-import {
-  type ChiefDeps,
-  coordinatorThreadRow,
-  ensureChief,
-} from '../../services/coordinator/coordinator-store.js';
-import { shipLandedOnBase } from '../../services/coordinator/delivery-fact.js';
-import { removeChiefWatchesForTodos } from '../../services/coordinator/watch-store.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 
 type PublishDeps = {

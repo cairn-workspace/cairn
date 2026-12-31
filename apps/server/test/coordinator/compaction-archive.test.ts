@@ -322,7 +322,7 @@ test('historical markers without cached summary generate on demand once and reus
       tasks: [{ todoId, title: '排查并优化发消息后响应等待时间过长的问题', note: '正在定位阻塞' }],
       pending: ['确认等待上限预期'],
       narrative: [{ label: '排查启动', text: '已派发专项排查任务。' }],
-      clues: ['热路径位于 `apps/server/src/services/coordinator/oar-coordinator-supervisor.ts`'],
+      clues: ['热路径位于 `apps/server/src/runtime/coordinator/oar-coordinator-supervisor.ts`'],
     });
   };
 

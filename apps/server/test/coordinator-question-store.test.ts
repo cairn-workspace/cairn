@@ -8,7 +8,7 @@ import {
   closeMergeCardsForSession,
   closeQuestionsOwnerWrotePast,
   questionsAnsweredBy,
-} from '../src/services/coordinator/coordinator-question-store.js';
+} from '../src/runtime/coordinator/coordinator-question-store.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

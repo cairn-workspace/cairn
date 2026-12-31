@@ -29,8 +29,8 @@ import {
   validateAttachmentUpload,
   writeAttachmentFile,
 } from '../../runtime/conversations/attachments.js';
-import { askQuestionContentOf } from '../../services/coordinator/coordinator-question-store.js';
-import { extractText } from '../../services/coordinator/service.js';
+import { askQuestionContentOf } from '../../runtime/coordinator/coordinator-question-store.js';
+import { extractText } from '../../runtime/coordinator/service.js';
 import type { ImStepRow } from './runtime.js';
 import type { ImInboundFile, ImInboundMessage, ImOutboundMessage } from './types.js';
 

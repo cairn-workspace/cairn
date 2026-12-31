@@ -8,7 +8,7 @@ import {
 } from '../src/db/schema.js';
 import { taskModel } from '../src/runtime/conversations/conversation-model.js';
 import { newestMessagePage } from '../src/runtime/conversations/message-page.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import {
   bootServer,
   insertMachine,

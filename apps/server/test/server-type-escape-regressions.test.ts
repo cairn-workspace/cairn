@@ -6,8 +6,8 @@ import {
   clearSmartPresenceAndHolding,
   isStepHeldBySmartBatch,
   registerHeldWorkerWake,
-} from '../src/services/coordinator/holding-updates.js';
-import { resolveCoordinatorUser } from '../src/services/coordinator/oar-coordinator-mcp-validation.js';
+} from '../src/runtime/coordinator/holding-updates.js';
+import { resolveCoordinatorUser } from '../src/runtime/coordinator/oar-coordinator-mcp-validation.js';
 import { openMemoryDb } from './test-db.js';
 
 describe('server type-escape regressions', () => {

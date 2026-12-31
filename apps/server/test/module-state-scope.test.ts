@@ -37,9 +37,9 @@ const ALLOWED: Record<string, string> = {
     'in-flight single-use secret dispatch grants keyed on unique callIds; cleared via dropBrowserSecretGrants() in dropComputerWaiters',
   'apps/server/src/machines/browser-vault.ts:callRedactionValues':
     'in-flight call-scoped secret redaction buffers keyed on unique callIds; cleared via dropBrowserSecretGrants() in dropComputerWaiters',
-  'apps/server/src/services/coordinator/cairn-docs-search.ts:indexCache':
+  'apps/server/src/runtime/coordinator/cairn-docs-search.ts:indexCache':
     'read-only filesystem docs index cache keyed on resolved rootDir; shared across instances',
-  'apps/server/src/services/coordinator/coordinator-turn-capture.ts:liveCaptures':
+  'apps/server/src/runtime/coordinator/coordinator-turn-capture.ts:liveCaptures':
     'in-server coordinator capture registry keyed on unique stepIds; the coordinator is a process-level singleton',
   'apps/server/src/integrations/im/slack.ts:AUTH_ERRORS': 'constant lookup table',
   'apps/server/src/integrations/im/slack.ts:LINK_NODE_TYPES': 'constant lookup table',

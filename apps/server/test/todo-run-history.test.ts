@@ -8,7 +8,7 @@ import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { MIGRATIONS_FOLDER } from '../src/db/client.js';
 import { todo } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { bootServer, insertLegacyUserAndTeam, insertMachine, req } from './helpers.js';
 import { migrateAll, migrateUpTo } from './migrate-helpers.js';
 

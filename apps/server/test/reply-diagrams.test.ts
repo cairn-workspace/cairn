@@ -4,11 +4,11 @@ import { replyDiagramFileName } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefMessage, todo as todoTable } from '../src/db/schema.js';
 import type { MachineDeps, StepRow } from '../src/machines/machine-deps.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/service.js';
 import { settleCoordinatorTurn } from '../src/runtime/oar/agent-turn-kernel.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { syncOarWorkerTodoStatus } from '../src/runtime/oar/oar-worker-todo-sync.js';
 import { backfillReplyDiagrams } from '../src/runtime/tasks/reply-diagrams.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
 import {
   bootServer,
   insertMachine,

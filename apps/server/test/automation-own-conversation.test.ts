@@ -11,9 +11,9 @@ import { nowMs } from '../src/lib/ids.js';
 import {
   consumeCoordinatorInput,
   inputRequestId,
-} from '../src/services/coordinator/coordinator-inputs.js';
-import { settleChiefActiveRun } from '../src/services/coordinator/coordinator-turns.js';
-import { listChiefThreads } from '../src/services/coordinator/service.js';
+} from '../src/runtime/coordinator/coordinator-inputs.js';
+import { settleChiefActiveRun } from '../src/runtime/coordinator/coordinator-turns.js';
+import { listChiefThreads } from '../src/runtime/coordinator/service.js';
 import { relayAutomationResultToTarget } from '../src/state/schedules/automation-conversation.js';
 import { createScheduleRunner } from '../src/state/schedules/scheduler-fire.js';
 import { createSchedule, finishScheduledStep } from '../src/state/schedules/schedules.js';

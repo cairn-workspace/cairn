@@ -7,8 +7,8 @@ import {
   formatMachinesRoutingPromptSection,
   listMachinesHealth,
 } from '../src/machines/machine-health.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import { sanitizeDisplayMachineName } from '../src/services/coordinator/coordinator-tool-summary.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
+import { sanitizeDisplayMachineName } from '../src/runtime/coordinator/coordinator-tool-summary.js';
 import { bootServer, insertMachine, seedResearchProject, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
@@ -201,7 +201,7 @@ describe('Coordinator dispatch_task machine name', () => {
 
 describe('Coordinator services read machine names from one source', () => {
   test('no Coordinator service calls the owner-facing machineRowDisplayName (the account-switch owner notice excepted)', () => {
-    const dir = resolve(__dirname, '../src/services/coordinator');
+    const dir = resolve(__dirname, '../src/runtime/coordinator');
     const offenders = readdirSync(dir)
       .filter((file) => file.endsWith('.ts') && file !== 'coordinator-account-switch.ts')
       .filter((file) => readFileSync(resolve(dir, file), 'utf8').includes('machineRowDisplayName'));

@@ -17,7 +17,7 @@ import {
   CODEX_API,
   CODEX_BASE_URL,
   CODEX_PROVIDER_ID,
-} from '../src/services/coordinator/codex-login.js';
+} from '../src/runtime/coordinator/codex-login.js';
 
 function chatModels(provider: Provider | null): Model<Api>[] {
   return (provider?.getAllModels?.() ?? []).filter((m): m is Model<Api> => 'reasoning' in m);

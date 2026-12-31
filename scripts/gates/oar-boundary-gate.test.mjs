@@ -154,7 +154,7 @@ describe('oar-boundary-gate', () => {
     try {
       writeRel(
         root,
-        'apps/server/src/services/coordinator/oar-coordinator-runtime.ts',
+        'apps/server/src/runtime/coordinator/oar-coordinator-runtime.ts',
         'export function createOarRuntimeClient() { return {}; }\n',
       );
       const res = scanOarBoundary(root);
@@ -171,7 +171,7 @@ describe('oar-boundary-gate', () => {
     try {
       writeRel(
         root,
-        'apps/server/src/services/coordinator/models.ts',
+        'apps/server/src/runtime/coordinator/models.ts',
         "export const COORDINATOR_MODEL_ALLOWLIST = ['claude-sonnet-4-6'] as const;\n",
       );
       const res = scanOarBoundary(root);
@@ -187,7 +187,7 @@ describe('oar-boundary-gate', () => {
     try {
       writeRel(
         root,
-        'apps/server/src/services/coordinator/oar-coordinator-runtime.ts',
+        'apps/server/src/runtime/coordinator/oar-coordinator-runtime.ts',
         [
           "import { createOarRuntimeClientFor, openOarRuntimeSession } from '@cairn/oar-runtime';",
           'export const refs = [createOarRuntimeClientFor, openOarRuntimeSession];',

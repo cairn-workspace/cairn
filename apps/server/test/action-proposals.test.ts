@@ -30,9 +30,9 @@ import { endingText, proposeAction } from '../src/runtime/actions/proposal-store
 import {
   askQuestionContentOf,
   cancelQuestion,
-} from '../src/services/coordinator/coordinator-question-store.js';
-import { answerQuestion } from '../src/services/coordinator/coordinator-questions.js';
-import { upsertChiefMessage } from '../src/services/coordinator/coordinator-store.js';
+} from '../src/runtime/coordinator/coordinator-question-store.js';
+import { answerQuestion } from '../src/runtime/coordinator/coordinator-questions.js';
+import { upsertChiefMessage } from '../src/runtime/coordinator/coordinator-store.js';
 import { bootServer, req } from './helpers.js';
 import { testCoordinatorMcpTool, testCoordinatorMcpTools } from './oar-coordinator-mcp-tools.js';
 

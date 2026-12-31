@@ -9,7 +9,7 @@ import { deliverReplyDiagrams } from '../../runtime/tasks/reply-diagrams.js';
 import { deliverReplyExternalOutputs } from '../../runtime/tasks/reply-external-outputs.js';
 import { getTodo } from '../../runtime/tasks/todo-read.js';
 import { setTodoPhase } from '../../runtime/tasks/todos.js';
-import { upsertChiefMessage } from '../../services/coordinator/coordinator-store.js';
+import { upsertChiefMessage } from '../coordinator/coordinator-store.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import { grantWorkerAttachments } from './oar-worker-dispatch.js';
 import {

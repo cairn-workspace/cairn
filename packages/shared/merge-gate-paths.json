@@ -44,8 +44,8 @@
     "apps/server/src/integrations/github-connection.ts",
     "apps/server/src/integrations/github-connection-device.ts",
     "apps/server/src/integrations/github-device-core.ts",
-    "apps/server/src/services/coordinator/credentials.ts",
-    "apps/server/src/services/coordinator/codex-login.ts",
+    "apps/server/src/runtime/coordinator/credentials.ts",
+    "apps/server/src/runtime/coordinator/codex-login.ts",
     "apps/server/src/routes/machine.ts",
     "apps/server/src/machines/machine*.ts",
     "apps/daemon/src/machine/client.ts",
@@ -73,8 +73,8 @@
       "apps/server/src/integrations/github-connection.ts",
       "apps/server/src/integrations/github-connection-device.ts",
       "apps/server/src/integrations/github-device-core.ts",
-      "apps/server/src/services/coordinator/credentials.ts",
-      "apps/server/src/services/coordinator/codex-login.ts",
+      "apps/server/src/runtime/coordinator/credentials.ts",
+      "apps/server/src/runtime/coordinator/codex-login.ts",
       "apps/daemon/src/machine/client.ts"
     ],
     "machineAndCommandBoundary": [

@@ -7,7 +7,7 @@ import {
   buildWorkerHelperInstructions,
   WORKER_HAND_BACK_INSTRUCTIONS,
 } from '../src/prompts/worker.js';
-import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
+import { askQuestionContentOf } from '../src/runtime/coordinator/coordinator-question-store.js';
 import type { AppContext } from '../src/system/context.js';
 import {
   bootServer,

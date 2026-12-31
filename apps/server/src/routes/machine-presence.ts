@@ -50,13 +50,13 @@ import {
   toMachineRecord,
 } from '../machines/machines.js';
 import { publishLinkedTodo } from '../machines/runner-offline.js';
+import { sweepCoordinatorQuotaRetries } from '../runtime/coordinator/coordinator-quota-resume.js';
 import {
   drainQueuedOarFollowupsForMachine,
   reconcileOarWorkerPresence,
   resendUnconfirmedOarWorkerInputsForMachine,
 } from '../runtime/oar/oar-worker-dispatch.js';
 import { syncOarWorkerTodoStatus } from '../runtime/oar/oar-worker-todo-sync.js';
-import { sweepCoordinatorQuotaRetries } from '../services/coordinator/coordinator-quota-resume.js';
 import { activeTeamGithubRepos } from '../state/projects/git.js';
 import type { AppContext } from '../system/context.js';
 import { localeOfTeam } from '../system/user-locale.js';

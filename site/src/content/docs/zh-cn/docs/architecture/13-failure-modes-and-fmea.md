@@ -21,7 +21,7 @@ flowchart LR
 | 故障模式 | 涉及组件 | 爆炸半径 | 检测信号 | 自动恢复 | 运维动作 / 手册 | 门禁 / TLA+ 证明 |
 |---|---|---|---|---|---|---|
 | 执行机中途掉线 | `apps/daemon`, `apps/server` | 单个运行中任务 | 心跳超时；WS 断开 | 标记 `parked_offline`；经 `apps/server/src/runtime/tasks/stranded-todo-repair.ts` 修复滞留任务 | 恢复执行机上线或改派任务 | `docs/tla/step-claim/StepClaim.tla` (`P1`, `P2`) |
-| 模型商 `429` / `529` / 额度耗尽 | 模型路由 | 共用该账号的任务 | `classifyStepFailure` 返回 `quota` / `capacity`（`packages/shared/src/task-failure.ts`） | 静默挂起为 `rate_limited`（`apps/server/src/runtime/tasks/retry-parking.ts`）；到期自动续跑（`apps/server/src/services/coordinator/coordinator-quota-resume.ts`） | 切换账号或等待重置窗口 | `RETRY_STREAK_LIMIT = 3`（`packages/shared/src/task-failure.ts`） |
+| 模型商 `429` / `529` / 额度耗尽 | 模型路由 | 共用该账号的任务 | `classifyStepFailure` 返回 `quota` / `capacity`（`packages/shared/src/task-failure.ts`） | 静默挂起为 `rate_limited`（`apps/server/src/runtime/tasks/retry-parking.ts`）；到期自动续跑（`apps/server/src/runtime/coordinator/coordinator-quota-resume.ts`） | 切换账号或等待重置窗口 | `RETRY_STREAK_LIMIT = 3`（`packages/shared/src/task-failure.ts`） |
 | 评审后分支有新提交 | 合并门禁 | 单张待审批合并卡 | `head-moved` 冲突码（`TASK_SHIP_CONFLICT_REASONS`） | 旧卡片自动失效（`apps/server/src/runtime/tasks/merge-confirm.ts`），强制基于最新 SHA 重新评审 | 重新审阅新 Diff 后再确认合并 | `docs/tla/merge-gate/MergeGate.tla` (`P1`, `P2`, `P4`) |
 | 合并冲突或工作区脏状态 | `apps/daemon` Git | 单个任务分支 | `worktree-dirty` 或 `taskMergeConflictSchema` 冲突列表 | 在隔离工作区执行试合并（`apps/daemon/src/workspace-test-merge.ts`），上报冲突文件且不污染主分支 | 在任务分支解冲突或丢弃改动 | `apps/server/src/runtime/tasks/task-ship.ts` |
 | 重复领单或停机/归档后的僵尸 Worker | 调度器 | 单步 / 执行机槽位 | 过期 `runEpoch`（`stale_run_epoch`） | 丢弃旧 epoch 的晚到结果（`apps/server/src/runtime/oar/superseded-session.ts`） | 若僵尸持续存在，重启对应 Runner | `docs/tla/step-claim/StepClaim.tla` (`P3`–`P7`) |

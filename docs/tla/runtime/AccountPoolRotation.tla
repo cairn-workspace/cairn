@@ -5,7 +5,7 @@
 \*   docs/ops/account-routing-playbook.md
 \*   apps/server/src/accounts/providers/automatic-account-switch.ts
 \*   apps/server/src/machines/runner-account-eligibility.ts
-\*   apps/server/src/services/coordinator/coordinator-account.ts
+\*   apps/server/src/runtime/coordinator/coordinator-account.ts
 \*
 \* Mut selects the implementation ("none") or a negative control:
 \*   "summarizeOnExhausted"     post-429 summary runs on the exhausted account

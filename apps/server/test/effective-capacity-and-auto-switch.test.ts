@@ -19,8 +19,8 @@ import {
   remainingEffectiveCapacity,
 } from '../src/machines/account-pool-routing.js';
 import { chooseRunnerVendorAccount } from '../src/machines/runner-account-eligibility.js';
+import { shouldForceCoordinatorCompactionHandoff } from '../src/runtime/coordinator/coordinator-compaction-routing.js';
 import { oarHandoffSummaryKindSchema } from '../src/runtime/oar/oar-session-handoff.js';
-import { shouldForceCoordinatorCompactionHandoff } from '../src/services/coordinator/coordinator-compaction-routing.js';
 
 const NOW = 1_750_000_000_000;
 const makeAccount = (id: string, o: Partial<MachineAccountEntry> = {}): MachineAccountEntry => ({

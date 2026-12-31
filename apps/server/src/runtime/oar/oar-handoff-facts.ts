@@ -17,7 +17,7 @@ import {
   fairSectionBudgets,
   HANDOFF_SECTION_BUDGETS,
   historyExcerpt,
-} from '../../services/coordinator/handoff-text.js';
+} from '../coordinator/handoff-text.js';
 import { appendTaskDecisionsOnce } from './dispatch-request-lineage.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import { extractRecordUsage } from './run-timeline-shared.js';

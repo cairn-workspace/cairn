@@ -10,9 +10,9 @@ import { notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
 import { assertDeviceActive } from '../machines/paired-devices.js';
+import { flushHeldUpdatesNow } from '../runtime/coordinator/holding-updates.js';
+import { getChiefThread, requireWritableThread } from '../runtime/coordinator/service.js';
 import { clearClientPresence, recordClientPresence } from '../runtime/tasks/thread-presence.js';
-import { flushHeldUpdatesNow } from '../services/coordinator/holding-updates.js';
-import { getChiefThread, requireWritableThread } from '../services/coordinator/service.js';
 import type { AppContext } from '../system/context.js';
 import { requireTeam, svcOf, zodJson } from './helpers.js';
 

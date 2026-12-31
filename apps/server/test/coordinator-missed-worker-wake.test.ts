@@ -3,9 +3,9 @@ import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefMessage, coordinatorInput } from '../src/db/schema.js';
 import type { MachineDeps } from '../src/machines/machine-deps.js';
+import { coordinatorTurnRow } from '../src/runtime/coordinator/coordinator-inputs.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/service.js';
 import { settleCoordinatorTurn } from '../src/runtime/oar/agent-turn-kernel.js';
-import { coordinatorTurnRow } from '../src/services/coordinator/coordinator-inputs.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

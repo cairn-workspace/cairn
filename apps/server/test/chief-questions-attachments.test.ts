@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   assertAnswerAttachmentTeam,
   validateAnswers,
-} from '../src/services/coordinator/coordinator-questions.js';
+} from '../src/runtime/coordinator/coordinator-questions.js';
 
 const image = '![screen.png](attachment:team/screen.png)';
 const card: AskUserQuestionContent = {

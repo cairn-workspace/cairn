@@ -11,7 +11,7 @@ import {
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/service.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const answerInFlight: { hold: Promise<void> | null } = { hold: null };

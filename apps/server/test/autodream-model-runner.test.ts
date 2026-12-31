@@ -19,7 +19,7 @@ import {
   buildAutoDreamConsolidationPrompt,
   createCoordinatorAutoDreamResolver,
   parseAutoDreamRunnerResponse,
-} from '../src/services/coordinator/autodream-model-runner.js';
+} from '../src/runtime/coordinator/autodream-model-runner.js';
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {

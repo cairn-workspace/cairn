@@ -10,16 +10,13 @@ import { nowMs } from '../src/lib/ids.js';
 import {
   askQuestionContentOf,
   writeQuestion,
-} from '../src/services/coordinator/coordinator-question-store.js';
-import {
-  coordinatorThreadRow,
-  ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
-import { buildHandoffSummaryForThread } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+} from '../src/runtime/coordinator/coordinator-question-store.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
+import { buildHandoffSummaryForThread } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
 import {
   formatSettledWorkerDecision,
   settledWorkerDecisionsBlock,
-} from '../src/services/coordinator/settled-worker-decisions.js';
+} from '../src/runtime/coordinator/settled-worker-decisions.js';
 import { seedRoute } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 import { board } from './task-merge-harness.js';

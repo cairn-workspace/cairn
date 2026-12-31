@@ -12,18 +12,18 @@ import {
   team,
   coordinatorInput as turnTable,
 } from '../src/db/schema.js';
-import { createTodo } from '../src/runtime/tasks/todos.js';
-import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
+import { consumeCoordinatorInput } from '../src/runtime/coordinator/coordinator-inputs.js';
 import {
   ASK_PARK_MS,
   createOrGetQuestion,
   holdForQuestion,
-} from '../src/services/coordinator/coordinator-questions.js';
+} from '../src/runtime/coordinator/coordinator-questions.js';
 import {
   answerChiefQuestion,
   retryFailedChiefTurns,
   sendChiefMessage,
-} from '../src/services/coordinator/service.js';
+} from '../src/runtime/coordinator/service.js';
+import { createTodo } from '../src/runtime/tasks/todos.js';
 import { createScheduler } from '../src/state/schedules/scheduler.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { bootServer, req } from './helpers.js';
@@ -240,7 +240,7 @@ describe('step.ownerMessageIds and static attribution', () => {
   });
 
   test('static: every enqueueChiefStep call passes ownerMessageIds and never infers owners', () => {
-    const services = join(import.meta.dirname, '../src/services');
+    const services = join(import.meta.dirname, '../src/runtime/coordinator');
     const sources = readdirSync(services)
       .filter((f) => f.endsWith('.ts'))
       .map((f) => ({ f, text: readFileSync(join(services, f), 'utf8') }));

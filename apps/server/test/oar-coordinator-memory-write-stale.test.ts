@@ -5,8 +5,8 @@ import {
   executeMemoryWriteTool,
   memoryDocumentStableId,
 } from '../src/memory/memory-tools-vnext.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { bootServer, req } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

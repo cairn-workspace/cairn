@@ -20,7 +20,7 @@ import {
   coordinatorWorkspaceRoot,
   ensureCoordinatorWorkspace,
   sweepCoordinatorWorkspaces,
-} from '../src/services/coordinator/coordinator-workspace.js';
+} from '../src/runtime/coordinator/coordinator-workspace.js';
 import { openMemoryDb } from './test-db.js';
 
 const tempDirs: string[] = [];

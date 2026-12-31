@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { createCoordinatorStepHelpers } from '../src/services/coordinator/coordinator-step-helpers.js';
+import { createCoordinatorStepHelpers } from '../src/runtime/coordinator/coordinator-step-helpers.js';
 import { bootServer } from './helpers.js';
 
 describe('coordinator-step-helpers', () => {

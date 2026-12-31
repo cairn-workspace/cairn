@@ -4,7 +4,7 @@ import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
   coordinatorToolNames,
-} from '../src/services/coordinator/oar-coordinator-mcp.js';
+} from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { fakeMcp, insertConnector } from './fake-mcp-connector.js';
 import { bootServer, insertMachine } from './helpers.js';
 

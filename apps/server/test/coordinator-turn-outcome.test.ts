@@ -14,10 +14,10 @@ import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
   createNoActionNeededTool,
   createReplyToOwnerTool,
-} from '../src/services/coordinator/communication-tools.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { formatTurnPrompt } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
-import { searchCoordinatorHistory } from '../src/services/coordinator/thread-search-index.js';
+} from '../src/runtime/coordinator/communication-tools.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
+import { formatTurnPrompt } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
+import { searchCoordinatorHistory } from '../src/runtime/coordinator/thread-search-index.js';
 import {
   FAILURE_WAKE_FALLBACK_NOTICE,
   planOwnerTurnDelivery,
@@ -25,7 +25,7 @@ import {
   readTurnOutcomeKind,
   recordAbsentTurnOutcome,
   recordTurnOutcome,
-} from '../src/services/coordinator/turn-outcome.js';
+} from '../src/runtime/coordinator/turn-outcome.js';
 import { formatCoordinatorWakeSnapshot } from '../src/state/schedules/wake-state-snapshot.js';
 import { bootServer } from './helpers.js';
 

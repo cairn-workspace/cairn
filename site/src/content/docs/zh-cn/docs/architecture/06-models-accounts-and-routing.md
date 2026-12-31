@@ -42,7 +42,7 @@ flowchart TD
    - 否则按实时活跃 Worker 数量排序。
    - **热项目亲和（Warm Project Affinity）**：`capabilities.cachedProjectIds` 包含当前 `projectId` 的执行机会优先承接，直到满足 `warmLoad < WARM_RUNNER_SPILL_LOAD`（`4`）且 `warmLoad - overallLoad < WARM_AFFINITY_SPILL_DELTA`（`2`）不再成立时，才溢出到全局最空闲的可用执行机。
    - 负载相同时优先选择 `defaultMachineId`。
-4. **第 4 阶段——执行机内账号选择**（`apps/server/src/machines/runner-account-eligibility.ts`、`apps/server/src/services/coordinator/coordinator-account.ts`）：
+4. **第 4 阶段——执行机内账号选择**（`apps/server/src/machines/runner-account-eligibility.ts`、`apps/server/src/runtime/coordinator/coordinator-account.ts`）：
    - 若 `activeAccountId` 对当前模型的额度分组可用（`isRunnerVendorAccountUsable`），优先继续使用。
    - 确认额度耗尽且开启自动切号时，`resolveNextRunnerVendorAccount` 按配置顺序环形推进（`(fromIdx + 1) % list.length`），跳过已暂停或受阻的账号。
    - `apps/server/src/accounts/providers/automatic-account-switch.ts` 持久化切换并迁移在途会话；若该机所有同厂商账号均受阻，则由 `apps/server/src/accounts/providers/quota-wait.ts` 将任务挂起为 `building`，等待最早重置时间点恢复。

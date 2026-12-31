@@ -14,19 +14,19 @@ import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { createProvider } from '../src/accounts/providers/providers.js';
 import { chief, chiefMessage, chiefThread, coordinatorInput } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
-import { coordinatorTurnRow } from '../src/services/coordinator/coordinator-inputs.js';
+import { setCoordinatorWake } from '../src/runtime/coordinator/coordinator-context.js';
+import { coordinatorTurnRow } from '../src/runtime/coordinator/coordinator-inputs.js';
 import {
   coordinatorRoute,
   coordinatorRouteVerdict,
-} from '../src/services/coordinator/coordinator-route.js';
+} from '../src/runtime/coordinator/coordinator-route.js';
 import {
   claimPendingChiefStep,
   serverTurnModel,
-} from '../src/services/coordinator/coordinator-steps.js';
-import { startCoordinator } from '../src/services/coordinator/index.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { sendChiefMessage } from '../src/services/coordinator/service.js';
+} from '../src/runtime/coordinator/coordinator-steps.js';
+import { startCoordinator } from '../src/runtime/coordinator/index.js';
+import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { sendChiefMessage } from '../src/runtime/coordinator/service.js';
 import { bootServer, seedRoute, type TestServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

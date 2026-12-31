@@ -1,11 +1,8 @@
 import { ASK_USER_QUESTION_KIND, type SearchResponse, searchResponseSchema } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
 import { build, chiefMessage, project, team, todo, tokenUsage, user } from '../src/db/schema.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { OAR_QUESTION_SESSION_PREFIX } from '../src/runtime/oar/oar-card-markers.js';
-import {
-  coordinatorThreadRow,
-  ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
 import { bootServer, req, sqliteClientOf, type TestServer } from './helpers.js';
 
 const NOW = Date.now();

@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
 import { chief } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { ensureChief, fireDueChiefWakes } from '../src/services/coordinator/service.js';
+import { ensureChief, fireDueChiefWakes } from '../src/runtime/coordinator/service.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

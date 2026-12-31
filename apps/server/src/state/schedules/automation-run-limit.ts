@@ -15,18 +15,18 @@ import {
   todo,
 } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
+import { signalCoordinator } from '../../runtime/coordinator/coordinator-signal.js';
+import {
+  type ChiefTurnDeps,
+  liveChiefSteps,
+  settleChiefActiveRun,
+} from '../../runtime/coordinator/coordinator-turns.js';
 import type { BuildDeps } from '../../runtime/tasks/build-core.js';
 import { stopOarWorker } from '../../runtime/tasks/build-stop.js';
 import {
   type OarSessionControlDeps,
   workerSessionForTodo,
 } from '../../runtime/tasks/queued-send.js';
-import { signalCoordinator } from '../../services/coordinator/coordinator-signal.js';
-import {
-  type ChiefTurnDeps,
-  liveChiefSteps,
-  settleChiefActiveRun,
-} from '../../services/coordinator/coordinator-turns.js';
 import type { ScheduleDeps } from './schedule-cadence.js';
 import { notifyScheduleTarget } from './schedule-history.js';
 

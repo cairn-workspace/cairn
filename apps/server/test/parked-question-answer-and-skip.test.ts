@@ -8,8 +8,8 @@ import {
   session as sessionTable,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
-import { closeTaskCardsForSession } from '../src/services/coordinator/coordinator-question-store.js';
-import { coordinatorThreadRow, ensureChief } from '../src/services/coordinator/service.js';
+import { closeTaskCardsForSession } from '../src/runtime/coordinator/coordinator-question-store.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/service.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const answerInFlight: { hold: Promise<void> | null } = { hold: null };

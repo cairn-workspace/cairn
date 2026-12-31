@@ -1,5 +1,5 @@
 import type { Db } from '../db/client.js';
-import { clearSmartPresenceAndHolding } from '../services/coordinator/holding-updates.js';
+import { clearSmartPresenceAndHolding } from '../runtime/coordinator/holding-updates.js';
 
 export const SHUTDOWN_DEADLINE_MS = 3_000;
 

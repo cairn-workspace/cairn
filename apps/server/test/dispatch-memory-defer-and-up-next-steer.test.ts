@@ -14,12 +14,9 @@ import {
 import { nowMs } from '../src/lib/ids.js';
 import { resumeAndPublishQueuedWorkers } from '../src/routes/machine-auth.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
+import { searchCoordinatorHistory } from '../src/runtime/coordinator/thread-search-index.js';
 import { resumeMemoryDeferredTodosForMachine } from '../src/runtime/oar/memory-deferred-resume.js';
-import {
-  coordinatorThreadRow,
-  ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
-import { searchCoordinatorHistory } from '../src/services/coordinator/thread-search-index.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 

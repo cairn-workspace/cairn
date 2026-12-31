@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { chiefMessage } from '../../src/db/schema.js';
-import { buildHandoffSummaryForThread } from '../../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+import { buildHandoffSummaryForThread } from '../../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
 import { H, registerChiefHarness } from '../chief-harness.js';
 
 registerChiefHarness();

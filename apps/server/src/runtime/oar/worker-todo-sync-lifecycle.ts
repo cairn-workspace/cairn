@@ -29,17 +29,6 @@ import { continueMergeAfterCatchUp } from '../../runtime/tasks/task-ship.js';
 import { getTodo } from '../../runtime/tasks/todo-read.js';
 import { writeTodoPhase } from '../../runtime/tasks/todo-writers.js';
 import { setTodoPhase } from '../../runtime/tasks/todos.js';
-import {
-  closeTaskCardsForSession,
-  hasPendingParkedOarQuestion,
-  openWorkerCard,
-} from '../../services/coordinator/coordinator-question-store.js';
-import { baseBranchOf } from '../../services/coordinator/delivery-fact.js';
-import {
-  hasWatchingCoordinator,
-  wakeWatchingThreadsForWorkerCompletion,
-} from '../../services/coordinator/wakes.js';
-import { restoreChiefWatchForWorkerSession } from '../../services/coordinator/watch-store.js';
 import { githubRepoOfProject, projectOfTodo } from '../../state/projects/git.js';
 import {
   clearMainCatchUp,
@@ -48,6 +37,17 @@ import {
   markMainCaughtUp,
 } from '../../state/projects/main-catch-up.js';
 import type { TeamStreamHub } from '../../system/events.js';
+import {
+  closeTaskCardsForSession,
+  hasPendingParkedOarQuestion,
+  openWorkerCard,
+} from '../coordinator/coordinator-question-store.js';
+import { baseBranchOf } from '../coordinator/delivery-fact.js';
+import {
+  hasWatchingCoordinator,
+  wakeWatchingThreadsForWorkerCompletion,
+} from '../coordinator/wakes.js';
+import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
 import { reconcileHelperSessions } from './hierarchical-workers.js';
 import { expireStalledStops } from './oar-stop-timeout.js';
 import {

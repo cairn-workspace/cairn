@@ -11,9 +11,9 @@ import {
   schedule,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { consumeCoordinatorInput } from '../src/services/coordinator/coordinator-inputs.js';
-import { settleChiefActiveRun } from '../src/services/coordinator/coordinator-turns.js';
-import { scheduleChiefThreadTurn } from '../src/services/coordinator/wakes.js';
+import { consumeCoordinatorInput } from '../src/runtime/coordinator/coordinator-inputs.js';
+import { settleChiefActiveRun } from '../src/runtime/coordinator/coordinator-turns.js';
+import { scheduleChiefThreadTurn } from '../src/runtime/coordinator/wakes.js';
 import { setScheduleClockListener } from '../src/state/schedules/schedule-dispatch.js';
 import { createScheduleRunner } from '../src/state/schedules/scheduler-fire.js';
 import { createSchedule } from '../src/state/schedules/schedules.js';

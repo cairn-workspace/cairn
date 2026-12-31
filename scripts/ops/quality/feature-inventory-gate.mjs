@@ -108,7 +108,7 @@ export function deriveCodeInventory(repoRoot) {
 
   const coordinatorPath = path.join(
     rootDir,
-    'apps/server/src/services/coordinator/oar-coordinator-mcp.ts',
+    'apps/server/src/runtime/coordinator/oar-coordinator-mcp.ts',
   );
   if (fs.existsSync(coordinatorPath)) {
     const relFile = toPosixPath(path.relative(rootDir, coordinatorPath));

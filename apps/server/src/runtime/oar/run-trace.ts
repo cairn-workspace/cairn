@@ -10,7 +10,7 @@ import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefMessage, chiefTurnUsage, message, todo, tokenUsage } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { CHIEF_STOP_ROW_ID_PREFIX } from '../../services/coordinator/coordinator-turns.js';
+import { CHIEF_STOP_ROW_ID_PREFIX } from '../coordinator/coordinator-turns.js';
 import {
   resolveRunTarget,
   type TeamBuild,

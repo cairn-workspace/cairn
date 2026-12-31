@@ -2,10 +2,7 @@ import { extractCoordinatorBriefing, ownerWordsOfWorkerPrompt } from '@cairn/sha
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, project, session, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import {
-  coordinatorThreadRow,
-  ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { bootServer, insertMachine } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 

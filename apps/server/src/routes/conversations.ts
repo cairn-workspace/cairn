@@ -15,13 +15,13 @@ import { isChiefConversation } from '../machines/machines.js';
 import { deviceStreamsOf, pairedDeviceExists } from '../machines/paired-devices.js';
 import { compactionMarkerOf } from '../runtime/conversations/compaction-state.js';
 import { newestMessagePage } from '../runtime/conversations/message-page.js';
-import { requireTeamConversation } from '../runtime/tasks/tool-guards.js';
 import {
   chiefTurnStepIdOfMessage,
   chiefTurnTokenUsageByStep,
-} from '../services/coordinator/coordinator-rows.js';
-import { getThreadHoldingUpdates } from '../services/coordinator/holding-updates.js';
-import { getChiefThread } from '../services/coordinator/service.js';
+} from '../runtime/coordinator/coordinator-rows.js';
+import { getThreadHoldingUpdates } from '../runtime/coordinator/holding-updates.js';
+import { getChiefThread } from '../runtime/coordinator/service.js';
+import { requireTeamConversation } from '../runtime/tasks/tool-guards.js';
 import { workspaceFileLinksOf } from '../state/projects/file-source.js';
 import type { AppContext } from '../system/context.js';
 import { createSerialConnection } from '../system/events.js';

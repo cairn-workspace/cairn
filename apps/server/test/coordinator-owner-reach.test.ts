@@ -5,8 +5,8 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefMessage, chiefThread, notification } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { COORDINATOR_PROTOCOL_PROMPT } from '../src/prompts/coordinator.js';
-import { finishCoordinatorTurn } from '../src/services/coordinator/coordinator-steps.js';
-import { settleWakePrompt, wakeFacts } from '../src/services/coordinator/prompts.js';
+import { finishCoordinatorTurn } from '../src/runtime/coordinator/coordinator-steps.js';
+import { settleWakePrompt, wakeFacts } from '../src/runtime/coordinator/prompts.js';
 import { bootServer } from './helpers.js';
 import { RECURRENCE_NEXT } from './memory-corrections-harness.js';
 import { testCoordinatorMcpTools } from './oar-coordinator-mcp-tools.js';
@@ -99,8 +99,8 @@ function toolNamesIn(text: string): string[] {
 }
 
 const PROMPT_SOURCES = [
-  'src/services/coordinator/wakes.ts',
-  'src/services/coordinator/messages.ts',
+  'src/runtime/coordinator/wakes.ts',
+  'src/runtime/coordinator/messages.ts',
   '../../packages/shared/src/contracts/coordinator-responsiveness.ts',
 ];
 

@@ -11,8 +11,8 @@ import { nowMs } from '../src/lib/ids.js';
 import {
   chiefRowOf,
   existingCoordinatorThread,
-} from '../src/services/coordinator/coordinator-rows.js';
-import { listChiefThreads } from '../src/services/coordinator/service.js';
+} from '../src/runtime/coordinator/coordinator-rows.js';
+import { listChiefThreads } from '../src/runtime/coordinator/service.js';
 import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 import { req } from './helpers.js';
 

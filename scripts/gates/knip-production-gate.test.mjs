@@ -231,13 +231,9 @@ test('scheme C wave 3 organizes server domains, routes, coordinator naming, and 
   );
   assert.ok(routeFiles.length >= 27, `expected >=27 route files, got ${routeFiles.length}`);
 
-  const looseServices = readdirSync(join(root, 'apps/server/src/services')).filter((name) =>
-    name.endsWith('.ts'),
-  );
-  assert.deepEqual(looseServices, []);
-
   for (const retired of [
     'apps/server/src/coordinator',
+    'apps/server/src/services',
     'apps/server/src/services/chief',
     'apps/web',
   ]) {

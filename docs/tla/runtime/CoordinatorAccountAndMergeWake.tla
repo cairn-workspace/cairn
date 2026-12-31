@@ -1,13 +1,13 @@
 ---- MODULE CoordinatorAccountAndMergeWake ----
 \* Formal safety model for cross-account same-harness resume, delivered wake
 \* replay prevention, and merge confirmation card survival:
-\*   apps/server/src/services/coordinator/thread-account.ts
-\*   apps/server/src/services/coordinator/left-harness-sessions.ts
-\*   apps/server/src/services/coordinator/oar-coordinator-supervisor/session-lifecycle.ts
-\*   apps/server/src/services/coordinator/oar-coordinator-supervisor/turn-execution.ts
-\*   apps/server/src/services/coordinator/retry.ts
-\*   apps/server/src/services/coordinator/wake-state.ts
-\*   apps/server/src/services/coordinator/coordinator-question-store.ts
+\*   apps/server/src/runtime/coordinator/thread-account.ts
+\*   apps/server/src/runtime/coordinator/left-harness-sessions.ts
+\*   apps/server/src/runtime/coordinator/oar-coordinator-supervisor/session-lifecycle.ts
+\*   apps/server/src/runtime/coordinator/oar-coordinator-supervisor/turn-execution.ts
+\*   apps/server/src/runtime/coordinator/retry.ts
+\*   apps/server/src/runtime/coordinator/wake-state.ts
+\*   apps/server/src/runtime/coordinator/coordinator-question-store.ts
 \*
 \* Mut selects the implementation ("none") or a negative control:
 \*   "resumeAcrossAccount"  allows reusing a native session owned by another account

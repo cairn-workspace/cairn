@@ -3,7 +3,7 @@ import { runLocalApiCommand } from '@cairn/shared/local-api-command';
 import { runPasswordCommand } from '@cairn/shared/owner-password';
 import { isTaskCliInvocation, runTaskCliCommand } from '@cairn/shared/task-cli';
 import { runTokenCommand } from '@cairn/shared/token-command';
-import { searchCairnDocs } from '../services/coordinator/cairn-docs-search.js';
+import { searchCairnDocs } from '../runtime/coordinator/cairn-docs-search.js';
 import { runPairCommand } from './pair-command.js';
 
 export interface ServerCommandIo {

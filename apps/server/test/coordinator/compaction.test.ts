@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compactionWindow } from '../../src/runtime/conversations/compaction-window.js';
-import { fairSectionBudgets } from '../../src/services/coordinator/handoff-text.js';
+import { fairSectionBudgets } from '../../src/runtime/coordinator/handoff-text.js';
 
 describe('compaction policy', () => {
   it('scales background folds by model tier and keeps the half value on small windows', () => {

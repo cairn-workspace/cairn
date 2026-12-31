@@ -13,10 +13,9 @@ import {
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { answerProposal } from '../src/runtime/actions/action-proposals.js';
-import { DEAD_TURN_MS } from '../src/runtime/tasks/dispatch-timeouts.js';
-import { coordinatorTurnRow } from '../src/services/coordinator/coordinator-inputs.js';
-import { setCoordinatorSignal } from '../src/services/coordinator/coordinator-signal.js';
-import { finishCoordinatorTurn } from '../src/services/coordinator/coordinator-steps.js';
+import { coordinatorTurnRow } from '../src/runtime/coordinator/coordinator-inputs.js';
+import { setCoordinatorSignal } from '../src/runtime/coordinator/coordinator-signal.js';
+import { finishCoordinatorTurn } from '../src/runtime/coordinator/coordinator-steps.js';
 import {
   CHIEF_TURN_MAX_MS,
   endDeadChiefTurn,
@@ -24,13 +23,14 @@ import {
   steerChiefMessage,
   sweepOverlongChiefTurns,
   withdrawChiefMessage,
-} from '../src/services/coordinator/coordinator-turns.js';
+} from '../src/runtime/coordinator/coordinator-turns.js';
 import {
   enqueueChiefStep,
   finishChiefTurn,
   sendChiefMessage,
   sendChiefMessageFromComposer,
-} from '../src/services/coordinator/service.js';
+} from '../src/runtime/coordinator/service.js';
+import { DEAD_TURN_MS } from '../src/runtime/tasks/dispatch-timeouts.js';
 import { handoffUnclaimedOwnershipWake, reconcileOwners } from '../src/system/owner.js';
 import {
   activeOrchestrationTodoIds,

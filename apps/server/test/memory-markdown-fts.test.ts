@@ -20,7 +20,7 @@ import {
   executeMemorySearchTool,
   executeMemoryWriteTool,
 } from '../src/memory/memory-tools-vnext.js';
-import { boundMemoryPrompt } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
+import { boundMemoryPrompt } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
 import { sqliteClientOf } from './helpers.js';
 import { openMemoryDb } from './test-db.js';
 

@@ -105,7 +105,7 @@ export const SINGLE_WRITER_REGISTRY: Readonly<Record<DurableStateKey, SingleWrit
     }),
     'chief.watches': Object.freeze({
       state: 'chief.watches',
-      ownerModule: 'apps/server/src/services/coordinator/watch-store.ts',
+      ownerModule: 'apps/server/src/runtime/coordinator/watch-store.ts',
       description: 'Coordinator watch subscriptions and settlement',
     }),
     account_holds: Object.freeze({
@@ -120,7 +120,7 @@ export const SINGLE_WRITER_REGISTRY: Readonly<Record<DurableStateKey, SingleWrit
     }),
     interaction_card_settlement: Object.freeze({
       state: 'interaction_card_settlement',
-      ownerModule: 'apps/server/src/services/coordinator/coordinator-questions.ts',
+      ownerModule: 'apps/server/src/runtime/coordinator/coordinator-questions.ts',
       description: 'Ask-user and approval interaction card settlement',
     }),
     deleteTodo: Object.freeze({

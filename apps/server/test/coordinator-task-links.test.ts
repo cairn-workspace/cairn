@@ -13,13 +13,13 @@ import {
   DEFAULT_COORDINATOR_REANCHOR_NOTE,
 } from '../src/prompts/coordinator.js';
 import { compactionStateBlock } from '../src/runtime/conversations/compaction-state.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import {
   normalizeCoordinatorTaskLinks,
   normalizeTeamCoordinatorTaskLinks,
-} from '../src/services/coordinator/coordinator-task-links.js';
-import { describeDispatchOutcome } from '../src/services/coordinator/coordinator-tool-summary.js';
-import { taskLink } from '../src/services/coordinator/helpers.js';
+} from '../src/runtime/coordinator/coordinator-task-links.js';
+import { describeDispatchOutcome } from '../src/runtime/coordinator/coordinator-tool-summary.js';
+import { taskLink } from '../src/runtime/coordinator/helpers.js';
 import { bootServer, insertMachine, seedResearchProject, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
@@ -397,7 +397,7 @@ describe('normalizeCoordinatorTaskLinks', () => {
     expect(normalizeCoordinatorTaskLinks(wildcardAttempt, specialCandidates)).toBe(wildcardAttempt);
 
     const source = readFileSync(
-      resolve(import.meta.dirname, '../src/services/coordinator/coordinator-task-links.ts'),
+      resolve(import.meta.dirname, '../src/runtime/coordinator/coordinator-task-links.ts'),
       'utf8',
     );
     expect(source).not.toMatch(/function\s+escapeRegExp\b/);

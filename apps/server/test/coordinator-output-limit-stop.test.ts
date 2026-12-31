@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import type { OarRuntimeSession } from '@cairn/oar-runtime';
 import { OUTPUT_LIMIT_REASON } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
+import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { bootServer } from './helpers.js';
 
 const tempDirs: string[] = [];

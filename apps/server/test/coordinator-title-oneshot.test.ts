@@ -8,8 +8,8 @@ import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import {
   createCoordinatorLifecycleStore,
   createCoordinatorRuntimeRegistry,
-} from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { runManagedTitleRefine } from '../src/services/coordinator/oar-coordinator-supervisor/title-oneshot.js';
+} from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { runManagedTitleRefine } from '../src/runtime/coordinator/oar-coordinator-supervisor/title-oneshot.js';
 import { createFakeCoordinatorSession } from './fake-coordinator-session.js';
 import { bootServer } from './helpers.js';
 

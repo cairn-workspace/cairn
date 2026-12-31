@@ -17,7 +17,7 @@ import {
   REFLEXION_ORIGIN_MARKER,
   runReflexionCycle,
 } from '../src/memory/reflexion.js';
-import { buildCoordinatorSkillResources } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { buildCoordinatorSkillResources } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

@@ -12,8 +12,8 @@ import {
 import { and, asc, desc, eq, gt, isNotNull, isNull, like, notInArray, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chief, chiefMessage, chiefThread, todo } from '../../db/schema.js';
-import { taskLink } from '../../services/coordinator/helpers.js';
-import { filterActiveWatches } from '../../services/coordinator/watch-store.js';
+import { taskLink } from '../coordinator/helpers.js';
+import { filterActiveWatches } from '../coordinator/watch-store.js';
 
 const STATE_MAX_CHARS = 1_500;
 const RUNNING_TASKS_MAX = 8;

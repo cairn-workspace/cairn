@@ -25,7 +25,7 @@ import {
   workPolicy,
 } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
-import { coordinatorRoute } from '../src/services/coordinator/coordinator-route.js';
+import { coordinatorRoute } from '../src/runtime/coordinator/coordinator-route.js';
 import {
   bootServer,
   insertClaudeSubscription,

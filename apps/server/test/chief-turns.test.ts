@@ -7,7 +7,7 @@ import { newUuidv7, nowMs } from '../src/lib/ids.js';
 import {
   askQuestionContentOf,
   CHIEF_TURN_END_REASON,
-} from '../src/services/coordinator/coordinator-question-store.js';
+} from '../src/runtime/coordinator/coordinator-question-store.js';
 import {
   chiefPendingMessages,
   hasRunningChiefTurn,
@@ -15,7 +15,7 @@ import {
   stopChiefTurn,
   sweepOverlongChiefTurns,
   withdrawChiefMessage,
-} from '../src/services/coordinator/coordinator-turns.js';
+} from '../src/runtime/coordinator/coordinator-turns.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

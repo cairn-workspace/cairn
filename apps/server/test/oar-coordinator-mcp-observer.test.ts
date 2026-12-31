@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
+import type { CoordinatorMcpToolEvent } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { oarStreamStoreOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
-import type { CoordinatorMcpToolEvent } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { bootServer } from './helpers.js';
 
 describe('onMcpToolCall observer on Coordinator MCP tools', () => {

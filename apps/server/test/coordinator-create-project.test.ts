@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { chiefMessage, project } from '../src/db/schema.js';
 import { upsertGithubConnection } from '../src/integrations/github-connection.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { testCoordinatorMcpTools } from './oar-coordinator-mcp-tools.js';
 

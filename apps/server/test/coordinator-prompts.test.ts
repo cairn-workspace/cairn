@@ -14,9 +14,9 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { COORDINATOR_PROTOCOL_PROMPT } from '../src/prompts/coordinator.js';
-import { coordinatorToolDefs } from '../src/services/coordinator/coordinator-tool-defs.js';
-import { settleWakePrompt, wakeFacts } from '../src/services/coordinator/prompts.js';
-import { renderWakeState } from '../src/services/coordinator/wake-state.js';
+import { coordinatorToolDefs } from '../src/runtime/coordinator/coordinator-tool-defs.js';
+import { settleWakePrompt, wakeFacts } from '../src/runtime/coordinator/prompts.js';
+import { renderWakeState } from '../src/runtime/coordinator/wake-state.js';
 import { bootServer } from './helpers.js';
 
 function todo(over: Partial<Record<keyof TodoRecord, unknown>> = {}): TodoRecord {

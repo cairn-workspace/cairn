@@ -8,8 +8,8 @@ import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
   type CairnDocsSearchHit,
   searchCairnDocs,
-} from '../src/services/coordinator/cairn-docs-search.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+} from '../src/runtime/coordinator/cairn-docs-search.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { runServerCommand } from '../src/system/server-command.js';
 import { bootServer } from './helpers.js';
 

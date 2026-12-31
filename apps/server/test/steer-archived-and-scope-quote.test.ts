@@ -12,13 +12,13 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
-import { createTodo } from '../src/runtime/tasks/todos.js';
-import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import {
   createCoordinatorDispatchRuntime,
   handleDispatchTask,
-} from '../src/services/coordinator/oar-coordinator-mcp-dispatch.js';
-import { handleMessageTask } from '../src/services/coordinator/oar-coordinator-mcp-task-control.js';
+} from '../src/runtime/coordinator/oar-coordinator-mcp-dispatch.js';
+import { handleMessageTask } from '../src/runtime/coordinator/oar-coordinator-mcp-task-control.js';
+import { createTodo } from '../src/runtime/tasks/todos.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

@@ -1,10 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { dueEvent, schedule as scheduleTable } from '../src/db/schema.js';
-import {
-  coordinatorThreadRow,
-  ensureChief,
-} from '../src/services/coordinator/coordinator-store.js';
+import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { fireScheduleWebhook } from '../src/state/schedules/schedule-webhook.js';
 import {
   createSchedule,

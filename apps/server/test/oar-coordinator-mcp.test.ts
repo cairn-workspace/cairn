@@ -2,11 +2,11 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { session as sessionTable, todo as todoTable } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { createTodo } from '../src/runtime/tasks/todos.js';
 import {
   buildCoordinatorMcpTools,
   COORDINATOR_CORE_TOOL_NAMES,
-} from '../src/services/coordinator/oar-coordinator-mcp.js';
+} from '../src/runtime/coordinator/oar-coordinator-mcp.js';
+import { createTodo } from '../src/runtime/tasks/todos.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 describe('Coordinator archive_tasks tool', () => {

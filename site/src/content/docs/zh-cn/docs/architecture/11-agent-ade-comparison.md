@@ -38,7 +38,7 @@ flowchart TD
 
 ## 关键架构取舍
 
-1. **Coordinator 委派 vs 直控单线程**：T3 Code 与 Conductor 适合你全程盯着每个输出、随时在同一线程切换模型；Cairn 在工作区前面放了一层 Coordinator（`apps/server/src/services/coordinator/`），让你只交代目标、由后台任务并行调研与修改，最后集中审批结论。
+1. **Coordinator 委派 vs 直控单线程**：T3 Code 与 Conductor 适合你全程盯着每个输出、随时在同一线程切换模型；Cairn 在工作区前面放了一层 Coordinator（`apps/server/src/runtime/coordinator/`），让你只交代目标、由后台任务并行调研与修改，最后集中审批结论。
 2. **多机出站 Runner vs 单机 ADE**：Crystal/Nimbalyst 与 Vibe Kanban 围绕单台工作站展开；Cairn 通过纯出站 WebSocket（`packages/shared/src/protocol/machine-wire.ts`）解耦控制面与执行面，让笔记本、常驻 Mac mini 和 Linux VPS 协同接单且无需开放入站端口。
 3. **单租户自有数据 vs 团队云空间**：Amp Spaces 针对多人共看线程和统一账单优化；Cairn 刻意坚持单租户本地 SQLite（`apps/server/src/db/client.ts`）与本地加密密钥，保证代码、记忆与个人订阅不进多租户托管后端。
 4. **绑定 Commit 的合并门禁 vs 交互式编辑**：Conductor 与 Nimbalyst 在实时手工改码/写文档上体验极佳；Cairn 面向异步交付——任务产出回执和 Diff，合并确认严格绑定最新 Commit SHA，一旦有新提交，旧卡片自动失效。

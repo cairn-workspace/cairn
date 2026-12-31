@@ -15,7 +15,7 @@ import {
   threadModel,
   workerSessionModel,
 } from '../src/runtime/conversations/conversation-model.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { bootServer, seedRoute, seedTaskModel, type TestServer } from './helpers.js';
 
 const RELAY_B = { provider: 'relay-b', modelId: 'm', thinkingLevel: null };

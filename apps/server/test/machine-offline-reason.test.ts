@@ -9,8 +9,8 @@ import {
   markConnected,
   sweepStaleMachines,
 } from '../src/machines/machines.js';
-import { listCoordinatorTaskMachines } from '../src/services/coordinator/coordinator-task-list.js';
-import { describeDispatchOutcome } from '../src/services/coordinator/coordinator-tool-summary.js';
+import { listCoordinatorTaskMachines } from '../src/runtime/coordinator/coordinator-task-list.js';
+import { describeDispatchOutcome } from '../src/runtime/coordinator/coordinator-tool-summary.js';
 import {
   captureCoordinatorWakeSnapshot,
   formatCoordinatorWakeSnapshot,
