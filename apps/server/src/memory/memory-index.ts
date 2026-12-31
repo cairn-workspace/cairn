@@ -324,6 +324,11 @@ export function reconcileMemoryFts(
   const byKey = new Map(files.map((file) => [file.docKey, file]));
   const metas = metaRows(sqlite, options.teamId);
   const metasByKey = new Map(metas.map((row) => [row.docKey, row]));
+  const docmapKeys = new Set(
+    (sqlite.prepare('SELECT docKey FROM memory_fts_docmap').all() as { docKey: string }[]).map(
+      (row) => row.docKey,
+    ),
+  );
   let synced = 0;
   let removed = 0;
   for (const file of files) {
@@ -338,7 +343,8 @@ export function reconcileMemoryFts(
       Math.round(file.mtimeMs) !== meta.mtimeMs ||
       fts === undefined ||
       fts.content !== file.content ||
-      fts.terms !== memoryFtsTerms(`${file.title}\n${file.content}`);
+      fts.terms !== memoryFtsTerms(`${file.title}\n${file.content}`) ||
+      !docmapKeys.has(file.docKey);
     if (drifted) {
       syncMemoryFile(db, file);
       synced += 1;
@@ -361,6 +367,15 @@ export function reconcileMemoryFts(
   for (const row of orphanFts) {
     sqlite.prepare('DELETE FROM memory_fts WHERE docKey = ?').run(row.docKey);
     sqlite.prepare('DELETE FROM memory_fts_meta WHERE docKey = ?').run(row.docKey);
+    deleteCjkDualFts(sqlite, row.docKey);
+    removed += 1;
+  }
+  const orphanDual = sqlite
+    .prepare(
+      'SELECT d.docKey FROM memory_fts_docmap d LEFT JOIN memory_fts_meta m ON m.docKey = d.docKey WHERE m.docKey IS NULL',
+    )
+    .all() as { docKey: string }[];
+  for (const row of orphanDual) {
     deleteCjkDualFts(sqlite, row.docKey);
     removed += 1;
   }
