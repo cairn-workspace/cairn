@@ -1352,6 +1352,9 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           </View>
         </View>
       </If>
+      <If when={Boolean(helperView())}>
+        <LatestButton shown={farFromLatest()} bottom={20} onPress={scroller.jumpToLatest} />
+      </If>
       <FileDropOverlay active={scopedComposer.fileDropActive()} />
     </View>
     </TranscriptQuoteContext.Provider>
