@@ -1,6 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -145,5 +153,34 @@ describe('self-update archive helpers', () => {
 
     await extractRunnerArchive(zipPath, dst);
     expect(readFileSync(join(dst, 'payload.txt'), 'utf8')).toBe('zip-ok');
+  });
+
+  it('rejects a zip archive containing a zip-slip traversal entry before extraction', async () => {
+    const work = makeTempDir('cairn-arch-zipslip-');
+    const dst = join(work, 'dst');
+    mkdirSync(dst, { recursive: true });
+    const zipPath = join(work, 'slip.zip');
+    execFileSync('python3', [
+      '-c',
+      'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w"); z.writestr("../escape.txt", "pwned"); z.close()',
+      zipPath,
+    ]);
+
+    await expect(extractRunnerArchive(zipPath, dst)).rejects.toThrow(/unsafe archive entry path/);
+    expect(existsSync(join(work, 'escape.txt'))).toBe(false);
+  });
+
+  it('propagates write-stream errors when destPath is an existing directory', async () => {
+    const dir = makeTempDir('cairn-arch-eisdir-');
+    const payload = Buffer.from('archive-bytes', 'utf8');
+    await expect(
+      downloadAndVerifyArchive({
+        url: 'https://example.invalid/eisdir.tar.gz',
+        size: payload.byteLength,
+        sha256: createHash('sha256').update(payload).digest('hex'),
+        destPath: dir,
+        fetchImpl: async () => new Response(payload, { status: 200 }),
+      }),
+    ).rejects.toThrow(/EISDIR|illegal operation on a directory|EPERM|EACCES/i);
   });
 });
