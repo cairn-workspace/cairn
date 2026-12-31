@@ -989,6 +989,7 @@ export async function handleGetRuntimeAndQuota(
   const { activeAccount: defaultActiveAccount, ...snapshotRest } = buildDesensitizedAgentSnapshot(
     deps.db,
     deps.teamId,
+    { scopeProjectId: deps.projectId ?? null },
   );
   return {
     ...runtimeInfo,

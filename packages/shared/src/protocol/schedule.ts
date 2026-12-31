@@ -287,6 +287,7 @@ export const scheduleRecordSchema = z.object({
   precheckCommand: z.string().nullable(),
   precheckTimeoutMs: z.number().int(),
   skipIfRunning: z.boolean().optional(),
+  running: z.boolean().optional(),
   consecutiveFailures: z.number().int().nonnegative(),
   retryCount: z.number().int().nonnegative(),
   lastTriggerKey: z.string().nullable(),

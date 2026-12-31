@@ -32,6 +32,13 @@ export const routeOverrideSchema = z.object({
         accountId: z.string().min(1).max(128).optional(),
       }),
       z.object({
+        reason: z.literal('runner_offline'),
+        message: z.string().min(1).max(500),
+        requestedAt: epochMs,
+        threadId: z.string().min(1).max(128).optional(),
+        accountId: z.string().min(1).max(128).optional(),
+      }),
+      z.object({
         reason: z.literal('prerequisite_task'),
         afterTaskId: recordId,
         message: z.string().min(1).max(500),

@@ -193,6 +193,7 @@ function accountDisplayLabel(entry: {
 export function buildDesensitizedAgentSnapshot(
   db: Pick<Db, 'select'>,
   teamId: string,
+  opts?: { readonly scopeProjectId?: string | null | undefined },
 ): AgentSettingsSnapshot {
   const agentTools = readAgentToolSettings(db, teamId);
   const profile = coordinatorProfile(db, teamId);
@@ -317,6 +318,7 @@ export function buildDesensitizedAgentSnapshot(
     hasKey: row.apiKeyCipher !== null,
   }));
 
+  const scopeProjectId = opts?.scopeProjectId ?? null;
   const projectRows = db
     .select({
       id: project.id,
@@ -330,7 +332,11 @@ export function buildDesensitizedAgentSnapshot(
       archivedAt: project.archivedAt,
     })
     .from(project)
-    .where(eq(project.teamId, teamId))
+    .where(
+      scopeProjectId !== null
+        ? and(eq(project.teamId, teamId), eq(project.id, scopeProjectId))
+        : eq(project.teamId, teamId),
+    )
     .orderBy(asc(project.name))
     .all();
 
