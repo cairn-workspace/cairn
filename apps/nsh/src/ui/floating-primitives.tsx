@@ -5,12 +5,13 @@ import { Window, type WindowCloseCause, type WindowRef } from "nsh/desktop";
 import { hostWindow } from "./host-window";
 import {
   FILL,
+  GLASS_PANE,
   isGlassPreset,
   SURFACE_PRESETS,
   type SurfacePreset,
   surfaceShellClass,
 } from "./surface-tokens";
-import { GlassFill, InPopupWindow } from "./glass-fill";
+import { GlassFill, glassRefused, InPopupWindow } from "./glass-fill";
 
 export const OnGlass = context(false);
 
@@ -91,6 +92,26 @@ export function computeAnchoredOrigin(input: AnchoredOriginInput): AnchoredOrigi
     y: Math.round(Math.max(minY, Math.min(y, Math.max(minY, maxY - h)))),
     placement,
   };
+}
+
+const SCRIM_BOX: ViewStyle = {
+  position: "absolute",
+  top: 0,
+  right: 0,
+  bottom: 0,
+  left: 0,
+  pointerEvents: "none",
+};
+
+export function FrostedScrim(props: { testID?: string }) {
+  return (
+    <If
+      when={glassRefused()}
+      else={<View testID={props.testID} class="bg-background/15" style={[SCRIM_BOX, GLASS_PANE.scrim]} />}
+    >
+      <View testID={props.testID} class="bg-background/85" style={SCRIM_BOX} />
+    </If>
+  );
 }
 
 export function FloatingSurface(props: {

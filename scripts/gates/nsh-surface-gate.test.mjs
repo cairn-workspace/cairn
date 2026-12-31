@@ -10,6 +10,7 @@ const SHARED = new Set(['src/ui/surface-tokens.ts', 'src/ui/floating-primitives.
 const HAND_DRAWN = [
   ['shadow', /(?<![\w-])shadow-(?:xs|sm|md|lg|xl|2xl)\b/],
   ['glass', /\bglassEffect\b/],
+  ['backdrop blur', /\bbackdropFilter\b/],
   ['popup window', /kind="popup"/],
   ['press scale', /\bactive:scale-/],
   ['copy button', /<Icon\b[^>]*name="copy"/],
@@ -115,6 +116,19 @@ test('the glass pane is beside a surface that clips, never inside it, and falls 
   assert.match(fill, /Graphics\?\.hasCard/);
   assert.match(fill, /shadersAvailable\(\)/);
   assert.match(fill, /GLASS_PANE\.frosted/);
+});
+
+test('the frosted scrim routes through GLASS_PANE.scrim and degrades explicitly on glassRefused()', () => {
+  const surface = readFileSync(join(APP, 'src/ui/floating-primitives.tsx'), 'utf8');
+  assert.match(
+    surface,
+    /export function FrostedScrim\b[\s\S]*?when=\{glassRefused\(\)\}[\s\S]*?GLASS_PANE\.scrim/,
+  );
+  const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
+  assert.match(tokens, /scrim:\s*\{\s*backdropFilter:\s*"blur\(11px\)"/);
+  const overlay = readFileSync(join(APP, 'src/features/conversation/FileDropOverlay.tsx'), 'utf8');
+  assert.match(overlay, /<FrostedScrim\b/);
+  assert.doesNotMatch(overlay, /\bbackdropFilter\b/);
 });
 
 test('every page scrolls under one shared top bar, whose fade lives in one file', () => {
