@@ -20,10 +20,6 @@ import {
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import {
-  appendAccountSwitchStreamRecord,
-  appendWorkerCompactionStreamRecord,
-} from '../../accounts/providers/automatic-account-switch-records.js';
 import { releaseOarQuotaWaitForHandoff } from '../../accounts/providers/quota-wait.js';
 import type { Db } from '../../db/client.js';
 import { machine, session, team, todo } from '../../db/schema.js';
@@ -41,6 +37,10 @@ import {
   type OarOneShotExecutor,
   runCoordinatorOneShot,
 } from '../coordinator/coordinator-oneshot.js';
+import {
+  appendAccountSwitchStreamRecord,
+  appendWorkerCompactionStreamRecord,
+} from './oar-lifecycle-records.js';
 import type { OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import {
   buildOarWorkerEventPlan,

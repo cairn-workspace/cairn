@@ -40,6 +40,7 @@ import {
 
 export { noteManualAccountSelection };
 
+import { appendAccountSwitchStreamRecord } from '../../runtime/oar/oar-lifecycle-records.js';
 import {
   buildWorkerHandoffContinuationBrief,
   composeHandoffPromptWithOrigin,
@@ -61,7 +62,6 @@ import {
   takePendingConfirmedAccountSwitchNotice,
 } from './automatic-account-switch-notice.js';
 import {
-  appendAccountSwitchStreamRecord,
   holdAccountUntilQuotaReset,
   parkSessionAsQuotaRateLimited,
   publishTeamAccountSwitchEvent,

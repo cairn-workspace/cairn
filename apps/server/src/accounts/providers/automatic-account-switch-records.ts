@@ -1,16 +1,12 @@
 import { foldsStreamTokenUsageForRole } from '@cairn/oar-runtime';
 import {
   type AccountSwitchReason,
-  type AccountSwitchRecord,
   type AccountSwitchState,
   type AccountVendor,
   accountSuspensionOf,
-  accountSwitchRecordSchema,
   accountVendorOfHarnessRuntime,
   type MachineCapabilities,
   parseStoredCapabilities,
-  type WorkerCompactionRecord,
-  workerCompactionRecordSchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { machine, session } from '../../db/schema.js';
@@ -23,52 +19,6 @@ import { quotaResetsAtOf } from './quota-classifier.js';
 import { applyOarQuotaWait, type QuotaWaitDeps } from './quota-wait.js';
 
 type SessionRow = typeof session.$inferSelect;
-
-export async function appendAccountSwitchStreamRecord(
-  store: OarStreamStore,
-  sessionId: string,
-  settledEpoch: number,
-  record: AccountSwitchRecord,
-): Promise<void> {
-  const clean = accountSwitchRecordSchema.parse(record);
-  const epochRecords = store.readAll(sessionId).filter((r) => r.runEpoch === settledEpoch);
-  const lastSeq = epochRecords.reduce((max, r) => Math.max(r.oarSeq, max), -1);
-  await store.appendServerOwned({
-    sessionId,
-    runEpoch: settledEpoch,
-    records: [
-      {
-        oarSeq: lastSeq + 1,
-        at: nowMs(),
-        kind: 'lifecycle',
-        payload: clean,
-      },
-    ],
-  });
-}
-
-export async function appendWorkerCompactionStreamRecord(
-  store: OarStreamStore,
-  sessionId: string,
-  settledEpoch: number,
-  record: WorkerCompactionRecord,
-): Promise<void> {
-  const clean = workerCompactionRecordSchema.parse(record);
-  const epochRecords = store.readAll(sessionId).filter((r) => r.runEpoch === settledEpoch);
-  const lastSeq = epochRecords.reduce((max, r) => Math.max(r.oarSeq, max), -1);
-  await store.appendServerOwned({
-    sessionId,
-    runEpoch: settledEpoch,
-    records: [
-      {
-        oarSeq: lastSeq + 1,
-        at: nowMs(),
-        kind: 'lifecycle',
-        payload: clean,
-      },
-    ],
-  });
-}
 
 export function publishTeamAccountSwitchEvent(
   ctx: AppContext,

@@ -1,9 +1,14 @@
 import { expect, test } from "nsh/test";
+import {
+  buildConversationFindBlocks,
+  buildConversationReadLines,
+} from "../../src/features/conversation/conversation-timeline";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { assertZeroLayoutShift, captureLayoutSnapshot } from "../assert-layout-stability";
 import { captureStep, getCapturePhase, resolveActiveHandshake } from "../capture-steps";
 import { createFakeTeamWs } from "../fake-team-ws";
 import { open } from "../open-app";
+import { createRichTimelineFixture } from "./rich-timeline-fixture";
 
 const T0 = Date.parse("2026-12-31T07:25:00.000Z");
 
@@ -284,4 +289,66 @@ test("Worker transcript unifies multi-edit FilesChangedCard, account_switch, com
     await app.press("files-changed-trigger");
     await app.wait(250);
   }
+});
+
+test("ConversationSurface renders richTimelineFixture and conversation-timeline indexes account_switch and compaction", async () => {
+  const fixture = createRichTimelineFixture({ now: T0 });
+  const app = await open("../../App.tsx", {
+    platform: "macos",
+    width: 1180,
+    height: 760,
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
+    network: {
+      ...fixture.network,
+    },
+  });
+
+  await app.waitFor("conversation-surface-main");
+  expect(app.shows("conversation-surface-main")).toBe(true);
+
+  const groupedOar = [
+    {
+      key: "sw-1",
+      kind: "account_switch" as const,
+      text: "",
+      accountSwitch: {
+        vendor: "antigravity" as const,
+        fromAccountId: "acct-a",
+        toAccountId: "acct-b",
+        fromLabel: "a@cairn.test",
+        toLabel: "b@cairn.test",
+        machineName: "Mac",
+        automatic: true,
+      },
+    },
+    {
+      key: "cp-1",
+      kind: "compaction" as const,
+      text: "",
+      compaction: {
+        kind: "compaction" as const,
+        firstKept: "",
+        entries: 12,
+        boundaryAt: T0,
+        summaryText: "Compacted summary",
+      },
+    },
+  ];
+  const findBlocks = buildConversationFindBlocks({
+    mode: "worker",
+    groupedOar,
+    visibleMessages: [],
+  });
+  expect(findBlocks.map((b) => b.key)).toEqual(["sw-1:text-0", "cp-1:text-0"]);
+  expect(findBlocks[0]?.text).toContain("a@cairn.test");
+  expect(findBlocks[0]?.text).toContain("b@cairn.test");
+
+  const readLines = buildConversationReadLines({
+    mode: "worker",
+    groupedOar,
+    visibleMessages: [],
+  });
+  expect(readLines).toHaveLength(2);
+  expect(readLines[0]?.text).toContain("a@cairn.test");
+  expect(readLines[0]?.text).toContain("b@cairn.test");
 });

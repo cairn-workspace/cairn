@@ -22,11 +22,11 @@ import {
   noteManualAccountSelection,
   withOarSessionAccount,
 } from '../accounts/providers/automatic-account-switch.js';
-import { appendAccountSwitchStreamRecord } from '../accounts/providers/automatic-account-switch-records.js';
 import { machine, session, team, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
 import { bindTeamThreadsToAccount } from '../runtime/coordinator/thread-account.js';
+import { appendAccountSwitchStreamRecord } from '../runtime/oar/oar-lifecycle-records.js';
 import { handoffOarSession } from '../runtime/oar/oar-session-handoff.js';
 import {
   buildOarWorkerEventPlan,
