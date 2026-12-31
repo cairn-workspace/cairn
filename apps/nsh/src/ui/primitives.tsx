@@ -165,15 +165,29 @@ export function LocalBadge() {
   );
 }
 
-export function Tag(props: { label: string; testID?: string }) {
+export function Tag(props: { label: string; icon?: JSX.Element; testID?: string; class?: string }) {
+  if (!props.icon) {
+    return (
+      <Text
+        testID={props.testID}
+        class={`shrink-0 rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] text-[11px] leading-[16px] text-muted-foreground ${props.class ?? ""}`}
+        style={{ borderCurve: "continuous", numberOfLines: 1 }}
+      >
+        {props.label}
+      </Text>
+    );
+  }
   return (
-    <Text
+    <View
       testID={props.testID}
-      class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] text-[11px] leading-[16px] text-muted-foreground"
-      style={{ borderCurve: "continuous", numberOfLines: 1 }}
+      class={`min-w-0 shrink flex-row items-center gap-1 rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] ${props.class ?? ""}`}
+      style={{ borderCurve: "continuous" }}
     >
-      {props.label}
-    </Text>
+      <View class="h-[16px] shrink-0 items-center justify-center">{props.icon}</View>
+      <Text class="min-w-0 shrink text-[11px] leading-[16px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+        {props.label}
+      </Text>
+    </View>
   );
 }
 

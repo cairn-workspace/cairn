@@ -1,48 +1,77 @@
 import { expect, test } from "nsh/test";
-import { executionAccountBadge } from "../src/lib/accounts";
+import { compactAccountPlan, executionAccountParts } from "../src/lib/accounts";
 
-test("executionAccountBadge returns null when execution has no account metadata", () => {
-  expect(executionAccountBadge(null)).toBeNull();
-  expect(executionAccountBadge(undefined)).toBeNull();
-  expect(executionAccountBadge({ runtime: "antigravity", modelId: "gemini-4-neon" })).toBeNull();
+test("compactAccountPlan strips leading Google prefix before AI plans only", () => {
+  expect(compactAccountPlan("Google AI Pro")).toBe("AI Pro");
+  expect(compactAccountPlan("Google AI Ultra")).toBe("AI Ultra");
+  expect(compactAccountPlan("Google AI Starter")).toBe("AI Starter");
+  expect(compactAccountPlan("  google ai pro  ")).toBe("ai pro");
+  expect(compactAccountPlan("Pro")).toBe("Pro");
+  expect(compactAccountPlan("Ultra")).toBe("Ultra");
+  expect(compactAccountPlan("Max")).toBe("Max");
+  expect(compactAccountPlan("Google One")).toBe("Google One");
+  expect(compactAccountPlan("")).toBeNull();
+  expect(compactAccountPlan("   ")).toBeNull();
+  expect(compactAccountPlan(null)).toBeNull();
+  expect(compactAccountPlan(undefined)).toBeNull();
 });
 
-test("executionAccountBadge combines custom label and plan cleanly", () => {
+test("executionAccountParts returns null when execution has no account metadata", () => {
+  expect(executionAccountParts(null)).toBeNull();
+  expect(executionAccountParts(undefined)).toBeNull();
+  expect(executionAccountParts({ runtime: "antigravity", modelId: "gemini-4-neon" })).toBeNull();
+});
+
+test("executionAccountParts separates custom label and compact plan", () => {
   expect(
-    executionAccountBadge({
+    executionAccountParts({
       provider: "antigravity",
       accountId: "acct-ultra",
       accountLabel: "Work",
       accountIdentity: "alice@example.com",
-      accountPlan: "Ultra",
+      accountPlan: "Google AI Ultra",
     }),
-  ).toBe("Work · Ultra");
+  ).toEqual({ label: "Work", plan: "AI Ultra" });
 });
 
-test("executionAccountBadge prefers identity over default vendor label and appends plan", () => {
+test("executionAccountParts prefers identity over default vendor label and compacts plan", () => {
   expect(
-    executionAccountBadge({
-      provider: "claude",
+    executionAccountParts({
+      provider: "antigravity",
       accountId: "acct-pro",
-      accountLabel: "Claude",
+      accountLabel: "Antigravity",
       accountIdentity: "bob@example.com",
-      accountPlan: "Pro",
+      accountPlan: "Google AI Pro",
     }),
-  ).toBe("bob@example.com · Pro");
+  ).toEqual({ label: "bob@example.com", plan: "AI Pro" });
 });
 
-test("executionAccountBadge avoids duplicating plan when label already includes it", () => {
+test("executionAccountParts avoids duplicating plan when label already includes it", () => {
   expect(
-    executionAccountBadge({
+    executionAccountParts({
+      provider: "antigravity",
+      accountId: "acct-pro",
+      accountLabel: "Work AI Pro",
+      accountPlan: "Google AI Pro",
+    }),
+  ).toEqual({ label: "Work AI Pro", plan: null });
+  expect(
+    executionAccountParts({
       provider: "antigravity",
       accountId: "acct-pro",
       accountLabel: "Work Pro",
       accountPlan: "Pro",
     }),
-  ).toBe("Work Pro");
+  ).toEqual({ label: "Work Pro", plan: null });
 });
 
-test("executionAccountBadge falls back cleanly to accountId or plan alone", () => {
-  expect(executionAccountBadge({ accountId: "acct-deleted" })).toBe("acct-deleted");
-  expect(executionAccountBadge({ accountPlan: "Ultra" })).toBe("Ultra");
+test("executionAccountParts handles accountId-only and plan-only fallbacks", () => {
+  expect(executionAccountParts({ accountId: "acct-deleted" })).toEqual({
+    label: "acct-deleted",
+    plan: null,
+  });
+  expect(executionAccountParts({ accountPlan: "Google AI Ultra" })).toEqual({
+    label: null,
+    plan: "AI Ultra",
+  });
 });

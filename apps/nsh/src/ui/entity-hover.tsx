@@ -1,7 +1,7 @@
 import { effect, type JSX, Text, View } from "nsh";
 import type { CairnTodo } from "../api/types";
 import { t } from "../i18n";
-import { executionAccountBadge } from "../lib/accounts";
+import { executionAccountParts } from "../lib/accounts";
 import { effortDisplayLabel, formatRelativeAge, machineSpecs, projectSubtitle } from "../lib/format";
 import { aboutApp, CATEGORY_LABELS } from "../lib/mcp-directory";
 import type { Mention } from "../lib/mentions";
@@ -10,7 +10,7 @@ import { isFavoriteModel } from "../lib/model-settings";
 import type { QuestionAttachment } from "../lib/pending-question";
 import type { ThreadReportItem } from "../lib/reported-tasks";
 import { skillGroupOf } from "../lib/settings-presenters";
-import { taskAsk, taskStanding, withLatinSpaces } from "../lib/task-standing";
+import { taskStanding, withLatinSpaces } from "../lib/task-standing";
 import { reportFallbackLine } from "../lib/trace-text";
 import {
   activeTodos,
@@ -18,7 +18,6 @@ import {
   bootstrapData,
   catalogLabel,
   ensureTodoDetail,
-  liveStep,
   modelCatalog,
   modelMetaOf,
   selectedModelChoice,
@@ -29,23 +28,41 @@ import {
   traceLocale,
 } from "../store/app-store";
 import type { FloatingPlacement } from "./floating-primitives";
-import { AppMark, CairnMark, Icon, ProjectMark, SourceMark } from "./icons";
+import { AppMark, CairnMark, Icon, ModelMark, ProjectMark, SourceMark } from "./icons";
 import { appOf, machineOf, MentionIcon, modelMentionId, projectOf, resolveAttachmentMention, resolveTodo, skillOf } from "./mention-icon";
 import { NativeTooltip } from "./native-tooltip";
 import { Tag } from "./primitives";
 import { reportSign, StateSign, TaskSign } from "./state-sign";
+import { TABULAR_STYLE } from "./typography-tokens";
 
 export type Entity = Omit<Mention, "kind"> & { kind: Mention["kind"] | "coordinator" };
+
+interface TagSpec {
+  label: string;
+  icon?: JSX.Element;
+  testID?: string;
+}
 
 interface Fact {
   mark?: JSX.Element;
   text?: string | null;
+  singleLine?: boolean;
+  tabular?: boolean;
+  testID?: string;
+}
+
+interface SplitRow {
+  testID?: string;
+  left: Fact[];
+  right?: Fact | null;
+  rightTag?: TagSpec | null;
 }
 
 interface Card {
   state?: Fact;
-  tag?: string | null;
+  tag?: string | TagSpec | null;
   rows: Fact[][];
+  footerRows?: SplitRow[];
 }
 
 const CARD_DELAY_MS = 600;
@@ -118,7 +135,7 @@ function taskCard(id: string, report?: ThreadReportItem, todos?: readonly CairnT
     const sign = reportSign(report.phase);
     const snapshot = report.line?.trim();
     return {
-      state: { mark: <StateSign state={sign.state} tone={sign.tone} />, text: reportFallbackLine(report.phase, traceLocale()) },
+      state: { mark: <StateSign state={sign.state} tone={sign.tone} />, text: reportFallbackLine(report.phase, traceLocale()), singleLine: true },
       tag: t("hover.archived"),
       rows: snapshot ? [[{ mark: glyph("message"), text: withLatinSpaces(snapshot) }]] : [],
     };
@@ -126,21 +143,75 @@ function taskCard(id: string, report?: ThreadReportItem, todos?: readonly CairnT
   const { provider, modelId, machineId } = todo.execution ?? {};
   const project = projectOf(todo.projectId ?? "");
   const machine = machineId ? machineOf(machineId) : undefined;
-  const primaryLine = liveStep(todo) || taskAsk(todo);
   const snapshot = report?.line?.trim();
+  const modelLabel = modelId ? catalogLabel(provider ?? "", modelId) : null;
+  const modelTag: TagSpec | null =
+    modelId && modelLabel
+      ? {
+          label: modelLabel,
+          icon: <ModelMark provider={provider} modelId={modelId} size={12} />,
+          testID: "hover-todo-model-tag",
+        }
+      : null;
+
+  const contextLeft: Fact[] = [];
+  if (project?.name) {
+    contextLeft.push({
+      testID: "hover-todo-project",
+      mark: <ProjectMark project={project} size={15} />,
+      text: project.name,
+      singleLine: true,
+    });
+  }
+  if (machine?.name) {
+    contextLeft.push({
+      testID: "hover-todo-machine",
+      mark: machineId ? <MentionIcon mention={{ kind: "machine", id: machineId, label: "" }} size={15} /> : undefined,
+      text: machine.name,
+      singleLine: true,
+    });
+  }
+  const relativeAge = formatRelativeAge(todo.lastRunAt);
+  const ageFact: Fact | null = relativeAge
+    ? { testID: "hover-todo-age", text: relativeAge, singleLine: true, tabular: true }
+    : null;
+
+  const footerRows: SplitRow[] = [];
+  if (contextLeft.length > 0) {
+    footerRows.push({
+      testID: "hover-todo-context-row",
+      left: contextLeft,
+      right: ageFact,
+    });
+  } else if (ageFact) {
+    footerRows.push({
+      testID: "hover-todo-context-row",
+      left: [ageFact],
+    });
+  }
+
+  const account = executionAccountParts(todo.execution);
+  if (account) {
+    if (account.label) {
+      footerRows.push({
+        testID: "hover-todo-account-row",
+        left: [{ testID: "hover-todo-account", mark: glyph("user"), text: account.label, singleLine: true }],
+        rightTag: account.plan ? { label: account.plan, testID: "hover-todo-plan-tag" } : null,
+      });
+    } else if (account.plan) {
+      footerRows.push({
+        testID: "hover-todo-account-row",
+        left: [{ testID: "hover-todo-account", mark: glyph("user"), text: null }],
+        rightTag: { label: account.plan, testID: "hover-todo-plan-tag" },
+      });
+    }
+  }
+
   return {
-    state: { mark: <TaskSign todo={todo} />, text: taskStanding(todo) },
-    tag: modelId && catalogLabel(provider ?? "", modelId),
-    rows: [
-      [{ text: primaryLine }],
-      ...(snapshot && snapshot !== primaryLine ? [[{ mark: glyph("message"), text: withLatinSpaces(snapshot) }]] : []),
-      [
-        { mark: <ProjectMark project={project} size={15} />, text: project?.name },
-        { mark: machineId && <MentionIcon mention={{ kind: "machine", id: machineId, label: "" }} size={15} />, text: machine?.name },
-        { mark: glyph("user"), text: executionAccountBadge(todo.execution) },
-        { mark: glyph("clock"), text: formatRelativeAge(todo.lastRunAt) },
-      ],
-    ],
+    state: { mark: <TaskSign todo={todo} />, text: taskStanding(todo), singleLine: true },
+    tag: modelTag,
+    rows: snapshot ? [[{ mark: glyph("message"), text: withLatinSpaces(snapshot) }]] : [],
+    footerRows,
   };
 }
 
@@ -233,23 +304,38 @@ function cardOf(entity: Entity, report?: ThreadReportItem, todos?: readonly Cair
 
 function FactItem(props: { fact: Fact; leads: boolean }) {
   return (
-    <View class={`min-w-0 shrink flex-row items-start ${props.leads ? "gap-2" : "gap-1.5"}`}>
+    <View
+      testID={props.fact.testID}
+      class={`min-w-0 shrink flex-row ${props.fact.singleLine ? "items-center" : "items-start"} ${props.leads ? "gap-2" : "gap-1.5"}`}
+    >
       <If when={props.fact.mark}>
         <View class={`h-[17px] shrink-0 items-center justify-center ${props.leads ? "w-[18px]" : "w-[15px]"}`}>{props.fact.mark}</View>
       </If>
-      <Text class="min-w-0 shrink text-[12px] leading-[17px] text-muted-foreground" style={{ numberOfLines: 3 }}>
-        {props.fact.text}
-      </Text>
+      <If when={props.fact.text}>
+        <Text
+          class="min-w-0 shrink text-[12px] leading-[17px] text-muted-foreground"
+          style={{
+            numberOfLines: props.fact.singleLine ? 1 : 3,
+            ...(props.fact.tabular ? TABULAR_STYLE : {}),
+          }}
+        >
+          {props.fact.text}
+        </Text>
+      </If>
     </View>
   );
 }
 
-function CardTag(props: { label?: string | null }) {
+function CardTag(props: { tag?: string | TagSpec | null }) {
+  const spec = (): TagSpec | null => {
+    if (!props.tag) return null;
+    return typeof props.tag === "string" ? { label: props.tag } : props.tag;
+  };
   return (
-    <If when={props.label}>
-      {(label) => (
-        <View class="h-[20px] shrink-0 justify-center">
-          <Tag label={label()} />
+    <If when={spec()}>
+      {(item) => (
+        <View class="h-[20px] min-w-0 max-w-[172px] shrink justify-center">
+          <Tag label={item().label} icon={item().icon} testID={item().testID} />
         </View>
       )}
     </If>
@@ -262,13 +348,22 @@ function HoverCard(props: { entity: Entity; report?: ThreadReportItem; todos?: r
     if (props.entity.kind === "todo") void ensureTodoDetail(props.entity.id);
   });
   const rows = () => card().rows.map((row) => row.filter((fact) => fact.text)).filter((row) => row.length > 0);
+  const footerRows = () =>
+    (card().footerRows ?? [])
+      .map((row) => ({
+        ...row,
+        left: row.left.filter((fact) => Boolean(fact.text || fact.mark)),
+      }))
+      .filter((row) => row.left.length > 0 || Boolean(row.right?.text) || Boolean(row.rightTag));
   return (
     <View class="w-[264px] gap-1.5 py-1.5">
       <If when={card().state}>
         {(state) => (
           <View class="flex-row items-center justify-between gap-2">
-            <FactItem fact={state()} leads />
-            <CardTag label={card().tag} />
+            <View class="min-w-0 flex-1">
+              <FactItem fact={state()} leads />
+            </View>
+            <CardTag tag={card().tag} />
           </View>
         )}
       </If>
@@ -282,7 +377,7 @@ function HoverCard(props: { entity: Entity; report?: ThreadReportItem; todos?: r
           {withLatinSpaces(props.entity.label)}
         </Text>
         <If when={!card().state}>
-          <CardTag label={card().tag} />
+          <CardTag tag={card().tag} />
         </If>
       </View>
       <Each of={rows()} key="index">
@@ -294,6 +389,39 @@ function HoverCard(props: { entity: Entity; report?: ThreadReportItem; todos?: r
           </View>
         )}
       </Each>
+      <If when={footerRows().length > 0}>
+        <View class="mt-0.5 gap-1.5 border-t-[0.5px] border-hairline pt-2">
+          <Each of={footerRows()} key="index">
+            {(row) => (
+              <If
+                when={row().left.length > 0 && row().left.every((fact) => !fact.text)}
+                else={
+                  <View testID={row().testID} class="flex-row items-center justify-between gap-2">
+                    <View class="min-w-0 flex-1 flex-row items-center gap-2.5">
+                      <Each of={row().left} key="index">
+                        {(fact) => <FactItem fact={fact()} leads={false} />}
+                      </Each>
+                    </View>
+                    <If when={row().right?.text}>
+                      <View class="shrink-0">
+                        <FactItem fact={row().right!} leads={false} />
+                      </View>
+                    </If>
+                    <CardTag tag={row().rightTag} />
+                  </View>
+                }
+              >
+                <View testID={row().testID} class="flex-row items-center gap-2">
+                  <Each of={row().left} key="index">
+                    {(fact) => <FactItem fact={fact()} leads={false} />}
+                  </Each>
+                  <CardTag tag={row().rightTag} />
+                </View>
+              </If>
+            )}
+          </Each>
+        </View>
+      </If>
     </View>
   );
 }
