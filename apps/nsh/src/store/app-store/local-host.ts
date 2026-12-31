@@ -48,9 +48,32 @@ import {
 
 export const hostBootState = signal<BootState | null>(null);
 export const hostTrayState = signal<HostTrayState | null>(null);
+import { HOST_RESTART_NOTICE_DELAY_MS, shouldAutoSwitchBackendSilently } from "../../lib/backend-update-notice";
+export { HOST_RESTART_NOTICE_DELAY_MS };
 export const hostRestartPendingOnIdle = signal(false);
+export const hostRestartBlockedSince = signal<number | null>(null);
+export const hostRestartNoticeVisible = signal(false);
+export const hostRestartSwitchError = signal<string | null>(null);
 export const hostInFlightCount = signal(0);
 export const hostSwitchingNow = signal(false);
+let restartNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearRestartNoticeTimer() {
+  if (restartNoticeTimer !== null) {
+    clearTimeout(restartNoticeTimer);
+    restartNoticeTimer = null;
+  }
+}
+
+function armRestartNoticeTimer(delayMs: number) {
+  clearRestartNoticeTimer();
+  restartNoticeTimer = setTimeout(() => {
+    restartNoticeTimer = null;
+    if (hostRestartPendingOnIdle()) {
+      hostRestartNoticeVisible.set(true);
+    }
+  }, Math.max(0, delayMs));
+}
 function handleBootStateUpdate(boot: BootState): void {
   hostBootState.set(boot);
   const current = hostConfig();
@@ -419,18 +442,56 @@ export function stopHostEventStream() {
   eventStreamAbort = null;
 }
 
-export function applyHostLifecycleUpdate(data: Partial<HostLifecycleState>): void {
+function silentReattachAfterStop(): void {
+  const task = sessionBridge.reattachLocalHost?.(hostConfig() ?? undefined, { force: true });
+  if (!task) return;
+  void task.then(
+    (ok) => {
+      if (!ok) {
+        hostRestartSwitchError.set(t("connectionNotice.defaultReason"));
+      }
+    },
+    (err) => {
+      hostRestartSwitchError.set(errorText(err));
+    },
+  );
+}
+
+export function applyHostLifecycleUpdate(data: Partial<HostLifecycleState>, options?: { noticeDelayMs?: number }): void {
   const wasPending = hostRestartPendingOnIdle();
   if (typeof data.inFlightCount === "number" && Number.isFinite(data.inFlightCount)) {
     hostInFlightCount.set(Math.max(0, Math.floor(data.inFlightCount)));
   }
+  if (data.hostState === "stopped" && wasPending) {
+    clearRestartNoticeTimer();
+    hostRestartPendingOnIdle.set(false);
+    hostRestartBlockedSince.set(null);
+    hostRestartNoticeVisible.set(false);
+    hostInFlightCount.set(0);
+    silentReattachAfterStop();
+    return;
+  }
   if (typeof data.restartPendingOnIdle === "boolean") {
     hostRestartPendingOnIdle.set(data.restartPendingOnIdle);
+    if (data.restartPendingOnIdle) {
+      if (shouldAutoSwitchBackendSilently({ restartPendingOnIdle: true, inFlightCount: hostInFlightCount(), switchingNow: hostSwitchingNow(), bridgeActive: localHostBridgeActive() })) {
+        void switchLocalHostNow({ silent: true });
+        return;
+      }
+      if (hostRestartBlockedSince() === null) {
+        hostRestartBlockedSince.set(Date.now());
+        hostRestartNoticeVisible.set(false);
+        armRestartNoticeTimer(options?.noticeDelayMs ?? HOST_RESTART_NOTICE_DELAY_MS);
+      }
+    } else {
+      clearRestartNoticeTimer();
+      hostRestartBlockedSince.set(null);
+      hostRestartNoticeVisible.set(false);
+    }
+    return;
   }
-  if (data.hostState === "stopped" && wasPending) {
-    hostRestartPendingOnIdle.set(false);
-    hostInFlightCount.set(0);
-    void sessionBridge.reattachLocalHost?.(hostConfig() ?? undefined, { force: true });
+  if (shouldAutoSwitchBackendSilently({ restartPendingOnIdle: hostRestartPendingOnIdle(), inFlightCount: hostInFlightCount(), switchingNow: hostSwitchingNow(), bridgeActive: localHostBridgeActive() })) {
+    void switchLocalHostNow({ silent: true });
   }
 }
 
@@ -445,23 +506,35 @@ export async function refreshHostLifecycleState(): Promise<HostLifecycleState | 
   }
 }
 
-export async function switchLocalHostNow(): Promise<boolean> {
+export async function switchLocalHostNow(options?: { silent?: boolean }): Promise<boolean> {
   if (!localHostBridgeActive() || hostSwitchingNow()) return false;
   hostSwitchingNow.set(true);
+  hostRestartSwitchError.set(null);
   try {
     stopHostEventStream();
     await stopThisComputer();
     const refreshed = await sessionBridge.reattachLocalHost?.(hostConfig() ?? undefined, { force: true });
     if (refreshed) {
+      clearRestartNoticeTimer();
       hostRestartPendingOnIdle.set(false);
+      hostRestartBlockedSince.set(null);
+      hostRestartNoticeVisible.set(false);
+      hostRestartSwitchError.set(null);
       hostInFlightCount.set(0);
       return true;
     }
-    showToast(t("backendUpdateNotice.switchFailed", { message: t("connectionNotice.defaultReason") }), { tone: "error" });
+    const reason = t("connectionNotice.defaultReason");
+    hostRestartSwitchError.set(reason);
+    if (!options?.silent) {
+      showToast(t("backendUpdateNotice.switchFailed", { message: reason }), { tone: "error" });
+    }
     return false;
   } catch (err) {
     const msg = errorText(err);
-    showToast(t("backendUpdateNotice.switchFailed", { message: msg }), { tone: "error" });
+    hostRestartSwitchError.set(msg);
+    if (!options?.silent) {
+      showToast(t("backendUpdateNotice.switchFailed", { message: msg }), { tone: "error" });
+    }
     return false;
   } finally {
     hostSwitchingNow.set(false);
@@ -498,9 +571,12 @@ export function startHostEventStream() {
         eventStreamRunning = false;
       }
       if (!controller.signal.aborted && hostRestartPendingOnIdle()) {
+        clearRestartNoticeTimer();
         hostRestartPendingOnIdle.set(false);
+        hostRestartBlockedSince.set(null);
+        hostRestartNoticeVisible.set(false);
         hostInFlightCount.set(0);
-        void sessionBridge.reattachLocalHost?.(hostConfig() ?? undefined, { force: true });
+        silentReattachAfterStop();
       }
     });
 }
@@ -525,7 +601,11 @@ export function resetLocalHostState() {
   stopHostEventStream();
   hostBootState.set(null);
   hostTrayState.set(null);
+  clearRestartNoticeTimer();
   hostRestartPendingOnIdle.set(false);
+  hostRestartBlockedSince.set(null);
+  hostRestartNoticeVisible.set(false);
+  hostRestartSwitchError.set(null);
   hostInFlightCount.set(0);
   hostSwitchingNow.set(false);
   localRunnerError.set(null);

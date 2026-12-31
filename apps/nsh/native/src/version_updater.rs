@@ -17,11 +17,13 @@ use nsh_core::prelude::*;
 use crate::version_migration::{activate_generation, stage_generation};
 use crate::version_store::{
     BootDecision, BootSignal, CurrentPointer, PendingBoot, UpdateOutcome, UpdateResultRecord,
-    begin_pending_boot, format_generation_id, plan_boot_decision, read_pointer,
-    retry_on_windows_lock, should_back_off_auto_retry, write_pointer_atomic,
+    begin_pending_boot, format_generation_id, plan_boot_decision, read_leased_generations,
+    read_pointer, retire_stale_generations, retry_on_windows_lock, should_back_off_auto_retry,
+    sweep_retired, write_pointer_atomic,
 };
 
 const DEFAULT_BOOT_TIMEOUT_MS: u64 = 20_000;
+const MACOS_ROLLBACK_BACKUP_DIR: &str = ".Contents-rollback";
 static NEXT_SCRATCH_SEQ: AtomicU64 = AtomicU64::new(1);
 static STAGE_LOCK: Mutex<()> = Mutex::new(());
 static HANDOFF_INTENT_LOCK: Mutex<()> = Mutex::new(());
@@ -269,19 +271,88 @@ where
     Ok(false)
 }
 
+fn retire_stale_generations_after_commit_best_effort(
+    install_root: &Path,
+    running_generation: Option<&str>,
+    now_ms: u64,
+) {
+    let Ok(Some(pointer)) = read_pointer(install_root) else {
+        return;
+    };
+    let last_good = pointer.previous.as_deref().unwrap_or(&pointer.generation);
+    let mut leased = read_leased_generations(install_root);
+    if let Some(running) = running_generation {
+        leased.insert(running.to_string());
+    }
+    let _ = retire_stale_generations(
+        install_root,
+        &pointer.generation,
+        last_good,
+        &leased,
+        now_ms,
+    );
+    let root_owned = install_root.to_path_buf();
+    let _ = std::thread::spawn(move || {
+        let _ = sweep_retired(&root_owned);
+    });
+}
+
 fn mark_boot_healthy_core(
     install_root: &Path,
     running_generation: Option<&str>,
     now_ms: u64,
 ) -> io::Result<bool> {
-    mark_boot_healthy_with_remover(install_root, running_generation, now_ms, |pending_path| {
-        retry_on_windows_lock(|| remove_file_idempotent_with(|| fs::remove_file(pending_path)))
-    })
+    let committed =
+        mark_boot_healthy_with_remover(install_root, running_generation, now_ms, |pending_path| {
+            retry_on_windows_lock(|| remove_file_idempotent_with(|| fs::remove_file(pending_path)))
+        })?;
+    if committed {
+        retire_stale_generations_after_commit_best_effort(install_root, running_generation, now_ms);
+    }
+    Ok(committed)
+}
+
+pub(crate) fn macos_app_bundle_from_exe(exe: &Path) -> Option<PathBuf> {
+    let macos_dir = exe.parent()?;
+    if macos_dir.file_name().and_then(|n| n.to_str()) != Some("MacOS") {
+        return None;
+    }
+    let contents_dir = macos_dir.parent()?;
+    if contents_dir.file_name().and_then(|n| n.to_str()) != Some("Contents") {
+        return None;
+    }
+    let bundle = contents_dir.parent()?.to_path_buf();
+    is_macos_app_bundle(&bundle).then_some(bundle)
+}
+
+fn resolve_state_root_for_exe(install_root: &Path, exe: &Path) -> PathBuf {
+    if let Some(bundle) = macos_app_bundle_from_exe(exe) {
+        if install_root.starts_with(&bundle) {
+            if let Some(data) = nsh_core::data_dir() {
+                return data;
+            }
+        }
+    }
+    install_root.to_path_buf()
+}
+
+fn parse_bundle_short_version(bundle: &Path) -> Option<String> {
+    let xml = fs::read_to_string(bundle.join("Contents").join("Info.plist")).ok()?;
+    let after_key = xml.split_once("<key>CFBundleShortVersionString</key>")?.1;
+    let after_open = after_key.split_once("<string>")?.1;
+    let raw = after_open.split_once("</string>")?.0.trim();
+    (!raw.is_empty()).then(|| raw.to_string())
 }
 
 fn mark_boot_healthy_for_exe(install_root: &Path, exe: &Path, now_ms: u64) -> io::Result<bool> {
-    let running = running_generation_from_exe_path(exe);
-    mark_boot_healthy_core(install_root, running.as_deref(), now_ms)
+    if let Some(running) = running_generation_from_exe_path(exe) {
+        return mark_boot_healthy_core(install_root, Some(&running), now_ms);
+    }
+    if let Some(bundle) = macos_app_bundle_from_exe(exe) {
+        let state_root = resolve_state_root_for_exe(install_root, exe);
+        return mark_macos_boot_healthy_core(&state_root, &bundle, now_ms);
+    }
+    mark_boot_healthy_core(install_root, None, now_ms)
 }
 
 fn is_complete_downloaded_archive_name(name: &str) -> bool {
@@ -576,6 +647,206 @@ fn find_staged_macos_contents(stage_root: &Path) -> io::Result<PathBuf> {
     }
 }
 
+fn read_macos_pending_boot_meta(
+    state_root: &Path,
+) -> io::Result<Option<(PendingBoot, PathBuf, u64, Option<PathBuf>)>> {
+    let path = state_root.join("state").join("pending-boot.json");
+    let text = match retry_on_windows_lock(|| fs::read_to_string(&path)) {
+        Ok(t) => t,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    let v: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| invalid_data(&format!("bad pending-boot.json: {e}")))?;
+    let candidate = v
+        .get("candidate")
+        .and_then(|x| x.as_str())
+        .ok_or_else(|| invalid_data("pending-boot missing candidate"))?
+        .to_string();
+    let rollback_to = v
+        .get("rollbackTo")
+        .and_then(|x| x.as_str())
+        .ok_or_else(|| invalid_data("pending-boot missing rollbackTo"))?
+        .to_string();
+    let started_at_unix_ms = v
+        .get("startedAtUnixMs")
+        .and_then(|x| x.as_u64())
+        .unwrap_or(0);
+    let timeout_ms = v
+        .get("timeoutMs")
+        .and_then(|x| x.as_u64())
+        .unwrap_or(DEFAULT_BOOT_TIMEOUT_MS);
+    let archive_path = v
+        .get("archivePath")
+        .and_then(|x| x.as_str())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| state_root.join("state"));
+    let backup_path = v
+        .get("backupPath")
+        .and_then(|x| x.as_str())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    Ok(Some((
+        PendingBoot {
+            candidate,
+            rollback_to,
+            started_at_unix_ms,
+        },
+        archive_path,
+        timeout_ms,
+        backup_path,
+    )))
+}
+
+pub(crate) fn write_macos_pending_boot(
+    state_root: &Path,
+    candidate: &str,
+    rollback_to: &str,
+    archive_path: &Path,
+    app_bundle: &Path,
+    backup_path: &Path,
+    timeout_ms: u64,
+    now_ms: u64,
+) -> io::Result<()> {
+    let body = serde_json::json!({
+        "candidate": candidate,
+        "rollbackTo": rollback_to,
+        "startedAtUnixMs": now_ms,
+        "archivePath": archive_path.to_string_lossy(),
+        "timeoutMs": timeout_ms,
+        "bundlePath": app_bundle.to_string_lossy(),
+        "backupPath": backup_path.to_string_lossy(),
+    });
+    write_atomic_text(
+        &state_root.join("state").join("pending-boot.json"),
+        &body.to_string(),
+    )
+}
+
+pub(crate) fn mark_macos_boot_healthy_core(
+    state_root: &Path,
+    app_bundle: &Path,
+    now_ms: u64,
+) -> io::Result<bool> {
+    let _stage_guard = STAGE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some((pending, archive_path, _timeout_ms, backup_path)) =
+        read_macos_pending_boot_meta(state_root)?
+    else {
+        return Ok(false);
+    };
+    if let Some(running_ver) = parse_bundle_short_version(app_bundle) {
+        if running_ver != pending.candidate {
+            return Ok(false);
+        }
+    }
+    let result = UpdateResultRecord {
+        outcome: UpdateOutcome::Ok,
+        generation: pending.candidate,
+        phase: "boot-health".to_string(),
+        reason: None,
+        os_error_code: None,
+        archive_path,
+        recorded_at_unix_ms: now_ms,
+    };
+    write_update_result(state_root, &result)?;
+    let pending_path = state_root.join("state").join("pending-boot.json");
+    remove_file_idempotent_with(|| fs::remove_file(&pending_path))?;
+    let backup = backup_path.unwrap_or_else(|| app_bundle.join(MACOS_ROLLBACK_BACKUP_DIR));
+    if backup.exists() {
+        let _ = fs::remove_dir_all(&backup);
+    }
+    Ok(true)
+}
+
+pub(crate) fn rollback_macos_bundle_boot(
+    state_root: &Path,
+    app_bundle: &Path,
+    reason: &str,
+    now_ms: u64,
+) -> io::Result<bool> {
+    let _stage_guard = STAGE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let Some((pending, archive_path, _timeout_ms, backup_path)) =
+        read_macos_pending_boot_meta(state_root)?
+    else {
+        return Ok(false);
+    };
+    let backup = backup_path.unwrap_or_else(|| app_bundle.join(MACOS_ROLLBACK_BACKUP_DIR));
+    if !backup.is_dir() {
+        return Ok(false);
+    }
+    let live_contents = app_bundle.join("Contents");
+    let failed_contents = app_bundle.join(format!(
+        ".Contents-failed-{}-{}",
+        std::process::id(),
+        next_scratch_seq()
+    ));
+    if failed_contents.exists() {
+        let _ = fs::remove_dir_all(&failed_contents);
+    }
+    if live_contents.exists() {
+        fs::rename(&live_contents, &failed_contents)?;
+    }
+    if let Err(err) = fs::rename(&backup, &live_contents) {
+        if failed_contents.exists() {
+            let _ = fs::rename(&failed_contents, &live_contents);
+        }
+        return Err(err);
+    }
+    if failed_contents.exists() {
+        let _ = fs::remove_dir_all(&failed_contents);
+    }
+    let result = UpdateResultRecord {
+        outcome: UpdateOutcome::RolledBack,
+        generation: pending.candidate,
+        phase: "boot-health".to_string(),
+        reason: Some(reason.to_string()),
+        os_error_code: None,
+        archive_path,
+        recorded_at_unix_ms: now_ms,
+    };
+    write_update_result(state_root, &result)?;
+    let pending_path = state_root.join("state").join("pending-boot.json");
+    remove_file_idempotent_with(|| fs::remove_file(&pending_path))?;
+    Ok(true)
+}
+
+pub(crate) fn install_macos_app_bundle_with_rollback_backup(
+    app_bundle: &Path,
+    archive: &Path,
+) -> io::Result<Option<PathBuf>> {
+    validate_archive_integrity(archive)?;
+    let parent = app_bundle
+        .parent()
+        .ok_or_else(|| invalid_data("macOS app bundle has no parent directory"))?;
+    let seq = next_scratch_seq();
+    let pid = std::process::id();
+    let stage_dir = parent.join(format!(".cairn-update-stage-{pid}-{seq}"));
+    let _stage_cleanup = TempScratch(stage_dir.clone());
+    unpack_archive(archive, &stage_dir)?;
+    let staged_contents = find_staged_macos_contents(&stage_dir)?;
+
+    let live_contents = app_bundle.join("Contents");
+    let backup_contents = app_bundle.join(MACOS_ROLLBACK_BACKUP_DIR);
+    if backup_contents.exists() {
+        let _ = fs::remove_dir_all(&backup_contents);
+    }
+    let had_live = live_contents.exists();
+    if had_live {
+        fs::rename(&live_contents, &backup_contents)?;
+    }
+    if let Err(err) = fs::rename(&staged_contents, &live_contents) {
+        if had_live && backup_contents.exists() {
+            let _ = fs::rename(&backup_contents, &live_contents);
+        }
+        return Err(err);
+    }
+    Ok(had_live.then_some(backup_contents))
+}
+
 pub(crate) fn install_macos_app_bundle_preserving_inode(
     app_bundle: &Path,
     archive: &Path,
@@ -661,6 +932,135 @@ pub(crate) fn cleanup_unreferenced_updater_backups(root: &Path, active_exe_paths
 
 fn spawn_macos_bundle_relaunch(old_pid: u32, bundle_path: &Path) -> io::Result<()> {
     let script = build_macos_relaunch_script(old_pid, bundle_path);
+    let mut cmd = Command::new("/usr/bin/nohup");
+    cmd.arg("/bin/sh")
+        .arg("-c")
+        .arg(script)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    cmd.spawn()?;
+    Ok(())
+}
+
+fn json_escape_shell_value(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', " ")
+        .replace('\r', " ")
+}
+
+pub(crate) fn build_macos_supervised_relaunch_script(
+    old_pid: u32,
+    bundle_path: &Path,
+    state_root: &Path,
+    backup_path: &Path,
+    candidate: &str,
+    archive_path: &Path,
+    timeout_ms: u64,
+    open_cmd: &str,
+) -> String {
+    let bundle_q = shell_single_quote(&bundle_path.to_string_lossy());
+    let pending_q = shell_single_quote(
+        &state_root
+            .join("state")
+            .join("pending-boot.json")
+            .to_string_lossy(),
+    );
+    let result_q = shell_single_quote(
+        &state_root
+            .join("state")
+            .join("update-result.json")
+            .to_string_lossy(),
+    );
+    let backup_q = shell_single_quote(&backup_path.to_string_lossy());
+    let open_q = shell_single_quote(open_cmd);
+    let cand_json_q = shell_single_quote(&json_escape_shell_value(candidate));
+    let arch_json_q = shell_single_quote(&json_escape_shell_value(&archive_path.to_string_lossy()));
+    let max_ticks = (timeout_ms.max(500) / 250).max(2);
+    let grace_ticks = (max_ticks / 4).clamp(1, 8);
+    format!(
+        concat!(
+            "trap '' HUP TERM; ",
+            "BUNDLE={bundle_q}; PENDING={pending_q}; RESULT={result_q}; BACKUP={backup_q}; OPEN_CMD={open_q}; ",
+            "CAND={cand_json_q}; ARCH={arch_json_q}; ",
+            "i=0; while [ $i -lt 300 ] && kill -0 {old_pid} 2>/dev/null; do sleep 0.1; i=$((i + 1)); done; ",
+            "sleep 0.2; ",
+            r#"j=0; launched=0; while [ $j -lt 3 ]; do if "$OPEN_CMD" "$BUNDLE"; then launched=1; break; fi; j=$((j + 1)); sleep 0.5; done; "#,
+            "reason='macos-boot-health-timeout'; ",
+            r#"if [ "$launched" -eq 1 ]; then "#,
+            "  t=0; while [ $t -lt {max_ticks} ]; do ",
+            r#"    [ -f "$PENDING" ] || exit 0; "#,
+            r#"    if [ $t -ge {grace_ticks} ] && ! pgrep -f "$BUNDLE/Contents/MacOS/" >/dev/null 2>&1; then "#,
+            r#"      [ -f "$PENDING" ] || exit 0; "#,
+            "      reason='macos-candidate-exited-before-healthy'; break; ",
+            "    fi; ",
+            "    sleep 0.25; t=$((t + 1)); ",
+            "  done; ",
+            "else ",
+            "  reason='macos-relaunch-open-failed'; ",
+            "fi; ",
+            r#"[ -f "$PENDING" ] || exit 0; "#,
+            r#"pkill -f "$BUNDLE/Contents/MacOS/" >/dev/null 2>&1 || true; "#,
+            "sleep 0.2; ",
+            r#"if [ -d "$BACKUP" ]; then "#,
+            r#"  FAILED="$BUNDLE/.Contents-failed-$$"; "#,
+            r#"  rm -rf "$FAILED"; "#,
+            r#"  if [ -d "$BUNDLE/Contents" ]; then mv "$BUNDLE/Contents" "$FAILED" || true; fi; "#,
+            r#"  if mv "$BACKUP" "$BUNDLE/Contents"; then "#,
+            r#"    rm -rf "$FAILED"; "#,
+            "    LSREG='/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister'; ",
+            r#"    if [ -x "$LSREG" ]; then "$LSREG" -f "$BUNDLE" >/dev/null 2>&1 || true; fi; "#,
+            "    TS=$(($(date +%s) * 1000)); ",
+            r#"    mkdir -p "$(dirname "$RESULT")"; "#,
+            r#"    TMP="$RESULT.tmp-$$"; "#,
+            r#"    printf '{{"outcome":"rolled-back","generation":"%s","phase":"boot-health","reason":"%s","archivePath":"%s","recordedAtUnixMs":%s}}' "$CAND" "$reason" "$ARCH" "$TS" > "$TMP" && mv "$TMP" "$RESULT"; "#,
+            r#"    rm -f "$PENDING"; "#,
+            r#"    "$OPEN_CMD" "$BUNDLE" >/dev/null 2>&1 || true; "#,
+            r#"  elif [ -d "$FAILED" ] && [ ! -d "$BUNDLE/Contents" ]; then "#,
+            r#"    mv "$FAILED" "$BUNDLE/Contents" || true; "#,
+            "  fi; ",
+            "fi; ",
+            "exit 0"
+        ),
+        bundle_q = bundle_q,
+        pending_q = pending_q,
+        result_q = result_q,
+        backup_q = backup_q,
+        open_q = open_q,
+        cand_json_q = cand_json_q,
+        arch_json_q = arch_json_q,
+        old_pid = old_pid,
+        max_ticks = max_ticks,
+        grace_ticks = grace_ticks,
+    )
+}
+
+fn spawn_macos_supervised_relaunch(
+    old_pid: u32,
+    bundle_path: &Path,
+    state_root: &Path,
+    backup_path: &Path,
+    candidate: &str,
+    archive_path: &Path,
+    timeout_ms: u64,
+) -> io::Result<()> {
+    let script = build_macos_supervised_relaunch_script(
+        old_pid,
+        bundle_path,
+        state_root,
+        backup_path,
+        candidate,
+        archive_path,
+        timeout_ms,
+        "/usr/bin/open",
+    );
     let mut cmd = Command::new("/usr/bin/nohup");
     cmd.arg("/bin/sh")
         .arg("-c")
@@ -1102,7 +1502,10 @@ impl VersionUpdater {
         let Ok(root) = resolve_root_or_current(&install_root) else {
             return String::new();
         };
-        let path = root.join("state").join("update-result.json");
+        let state_root = std::env::current_exe()
+            .map(|exe| resolve_state_root_for_exe(&root, &exe))
+            .unwrap_or(root);
+        let path = state_root.join("state").join("update-result.json");
         read_update_result_json_with(|| retry_on_windows_lock(|| fs::read_to_string(&path)))
     }
 
@@ -1112,7 +1515,10 @@ impl VersionUpdater {
             Ok(r) => r,
             Err(_) => return false,
         };
-        let last = match read_update_result(&root) {
+        let state_root = std::env::current_exe()
+            .map(|exe| resolve_state_root_for_exe(&root, &exe))
+            .unwrap_or(root);
+        let last = match read_update_result(&state_root) {
             Ok(r) => r,
             Err(_) => return false,
         };
@@ -1225,12 +1631,52 @@ impl VersionUpdater {
                     std::process::id(),
                     &MACOS_RELAUNCH_CLAIMED,
                 );
-                install_macos_app_bundle_preserving_inode(&dir_root, &archive)
+                let prev_version = parse_bundle_short_version(&dir_root)
+                    .unwrap_or_else(|| "previous".to_string());
+                let backup_opt = install_macos_app_bundle_with_rollback_backup(&dir_root, &archive)
                     .map_err(|e| format!("install failed: {e}"))?;
                 let _ = cleanup_unreferenced_updater_backups(&dir_root, &active_sidecar_exes);
                 refresh_macos_launch_services(&dir_root);
-                spawn_macos_bundle_relaunch(std::process::id(), &dir_root)
-                    .map_err(|e| format!("relaunch failed: {e}"))?;
+                if let Some(backup_path) = backup_opt {
+                    let state_root = resolve_state_root_for_exe(&root, &exe);
+                    let candidate_ver = parse_bundle_short_version(&dir_root)
+                        .or_else(|| (!generation.trim().is_empty()).then(|| generation.clone()))
+                        .unwrap_or_else(|| "candidate".to_string());
+                    if let Err(err) = write_macos_pending_boot(
+                        &state_root,
+                        &candidate_ver,
+                        &prev_version,
+                        &archive,
+                        &dir_root,
+                        &backup_path,
+                        DEFAULT_BOOT_TIMEOUT_MS,
+                        now_unix_ms(),
+                    ) {
+                        let _ = fs::remove_dir_all(dir_root.join("Contents"));
+                        let _ = fs::rename(&backup_path, dir_root.join("Contents"));
+                        return Err(format!("pending-boot write failed: {err}"));
+                    }
+                    if let Err(err) = spawn_macos_supervised_relaunch(
+                        std::process::id(),
+                        &dir_root,
+                        &state_root,
+                        &backup_path,
+                        &candidate_ver,
+                        &archive,
+                        DEFAULT_BOOT_TIMEOUT_MS,
+                    ) {
+                        let _ = rollback_macos_bundle_boot(
+                            &state_root,
+                            &dir_root,
+                            "macos-relaunch-spawn-failed",
+                            now_unix_ms(),
+                        );
+                        return Err(format!("relaunch failed: {err}"));
+                    }
+                } else {
+                    spawn_macos_bundle_relaunch(std::process::id(), &dir_root)
+                        .map_err(|e| format!("relaunch failed: {e}"))?;
+                }
             } else {
                 let new_exe = crate::platform::install_updater_directory_archive(
                     &dir_root,
@@ -2638,5 +3084,202 @@ mod tests {
         assert!(script.contains("'/Applications/My Cairn.app'"));
         assert!(script.contains("kill -0 9999"));
         assert!(!script.contains("/usr/bin/open"), "quit handoff must not relaunch the app");
+    }
+
+    #[test]
+    fn mark_boot_healthy_core_retires_stale_generations_preserving_current_last_good_and_leased() {
+        let root = temp_dir("boot-commit-gc");
+        let updates = root.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        let archive = updates.join("download-0.1.3.zip");
+        make_zip_archive(&archive, "v3");
+
+        let g0 = "0.1.0-000000000000";
+        let g1 = "0.1.1-111111111111";
+        let g2 = "0.1.2-222222222222";
+        let g3 = "0.1.3-333333333333";
+        for g in [g0, g1, g2, g3] {
+            fs::create_dir_all(root.join("versions").join(g)).unwrap();
+            fs::write(root.join("versions").join(g).join("Cairn.exe"), g).unwrap();
+        }
+        fs::create_dir_all(root.join("state").join("leases")).unwrap();
+        fs::write(
+            root.join("state").join("leases").join("active.json"),
+            format!("{{\"generation\":\"{g1}\"}}"),
+        )
+        .unwrap();
+        write_pointer_atomic(
+            &root,
+            &CurrentPointer {
+                generation: g3.to_string(),
+                previous: Some(g2.to_string()),
+                switched_at_unix_ms: 100,
+            },
+        )
+        .unwrap();
+        write_pending_boot_file(
+            &root,
+            &PendingBoot {
+                candidate: g3.to_string(),
+                rollback_to: g2.to_string(),
+                started_at_unix_ms: 100,
+            },
+            &archive,
+            20_000,
+        )
+        .unwrap();
+
+        let committed = mark_boot_healthy_core(&root, Some(g3), 200).unwrap();
+        assert!(committed);
+        assert!(!root.join("versions").join(g0).exists());
+        assert!(root.join("versions").join(g1).exists());
+        assert!(root.join("versions").join(g2).exists());
+        assert!(root.join("versions").join(g3).exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn macos_post_boot_healthy_commit_clears_pending_and_removes_rollback_backup() {
+        let root = temp_dir("macos-boot-healthy");
+        let bundle = root.join("Cairn.app");
+        let state_root = root.join("data");
+        let archive = root.join("download-0.2.0.tar.gz");
+        make_fake_macos_app_bundle(&bundle, "0.1.0");
+        make_macos_bundle_tar_gz(&archive, "0.2.0");
+
+        let backup = install_macos_app_bundle_with_rollback_backup(&bundle, &archive)
+            .unwrap()
+            .expect("rollback backup preserved");
+        assert!(backup.is_dir());
+        assert_eq!(parse_bundle_short_version(&bundle).as_deref(), Some("0.2.0"));
+
+        write_macos_pending_boot(
+            &state_root,
+            "0.2.0",
+            "0.1.0",
+            &archive,
+            &bundle,
+            &backup,
+            20_000,
+            1000,
+        )
+        .unwrap();
+
+        let committed = mark_macos_boot_healthy_core(&state_root, &bundle, 2000).unwrap();
+        assert!(committed);
+        assert!(!state_root.join("state").join("pending-boot.json").exists());
+        assert!(!backup.exists());
+        let res = read_update_result(&state_root).unwrap().unwrap();
+        assert_eq!(res.outcome, UpdateOutcome::Ok);
+        assert_eq!(res.generation, "0.2.0");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn macos_post_boot_rollback_restores_n_minus_1_and_retains_archive() {
+        let root = temp_dir("macos-boot-rollback");
+        let bundle = root.join("Cairn.app");
+        let state_root = root.join("data");
+        let archive = root.join("download-0.2.0.tar.gz");
+        make_fake_macos_app_bundle(&bundle, "0.1.0");
+        make_macos_bundle_tar_gz(&archive, "0.2.0");
+
+        let backup = install_macos_app_bundle_with_rollback_backup(&bundle, &archive)
+            .unwrap()
+            .expect("rollback backup preserved");
+        write_macos_pending_boot(
+            &state_root,
+            "0.2.0",
+            "0.1.0",
+            &archive,
+            &bundle,
+            &backup,
+            20_000,
+            1000,
+        )
+        .unwrap();
+
+        let rolled_back = rollback_macos_bundle_boot(
+            &state_root,
+            &bundle,
+            "macos-candidate-exited-before-healthy",
+            2500,
+        )
+        .unwrap();
+        assert!(rolled_back);
+        assert_eq!(parse_bundle_short_version(&bundle).as_deref(), Some("0.1.0"));
+        assert!(!backup.exists());
+        assert!(!state_root.join("state").join("pending-boot.json").exists());
+        assert!(archive.is_file());
+        let res = read_update_result(&state_root).unwrap().unwrap();
+        assert_eq!(res.outcome, UpdateOutcome::RolledBack);
+        assert_eq!(res.generation, "0.2.0");
+        assert_eq!(res.archive_path, archive);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn macos_supervised_relaunch_script_rolls_back_to_n_minus_1_on_candidate_crash() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::Duration;
+
+        let root = temp_dir("macos-watchdog-crash");
+        let bundle = root.join("Cairn.app");
+        let state_root = root.join("data");
+        let archive = root.join("download-0.2.0.tar.gz");
+        make_fake_macos_app_bundle(&bundle, "0.1.0");
+        make_macos_bundle_tar_gz(&archive, "0.2.0");
+
+        let backup = install_macos_app_bundle_with_rollback_backup(&bundle, &archive)
+            .unwrap()
+            .expect("rollback backup preserved");
+        write_macos_pending_boot(
+            &state_root,
+            "0.2.0",
+            "0.1.0",
+            &archive,
+            &bundle,
+            &backup,
+            1_000,
+            1000,
+        )
+        .unwrap();
+
+        let open_log = root.join("open.log");
+        let fake_open = root.join("fake-open.sh");
+        fs::write(
+            &fake_open,
+            format!("#!/bin/sh\necho \"$1\" >> \'{}\'\nexit 0\n", open_log.display()),
+        )
+        .unwrap();
+        fs::set_permissions(&fake_open, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let script = build_macos_supervised_relaunch_script(
+            999_999,
+            &bundle,
+            &state_root,
+            &backup,
+            "0.2.0",
+            &archive,
+            1_000,
+            &fake_open.to_string_lossy(),
+        );
+        let status = Command::new("/bin/sh")
+            .arg("-c")
+            .arg(script)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert!(wait_until(Duration::from_secs(2), || {
+            parse_bundle_short_version(&bundle).as_deref() == Some("0.1.0")
+        }));
+        assert!(!state_root.join("state").join("pending-boot.json").exists());
+        let res = read_update_result(&state_root).unwrap().unwrap();
+        assert_eq!(res.outcome, UpdateOutcome::RolledBack);
+        assert_eq!(res.generation, "0.2.0");
+        let launches = fs::read_to_string(&open_log).unwrap();
+        assert!(launches.lines().count() >= 2);
+        let _ = fs::remove_dir_all(&root);
     }
 }
