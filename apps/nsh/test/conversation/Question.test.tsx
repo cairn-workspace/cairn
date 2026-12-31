@@ -224,3 +224,41 @@ test("an answer the server refuses brings the question back", async () => {
   await app.press("suggested-answer-1");
   await app.waitUntil(() => answers(app).length === 2);
 });
+
+test("skipping one question in a multi-question card keeps the rest and submits skipped entry", async () => {
+  const third = {
+    header: "通知",
+    question: "完成后是否通知群组？",
+    options: [{ label: "通知" }, { label: "不通知" }],
+  };
+  const app = await start([CHANNEL, PLATFORMS, third]);
+  await app.waitFor("question-panel");
+  await app.press("question-option-1");
+  await app.waitFor("要打哪些平台的安装包？");
+
+  await app.press("question-dismiss");
+  await app.waitFor("完成后是否通知群组？");
+  expect(app.shows("question-panel")).toBe(true);
+  expect(app.requests().some((r) => r.url.endsWith("/questions/ask-1/cancel"))).toBe(false);
+
+  await app.press("question-prev");
+  await app.waitFor("question-step-skipped");
+  await app.press("question-next");
+  await app.waitFor("完成后是否通知群组？");
+
+  await app.press("question-option-1");
+  await app.waitUntil(() => answers(app).length === 1);
+  expect(app.requests().some((r) => r.url.endsWith("/questions/ask-1/cancel"))).toBe(false);
+  expect(answers(app)[0].answers).toEqual([
+    { header: "渠道", choices: ["稳定版"] },
+    { header: "平台", skipped: true },
+    { header: "通知", choices: ["通知"] },
+  ]);
+  await app.waitFor("question-receipt-ask-1");
+  await app.press("question-receipt-toggle-ask-1");
+  await app.waitFor("通知");
+  const receiptText = app.texts().join(" ");
+  expect(receiptText).toContain("稳定版");
+  expect(receiptText).toContain("已跳过");
+  expect(receiptText).toContain("通知");
+});

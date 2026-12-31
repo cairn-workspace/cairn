@@ -265,8 +265,8 @@ export const FEATURES: readonly Feature[] = [
     use: "Live desktops and browsers of each computer; opening one shows its screen in a tab.", code: ["src/features/shell/RightPanel.tsx", "src/lib/machine-surfaces.ts"],
   },
   {
-    id: "computer-live", title: "看着 Cairn 操作一台电脑", enter: [{ key: "alt+shift+mod+b" }], shows: "computer-live-switch", also: ["computer-live-takeover-overlay"],
-    use: "The picture is live and shows where Cairn acts. The switch at the foot, or pressing the picture, hands the mouse and keyboard to the user and back.",
+    id: "computer-live", title: "看着 Cairn 操作一台电脑", enter: [{ key: "alt+shift+mod+b" }], shows: "computer-live-switch", also: ["computer-live-takeover-overlay"], optional: ["browser-blank-overlay"],
+    use: "The picture is live and shows where Cairn acts. Clicking the picture or pressing Escape hands the mouse and keyboard to the user and back; the single glass machine capsule at the foot switches browser hosts.",
     code: ["src/features/preview/ComputerLive.tsx", "src/lib/desktop-screen-script.ts", "src/lib/cairn-pointer.ts"],
   },
   {
@@ -380,8 +380,18 @@ export const FEATURES: readonly Feature[] = [
   },
   settings("machines", "设备", "settings-machines-section", "Connected devices plus unified local capabilities: CuaDriver desktop permissions, Browser / Browser MCP control, and Mobile MCP / iPhone Use stdio presets.", ["src/features/settings/MachinesSection.tsx", "src/ui/cua-permissions-card.tsx", "src/lib/local-capabilities.ts"]),
   {
+    id: "runtime-list-updates", title: "设备 → 运行环境更新与补齐弹窗", given: "runtime-tells-more", after: "settings-machines", window: "settings", enter: [{ press: "runtime-list-update-trigger" }], shows: "runtime-list-update-popover",
+    use: "Compact glass popover matching General updates: lists available runtime updates and cross-machine union gaps with muted missing entries, unified 3px progress bar, and one-click sync/update actions.",
+    code: ["src/features/settings/MachinesSection.tsx", "src/lib/runtime-updates.ts"],
+  },
+  {
     id: "machine-page", title: "电脑页", after: "settings-machines", window: "settings", enter: [{ press: "inspect-m1" }], shows: "machine-detail-m1",
     use: "Hardware, agent tools and updates, accounts; remove the computer from its menu.", code: ["src/features/settings/MachinesSection.tsx"],
+  },
+  {
+    id: "runtime-detail-updates", title: "电脑页 → 运行环境更新弹窗", after: "machine-page", window: "settings", enter: [{ press: "runtime-detail-update-trigger" }], shows: "runtime-detail-update-popover",
+    use: "Compact glass popover for one device's runtime updates, missing union targets, check updates, and unified 3px progress bar.",
+    code: ["src/features/settings/MachinesSection.tsx", "src/lib/runtime-updates.ts"],
   },
   {
     id: "install-progress", title: "电脑页 → 安装进度", given: "runtime-tells-more", after: "machine-page", window: "settings", enter: [], shows: "install-progress-codex",

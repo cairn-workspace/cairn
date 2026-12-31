@@ -230,9 +230,28 @@ export function validateAnswers(
   if (answers.length !== content.questions.length) {
     throw new HttpError(400, `expected ${content.questions.length} answers, got ${answers.length}`);
   }
+  if (answers.every((answer) => answer.skipped === true)) {
+    throw new HttpError(400, 'at least one question must be answered');
+  }
   return answers.map((answer, i) => {
     const question = content.questions[i];
     if (question === undefined) throw new HttpError(400, `answer ${i} has no matching question`);
+    if (answer.skipped === true) {
+      if (
+        question.options.some((o) => o.decision !== undefined) ||
+        (content.merge !== undefined && content.questions.length === 1)
+      ) {
+        throw new HttpError(400, `question ${i} cannot be skipped`);
+      }
+      if (
+        answer.choices !== undefined ||
+        answer.text !== undefined ||
+        (answer.attachments?.length ?? 0) > 0
+      ) {
+        throw new HttpError(400, `question ${i} cannot combine skipped with answer content`);
+      }
+      return { header: question.header, skipped: true as const };
+    }
     const attachments = (answer.attachments ?? [])
       .map((item) => item.trim())
       .filter((item) => item !== '');

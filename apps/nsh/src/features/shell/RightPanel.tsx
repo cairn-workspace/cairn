@@ -17,6 +17,7 @@ import type { RightPanelTab, RightPanelTabKind, RightTabId } from "../../api/typ
 import { THUMBNAIL_LIMIT } from "../../lib/message-attachments";
 import { OUTPUT_TYPE_NAMES, type OutputType } from "../../lib/outputs";
 import {
+  browserForMachine,
   isHeadlessDesktop,
   isSelfMachine,
   machineOsSummary,
@@ -25,6 +26,7 @@ import {
 } from "../../lib/machine-surfaces";
 import {
   deviceEntryIconName,
+  eligibleBrowserMachines,
   findConnectedPreset,
   isMobileOrSimulatorMachine,
   localMcpPresetsForOs,
@@ -75,6 +77,7 @@ import {
   rightTabs,
   rightWidth,
   selectView,
+  selectedBrowserMachineId,
   selfMachineId,
   settingsCache,
   runTodoAction,
@@ -88,7 +91,7 @@ import {
 import { ComputerLive } from "../preview/ComputerLive";
 import { MobileLiveTab } from "../preview/MobileLiveTab";
 import { OutputCard, OutputFile, quantizeThumbnailWidth } from "../conversation/MessageAttachments";
-import { activeHtmlPreviewTab, outputPreviewMenu, OutputPreviewTab, tabViewportOf, toggleTabViewport } from "../preview/OutputPreview";
+import { activeHtmlPreviewTab, outputPreviewMenu, OutputPreviewTab } from "../preview/OutputPreview";
 import { appMenu, TaskAppCard, TaskAppTab } from "../tasks/TaskApp";
 import { SideChatTab } from "../conversation/SideChatTab";
 import { TaskThreadTab } from "../tasks/TaskThreadTab";
@@ -366,7 +369,26 @@ function OutputsTab() {
 }
 
 function ComputerLiveTab(props: { tab: RightPanelTab; active?: boolean }) {
-  return <ComputerLive computerId={props.tab.computerId ?? ""} initialControl={props.tab.initialControl} active={props.active} />;
+  const computer = () => computers().find((c) => c.id === (props.tab.computerId ?? ""));
+  const availableMachines = () => eligibleBrowserMachines(bootstrapData()?.machines ?? []);
+  const isBrowser = () => computer()?.kind === "browser";
+  const selectMachine = (machineId: string) => {
+    const machine = availableMachines().find((m) => m.id === machineId);
+    if (!machine) return;
+    selectedBrowserMachineId.set(machineId);
+    const existing = browserForMachine(computers(), machineId);
+    void openMachineBrowser({ id: machineId, name: deviceName(machine) }, existing?.id);
+  };
+  return (
+    <ComputerLive
+      computerId={props.tab.computerId ?? ""}
+      initialControl={props.tab.initialControl}
+      active={props.active}
+      machines={isBrowser() ? availableMachines() : undefined}
+      activeMachineId={computer()?.machine?.id ?? null}
+      onSelectMachine={isBrowser() ? selectMachine : undefined}
+    />
+  );
 }
 
 function ComputersTab() {
@@ -964,20 +986,6 @@ export function RightToolbar() {
                 tooltipPlacement="bottom"
                 tooltipTestID="tooltip-right-annotate"
                 onPress={() => annotating.set(annotating() === id() ? null : id())}
-              />
-            )}
-          </If>
-          <If when={activeHtmlPreviewTab()}>
-            {(tab) => (
-              <GlassIconButton
-                testID="right-viewport-btn"
-                icon={tabViewportOf(tab().id) === "mobile" ? "monitor" : "smartphone"}
-                active={tabViewportOf(tab().id) === "mobile"}
-                accessibilityLabel={tabViewportOf(tab().id) === "mobile" ? t("outputPreview.toggleDesktop") : t("outputPreview.toggleMobile")}
-                tooltip={tabViewportOf(tab().id) === "mobile" ? t("outputPreview.toggleDesktop") : t("outputPreview.toggleMobile")}
-                tooltipPlacement="bottom"
-                tooltipTestID="tooltip-right-viewport"
-                onPress={() => toggleTabViewport(tab().id)}
               />
             )}
           </If>
