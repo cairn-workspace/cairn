@@ -437,7 +437,6 @@ async function dispatchTask(
         machineId: explicitMachineId,
         requiredCapabilities: lineageTodoRow.routeOverride?.requiredCapabilities,
         model: recordedModel,
-        ...(offlineDeferredStart !== undefined ? { deferredStart: offlineDeferredStart } : {}),
         prompt: resolved.storedPrompt,
         title: title ?? lineageTodoRow.title,
         projectId: str(args, 'projectId') ?? lineageTodoRow.projectId ?? undefined,
@@ -478,7 +477,6 @@ async function dispatchTask(
       const saved = recordTodoWithoutStarting(deps, {
         machineId: explicitMachineId,
         model: recordedModel,
-        ...(offlineDeferredStart !== undefined ? { deferredStart: offlineDeferredStart } : {}),
         prompt: renderedPrompt,
         title: titlePlan.title,
         projectId: str(args, 'projectId'),
@@ -510,7 +508,6 @@ async function dispatchTask(
     const saved = recordTodoWithoutStarting(deps, {
       machineId: explicitMachineId,
       model: recordedModel,
-      ...(offlineDeferredStart !== undefined ? { deferredStart: offlineDeferredStart } : {}),
       prompt: recordPrompt,
       title: titlePlan.title,
       projectId: str(args, 'projectId'),

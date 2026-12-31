@@ -151,6 +151,7 @@ const TOOL_COVERAGE_MATRIX: Readonly<Record<string, CoverageRef>> = {
   ask_user: { golden: ['G02', 'G03', 'G04'] },
   request_secret: { tests: ['secret-cards.test.ts'] },
   request_project_code: { tests: ['code-cards.test.ts'] },
+  request_connector: { tests: ['connector-cards.test.ts'] },
   watch: { golden: ['G04'], tests: ['wake-tools.test.ts'] },
   search_history: { tests: ['coordinator-history-search.test.ts'] },
   read_history: { tests: ['coordinator-history-search.test.ts'] },
