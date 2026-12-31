@@ -337,24 +337,21 @@ describe('multi-repo dispatch, briefs and partial ship reporting (#6369)', () =>
         name: 'local-multi',
         repoKind: 'local',
         localPath: '/tmp/secret-ship-root/app',
+        baseBranch: 'main',
         repositories: [
           {
             repoKind: 'local',
-            githubRepo: null,
             localPath: '/tmp/secret-ship-root/app',
             localMachineId: 'mach-1',
             baseBranch: 'main',
           },
           {
             repoKind: 'local',
-            githubRepo: null,
             localPath: '/tmp/secret-ship-root/docs',
             localMachineId: 'mach-1',
             baseBranch: 'main',
           },
         ],
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
       })
       .run();
     const localShipSection = buildCoordinatorShipPromptSection(s.db, s.team.id, 'proj-local-ship');
