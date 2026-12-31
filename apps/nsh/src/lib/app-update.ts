@@ -497,7 +497,11 @@ export function createAppUpdateController(
     set({ phase: "idle", version: null, notes: null, notesZh: null, progress: null, error: null });
   };
 
-  async function downloadAndStage(found: AppUpdateFound): Promise<boolean> {
+  async function downloadAndStage(
+    found: AppUpdateFound,
+    opts?: { scheduleQuit?: boolean },
+  ): Promise<boolean> {
+    const scheduleQuit = opts?.scheduleQuit ?? true;
     set({
       phase: "downloading",
       version: found.version,
@@ -529,7 +533,7 @@ export function createAppUpdateController(
     }
     staged = { generation: prepared.generation, version: found.version };
     set({ phase: "ready", progress: 1, error: null });
-    if (api.scheduleQuitHandoff) {
+    if (scheduleQuit && api.scheduleQuitHandoff) {
       void api.scheduleQuitHandoff().catch(() => {});
     }
     return true;
@@ -628,7 +632,7 @@ export function createAppUpdateController(
               return;
             }
             if (compareUpdateVersions(found.version, readyVersion) > 0) {
-              const stagedOk = await downloadAndStage(found);
+              const stagedOk = await downloadAndStage(found, { scheduleQuit: false });
               if (!stagedOk) {
                 busy = false;
                 return;

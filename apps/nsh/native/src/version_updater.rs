@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::Mutex,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -25,6 +25,8 @@ const DEFAULT_BOOT_TIMEOUT_MS: u64 = 20_000;
 static NEXT_SCRATCH_SEQ: AtomicU64 = AtomicU64::new(1);
 static STAGE_LOCK: Mutex<()> = Mutex::new(());
 static HANDOFF_INTENT_LOCK: Mutex<()> = Mutex::new(());
+static MACOS_RELAUNCH_CLAIMED: AtomicBool = AtomicBool::new(false);
+static MACOS_QUIT_WATCHER_SPAWNED_PID: AtomicU32 = AtomicU32::new(0);
 
 fn next_scratch_seq() -> u64 {
     NEXT_SCRATCH_SEQ.fetch_add(1, Ordering::Relaxed)
@@ -390,6 +392,147 @@ pub(crate) fn build_macos_relaunch_script(old_pid: u32, bundle_path: &Path) -> S
     format!(
         "trap '' HUP TERM; i=0; while [ $i -lt 300 ] && kill -0 {old_pid} 2>/dev/null; do sleep 0.1; i=$((i + 1)); done; sleep 0.4; j=0; while [ $j -lt 3 ]; do /usr/bin/open {quoted} && exit 0; j=$((j + 1)); sleep 0.5; done; exit 1"
     )
+}
+
+pub(crate) fn macos_quit_handoff_intent_path(updates_dir: &Path, pid: u32) -> PathBuf {
+    updates_dir.join(format!("macos-quit-handoff-{pid}.intent"))
+}
+
+pub(crate) fn build_macos_quit_handoff_script(
+    old_pid: u32,
+    bundle_path: &Path,
+    intent_path: &Path,
+) -> String {
+    let bundle_q = shell_single_quote(&bundle_path.to_string_lossy());
+    let intent_q = shell_single_quote(&intent_path.to_string_lossy());
+    format!(
+        concat!(
+            "trap '' HUP TERM; ",
+            "BUNDLE={bundle_q}; INTENT={intent_q}; ",
+            "while kill -0 {old_pid} 2>/dev/null; do ",
+            "  [ -f \"$INTENT\" ] || exit 0; ",
+            "  IFS= read -r mode < \"$INTENT\" || exit 0; ",
+            "  [ \"$mode\" = \"quit\" ] || exit 0; ",
+            "  sleep 0.5; ",
+            "done; ",
+            "[ -f \"$INTENT\" ] || exit 0; ",
+            "{{ IFS= read -r mode && IFS= read -r archive; }} < \"$INTENT\" || exit 0; ",
+            "[ \"$mode\" = \"quit\" ] || {{ rm -f \"$INTENT\"; exit 0; }}; ",
+            "[ -n \"$archive\" ] && [ -f \"$archive\" ] || {{ rm -f \"$INTENT\"; exit 0; }}; ",
+            "PARENT=$(dirname \"$BUNDLE\"); ",
+            "STAGE=\"$PARENT/.cairn-update-stage-$$\"; ",
+            "BACKUP=\"$BUNDLE/.Contents-old-$$\"; ",
+            "cleanup() {{ rm -rf \"$STAGE\"; }}; ",
+            "trap cleanup EXIT; ",
+            "rm -rf \"$STAGE\" && mkdir -p \"$STAGE\" || exit 1; ",
+            "/usr/bin/tar -xf \"$archive\" -C \"$STAGE\" || exit 1; ",
+            "STAGED=\"\"; COUNT=0; ",
+            "if [ -d \"$STAGE/Contents/MacOS\" ]; then ",
+            "  STAGED=\"$STAGE/Contents\"; COUNT=1; ",
+            "else ",
+            "  for d in \"$STAGE\"/*; do ",
+            "    [ -d \"$d/Contents/MacOS\" ] || continue; ",
+            "    STAGED=\"$d/Contents\"; COUNT=$((COUNT + 1)); ",
+            "  done; ",
+            "fi; ",
+            "[ \"$COUNT\" -eq 1 ] && [ -n \"$STAGED\" ] || exit 1; ",
+            "rm -rf \"$BACKUP\"; ",
+            "HAD_LIVE=0; ",
+            "if [ -d \"$BUNDLE/Contents\" ]; then ",
+            "  mv \"$BUNDLE/Contents\" \"$BACKUP\" || exit 1; ",
+            "  HAD_LIVE=1; ",
+            "fi; ",
+            "if ! mv \"$STAGED\" \"$BUNDLE/Contents\"; then ",
+            "  if [ \"$HAD_LIVE\" -eq 1 ] && [ -d \"$BACKUP\" ]; then ",
+            "    mv \"$BACKUP\" \"$BUNDLE/Contents\"; ",
+            "  fi; ",
+            "  exit 1; ",
+            "fi; ",
+            "if [ -d \"$BACKUP\" ]; then rm -rf \"$BACKUP\"; fi; ",
+            "LSREG='/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister'; ",
+            "if [ -x \"$LSREG\" ]; then \"$LSREG\" -f \"$BUNDLE\" >/dev/null 2>&1 || true; fi; ",
+            "rm -f \"$INTENT\"; ",
+            "exit 0"
+        ),
+        bundle_q = bundle_q,
+        intent_q = intent_q,
+        old_pid = old_pid,
+    )
+}
+
+fn spawn_macos_quit_handoff_watcher(
+    old_pid: u32,
+    bundle_path: &Path,
+    intent_path: &Path,
+) -> io::Result<()> {
+    let script = build_macos_quit_handoff_script(old_pid, bundle_path, intent_path);
+    let mut cmd = Command::new("/usr/bin/nohup");
+    cmd.arg("/bin/sh")
+        .arg("-c")
+        .arg(script)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    cmd.spawn()?;
+    Ok(())
+}
+
+fn schedule_macos_quit_handoff_core<F>(
+    bundle_path: &Path,
+    updates_dir: &Path,
+    old_pid: u32,
+    archive_override: Option<&Path>,
+    relaunch_claimed: &AtomicBool,
+    watcher_spawned_pid: &AtomicU32,
+    spawn_watcher: F,
+) -> io::Result<bool>
+where
+    F: FnOnce(u32, &Path, &Path) -> io::Result<()>,
+{
+    let _guard = HANDOFF_INTENT_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if relaunch_claimed.load(Ordering::SeqCst) {
+        return Ok(false);
+    }
+    if !is_macos_app_bundle(bundle_path) {
+        return Ok(false);
+    }
+    let archive = match archive_override {
+        Some(path) => {
+            validate_archive_integrity(path)?;
+            path.to_path_buf()
+        }
+        None => verify_downloaded_archive_in_dir(updates_dir)?,
+    };
+    let intent_path = macos_quit_handoff_intent_path(updates_dir, old_pid);
+    let intent_body = format!("quit\n{}\n", archive.to_string_lossy());
+    write_atomic_text(&intent_path, &intent_body)?;
+    if watcher_spawned_pid.load(Ordering::SeqCst) != old_pid {
+        spawn_watcher(old_pid, bundle_path, &intent_path)?;
+        watcher_spawned_pid.store(old_pid, Ordering::SeqCst);
+    }
+    Ok(true)
+}
+
+fn cancel_macos_quit_handoff_core(
+    updates_dir: Option<&Path>,
+    old_pid: u32,
+    relaunch_claimed: &AtomicBool,
+) {
+    let _guard = HANDOFF_INTENT_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    relaunch_claimed.store(true, Ordering::SeqCst);
+    if let Some(dir) = updates_dir {
+        let intent_path = macos_quit_handoff_intent_path(dir, old_pid);
+        let _ = write_atomic_text(&intent_path, "relaunch\n");
+    }
 }
 
 fn refresh_macos_launch_services(bundle_path: &Path) {
@@ -1076,6 +1219,11 @@ impl VersionUpdater {
             let active_sidecar_exes: Vec<String> =
                 crate::local_host::stop_for_update().into_iter().collect();
             if bridge.uses_macos_app_bundle_relaunch() && is_macos_app_bundle(&dir_root) {
+                cancel_macos_quit_handoff_core(
+                    updates_dir.as_deref(),
+                    std::process::id(),
+                    &MACOS_RELAUNCH_CLAIMED,
+                );
                 install_macos_app_bundle_preserving_inode(&dir_root, &archive)
                     .map_err(|e| format!("install failed: {e}"))?;
                 let _ = cleanup_unreferenced_updater_backups(&dir_root, &active_sidecar_exes);
@@ -1100,35 +1248,66 @@ impl VersionUpdater {
         work.map_err(JsError::Error)
     }
 
-    /// For flat installs with a staged generation (outer not yet promoted), schedules the
-    /// out-of-process `--handoff` promoter after normal app quit without relaunching.
+    /// Schedules background installation after a voluntary app quit without relaunching:
+    /// Windows flat installs use the out-of-process `--handoff --launch 0` promoter;
+    /// macOS `.app` bundles use a detached PID-exit waiter that atomically swaps `Contents`.
     pub async fn schedule_quit_handoff(install_root: String) -> Result<(), JsError> {
-        if !crate::platform::current_bridge().uses_windows_update_handoff() {
+        let bridge = crate::platform::current_bridge();
+        if bridge.uses_windows_update_handoff() {
+            let work: io::Result<()> = (move || {
+                let root = resolve_root_or_current(&install_root)?;
+                if is_versioned_outer_installed(&root) || !root.join("state/current.json").is_file()
+                {
+                    return Ok(());
+                }
+                let bootstrap = write_embedded_bootstrap_exe(&root)?;
+                write_handoff_launch_intent(&root, false)?;
+                let pid_arg = std::process::id().to_string();
+                retry_on_windows_lock(|| {
+                    Command::new(&bootstrap)
+                        .arg("--handoff")
+                        .arg("--install-root")
+                        .arg(&root)
+                        .arg("--parent-pid")
+                        .arg(&pid_arg)
+                        .arg("--launch")
+                        .arg("0")
+                        .spawn()
+                })
+                .map_err(|e| io::Error::other(e.to_string()))?;
+                Ok(())
+            })();
+            let _ = work.map_err(|e| JsError::Error(e.to_string()))?;
             return Ok(());
         }
-        let work: io::Result<()> = (move || {
-            let root = resolve_root_or_current(&install_root)?;
-            if is_versioned_outer_installed(&root) || !root.join("state/current.json").is_file() {
-                return Ok(());
-            }
-            let bootstrap = write_embedded_bootstrap_exe(&root)?;
-            write_handoff_launch_intent(&root, false)?;
-            let pid_arg = std::process::id().to_string();
-            retry_on_windows_lock(|| {
-                Command::new(&bootstrap)
-                    .arg("--handoff")
-                    .arg("--install-root")
-                    .arg(&root)
-                    .arg("--parent-pid")
-                    .arg(&pid_arg)
-                    .arg("--launch")
-                    .arg("0")
-                    .spawn()
+        if bridge.uses_macos_quit_handoff() {
+            let updates_dir = nsh_core::data_dir().map(|d| d.join("updates"));
+            let work: Result<(), String> = blocking(move || {
+                let Some(dir) = updates_dir else {
+                    return Ok(());
+                };
+                let root = resolve_root_or_current(&install_root).map_err(|e| e.to_string())?;
+                let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                let dir_root = bridge.update_install_root(&exe, &root);
+                if !is_macos_app_bundle(&dir_root) {
+                    return Ok(());
+                }
+                let _ = schedule_macos_quit_handoff_core(
+                    &dir_root,
+                    &dir,
+                    std::process::id(),
+                    None,
+                    &MACOS_RELAUNCH_CLAIMED,
+                    &MACOS_QUIT_WATCHER_SPAWNED_PID,
+                    spawn_macos_quit_handoff_watcher,
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(())
             })
-            .map_err(|e| io::Error::other(e.to_string()))?;
-            Ok(())
-        })();
-        let _ = work.map_err(|e| JsError::Error(e.to_string()))?;
+            .await
+            .map_err(|e| JsError::Error(e.to_string()))?;
+            work.map_err(JsError::Error)?;
+        }
         Ok(())
     }
 
@@ -2204,5 +2383,259 @@ mod tests {
             "current.json must remain on active generation when pending-boot.json write fails"
         );
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    fn make_macos_bundle_tar_gz(archive_path: &Path, version: &str) {
+        let stage = archive_path
+            .parent()
+            .unwrap()
+            .join(format!("bundle-src-{}-{}", version, next_scratch_seq()));
+        let app_contents = stage.join("Cairn.app").join("Contents");
+        fs::create_dir_all(app_contents.join("MacOS")).unwrap();
+        fs::write(app_contents.join("MacOS").join("Cairn"), format!("BIN:{version}")).unwrap();
+        fs::write(
+            app_contents.join("Info.plist"),
+            format!("<plist><dict><key>CFBundleShortVersionString</key><string>{version}</string></dict></plist>"),
+        )
+        .unwrap();
+        let file = fs::File::create(archive_path).unwrap();
+        let gz = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+        let mut tar = tar::Builder::new(gz);
+        tar.append_dir_all("Cairn.app", stage.join("Cairn.app")).unwrap();
+        tar.finish().unwrap();
+        drop(tar);
+        let _ = fs::remove_dir_all(&stage);
+    }
+
+    #[cfg(unix)]
+    fn make_fake_macos_app_bundle(bundle: &Path, version: &str) {
+        let contents = bundle.join("Contents");
+        fs::create_dir_all(contents.join("MacOS")).unwrap();
+        fs::write(contents.join("MacOS").join("Cairn"), format!("BIN:{version}")).unwrap();
+        fs::write(
+            contents.join("Info.plist"),
+            format!("<plist><dict><key>CFBundleShortVersionString</key><string>{version}</string></dict></plist>"),
+        )
+        .unwrap();
+    }
+
+    #[cfg(unix)]
+    fn wait_until(timeout: Duration, mut pred: impl FnMut() -> bool) -> bool {
+        let start = std::time::Instant::now();
+        while start.elapsed() < timeout {
+            if pred() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        false
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn macos_quit_handoff_installs_after_parent_exit_without_relaunching() {
+        use std::os::unix::fs::MetadataExt;
+        let root = temp_dir("mac-quit-basic");
+        let bundle = root.join("Cairn.app");
+        let updates = root.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        make_fake_macos_app_bundle(&bundle, "0.1.1");
+        let ino_before = fs::metadata(&bundle).unwrap().ino();
+        let archive_v2 = updates.join("download-v2.tar.gz");
+        make_macos_bundle_tar_gz(&archive_v2, "0.1.2");
+
+        let mut parent = Command::new("/bin/sleep").arg("2").spawn().unwrap();
+        let parent_pid = parent.id();
+        let relaunch_claimed = AtomicBool::new(false);
+        let spawned_pid = AtomicU32::new(0);
+        let scheduled = schedule_macos_quit_handoff_core(
+            &bundle,
+            &updates,
+            parent_pid,
+            Some(&archive_v2),
+            &relaunch_claimed,
+            &spawned_pid,
+            spawn_macos_quit_handoff_watcher,
+        )
+        .unwrap();
+        assert!(scheduled);
+        assert_eq!(spawned_pid.load(Ordering::SeqCst), parent_pid);
+        let intent = macos_quit_handoff_intent_path(&updates, parent_pid);
+        assert!(intent.is_file());
+        // While parent is alive, bundle must stay on 0.1.1 (never interrupt running app).
+        std::thread::sleep(Duration::from_millis(600));
+        assert!(
+            fs::read_to_string(bundle.join("Contents/Info.plist"))
+                .unwrap()
+                .contains("0.1.1")
+        );
+
+        let _ = parent.kill();
+        let _ = parent.wait();
+        assert!(
+            wait_until(Duration::from_secs(10), || {
+                fs::read_to_string(bundle.join("Contents/Info.plist"))
+                    .is_ok_and(|s| s.contains("0.1.2"))
+                    && !intent.exists()
+            }),
+            "expected macOS quit handoff to swap Contents to 0.1.2 after parent exit"
+        );
+        let ino_after = fs::metadata(&bundle).unwrap().ino();
+        assert_eq!(ino_before, ino_after, ".app bundle inode must be preserved");
+        assert_eq!(
+            fs::read_to_string(bundle.join("Contents/MacOS/Cairn")).unwrap(),
+            "BIN:0.1.2"
+        );
+        let leftovers: Vec<_> = fs::read_dir(&root)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".cairn-update-stage-"))
+            .collect();
+        assert!(leftovers.is_empty(), "stage directory must be cleaned up");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn macos_quit_handoff_upgrades_to_latest_staged_archive_before_exit() {
+        let root = temp_dir("mac-quit-upgrade");
+        let bundle = root.join("Cairn.app");
+        let updates = root.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        make_fake_macos_app_bundle(&bundle, "0.1.1");
+        let archive_v2 = updates.join("download-v2.tar.gz");
+        let archive_v3 = updates.join("download-v3.tar.gz");
+        make_macos_bundle_tar_gz(&archive_v2, "0.1.2");
+        make_macos_bundle_tar_gz(&archive_v3, "0.1.3");
+
+        let mut parent = Command::new("/bin/sleep").arg("5").spawn().unwrap();
+        let parent_pid = parent.id();
+        let relaunch_claimed = AtomicBool::new(false);
+        let spawned_pid = AtomicU32::new(0);
+        let spawns = AtomicU32::new(0);
+        let spawn_once = |pid: u32, b: &Path, i: &Path| {
+            spawns.fetch_add(1, Ordering::SeqCst);
+            spawn_macos_quit_handoff_watcher(pid, b, i)
+        };
+        assert!(
+            schedule_macos_quit_handoff_core(
+                &bundle,
+                &updates,
+                parent_pid,
+                Some(&archive_v2),
+                &relaunch_claimed,
+                &spawned_pid,
+                spawn_once,
+            )
+            .unwrap()
+        );
+        assert!(
+            schedule_macos_quit_handoff_core(
+                &bundle,
+                &updates,
+                parent_pid,
+                Some(&archive_v3),
+                &relaunch_claimed,
+                &spawned_pid,
+                spawn_once,
+            )
+            .unwrap()
+        );
+        assert_eq!(spawns.load(Ordering::SeqCst), 1, "must spawn only one watcher per PID");
+
+        let _ = parent.kill();
+        let _ = parent.wait();
+        let intent = macos_quit_handoff_intent_path(&updates, parent_pid);
+        assert!(
+            wait_until(Duration::from_secs(10), || {
+                fs::read_to_string(bundle.join("Contents/Info.plist"))
+                    .is_ok_and(|s| s.contains("0.1.3"))
+                    && !intent.exists()
+            }),
+            "watcher must install the latest staged archive (0.1.3), not stale 0.1.2"
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn macos_relaunch_cancels_pending_quit_handoff_without_double_install() {
+        let root = temp_dir("mac-quit-cancel");
+        let bundle = root.join("Cairn.app");
+        let updates = root.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        make_fake_macos_app_bundle(&bundle, "0.1.1");
+        let archive_v2 = updates.join("download-v2.tar.gz");
+        make_macos_bundle_tar_gz(&archive_v2, "0.1.2");
+
+        let mut parent = Command::new("/bin/sleep").arg("5").spawn().unwrap();
+        let parent_pid = parent.id();
+        let relaunch_claimed = AtomicBool::new(false);
+        let spawned_pid = AtomicU32::new(0);
+        assert!(
+            schedule_macos_quit_handoff_core(
+                &bundle,
+                &updates,
+                parent_pid,
+                Some(&archive_v2),
+                &relaunch_claimed,
+                &spawned_pid,
+                spawn_macos_quit_handoff_watcher,
+            )
+            .unwrap()
+        );
+        cancel_macos_quit_handoff_core(Some(&updates), parent_pid, &relaunch_claimed);
+        let _ = parent.kill();
+        let _ = parent.wait();
+        std::thread::sleep(Duration::from_millis(900));
+        assert!(
+            fs::read_to_string(bundle.join("Contents/Info.plist"))
+                .unwrap()
+                .contains("0.1.1"),
+            "canceled quit handoff must not overwrite bundle after parent exits"
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn macos_schedule_quit_handoff_ignored_after_relaunch_claimed() {
+        let root = temp_dir("mac-quit-monotonic");
+        let bundle = root.join("Cairn.app");
+        let updates = root.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+        let relaunch_claimed = AtomicBool::new(false);
+        let spawned_pid = AtomicU32::new(0);
+        cancel_macos_quit_handoff_core(Some(&updates), 4242, &relaunch_claimed);
+        let called = AtomicBool::new(false);
+        let scheduled = schedule_macos_quit_handoff_core(
+            &bundle,
+            &updates,
+            4242,
+            None,
+            &relaunch_claimed,
+            &spawned_pid,
+            |_, _, _| {
+                called.store(true, Ordering::SeqCst);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(!scheduled, "relaunch claim must monotonically reject late quit handoff");
+        assert!(!called.load(Ordering::SeqCst));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn macos_quit_handoff_script_never_invokes_open_relaunch() {
+        let script = build_macos_quit_handoff_script(
+            9999,
+            Path::new("/Applications/My Cairn.app"),
+            Path::new("/tmp/updates/macos-quit-handoff-9999.intent"),
+        );
+        assert!(script.contains("'/Applications/My Cairn.app'"));
+        assert!(script.contains("kill -0 9999"));
+        assert!(!script.contains("/usr/bin/open"), "quit handoff must not relaunch the app");
     }
 }

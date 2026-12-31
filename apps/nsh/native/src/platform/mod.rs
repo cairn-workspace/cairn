@@ -30,6 +30,7 @@ pub trait PlatformBridge: Sync {
     fn supports_window_vibrancy(&self) -> bool;
     fn uses_windows_lock_retry(&self) -> bool;
     fn uses_windows_update_handoff(&self) -> bool;
+    fn uses_macos_quit_handoff(&self) -> bool;
     fn update_install_root(&self, exe: &Path, fallback_root: &Path) -> PathBuf;
     fn update_install_exe(&self, exe: &Path, dir_root: &Path) -> PathBuf;
     fn prefers_macos_helper_executable(&self) -> bool;
@@ -142,6 +143,10 @@ mod tests {
         assert!(!mac.uses_windows_update_handoff());
         assert!(win.uses_windows_update_handoff());
         assert!(!other.uses_windows_update_handoff());
+
+        assert!(mac.uses_macos_quit_handoff());
+        assert!(!win.uses_macos_quit_handoff());
+        assert!(!other.uses_macos_quit_handoff());
 
         let mac_exe = Path::new("/Applications/Cairn.app/Contents/MacOS/Cairn");
         let fallback = Path::new("/opt/cairn");
