@@ -2,7 +2,8 @@
 EXTENDS Naturals
 
 \* Models pre-prompt host-tools MCP handshake verification and fail-closed
-\* recovery on session open / resume / cold fallback.
+\* recovery on session open / resume / cold fallback with bounded retry depth
+\* (at most 2 total opens: 1 direct_resume + 1 cold_fallback, or 2 fresh opens).
 \*
 \* Mut selects "none" or a negative control:
 \*   - "silentDrop": breaks NeverPromptsWithoutMcpHandshake by prompting even
@@ -10,7 +11,7 @@ EXTENDS Naturals
 \*   - "leakCrippledSession": breaks CrippledSessionsDisposed by omitting
 \*     crippledDisposed increment when an open attempt fails MCP handshake.
 \*   - "skipColdFallback": breaks ResumeMcpLossTriesColdFallbackBeforeFail by
-\*     failing immediately after direct_resume exhausts retries without trying
+\*     failing immediately after direct_resume misses readiness without trying
 \*     a fresh cold_fallback open.
 
 CONSTANT Mut
@@ -35,13 +36,15 @@ vars == <<
 Phases == {"opening", "prompted", "failed"}
 OpenModes == {"fresh", "direct_resume", "cold_fallback"}
 
+ModeLimit(mode) == IF mode = "fresh" THEN 2 ELSE 1
+
 TypeOK ==
   /\ phase \in Phases
   /\ openMode \in OpenModes
   /\ attempts \in 0..2
   /\ mcpHandshakeOk \in BOOLEAN
-  /\ openCalls \in 0..4
-  /\ crippledDisposed \in 0..4
+  /\ openCalls \in 0..2
+  /\ crippledDisposed \in 0..2
 
 Init ==
   /\ phase = "opening"
@@ -53,8 +56,8 @@ Init ==
 
 OpenAttempt ==
   /\ phase = "opening"
-  /\ attempts < 2
-  /\ openCalls < 4
+  /\ attempts < ModeLimit(openMode)
+  /\ openCalls < 2
   /\ \E hit \in BOOLEAN :
        IF hit THEN
          /\ phase' = "prompted"
@@ -74,7 +77,7 @@ OpenAttempt ==
          /\ openCalls' = openCalls + 1
          /\ crippledDisposed' = IF Mut = "leakCrippledSession" THEN crippledDisposed ELSE crippledDisposed + 1
          /\ mcpHandshakeOk' = FALSE
-         /\ IF attempts + 1 < 2 THEN
+         /\ IF attempts + 1 < ModeLimit(openMode) THEN
               /\ phase' = "opening"
               /\ openMode' = openMode
               /\ attempts' = attempts + 1
@@ -82,7 +85,7 @@ OpenAttempt ==
               IF Mut = "skipColdFallback" THEN
                 /\ phase' = "failed"
                 /\ openMode' = "direct_resume"
-                /\ attempts' = 2
+                /\ attempts' = attempts + 1
               ELSE
                 /\ phase' = "opening"
                 /\ openMode' = "cold_fallback"
@@ -90,7 +93,7 @@ OpenAttempt ==
             ELSE
               /\ phase' = "failed"
               /\ openMode' = openMode
-              /\ attempts' = 2
+              /\ attempts' = attempts + 1
 
 Next ==
   \/ OpenAttempt
@@ -107,7 +110,6 @@ CrippledSessionsDisposed ==
 ResumeMcpLossTriesColdFallbackBeforeFail ==
   phase = "failed" =>
     /\ openMode # "direct_resume"
-    /\ (openMode = "cold_fallback" => openCalls = 4)
-    /\ (openMode = "fresh" => openCalls = 2)
+    /\ openCalls = 2
 
 ====

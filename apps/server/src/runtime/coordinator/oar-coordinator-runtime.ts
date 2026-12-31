@@ -383,6 +383,12 @@ function extractReadinessProbe(
     return {
       resetOpenReadiness: bridge.resetOpenReadiness.bind(bridge),
       lastToolsListCompletedAt: bridge.lastToolsListCompletedAt.bind(bridge),
+      ...(typeof bridge.waitForToolsListReady === 'function'
+        ? { waitForToolsListReady: bridge.waitForToolsListReady.bind(bridge) }
+        : {}),
+      ...(typeof bridge.lastReadinessFailure === 'function'
+        ? { lastReadinessFailure: bridge.lastReadinessFailure.bind(bridge) }
+        : {}),
     };
   }
   return undefined;
@@ -752,11 +758,13 @@ export async function openCoordinatorOarSession(
   const openWithReadinessGate = (
     openAttempt: () => Promise<OarRuntimeSession>,
     reopenAttempt: (previous: OarRuntimeSession) => Promise<OarRuntimeSession> = openAttempt,
+    maxReopenRetries = 1,
   ): Promise<OarRuntimeSession> =>
     ensureHostToolsReadyAfterOpen({
       readiness: readinessProbe,
       openAttempt,
       reopenAttempt,
+      maxReopenRetries,
       disposeSession: (sessionToDispose) => sessionToDispose.dispose().catch(() => {}),
       onLifecyclePart: (part) => {
         openDropParts.push(part);
@@ -767,16 +775,16 @@ export async function openCoordinatorOarSession(
   let resumedSession: OarRuntimeSession | undefined;
   let recoveredFreshNative = false;
   if (!opts.forceFreshNativeSession && persistedState?.nativeSessionId) {
-    // Re-entering a persisted session: resume into runEpoch + 1 using the persisted nativeSessionId.
-    // If the native session file is missing (for example after migrating cwd to an isolated workspace),
-    // open a fresh native session cleanly and let the supervisor inject a bounded handoff summary.
     const targetNativeSessionId = persistedState.nativeSessionId;
     try {
-      openedSession = await openWithReadinessGate(() =>
-        reopenWithTimeout(
-          () => reopenFn(targetNativeSessionId),
-          opts.resumeTimeoutMs ?? COORDINATOR_RESUME_TIMEOUT_MS,
-        ),
+      openedSession = await openWithReadinessGate(
+        () =>
+          reopenWithTimeout(
+            () => reopenFn(targetNativeSessionId),
+            opts.resumeTimeoutMs ?? COORDINATOR_RESUME_TIMEOUT_MS,
+          ),
+        undefined,
+        0,
       );
       resumedSession = openedSession;
     } catch (error) {
@@ -788,14 +796,17 @@ export async function openCoordinatorOarSession(
         throw error;
       }
       recoveredFreshNative = true;
-      openedSession = await openWithReadinessGate(() =>
-        openWithAppendFallback(
-          client,
-          installation,
-          baseOptions,
-          (parts) => openDropParts.push(...parts),
-          opts.allowRefusedDisallowedTools ? { allowRefusedDisallowedTools: true } : undefined,
-        ),
+      openedSession = await openWithReadinessGate(
+        () =>
+          openWithAppendFallback(
+            client,
+            installation,
+            baseOptions,
+            (parts) => openDropParts.push(...parts),
+            opts.allowRefusedDisallowedTools ? { allowRefusedDisallowedTools: true } : undefined,
+          ),
+        undefined,
+        error instanceof HostToolsUnavailableError ? 0 : 1,
       );
     }
   } else {

@@ -182,7 +182,7 @@ describe('openCoordinatorOarSession resume fallback & #8070 host-tools readiness
     expect(reopenSession).toHaveBeenCalledTimes(1);
   });
 
-  test('direct_resume succeeds on retry when second attempt completes tools/list readiness', async () => {
+  test('direct_resume succeeds within post-open readiness grace wait without tearing down session', async () => {
     const s = bootServer({});
     disposables.push(() => s.dispose());
     const streamsDir = join(s.dataDir, 'streams');
@@ -213,9 +213,9 @@ describe('openCoordinatorOarSession resume fallback & #8070 host-tools readiness
 
     let disposedCount = 0;
     const reopenSession = vi.fn(async (nativeSessionId: string) => {
-      if (reopenSession.mock.calls.length === 2) {
-        await performToolsListHandshake(bridge.socketPath);
-      }
+      setTimeout(() => {
+        void performToolsListHandshake(bridge.socketPath);
+      }, 40);
       return {
         id: nativeSessionId,
         rawEvents: () => () => {},
@@ -249,8 +249,8 @@ describe('openCoordinatorOarSession resume fallback & #8070 host-tools readiness
     });
     disposables.push(() => live.dispose());
 
-    expect(reopenSession).toHaveBeenCalledTimes(2);
-    expect(disposedCount).toBe(1);
+    expect(reopenSession).toHaveBeenCalledTimes(1);
+    expect(disposedCount).toBe(0);
     expect(live.recoveredFreshNative).toBeUndefined();
     expect(live.runtimeSessionId).toBe('native-retry-ok');
   });
@@ -328,8 +328,8 @@ describe('openCoordinatorOarSession resume fallback & #8070 host-tools readiness
     });
     disposables.push(() => live.dispose());
 
-    expect(reopenSession).toHaveBeenCalledTimes(2);
-    expect(disposedReopens).toBe(2);
+    expect(reopenSession).toHaveBeenCalledTimes(1);
+    expect(disposedReopens).toBe(1);
     expect(live.recoveredFreshNative).toBe(true);
     expect(live.runtimeSessionId).toBe('native-fresh-with-mcp');
     expect(bridge.lastToolsListCompletedAt?.()).not.toBeNull();
@@ -403,9 +403,9 @@ describe('openCoordinatorOarSession resume fallback & #8070 host-tools readiness
       }),
     ).rejects.toBeInstanceOf(HostToolsUnavailableError);
 
-    expect(reopenSession).toHaveBeenCalledTimes(2);
-    expect(disposedResume).toBe(2);
-    expect(disposedFresh).toBe(2);
+    expect(reopenSession).toHaveBeenCalledTimes(1);
+    expect(disposedResume).toBe(1);
+    expect(disposedFresh).toBe(1);
   });
 
   test('verifies readiness on fresh open and lifecycle reopen', async () => {

@@ -38,6 +38,8 @@ export interface HttpHostToolsBridge {
   setTools(nextTools: readonly HostToolDefinition[]): Promise<void>;
   resetOpenReadiness(): void;
   lastToolsListCompletedAt(): number | null;
+  waitForToolsListReady(timeoutMs: number): Promise<number | null>;
+  lastReadinessFailure(): string | null;
   close(): Promise<void>;
 }
 
@@ -263,6 +265,12 @@ export async function startHttpHostToolsBridge(
     },
     lastToolsListCompletedAt(): number | null {
       return facade.lastToolsListCompletedAt();
+    },
+    waitForToolsListReady(timeoutMs: number): Promise<number | null> {
+      return facade.waitForToolsListReady(timeoutMs);
+    },
+    lastReadinessFailure(): string | null {
+      return facade.lastReadinessFailure();
     },
     async close(): Promise<void> {
       if (closed) return;
