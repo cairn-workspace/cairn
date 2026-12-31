@@ -129,4 +129,9 @@ describe('formatWorkspaceProjectsPromptSection', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/never inspect or edit repository files directly/i);
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toMatch(/dispatch_task.*fails/i);
   });
+
+  test('instructs Coordinator to persist durable project delivery rules via update_project', () => {
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('update_project');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/never just acknowledge|before confirming/i);
+  });
 });
