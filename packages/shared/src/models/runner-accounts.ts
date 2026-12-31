@@ -291,17 +291,15 @@ export const workerCompactionRecordSchema = z.object({
 });
 export type WorkerCompactionRecord = z.infer<typeof workerCompactionRecordSchema>;
 
-export const ANTIGRAVITY_QUOTA_NOTICE_RE =
+const ANTIGRAVITY_QUOTA_NOTICE_RE =
   /(Individual|Third-party) quota reached\. Please(?: switch to Gemini models or)? upgrade your subscription to increase your limits\. Resets in (?=\d)(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?\./u;
 
-const STANDALONE_ANTIGRAVITY_QUOTA_LINE_RE = new RegExp(
-  `^\\s*⚠\\s*${ANTIGRAVITY_QUOTA_NOTICE_RE.source}\\s*$`,
-  'u',
-);
-
 export function isStandaloneAntigravityQuotaNotice(text: string): boolean {
-  const m = ANTIGRAVITY_QUOTA_NOTICE_RE.exec(text);
-  return m !== null && text.trim() === `⚠ ${m[0]}`;
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('⚠')) return false;
+  const rest = trimmed.slice(1).trimStart();
+  const m = ANTIGRAVITY_QUOTA_NOTICE_RE.exec(rest);
+  return m !== null && m.index === 0 && m[0].length === rest.length;
 }
 
 export function stripStandaloneAntigravityQuotaNotice(text: string): string {
@@ -309,13 +307,13 @@ export function stripStandaloneAntigravityQuotaNotice(text: string): string {
   const lines = text.split('\n');
   let changed = false;
   const kept = lines.filter((line) => {
-    if (STANDALONE_ANTIGRAVITY_QUOTA_LINE_RE.test(line)) {
+    if (isStandaloneAntigravityQuotaNotice(line)) {
       changed = true;
       return false;
     }
     return true;
   });
-  return changed ? kept.join('\n').replace(/\s+$/, '') : text;
+  return changed ? kept.join('\n').trimEnd() : text;
 }
 
 export const quotaRecapConsumerSchema = z.object({

@@ -37,6 +37,10 @@ describe('quota detection and worker stream record schemas', () => {
     expect(isStandaloneAntigravityQuotaNotice(notice)).toBe(true);
     expect(stripStandaloneAntigravityQuotaNotice(`PR 已合入。\n${notice}`)).toBe('PR 已合入。');
 
+    const padded = `${'\t'.repeat(2000)} ⚠ ${'\t'.repeat(2000)}Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h48m19s.${'\t'.repeat(2000)}`;
+    expect(isStandaloneAntigravityQuotaNotice(padded)).toBe(true);
+    expect(stripStandaloneAntigravityQuotaNotice(`完成。\n${padded}`)).toBe('完成。');
+
     const quoted =
       'The CLI says: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h48m19s.';
     expect(isStandaloneAntigravityQuotaNotice(quoted)).toBe(false);
