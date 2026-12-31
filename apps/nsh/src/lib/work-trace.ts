@@ -1,5 +1,9 @@
 import { stripStandaloneAntigravityQuotaNotice } from "../../../../packages/shared/src/models/runner-accounts";
-import { inputRepeatFilter } from "../../../../packages/shared/src/protocol/input-record";
+import {
+  inputRepeatFilter,
+  isMainCatchUpClientMessageId,
+  systemInputSourceOf,
+} from "../../../../packages/shared/src/protocol/input-record";
 import {
   GIT_RECEIPT_STREAM_TYPE,
   OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
@@ -559,14 +563,9 @@ export function hasCheckoutWorkStep(items: readonly TraceItem[]): boolean {
   );
 }
 
-function isMainCatchUpUserRecord(p: Data, text?: string): boolean {
+function isMainCatchUpUserRecord(p: Data): boolean {
   const clientId = str(p.clientMessageId);
-  if (clientId.startsWith("main-catch-up-")) return true;
-  if (p.origin && typeof p.origin === "object" && !Array.isArray(p.origin)) {
-    const o = obj(p.origin);
-    if (str(o.source) === "main-catch-up") return true;
-  }
-  return (text ?? "").trimStart().startsWith("The owner asked to merge this task, but ");
+  return isMainCatchUpClientMessageId(clientId) || systemInputSourceOf(p) === "main-catch-up";
 }
 
 function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" | undefined {
@@ -803,7 +802,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
         awaitingSwitchReplay = false;
         if (normalized) lastShownUserText = normalized;
       }
-      const mainCatchUp = rec.kind === "user" && isMainCatchUpUserRecord(p, text);
+      const mainCatchUp = rec.kind === "user" && isMainCatchUpUserRecord(p);
       const sender =
         rec.kind === "user"
           ? mainCatchUp

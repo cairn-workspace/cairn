@@ -16,6 +16,7 @@ import {
   resolveNextRunnerVendorAccount,
 } from '../src/machines/runner-account-eligibility.js';
 import { earliestResumeAt } from '../src/runtime/coordinator/coordinator-account.js';
+import { selectAccount } from '../src/runtime/coordinator/oar-coordinator-supervisor/session-lifecycle.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const NOW = Date.parse('2026-12-30T07:05:30.000Z');
@@ -933,19 +934,133 @@ describe('issue #8582: 8-account deterministic routing eval (T1-T9)', () => {
     }
   });
 
-  it('counts active local Coordinator sessions with machineId = null only on local machines', () => {
-    const s = bootServer({ authToken: 'owner-token-coord-null-machine' });
+  it('caps imminent expiring Pro surplus so 8 concurrent dispatches do not stampede one account', () => {
+    const expiringPro: MachineAccountEntry = {
+      id: 'pro-expiring-6h',
+      label: 'pro-expiring-6h',
+      state: 'signed-in',
+      plan: 'Google AI Pro',
+      weight: 1,
+      paused: false,
+      usage: {
+        updatedAt: NOW,
+        windows: [
+          {
+            id: 'gemini-weekly',
+            name: 'gemini-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 0,
+            resetsAt: new Date(NOW + 6 * H).toISOString(),
+          },
+          {
+            id: 'gemini-5h',
+            name: 'gemini-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 0,
+            resetsAt: new Date(NOW + 5 * H).toISOString(),
+          },
+        ],
+      },
+    };
+    const healthyProA: MachineAccountEntry = {
+      id: 'pro-healthy-a',
+      label: 'pro-healthy-a',
+      state: 'signed-in',
+      plan: 'Google AI Pro',
+      weight: 1,
+      paused: false,
+      usage: {
+        updatedAt: NOW,
+        windows: [
+          {
+            id: 'gemini-weekly',
+            name: 'gemini-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 20,
+            resetsAt: new Date(NOW + 6 * D).toISOString(),
+          },
+          {
+            id: 'gemini-5h',
+            name: 'gemini-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 0,
+            resetsAt: new Date(NOW + 5 * H).toISOString(),
+          },
+        ],
+      },
+    };
+    const healthyProB: MachineAccountEntry = { ...healthyProA, id: 'pro-healthy-b', label: 'b' };
+    const pool: MachineVendorAccounts = {
+      activeAccountId: 'pro-expiring-6h',
+      routingMode: 'balanced',
+      accounts: [expiringPro, healthyProA, healthyProB],
+    };
+    const inFlight = new Map<string, number>();
+    const counts: Record<string, number> = {};
+    for (let i = 0; i < 8; i += 1) {
+      const pick = chooseRunnerVendorAccount(pool, {
+        now: NOW,
+        scope: geminiScope,
+        role: 'worker',
+        inFlightByAccountId: inFlight,
+      });
+      expect(pick).not.toBeNull();
+      counts[pick!.id] = (counts[pick!.id] ?? 0) + 1;
+      inFlight.set(pick!.id, (inFlight.get(pick!.id) ?? 0) + 1);
+    }
+    expect(counts['pro-expiring-6h'] ?? 0).toBeLessThan(8);
+    expect(counts['pro-healthy-a'] ?? 0).toBeGreaterThanOrEqual(1);
+    expect(counts['pro-healthy-b'] ?? 0).toBeGreaterThanOrEqual(1);
+  });
+
+  it('selectAccount passes store so Coordinator sees active Worker load and isolates multiple local machines', () => {
+    const s = bootServer({ authToken: 'owner-token-coord-in-flight' });
     try {
-      const mLocal = insertMachine(s, { name: 'local-runner', kind: 'local' });
-      const mRemote = insertMachine(s, { name: 'remote-runner', kind: 'remote' });
+      const mLocalA = insertMachine(s, {
+        name: 'local-runner-a',
+        kind: 'local',
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          accounts: {
+            antigravity: {
+              activeAccountId: 'acct_busy',
+              routingMode: 'balanced',
+              accounts: [
+                { id: 'acct_busy', label: 'busy', state: 'signed-in', paused: false },
+                { id: 'acct_idle', label: 'idle', state: 'signed-in', paused: false },
+              ],
+            },
+          },
+        },
+      });
+      const mLocalB = insertMachine(s, { name: 'local-runner-b', kind: 'local' });
       s.db
         .insert(sessionTable)
         .values({
-          id: 'sess_coord_null_m',
+          id: 'sess_worker_busy',
+          teamId: s.team.id,
+          kind: 'worker',
+          runtime: 'antigravity',
+          machineId: mLocalA,
+          status: 'active',
+          epochCursors: {},
+          createdAt: NOW,
+          updatedAt: NOW,
+        })
+        .run();
+      s.db
+        .insert(sessionTable)
+        .values({
+          id: 'sess_coord_on_b',
           teamId: s.team.id,
           kind: 'coordinator',
           runtime: 'antigravity',
-          machineId: null,
+          machineId: mLocalB,
           status: 'active',
           epochCursors: {},
           createdAt: NOW,
@@ -954,24 +1069,42 @@ describe('issue #8582: 8-account deterministic routing eval (T1-T9)', () => {
         .run();
       const fakeStore = {
         readSessionMetadata: (id: string) =>
-          id === 'sess_coord_null_m' ? { accountId: 'acct_shared' } : null,
+          id === 'sess_worker_busy'
+            ? { accountId: 'acct_busy' }
+            : id === 'sess_coord_on_b'
+              ? { accountId: 'acct_idle' }
+              : null,
+        sessionByDispatchClientMessageId: () => undefined,
       };
-      const localCounts = collectSharedInFlightByAccountId(s.db, fakeStore, {
+      const picked = selectAccount(
+        { deps: { db: s.db, homeDir: undefined, store: fakeStore } } as never,
+        { teamId: s.team.id, threadId: 'thread-in-flight' },
+        'antigravity',
+        'gemini-4-neon',
+        { dropStickiness: true },
+      );
+      expect(picked.kind).toBe('selected');
+      if (picked.kind === 'selected') {
+        expect(picked.machineId).toBe(mLocalA);
+        expect(picked.account.id).toBe('acct_idle');
+      }
+      const countsA = collectSharedInFlightByAccountId(s.db, fakeStore, {
         teamId: s.team.id,
-        machineId: mLocal,
+        machineId: mLocalA,
         runtime: 'antigravity',
         vendor: 'antigravity',
         now: NOW,
       });
-      const remoteCounts = collectSharedInFlightByAccountId(s.db, fakeStore, {
+      const countsB = collectSharedInFlightByAccountId(s.db, fakeStore, {
         teamId: s.team.id,
-        machineId: mRemote,
+        machineId: mLocalB,
         runtime: 'antigravity',
         vendor: 'antigravity',
         now: NOW,
       });
-      expect(localCounts.get('acct_shared')).toBe(1);
-      expect(remoteCounts.get('acct_shared')).toBeUndefined();
+      expect(countsA.get('acct_busy')).toBe(1);
+      expect(countsA.get('acct_idle')).toBeUndefined();
+      expect(countsB.get('acct_idle')).toBe(1);
     } finally {
       s.dispose();
     }

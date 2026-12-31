@@ -149,6 +149,7 @@ export const oarSessionStreamMetadataSchema = z.object({
     )
     .optional(),
   prompt: z.string().optional(),
+  lastPrompt: z.string().optional(),
   workspace: oarWorkerWorkspaceSchema.optional(),
   projectFolder: recordId.optional(),
   additionalWorkspaces: z.array(oarWorkerAdditionalWorkspaceSchema).optional(),

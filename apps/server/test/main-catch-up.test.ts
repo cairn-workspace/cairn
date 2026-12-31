@@ -9,11 +9,12 @@ import {
   todo,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import {
   collectHandoffFacts,
   deterministicHandoffBrief,
 } from '../src/runtime/oar/oar-handoff-facts.js';
+import { buildOarWorkerEventPlan } from '../src/runtime/oar/worker-dispatch-event-plan.js';
 import {
   enrichLegacyUserRecordOrigin,
   resolveFollowupInputOrigin,
@@ -310,19 +311,23 @@ describe('pressing 合并 tests against main at that moment', () => {
     await expect.poll(() => t.catchUps()[0]?.text).toContain(`git fetch "${LOCAL_PATH}" main`);
   });
 
-  test('mainCatchUpPrompt caps unrelated mainFiles to <= 15 preview lines prioritizing conflict directories', () => {
+  test('mainCatchUpPrompt drops unrelated directory files and caps mainCommits length and count', () => {
     const mainFiles = [
       'src/same-dir-1.tsx',
       'src/same-dir-2.tsx',
       ...Array.from({ length: 198 }, (_, i) => `unrelated/pkg-${i}/file-${i}.ts`),
     ];
+    const mainCommits = Array.from(
+      { length: 20 },
+      (_, i) => `feat(mod-${i}): ${'long-subject-'.repeat(25)}`,
+    );
     const prompt = mainCatchUpPrompt({
       baseSha: MAIN_A,
       baseBranch: 'main',
       source: { kind: 'origin' },
       files: ['src/a.tsx', 'src/b.tsx', 'src/c.tsx'],
       mainFiles,
-      mainCommits: ['feat: move unrelated files'],
+      mainCommits,
     });
     expect(prompt.length).toBeLessThan(4_000);
     expect(prompt).toContain('src/a.tsx');
@@ -330,13 +335,16 @@ describe('pressing 合并 tests against main at that moment', () => {
     expect(prompt).toContain('src/c.tsx');
     expect(prompt).toContain('src/same-dir-1.tsx');
     expect(prompt).toContain('src/same-dir-2.tsx');
-    const filesSection =
-      prompt.split('Files `main` changed:\n')[1]?.split('\n\nFiles that conflict')[0] ?? '';
-    const listedMainFiles = filesSection
+    expect(prompt).not.toContain('unrelated/pkg-0/file-0.ts');
+    const commitsSection = prompt.split('Its new commits:\n')[1]?.split('\n\nFiles `')[0] ?? '';
+    const listedCommits = commitsSection
       .split('\n')
       .filter((line) => line.startsWith('- ') && !line.startsWith('- ... and '));
-    expect(listedMainFiles.length).toBeLessThanOrEqual(15);
-    expect(filesSection).toMatch(/and 185 more file\(s\)/);
+    expect(listedCommits.length).toBeLessThanOrEqual(10);
+    for (const line of listedCommits) {
+      expect(line.length - 2).toBeLessThanOrEqual(120);
+    }
+    expect(commitsSection).toMatch(/and 10 more commit\(s\)/);
   });
 
   test('handBackForMainCatchUp records origin=system and resolves automation main-catch-up origin', async () => {
@@ -364,8 +372,8 @@ describe('pressing 合并 tests against main at that moment', () => {
   });
 });
 
-describe('non-rate-limit handoff brief keeps original todo goal and avoids stale quota errors', () => {
-  test('account_changed brief omits rate-limit wording, prefers todo.spec over polluted metadata.prompt, and strips raw tool noise', async () => {
+describe('handoff brief keeps initial goal, avoids fake rate-limit wording, and coalesces tool frames', () => {
+  test('account_changed and compaction briefs omit rate-limit wording and coalesce OAR tool lifecycle frames by callId', async () => {
     const noisyRecords: StreamRecord[] = [
       {
         sessionId: 'sess-handoff',
@@ -376,17 +384,49 @@ describe('non-rate-limit handoff brief keeps original todo goal and avoids stale
         kind: 'error',
         payload: { failure: 'quota', reason: 'quota reached hours ago' },
       },
-      ...Array.from({ length: 30 }, (_, i) => ({
+      {
         sessionId: 'sess-handoff',
         runEpoch: 2,
-        oarSeq: i + 2,
-        globalSeq: i + 2,
-        at: 2_000 + i * 100,
+        oarSeq: 2,
+        globalSeq: 2,
+        at: 2_000,
+        kind: 'tool',
+        payload: { stage: 'started', callId: 'call-read-1', tool: 'read_file' },
+      },
+      {
+        sessionId: 'sess-handoff',
+        runEpoch: 2,
+        oarSeq: 3,
+        globalSeq: 3,
+        at: 2_100,
+        kind: 'tool',
+        payload: {
+          stage: 'input',
+          callId: 'call-read-1',
+          input: { Path: 'apps/server/src/example.ts' },
+        },
+      },
+      {
+        sessionId: 'sess-handoff',
+        runEpoch: 2,
+        oarSeq: 4,
+        globalSeq: 4,
+        at: 2_200,
+        kind: 'tool',
+        payload: { stage: 'ended', callId: 'call-read-1', result: 'ok' },
+      },
+      ...Array.from({ length: 10 }, (_, i) => ({
+        sessionId: 'sess-handoff',
+        runEpoch: 2,
+        oarSeq: i + 5,
+        globalSeq: i + 5,
+        at: 3_000 + i * 100,
         kind: 'tool' as const,
         payload: {
           type: 'tool',
-          stage: 'started',
-          input: { blob: 'x'.repeat(400) },
+          stage: 'input',
+          callId: `call-anon-${i}`,
+          input: { blob: 'x'.repeat(200) },
         },
       })),
     ];
@@ -403,7 +443,7 @@ describe('non-rate-limit handoff brief keeps original todo goal and avoids stale
       sourceKind: 'orchestration' as const,
       sourceRef: null,
     };
-    const facts = await collectHandoffFacts(
+    const accountFacts = await collectHandoffFacts(
       { store },
       {
         sessionId: 'sess-handoff',
@@ -411,11 +451,45 @@ describe('non-rate-limit handoff brief keeps original todo goal and avoids stale
         reason: 'account_changed',
       },
     );
-    const brief = deterministicHandoffBrief(facts);
-    expect(brief).toContain('原始页面排版重构需求');
-    expect(brief).not.toContain('The previous run was parked by provider rate limiting');
-    expect(brief).not.toContain('Why the previous run stopped: rate limited');
-    expect(brief).not.toContain('tool tool');
-    expect(brief.length).toBeLessThanOrEqual(4_500);
+    const accountBrief = deterministicHandoffBrief(accountFacts);
+    expect(accountBrief).toContain('原始页面排版重构需求');
+    expect(accountBrief).not.toContain('The previous run was parked by provider rate limiting');
+    expect(accountBrief).not.toContain('Why the previous run stopped: rate limited');
+    expect(accountBrief).not.toContain('tool tool');
+    expect(accountBrief).toContain('tool read_file: apps/server/src/example.ts (ok)');
+    expect(accountBrief.match(/tool read_file/g)).toHaveLength(1);
+
+    const compactionFacts = await collectHandoffFacts(
+      { store },
+      {
+        sessionId: 'sess-handoff',
+        linkedTodoRow,
+        reason: 'compaction',
+      },
+    );
+    const compactionBrief = deterministicHandoffBrief(compactionFacts);
+    expect(compactionBrief).not.toContain('The previous run was parked by provider rate limiting');
+    expect(compactionBrief).not.toContain('Why the previous run stopped: rate limited');
+    expect(compactionBrief.toLowerCase()).toContain('compaction');
+  });
+
+  test('buildOarWorkerEventPlan.recordMetadata preserves initial prompt and writes lastPrompt on subsequent epochs', async () => {
+    const t = await board();
+    const originalPrompt = oarStreamStoreOf(t.srv.ctx).readSessionMetadata('sess_box')?.prompt;
+    expect(originalPrompt).toBeTruthy();
+
+    const followPlan = buildOarWorkerEventPlan(oarWorkerDispatchOf(t.srv.ctx), {
+      sessionId: 'sess_box',
+      runtime: 'codex',
+      runEpoch: 2,
+      clientMessageId: 'cm-followup',
+      prompt: 'Follow-up turn text must not overwrite initial goal',
+      projectId: null,
+      runner: null,
+    });
+    followPlan.recordMetadata();
+    const afterSecond = oarStreamStoreOf(t.srv.ctx).readSessionMetadata('sess_box');
+    expect(afterSecond?.prompt).toBe(originalPrompt);
+    expect(afterSecond?.lastPrompt).toBe('Follow-up turn text must not overwrite initial goal');
   });
 });

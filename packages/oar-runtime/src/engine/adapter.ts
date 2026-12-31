@@ -635,6 +635,11 @@ export async function runOarWorkerSession(
             : followUpDelivery.landed === 'queued'
               ? 'queued'
               : 'landed';
+        if (outcome === 'rejected') {
+          inputSource.releaseRejected(followUp.clientMessageId);
+        } else {
+          inputSource.markDelivered(followUp.clientMessageId);
+        }
         enqueueParts([
           {
             kind: 'lifecycle',

@@ -1,9 +1,11 @@
 import {
   type InputOrigin,
+  isMainCatchUpClientMessageId,
   LIVE_OR_WARM_OAR_SESSION_STATUSES,
   machineOarWorkerDisposeEventSchema,
   type OarWorkerShipSpec,
   type StreamRecord,
+  SYSTEM_INPUT,
   shipClientMessageId,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
@@ -41,6 +43,8 @@ type PendingOarInput = {
   machineId: string;
   clientMessageId: string;
   text: string;
+  origin?: InputOrigin | undefined;
+  interrupt?: boolean | undefined;
   sentAt: number;
   outcome?: 'landed' | 'queued' | 'rejected';
   confirmedAt?: number;
@@ -86,12 +90,14 @@ export function clearPendingOarWorkerInput(
 export function listUnconfirmedOarWorkerInputsForMachine(
   machineId: string,
   now = nowMs(),
+  options?: { minAgeMs?: number },
 ): PendingOarInput[] {
+  const minAgeMs = options?.minAgeMs ?? OAR_INPUT_DELIVERY_TIMEOUT_MS;
   const out: PendingOarInput[] = [];
   for (const item of pendingOarInputs.values()) {
     if (item.machineId !== machineId) continue;
     if (item.confirmedAt !== undefined) continue;
-    if (now - item.sentAt < OAR_INPUT_DELIVERY_TIMEOUT_MS) continue;
+    if (now - item.sentAt < minAgeMs) continue;
     out.push(item);
   }
   return out;
@@ -764,8 +770,11 @@ export function resolveFollowupInputOrigin(
   sessionId: string,
   followup: FollowupRow,
 ): InputOrigin {
-  if (followup.clientMessageId?.startsWith('main-catch-up-')) {
-    return { kind: 'automation', source: 'main-catch-up' };
+  if (
+    followup.clientMessageId !== undefined &&
+    isMainCatchUpClientMessageId(followup.clientMessageId)
+  ) {
+    return SYSTEM_INPUT.mainCatchUp;
   }
   if (followup.origin === 'system' || followup.clientMessageId?.startsWith('schedule-')) {
     return { kind: 'automation', source: 'schedule' };
@@ -791,8 +800,8 @@ export function enrichLegacyUserRecordOrigin(
   if (followup !== undefined) {
     return { ...payload, origin: resolveFollowupInputOrigin(db, sessionId, followup) };
   }
-  if (clientMessageId.startsWith('main-catch-up-')) {
-    return { ...payload, origin: { kind: 'automation', source: 'main-catch-up' } };
+  if (isMainCatchUpClientMessageId(clientMessageId)) {
+    return { ...payload, origin: SYSTEM_INPUT.mainCatchUp };
   }
   if (clientMessageId.startsWith('schedule-')) {
     return { ...payload, origin: { kind: 'automation', source: 'schedule' } };
@@ -805,13 +814,13 @@ export function enrichLegacyUserRecordOrigin(
 
 function followupUserRecordBatch(followup: FollowupRow, coordinatorOrigin: boolean) {
   const origin =
-    followup.origin === 'system' ||
-    followup.clientMessageId?.startsWith('schedule-') ||
-    followup.clientMessageId?.startsWith('main-catch-up-')
-      ? ('system' as const)
-      : coordinatorOrigin
-        ? ('coordinator' as const)
-        : ('user' as const);
+    followup.clientMessageId !== undefined && isMainCatchUpClientMessageId(followup.clientMessageId)
+      ? SYSTEM_INPUT.mainCatchUp
+      : followup.origin === 'system' || followup.clientMessageId?.startsWith('schedule-')
+        ? ('system' as const)
+        : coordinatorOrigin
+          ? ('coordinator' as const)
+          : ('user' as const);
   return [
     {
       kind: 'user' as const,

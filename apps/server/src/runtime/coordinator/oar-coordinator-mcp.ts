@@ -159,7 +159,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           accountId: {
             type: 'string',
             description:
-              'Optional runner account ID (from `read_settings`) to pin this Worker to a specific signed-in account on the target runner. Omit to let balanced routing pick automatically.',
+              'Optional runner account ID (from `get_runtime_and_quota`) to pin this Worker to a specific signed-in account on the target runner. Omit to let balanced routing pick automatically.',
           },
           model: {
             type: 'string',

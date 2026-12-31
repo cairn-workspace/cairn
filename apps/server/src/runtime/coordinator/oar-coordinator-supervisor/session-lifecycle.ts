@@ -170,6 +170,7 @@ export async function checkReadiness(
     {
       db: state.deps.db,
       homeDir: state.deps.homeDir,
+      store: state.deps.store,
     },
     { teamId: input.teamId, runtime: input.runtime, model },
   );
@@ -208,6 +209,7 @@ export function selectAccount(
     {
       db: state.deps.db,
       homeDir: state.deps.homeDir,
+      store: state.deps.store,
     },
     {
       teamId: thread.teamId,
@@ -461,6 +463,7 @@ export async function openManagedSession(
     teamId: input.teamId,
     kind: 'coordinator',
     runtime,
+    ...(account.kind === 'selected' ? { machineId: account.machineId } : {}),
     parentChiefThreadId: input.threadId,
     dispatchClientMessageId: input.threadId,
   });
@@ -477,8 +480,19 @@ export async function openManagedSession(
       nativeSessionId: state.lifecycleStore.load(sessionId)?.nativeSessionId,
     },
   );
-  if (created.session.runtime !== runtime) {
-    state.deps.db.update(session).set({ runtime }).where(eq(session.id, sessionId)).run();
+  const selectedMachineId = account.kind === 'selected' ? account.machineId : undefined;
+  if (
+    created.session.runtime !== runtime ||
+    (selectedMachineId !== undefined && created.session.machineId !== selectedMachineId)
+  ) {
+    state.deps.db
+      .update(session)
+      .set({
+        runtime,
+        ...(selectedMachineId !== undefined ? { machineId: selectedMachineId } : {}),
+      })
+      .where(eq(session.id, sessionId))
+      .run();
   }
   const turnLockFile =
     runtime === 'pi'
@@ -831,6 +845,13 @@ export async function reopenFreshSession(
   managed.accountMachineId = fresh.accountMachineId;
   managed.accountEnv = fresh.accountEnv;
   managed.credentialFingerprint = fresh.credentialFingerprint;
+  if (fresh.accountMachineId !== undefined) {
+    state.deps.db
+      .update(session)
+      .set({ machineId: fresh.accountMachineId })
+      .where(eq(session.id, managed.sessionId))
+      .run();
+  }
   try {
     managed.live = await openFreshManagedLiveSession(state, managed, {
       sessionId: managed.sessionId,

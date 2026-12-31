@@ -72,6 +72,35 @@ describe('OarWorkerInputQueue', () => {
     expect(await queue.next()).toEqual({ text: 'unkeyed 1' });
     expect(await queue.next()).toEqual({ text: 'unkeyed 2' });
   });
+
+  it('tracks queued -> delivering -> delivered states and allows retry after releaseRejected', async () => {
+    const queue = new OarWorkerInputQueue();
+    queue.push({ text: 'steer attempt 1', clientMessageId: 'steer-retry-1' });
+    // Still queued: duplicate ignored.
+    queue.push({ text: 'steer dup while queued', clientMessageId: 'steer-retry-1' });
+    expect(await queue.next()).toEqual({
+      text: 'steer attempt 1',
+      clientMessageId: 'steer-retry-1',
+    });
+    // Delivering: duplicate still ignored.
+    queue.push({ text: 'steer dup while delivering', clientMessageId: 'steer-retry-1' });
+    // Rejected: release lock so legitimate retry enters the queue again.
+    queue.releaseRejected('steer-retry-1');
+    queue.push({ text: 'steer attempt 2', clientMessageId: 'steer-retry-1' });
+    expect(await queue.next()).toEqual({
+      text: 'steer attempt 2',
+      clientMessageId: 'steer-retry-1',
+    });
+    // Delivered: duplicate permanently ignored for this epoch.
+    queue.markDelivered('steer-retry-1');
+    queue.push({ text: 'steer dup after delivered', clientMessageId: 'steer-retry-1' });
+    queue.push({ text: 'sentinel', clientMessageId: 'steer-sentinel' });
+    expect(await queue.next()).toEqual({
+      text: 'sentinel',
+      clientMessageId: 'steer-sentinel',
+    });
+    queue.close();
+  });
 });
 
 describe('OarWorkerSessionDispatcher', () => {

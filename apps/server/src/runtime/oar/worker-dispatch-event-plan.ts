@@ -115,17 +115,7 @@ export function grantWorkerAttachments(
   });
 }
 
-export function preserveContinuationPrompt(
-  deps: Pick<OarWorkerDispatchDeps, 'store'>,
-  sessionId: string,
-  prompt: string | undefined,
-): void {
-  if (prompt === undefined) return;
-  const latestMeta = deps.store.readSessionMetadata(sessionId);
-  if (latestMeta !== null) deps.store.writeSessionMetadata(sessionId, { ...latestMeta, prompt });
-}
-
-function recordDispatchMetadata(
+export function recordDispatchMetadata(
   deps: Pick<OarWorkerDispatchDeps, 'db' | 'store' | 'logger'>,
   input: {
     sessionId: string;
@@ -183,7 +173,11 @@ function recordDispatchMetadata(
         }
         return existing?.modelChoice !== undefined ? { modelChoice: existing.modelChoice } : {};
       })(),
-      prompt: input.prompt,
+      prompt:
+        existing?.prompt !== undefined && existing.prompt.trim() !== ''
+          ? existing.prompt
+          : input.prompt,
+      lastPrompt: input.prompt,
       ...(input.workspace !== undefined ? { workspace: input.workspace } : {}),
       ...(input.projectFolder !== undefined ? { projectFolder: input.projectFolder } : {}),
       ...(input.additionalWorkspaces !== undefined && input.additionalWorkspaces.length > 0

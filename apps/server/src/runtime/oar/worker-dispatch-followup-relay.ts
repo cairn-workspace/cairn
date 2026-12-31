@@ -1,6 +1,7 @@
 import {
   AGENT_TURN_END_REASON,
   classifyRetryFailureWithCode,
+  type InputOrigin,
   isAcpHistoryOnlySessionError,
   type MachineOarWorkerEvent,
   machineOarWorkerDisposeEventSchema,
@@ -40,7 +41,6 @@ import {
 import {
   buildOarWorkerEventPlan,
   grantWorkerAttachments,
-  preserveContinuationPrompt,
   runnerRef,
   sessionWorkspaceOnRunner,
 } from './worker-dispatch-event-plan.js';
@@ -97,9 +97,15 @@ const SETTLED_OAR_INPUT_STATUSES: readonly string[] = [
 export async function resendUnconfirmedOarWorkerInputsForMachine(
   deps: OarWorkerDispatchDeps,
   machineId: string,
+  options?: { immediate?: boolean },
 ): Promise<void> {
   const now = nowMs();
-  for (const item of listUnconfirmedOarWorkerInputsForMachine(machineId, now)) {
+  const minAgeMs = options?.immediate === true ? 0 : undefined;
+  for (const item of listUnconfirmedOarWorkerInputsForMachine(
+    machineId,
+    now,
+    minAgeMs !== undefined ? { minAgeMs } : undefined,
+  )) {
     const row = sessionRow(deps.db, item.sessionId);
     if (!row || row.teamId !== item.teamId || row.machineId !== machineId) {
       clearPendingOarWorkerInput(item.sessionId, item.runEpoch, item.clientMessageId);
@@ -139,7 +145,10 @@ export async function resendUnconfirmedOarWorkerInputsForMachine(
 
     try {
       trackPendingOarWorkerInput({ ...item, sentAt: nowMs() });
-      relayOarWorkerInputSync(deps, row, item.text, item.clientMessageId);
+      relayOarWorkerInputSync(deps, row, item.text, item.clientMessageId, {
+        ...(item.origin !== undefined ? { origin: item.origin } : {}),
+        ...(item.interrupt !== undefined ? { interrupt: item.interrupt } : {}),
+      });
     } catch (err) {
       deps.logger?.warn(
         { err, sessionId: row.id, clientMessageId: item.clientMessageId },
@@ -273,6 +282,7 @@ function followupStartEventPlan(
     runEpoch: input.runEpoch,
     clientMessageId: input.followup.clientMessageId,
     prompt: input.followup.text,
+    promptOrigin: resolveFollowupInputOrigin(deps.db, row.id, input.followup),
     projectId: priorMetadata?.projectId ?? linkedTodo?.projectId ?? null,
     runner: input.targetRunner,
     ...(effectiveModel !== undefined ? { model: effectiveModel } : {}),
@@ -488,7 +498,6 @@ async function resumeSettledSessionWithFollowup(
     restoreChiefWatchForWorkerSession(deps, { teamId: deps.teamId, sessionId: fresh.id });
   }
   plan.recordMetadata();
-  preserveContinuationPrompt(deps, fresh.id, priorMetaForShip?.prompt);
   deps.machineHub.sendToMachine(runner, dispatchEvent);
   return { ok: true };
 }
@@ -545,14 +554,16 @@ async function relayFollowupToLiveSession(
     targetEpoch: row.runEpoch,
     machineId,
   });
+  const origin = resolveFollowupInputOrigin(deps.db, row.id, followup);
+  const interrupt = options.interruptWith === followup.clientMessageId ? true : undefined;
   const event = machineOarWorkerInputEventSchema.parse({
     type: 'oar.worker.input',
     sessionId: row.id,
     runEpoch: row.runEpoch,
     text: followup.text,
     clientMessageId: followup.clientMessageId,
-    origin: resolveFollowupInputOrigin(deps.db, row.id, followup),
-    ...(options.interruptWith === followup.clientMessageId ? { interrupt: true } : {}),
+    origin,
+    ...(interrupt === true ? { interrupt: true } : {}),
   });
   if (!deps.machineHub.sendToMachine(machineId, event)) {
     updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
@@ -565,6 +576,8 @@ async function relayFollowupToLiveSession(
     runEpoch: row.runEpoch,
     clientMessageId: followup.clientMessageId,
     text: followup.text,
+    origin,
+    ...(interrupt === true ? { interrupt: true } : {}),
   });
   if (row.status !== 'active' && row.status !== 'opening') {
     const promoted = writeSessionStatus(deps.db, {
@@ -649,23 +662,17 @@ export async function drainOarSessionFollowups(
           row.status === 'opening' &&
           !epochHasRecords(deps.store, row.id, row.runEpoch)
         ) {
-          const priorPrompt = deps.store.readSessionMetadata(row.id)?.prompt;
           const plan = followupStartEventPlan(deps, row, {
             runEpoch: row.runEpoch,
             followup,
             targetRunner: runnerRef(deps.db, machineId),
           });
           plan.recordMetadata();
-          preserveContinuationPrompt(deps, row.id, priorPrompt);
           deps.machineHub.sendToMachine(machineId, plan.event);
         }
         continue;
       }
-      if (
-        followup.state === 'relayed' &&
-        followup.targetEpoch === row.runEpoch &&
-        options.resendInFlight !== true
-      ) {
+      if (followup.state === 'relayed' && followup.targetEpoch === row.runEpoch) {
         continue;
       }
       if (followup.state === 'queued_offline' && followup.targetEpoch === row.runEpoch) {
@@ -903,6 +910,10 @@ export function relayOarWorkerInputSync(
   row: { id: string; machineId: string | null; status: string; runEpoch: number },
   text: string,
   clientMessageId?: string,
+  options?: {
+    origin?: InputOrigin | undefined;
+    interrupt?: boolean | undefined;
+  },
 ): void {
   if (
     row.machineId === null ||
@@ -917,6 +928,8 @@ export function relayOarWorkerInputSync(
     runEpoch: row.runEpoch,
     text,
     ...(clientMessageId !== undefined ? { clientMessageId } : {}),
+    ...(options?.origin !== undefined ? { origin: options.origin } : {}),
+    ...(options?.interrupt === true ? { interrupt: true } : {}),
   });
   if (!deps.machineHub.sendToMachine(row.machineId, event)) {
     throw new HttpError(409, 'Runner is offline.');

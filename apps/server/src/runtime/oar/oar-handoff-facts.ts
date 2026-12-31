@@ -25,8 +25,6 @@ import { extractRecordUsage } from './run-timeline-shared.js';
 type TodoRow = typeof todo.$inferSelect;
 
 const TAIL_LINE_MAX_CHARS = 300;
-const NON_RATE_LIMIT_STEPS_MAX_CHARS = 2_500;
-const NON_RATE_LIMIT_BRIEF_MAX_CHARS = 4_500;
 export const HANDOFF_BRIEF_MAX_CHARS = 20_000;
 
 export type HandoffResumeReason =
@@ -39,7 +37,7 @@ export interface HandoffFacts {
   summaryTail?: string;
   diffStat: string;
   rateLimitLine: string;
-  reason?: HandoffResumeReason | undefined;
+  reason: HandoffResumeReason;
 }
 
 const HANDOFF_BRIEF_SCAFFOLD_CHARS =
@@ -61,8 +59,34 @@ function payloadText(payload: unknown): string | null {
   return null;
 }
 
-function mergeAdjacentAssistantRecords(records: readonly StreamRecord[]): StreamRecord[] {
+function toolCallIdOf(entry: Record<string, unknown>): string | null {
+  for (const key of ['callId', 'call_id', 'toolCallId', 'id']) {
+    const val = entry[key];
+    if (typeof val === 'string' && val.trim() !== '') return val.trim();
+  }
+  return null;
+}
+
+function toolHintOf(
+  entry: Record<string, unknown>,
+  inputObj: Record<string, unknown> | null,
+): string {
+  for (const key of ['summary', 'title']) {
+    const val = entry[key];
+    if (typeof val === 'string' && val.trim() !== '') return val.trim();
+  }
+  if (inputObj !== null) {
+    for (const key of ['toolSummary', 'Path', 'path', 'CommandLine', 'command', 'query']) {
+      const val = inputObj[key];
+      if (typeof val === 'string' && val.trim() !== '') return val.trim();
+    }
+  }
+  return '';
+}
+
+function coalesceHandoffRecords(records: readonly StreamRecord[]): StreamRecord[] {
   const merged: StreamRecord[] = [];
+  const toolIndexByCallId = new Map<string, number>();
   for (const record of records) {
     const prev = merged.at(-1);
     if (record.kind === 'assistant' && prev?.kind === 'assistant') {
@@ -85,6 +109,69 @@ function mergeAdjacentAssistantRecords(records: readonly StreamRecord[]): Stream
           ...prev,
           payload: { ...(prevPayload as Record<string, unknown>), text: prevText + nextText },
         };
+        continue;
+      }
+    }
+    if (record.kind === 'tool' && typeof record.payload === 'object' && record.payload !== null) {
+      const entry = record.payload as Record<string, unknown>;
+      const callId = toolCallIdOf(entry);
+      const inputObj =
+        typeof entry.input === 'object' && entry.input !== null && !Array.isArray(entry.input)
+          ? (entry.input as Record<string, unknown>)
+          : null;
+      const rawName =
+        typeof entry.tool === 'string' && entry.tool.trim() !== ''
+          ? entry.tool.trim()
+          : typeof entry.name === 'string' && entry.name.trim() !== ''
+            ? entry.name.trim()
+            : typeof entry.toolName === 'string' && entry.toolName.trim() !== ''
+              ? entry.toolName.trim()
+              : '';
+      const hint = toolHintOf(entry, inputObj);
+      const resultStatus =
+        entry.result === 'ok' || entry.result === 'failed'
+          ? entry.result
+          : entry.stage === 'ended' &&
+              typeof entry.status === 'string' &&
+              entry.status.trim() !== ''
+            ? entry.status.trim()
+            : '';
+      if (callId !== null) {
+        const key = `${record.runEpoch}:${callId}`;
+        const existingIdx = toolIndexByCallId.get(key);
+        if (existingIdx !== undefined) {
+          const existing = merged[existingIdx];
+          if (
+            existing !== undefined &&
+            typeof existing.payload === 'object' &&
+            existing.payload !== null
+          ) {
+            const prevEntry = existing.payload as Record<string, unknown>;
+            merged[existingIdx] = {
+              ...existing,
+              payload: {
+                ...prevEntry,
+                ...(rawName !== '' ? { tool: rawName } : {}),
+                ...(hint !== '' &&
+                !(typeof prevEntry.summary === 'string' && prevEntry.summary.trim() !== '')
+                  ? { summary: hint }
+                  : {}),
+                ...(resultStatus !== '' ? { result: resultStatus } : {}),
+              },
+            };
+            continue;
+          }
+        }
+        toolIndexByCallId.set(key, merged.length);
+        merged.push({
+          ...record,
+          payload: {
+            ...entry,
+            ...(rawName !== '' ? { tool: rawName } : {}),
+            ...(hint !== '' ? { summary: hint } : {}),
+            ...(resultStatus !== '' ? { result: resultStatus } : {}),
+          },
+        });
         continue;
       }
     }
@@ -121,28 +208,23 @@ function stepLineOf(record: StreamRecord, maxChars = TAIL_LINE_MAX_CHARS): strin
           ? entry.tool.trim()
           : typeof entry.name === 'string' && entry.name.trim() !== ''
             ? entry.name.trim()
-            : typeof entry.type === 'string' && entry.type.trim() !== ''
-              ? entry.type.trim()
+            : typeof entry.toolName === 'string' && entry.toolName.trim() !== ''
+              ? entry.toolName.trim()
               : '';
-      const summaryText =
-        (typeof entry.summary === 'string' && entry.summary.trim() !== ''
-          ? entry.summary.trim()
-          : '') ||
-        (typeof entry.title === 'string' && entry.title.trim() !== '' ? entry.title.trim() : '') ||
-        (typeof inputObj?.toolSummary === 'string' && inputObj.toolSummary.trim() !== ''
-          ? inputObj.toolSummary.trim()
-          : '');
-      if (entry.stage === 'started' && summaryText === '') return null;
-      if ((rawName === '' || rawName === 'tool') && summaryText === '') return null;
-      const pathHint =
-        typeof inputObj?.path === 'string'
-          ? inputObj.path.trim()
-          : typeof inputObj?.Path === 'string'
-            ? inputObj.Path.trim()
+      const hint = toolHintOf(entry, inputObj);
+      const outcome =
+        entry.result === 'ok' || entry.result === 'failed'
+          ? entry.result
+          : typeof entry.result === 'string' && entry.result.trim() !== ''
+            ? entry.result.trim()
             : '';
-      const text = summaryText || pathHint || payloadText(payload) || '';
-      const name = rawName || 'tool';
-      return clip(`tool ${name}${text === '' ? '' : `: ${text}`}`, maxChars);
+      if (rawName === '' || rawName === 'tool') {
+        if (hint === '') return null;
+      }
+      const name = rawName !== '' ? rawName : 'tool';
+      const detail = hint !== '' ? `: ${hint}` : '';
+      const suffix = outcome !== '' ? ` (${outcome})` : '';
+      return clip(`tool ${name}${detail}${suffix}`, maxChars);
     }
     case 'question':
     case 'approval': {
@@ -169,7 +251,7 @@ export async function collectHandoffFacts(
     linkedTodoRow?:
       | Pick<TodoRow, 'spec' | 'request' | 'decisions' | 'sourceKind' | 'sourceRef'>
       | undefined;
-    reason?: HandoffResumeReason | undefined;
+    reason: HandoffResumeReason;
   },
 ): Promise<HandoffFacts> {
   const metadata = deps.store.readSessionMetadata(input.sessionId);
@@ -177,7 +259,6 @@ export async function collectHandoffFacts(
   const firstUser = records.find((record) => record.kind === 'user');
   const linkedTodoRow = input.linkedTodoRow;
   const reason = input.reason;
-  const isNonRateLimitResume = reason === 'account_changed' || reason === 'followup_resume';
   const todoFallbackGoal =
     linkedTodoRow?.request != null
       ? renderForwardedWorkerPrompt(linkedTodoRow.request)
@@ -198,16 +279,14 @@ export async function collectHandoffFacts(
     rawGoal = appendTaskDecisionsOnce(rawGoal, linkedTodoRow.decisions);
   }
   const goal = historyExcerpt(sanitizeFallbackTranscriptText(rawGoal), 6_000, 'goal clipped');
-  const mergedRecords = mergeAdjacentAssistantRecords(records);
+  const mergedRecords = coalesceHandoffRecords(records);
   const rawStepLines = mergedRecords
     .map((record) => stepLineOf(record, TAIL_LINE_MAX_CHARS))
     .filter((line): line is string => line !== null);
   const rawSummaryLines = mergedRecords
     .map((record) => stepLineOf(record, FALLBACK_TRANSCRIPT_LINE_MAX_CHARS))
     .filter((line): line is string => line !== null);
-  const stepBudget = isNonRateLimitResume
-    ? NON_RATE_LIMIT_STEPS_MAX_CHARS
-    : (HANDOFF_SECTION_BUDGETS[1]?.max ?? 8_000);
+  const stepBudget = HANDOFF_SECTION_BUDGETS[1]?.max ?? 8_000;
   const stepLines = extractFallbackTranscript({
     lines: rawStepLines,
     maxChars: stepBudget,
@@ -237,7 +316,7 @@ export async function collectHandoffFacts(
     } catch {}
   }
   let rateLimitLine = '';
-  if (!isNonRateLimitResume) {
+  if (reason === 'rate_limited') {
     const latestEpoch = records.reduce(
       (max, rec) => Math.max(rec.runEpoch, max),
       Number.NEGATIVE_INFINITY,
@@ -260,43 +339,65 @@ export async function collectHandoffFacts(
     summaryTail,
     diffStat,
     rateLimitLine,
-    ...(reason !== undefined ? { reason } : {}),
+    reason,
   };
 }
 
-export function deterministicHandoffBrief(facts: HandoffFacts): string {
-  const tailText =
-    facts.stepLines.length > 0 ? facts.stepLines.join('\n') : '(no prior steps recorded)';
-  if (facts.reason === 'account_changed' || facts.reason === 'followup_resume') {
-    const goal = historyExcerpt(facts.goal, 1_800, 'goal clipped');
-    const steps = historyExcerpt(tailText, 2_200, 'steps clipped');
-    const diff = historyExcerpt(facts.diffStat, 250, 'diff clipped');
-    return [
-      'You are resuming an existing task in this exact workspace on a fresh session context.',
-      '',
-      `Task goal: ${goal}`,
-      '',
-      'Recent progress (append-only stream tail):',
-      steps,
-      '',
-      'Workspace changes so far (`git diff --stat`):',
-      diff,
-      '',
-      'Continue the task from here. Do not redo completed steps.',
-    ]
-      .join('\n')
-      .slice(0, NON_RATE_LIMIT_BRIEF_MAX_CHARS);
+function handoffFramingFor(reason: HandoffResumeReason): {
+  readonly intro: string;
+  readonly outro: string;
+  readonly includeStopReason: boolean;
+} {
+  switch (reason) {
+    case 'rate_limited':
+      return {
+        intro:
+          'You are resuming an existing task in this exact workspace. The previous run was parked by provider rate limiting.',
+        outro:
+          'Continue the task from here. Do not redo completed steps; report any new rate limit honestly.',
+        includeStopReason: true,
+      };
+    case 'account_changed':
+      return {
+        intro:
+          'You are resuming an existing task in this exact workspace after switching accounts onto a fresh session context.',
+        outro: 'Continue the task from here. Do not redo completed steps.',
+        includeStopReason: false,
+      };
+    case 'followup_resume':
+      return {
+        intro:
+          'You are resuming an existing task in this exact workspace on a fresh session context.',
+        outro: 'Continue the task from here. Do not redo completed steps.',
+        includeStopReason: false,
+      };
+    case 'compaction':
+      return {
+        intro:
+          'You are resuming an existing task in this exact workspace after context compaction onto a fresh session context.',
+        outro: 'Continue the task from here. Do not redo completed steps.',
+        includeStopReason: false,
+      };
+    default: {
+      const _exhaustive: never = reason;
+      return _exhaustive;
+    }
   }
+}
+
+export function deterministicHandoffBrief(facts: HandoffFacts): string {
+  const framing = handoffFramingFor(facts.reason);
   const [goalBudget, stepsBudget, diffBudget, errorBudget] = fairSectionBudgets(
     HANDOFF_SECTION_BUDGETS,
     HANDOFF_BRIEF_MAX_CHARS - HANDOFF_BRIEF_SCAFFOLD_CHARS,
   );
+  const tailText =
+    facts.stepLines.length > 0 ? facts.stepLines.join('\n') : '(no prior steps recorded)';
   const goal = historyExcerpt(facts.goal, goalBudget ?? 0, 'goal clipped');
   const steps = historyExcerpt(tailText, stepsBudget ?? 0, 'steps clipped');
   const diff = historyExcerpt(facts.diffStat, diffBudget ?? 0, 'diff clipped');
-  const errorLine = historyExcerpt(facts.rateLimitLine, errorBudget ?? 0, 'error clipped');
-  return [
-    'You are resuming an existing task in this exact workspace. The previous run was parked by provider rate limiting.',
+  const lines = [
+    framing.intro,
     '',
     `Task goal: ${goal}`,
     '',
@@ -305,13 +406,13 @@ export function deterministicHandoffBrief(facts: HandoffFacts): string {
     '',
     'Workspace changes so far (`git diff --stat`):',
     diff,
-    '',
-    `Why the previous run stopped: ${errorLine}`,
-    '',
-    'Continue the task from here. Do not redo completed steps; report any new rate limit honestly.',
-  ]
-    .join('\n')
-    .slice(0, HANDOFF_BRIEF_MAX_CHARS);
+  ];
+  if (framing.includeStopReason) {
+    const errorLine = historyExcerpt(facts.rateLimitLine, errorBudget ?? 0, 'error clipped');
+    lines.push('', `Why the previous run stopped: ${errorLine}`);
+  }
+  lines.push('', framing.outro);
+  return lines.join('\n').slice(0, HANDOFF_BRIEF_MAX_CHARS);
 }
 
 /**

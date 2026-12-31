@@ -543,7 +543,11 @@ export function notifyWorkerRoleCompaction(
           .get();
         const facts = await collectHandoffFacts(
           { store: deps.store },
-          { sessionId, ...(linkedTodo !== undefined ? { linkedTodoRow: linkedTodo } : {}) },
+          {
+            sessionId,
+            reason: 'compaction',
+            ...(linkedTodo !== undefined ? { linkedTodoRow: linkedTodo } : {}),
+          },
         );
         return {
           goal: facts.goal,

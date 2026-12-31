@@ -135,9 +135,10 @@ export function retireRunnerAccountOnQuota(
 ): void {
   const { machineRow, caps, vendor, fromAccountId, nextAccount, resetsAt, now } = input;
   const quotaGroup = input.quotaGroup ?? quotaGroupOfModel(vendor, input.model);
-  const hasExplicitReset = resetsAt !== null && resetsAt > now;
-  const limitedUntil = hasExplicitReset ? resetsAt : now + DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS;
-  const cooldownUntil = hasExplicitReset ? limitedUntil : now + DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS;
+  const holdUntil =
+    resetsAt !== null && resetsAt > now ? resetsAt : now + DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS;
+  const limitedUntil = holdUntil;
+  const cooldownUntil = holdUntil;
   if (fromAccountId !== '') {
     ctx.machineHub.sendToMachine(machineRow.id, {
       type: 'machine.account.patch',

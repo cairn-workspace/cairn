@@ -148,7 +148,12 @@ type RunnerAccountEligibility =
       readonly vendor: AccountVendor;
       readonly limitedUntil: number | null;
     }
-  | { readonly kind: 'not_signed_in'; readonly vendor: AccountVendor };
+  | { readonly kind: 'not_signed_in'; readonly vendor: AccountVendor }
+  | {
+      readonly kind: 'account_not_found';
+      readonly vendor: AccountVendor;
+      readonly accountId: string;
+    };
 
 function runnerAccountEligibility(
   runner: FullMachineRow,
@@ -164,9 +169,17 @@ function runnerAccountEligibility(
   if (vendor === null) return { kind: 'eligible' };
   const accountsMap = runner.capabilities?.accounts;
 
-  if (accountsMap === undefined) return { kind: 'eligible' };
+  if (accountsMap === undefined) {
+    if (explicitAccountId !== undefined) {
+      return { kind: 'account_not_found', vendor, accountId: explicitAccountId };
+    }
+    return { kind: 'eligible' };
+  }
   const vendorState = accountsMap[vendor];
   if (vendorState === undefined) {
+    if (explicitAccountId !== undefined) {
+      return { kind: 'account_not_found', vendor, accountId: explicitAccountId };
+    }
     if (vendor === 'antigravity') {
       return { kind: 'not_signed_in', vendor };
     }
@@ -190,8 +203,10 @@ function runnerAccountEligibility(
     vendorState.activeAccountId;
   const active = vendorState.accounts.find((entry) => entry.id === targetId);
   if (active === undefined) {
+    if (explicitAccountId !== undefined) {
+      return { kind: 'account_not_found', vendor, accountId: explicitAccountId };
+    }
     if (
-      explicitAccountId === undefined &&
       vendorState.accounts.length === 0 &&
       vendorState.canSignIn === false &&
       vendor !== 'antigravity'
@@ -560,6 +575,12 @@ export function tryWorkerDispatchRunner(
     if (account.kind === 'limited') {
       return { kind: 'rate_limited', vendor: account.vendor, limitedUntil: account.limitedUntil };
     }
+    if (account.kind === 'account_not_found') {
+      throw new HttpError(
+        400,
+        `Account "${account.accountId}" for ${vendorDisplayName(account.vendor)} was not found on runner "${machineRowDisplayName(runner)}". Call get_runtime_and_quota to list valid account IDs.`,
+      );
+    }
     if (account.kind === 'not_signed_in') {
       const label = vendorDisplayName(account.vendor);
       throw new HttpError(
@@ -644,6 +665,7 @@ export function tryWorkerDispatchRunner(
   const eligible: FullMachineRow[] = [];
   const limited: Array<{ vendor: AccountVendor; limitedUntil: number | null }> = [];
   let unsignedVendor: AccountVendor | null = null;
+  let missingAccount: { vendor: AccountVendor; accountId: string } | null = null;
   for (const row of placeable) {
     const account = runnerDispatchAccountEligibility(deps, row, {
       runtime,
@@ -657,6 +679,8 @@ export function tryWorkerDispatchRunner(
       eligible.push(row);
     } else if (account.kind === 'limited') {
       limited.push({ vendor: account.vendor, limitedUntil: account.limitedUntil });
+    } else if (account.kind === 'account_not_found') {
+      missingAccount = { vendor: account.vendor, accountId: account.accountId };
     } else {
       unsignedVendor = account.vendor;
     }
@@ -674,6 +698,12 @@ export function tryWorkerDispatchRunner(
         vendor: firstLimited.vendor,
         limitedUntil: earliestLimitedUntil,
       };
+    }
+    if (missingAccount !== null) {
+      throw new HttpError(
+        400,
+        `Account "${missingAccount.accountId}" for ${vendorDisplayName(missingAccount.vendor)} was not found on any eligible online runner. Call get_runtime_and_quota to list valid account IDs.`,
+      );
     }
     if (unsignedVendor !== null) {
       const label = vendorDisplayName(unsignedVendor);
@@ -714,7 +744,14 @@ export function tryWorkerDispatchRunner(
   const switchesAccounts = isTeamAutomaticAccountSwitchingEnabled(deps, deps.teamId);
   const selectionNow = options?.now ?? nowMs();
   const healthBucket = (row: FullMachineRow) =>
-    runnerBestAccountHealthBucket(row, runtime, options?.model, switchesAccounts, selectionNow);
+    runnerBestAccountHealthBucket(
+      row,
+      runtime,
+      options?.model,
+      switchesAccounts,
+      selectionNow,
+      options?.explicitAccountId,
+    );
   const runner = pickLeastBusyRunner(
     deps.db,
     deps.teamId,
@@ -779,6 +816,7 @@ function runnerBestAccountHealthBucket(
   model: string | undefined,
   switchesAccounts: boolean,
   now: number,
+  explicitAccountId?: string,
 ): number {
   if (runtime === undefined) return 0;
   const vendor = accountVendorOfHarnessRuntime(runtime);
@@ -786,15 +824,21 @@ function runnerBestAccountHealthBucket(
   const vendorState = runner.capabilities?.accounts?.[vendor];
   if (vendorState === undefined || vendorState.accounts.length === 0) return 0;
   const scope = { vendor, model };
-  const candidates = switchesAccounts
-    ? vendorState.accounts.filter(
-        (entry) => !entry.paused && isRunnerVendorAccountUsable(entry, now, scope),
-      )
-    : vendorState.accounts.filter(
-        (entry) =>
-          entry.id === vendorState.activeAccountId &&
-          isRunnerVendorAccountUsable(entry, now, scope),
-      );
+  const candidates =
+    explicitAccountId !== undefined
+      ? vendorState.accounts.filter(
+          (entry) =>
+            entry.id === explicitAccountId && isRunnerVendorAccountUsable(entry, now, scope),
+        )
+      : switchesAccounts
+        ? vendorState.accounts.filter(
+            (entry) => !entry.paused && isRunnerVendorAccountUsable(entry, now, scope),
+          )
+        : vendorState.accounts.filter(
+            (entry) =>
+              entry.id === vendorState.activeAccountId &&
+              isRunnerVendorAccountUsable(entry, now, scope),
+          );
   const usableCandidates =
     candidates.length > 0
       ? candidates

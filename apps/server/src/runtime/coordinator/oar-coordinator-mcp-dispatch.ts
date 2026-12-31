@@ -401,6 +401,7 @@ async function dispatchTask(
         title,
         projectId: str(args, 'projectId'),
         machineId: explicitMachineId,
+        accountId: str(args, 'accountId'),
         model: recordedModel,
         ...(deferredStart !== undefined ? { deferredStart } : {}),
         turnOrigin,
@@ -435,6 +436,7 @@ async function dispatchTask(
       ];
       return recordTodoWithoutStarting(deps, {
         machineId: explicitMachineId,
+        accountId: str(args, 'accountId'),
         requiredCapabilities: lineageTodoRow.routeOverride?.requiredCapabilities,
         model: recordedModel,
         prompt: resolved.storedPrompt,
@@ -476,6 +478,7 @@ async function dispatchTask(
       const titlePlan = planTaskTitle(title, renderedPrompt);
       const saved = recordTodoWithoutStarting(deps, {
         machineId: explicitMachineId,
+        accountId: str(args, 'accountId'),
         model: recordedModel,
         prompt: renderedPrompt,
         title: titlePlan.title,
@@ -507,6 +510,7 @@ async function dispatchTask(
     const titlePlan = planTaskTitle(title, recordPrompt);
     const saved = recordTodoWithoutStarting(deps, {
       machineId: explicitMachineId,
+      accountId: str(args, 'accountId'),
       model: recordedModel,
       prompt: recordPrompt,
       title: titlePlan.title,
@@ -536,7 +540,7 @@ async function dispatchTask(
       ? findTeamProjectByIdOrName(deps.db, deps.teamId, rawProjectId)
       : undefined;
   const projectId = resolvedProject?.id ?? rawProjectId;
-  const accountId = str(args, 'accountId');
+  const accountId = str(args, 'accountId') ?? targetTodoRow?.routeOverride?.accountId;
   const rawHelperPolicy = str(args, 'helperPolicy');
   const helperPolicy =
     rawHelperPolicy === 'inherit' || rawHelperPolicy === 'none' ? rawHelperPolicy : undefined;
