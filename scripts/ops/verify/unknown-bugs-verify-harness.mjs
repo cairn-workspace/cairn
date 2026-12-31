@@ -416,6 +416,46 @@ export async function runRealAssumptionMatrix({ stack } = {}) {
   return { ...result, realVerifyStack: true };
 }
 
+export function resolveLocalTsxInvocation(repoRoot, { exists = existsSync } = {}) {
+  const binCandidates = [
+    join(repoRoot, 'node_modules', '.bin', 'tsx'),
+    join(repoRoot, 'apps', 'server', 'node_modules', '.bin', 'tsx'),
+    join(repoRoot, 'apps', 'daemon', 'node_modules', '.bin', 'tsx'),
+  ];
+  for (const binPath of binCandidates) {
+    if (exists(binPath)) return { command: binPath, prefixArgs: [] };
+  }
+  const cliCandidates = [
+    join(repoRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs'),
+    join(repoRoot, 'apps', 'server', 'node_modules', 'tsx', 'dist', 'cli.mjs'),
+    join(repoRoot, 'apps', 'daemon', 'node_modules', 'tsx', 'dist', 'cli.mjs'),
+  ];
+  for (const cliPath of cliCandidates) {
+    if (exists(cliPath)) return { command: process.execPath, prefixArgs: [cliPath] };
+  }
+  return { command: 'pnpm', prefixArgs: ['--dir', repoRoot, 'exec', 'tsx'] };
+}
+
+export function buildRemoteTsxEvalCommand({
+  nodeBin = MACMINI_NODE_BIN,
+  repoDir = MACMINI_REPO_DIR,
+  codeB64,
+}) {
+  return [
+    `NODE="${nodeBin}"`,
+    `REPO="${repoDir}"`,
+    `CODE=$(printf '%s' ${JSON.stringify(codeB64)} | base64 --decode)`,
+    'if [ -x "$REPO/node_modules/.bin/tsx" ]; then "$REPO/node_modules/.bin/tsx" -e "$CODE"',
+    'elif [ -x "$REPO/apps/server/node_modules/.bin/tsx" ]; then "$REPO/apps/server/node_modules/.bin/tsx" -e "$CODE"',
+    'elif [ -x "$REPO/apps/daemon/node_modules/.bin/tsx" ]; then "$REPO/apps/daemon/node_modules/.bin/tsx" -e "$CODE"',
+    'elif [ -f "$REPO/node_modules/tsx/dist/cli.mjs" ]; then "$NODE" "$REPO/node_modules/tsx/dist/cli.mjs" -e "$CODE"',
+    'elif [ -f "$REPO/apps/server/node_modules/tsx/dist/cli.mjs" ]; then "$NODE" "$REPO/apps/server/node_modules/tsx/dist/cli.mjs" -e "$CODE"',
+    'elif [ -f "$REPO/apps/daemon/node_modules/tsx/dist/cli.mjs" ]; then "$NODE" "$REPO/apps/daemon/node_modules/tsx/dist/cli.mjs" -e "$CODE"',
+    'elif command -v pnpm >/dev/null 2>&1; then pnpm --dir "$REPO" exec tsx -e "$CODE"',
+    'else echo "tsx not found under $REPO" >&2; exit 127; fi',
+  ].join('; ');
+}
+
 export async function runRealDifferentialRuns({ repoRoot, stack } = {}) {
   const runs = [];
   const sampleTitle = '差异测试：中文与路径归一化 🚀';
@@ -475,17 +515,21 @@ export async function runRealDifferentialRuns({ repoRoot, stack } = {}) {
     rmSync(wsDir, { recursive: true, force: true });
   }
 
-  const tsxBin = join(repoRoot, 'apps', 'server', 'node_modules', '.bin', 'tsx');
+  const tsxInvoke = resolveLocalTsxInvocation(repoRoot);
   const todoSchemaEntry = join(repoRoot, 'packages', 'shared', 'src', 'records', 'todo.ts');
   const buildEvalLine = (entryPath) =>
     `import { createTodoBodySchema } from ${JSON.stringify(entryPath)}; const p = createTodoBodySchema.parse({ title: ${JSON.stringify(sampleTitle)}, spec: ${JSON.stringify(sampleSpec)} }); console.log(JSON.stringify({ title: String(p.title).normalize('NFC'), spec: String(p.spec ?? '').normalize('NFC') }));`;
 
   try {
-    const out = execFileSync(tsxBin, ['-e', buildEvalLine(todoSchemaEntry)], {
-      cwd: repoRoot,
-      encoding: 'utf8',
-      timeout: 15_000,
-    }).trim();
+    const out = execFileSync(
+      tsxInvoke.command,
+      [...tsxInvoke.prefixArgs, '-e', buildEvalLine(todoSchemaEntry)],
+      {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        timeout: 15_000,
+      },
+    ).trim();
     runs.push({
       label: 'tw-dev-runtime/shared-tsx',
       exitCode: 0,
@@ -504,13 +548,11 @@ export async function runRealDifferentialRuns({ repoRoot, stack } = {}) {
   try {
     const miniEntry = `${MACMINI_REPO_DIR}/packages/shared/src/records/todo.ts`;
     const miniJsB64 = Buffer.from(buildEvalLine(miniEntry), 'utf8').toString('base64');
-    const miniCmd = [
-      `NODE="${MACMINI_NODE_BIN}"`,
-      `REPO="${MACMINI_REPO_DIR}"`,
-      `TSX="$REPO/apps/daemon/node_modules/tsx/dist/cli.mjs"`,
-      `CODE=$(printf '%s' ${JSON.stringify(miniJsB64)} | base64 --decode)`,
-      `"$NODE" "$TSX" -e "$CODE"`,
-    ].join('; ');
+    const miniCmd = buildRemoteTsxEvalCommand({
+      nodeBin: MACMINI_NODE_BIN,
+      repoDir: MACMINI_REPO_DIR,
+      codeB64: miniJsB64,
+    });
     const miniOut = execFileSync(
       'ssh',
       ['-o', 'ConnectTimeout=5', '-o', 'BatchMode=yes', 'macmini', miniCmd],
