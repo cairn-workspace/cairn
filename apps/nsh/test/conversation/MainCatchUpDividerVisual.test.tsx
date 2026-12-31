@@ -107,7 +107,7 @@ test("visual acceptance: main-catch-up renders as a calm system divider instead 
     }),
   ];
 
-  const ws = createFakeTeamWs({ teamId: "team-demo" });
+  const ws = createFakeTeamWs({});
   const app = await open("../../App.tsx", {
     platform: "macos",
     width: 1280,
