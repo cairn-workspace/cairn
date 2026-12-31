@@ -1,13 +1,7 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import {
-  type CoordinatorQueryRuntime,
-  handleListTasks,
-  handleMemorySearch,
-  handleMemoryWrite,
-} from '../src/runtime/coordinator/oar-coordinator-mcp-query.js';
-
-type CoordinatorMcpDeps = Parameters<typeof handleListTasks>[0];
-
+import { chief, chiefMessage, chiefThread } from '../src/db/schema.js';
+import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { createTodo } from '../src/runtime/tasks/todos.js';
 import { bootServer, seedResearchProject } from './helpers.js';
 import { testCoordinatorMcpTools } from './oar-coordinator-mcp-tools.js';
@@ -82,53 +76,66 @@ describe('oar-coordinator-mcp-query memory scope (G05)', () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     const proj = seedResearchProject(s.db, s.team.id);
-    const writes: Array<string | null> = [];
-    const searches: Array<string | null> = [];
-    const deps = {
+    const writes: Array<string | null | undefined> = [];
+    const searches: Array<string | null | undefined> = [];
+    const tools = buildCoordinatorMcpTools({
       db: s.db,
+      store: oarStreamStoreOf(s.ctx),
+      machineHub: s.machineHub,
+      secretBox: s.secretBox,
+      convHub: s.convHub,
+      hub: s.hub,
+      user: s.user,
+      dataDir: s.dataDir,
       teamId: s.team.id,
+      sessionId: 'coord-session-scope',
+      threadId: null,
       projectId: proj.id,
-    } as unknown as CoordinatorMcpDeps;
-    const runtime = {
-      memoryWrite: async (input: { projectId: string | null }) => {
+      attachmentsDir: s.attachmentsDir,
+      reposDir: s.reposDir,
+      memoryWrite: async (input) => {
         writes.push(input.projectId);
         return { ok: true };
       },
-      memorySearch: async (input: { projectId: string | null }) => {
+      memorySearch: async (input) => {
         searches.push(input.projectId);
         return { hits: [] };
       },
-    } as unknown as CoordinatorQueryRuntime;
+    });
+    const memWrite = tools.find((tool) => tool.name === 'memory_write');
+    const memSearch = tools.find((tool) => tool.name === 'memory_search');
+    expect(memWrite).toBeDefined();
+    expect(memSearch).toBeDefined();
 
-    await handleMemoryWrite(deps, runtime, {
+    await memWrite?.invoke({
       action: 'append',
       scope: 'global',
       content: 'Reply briefly.',
     });
-    await handleMemoryWrite(deps, runtime, {
+    await memWrite?.invoke({
       action: 'append',
       projectId: null,
       content: 'Global rule 2.',
     });
-    await handleMemoryWrite(deps, runtime, {
+    await memWrite?.invoke({
       action: 'append',
       projectId: 'global',
       content: 'Global rule 3.',
     });
-    await handleMemoryWrite(deps, runtime, {
+    await memWrite?.invoke({
       action: 'append',
       projectId: '',
       content: 'Global rule 4.',
     });
-    await handleMemoryWrite(deps, runtime, {
+    await memWrite?.invoke({
       action: 'append',
       scope: 'project',
       content: 'Repo rule.',
     });
-    await handleMemoryWrite(deps, runtime, { action: 'append', content: 'Default project rule.' });
+    await memWrite?.invoke({ action: 'append', content: 'Default project rule.' });
 
-    await handleMemorySearch(deps, runtime, { query: 'brief', scope: 'global' });
-    await handleMemorySearch(deps, runtime, { query: 'repo', scope: 'project' });
+    await memSearch?.invoke({ query: 'brief', scope: 'global' });
+    await memSearch?.invoke({ query: 'repo', scope: 'project' });
 
     expect(writes).toEqual([null, null, null, null, proj.id, proj.id]);
     expect(searches).toEqual([null, proj.id]);
@@ -139,9 +146,9 @@ describe('oar-coordinator-mcp-query memory scope (G05)', () => {
     disposables.push(() => s.dispose());
     const tools = testCoordinatorMcpTools(s);
     const listTool = tools.find((tool) => tool.name === 'list_tasks');
+    expect(listTool).toBeDefined();
     expect(listTool?.description).toMatch(/pendingQuestions|pending/i);
 
-    const { chief, chiefMessage, chiefThread } = await import('../src/db/schema.js');
     const now = Date.now();
     s.db
       .insert(chief)
@@ -179,10 +186,7 @@ describe('oar-coordinator-mcp-query memory scope (G05)', () => {
       })
       .run();
 
-    const res = (await handleListTasks(
-      { db: s.db, teamId: s.team.id, store: {} } as unknown as CoordinatorMcpDeps,
-      {},
-    )) as {
+    const res = (await listTool?.invoke({})) as {
       pendingQuestions?: Array<{ requestId: string; questions: Array<{ question: string }> }>;
     };
     expect(res.pendingQuestions?.map((q) => q.requestId)).toEqual(['ask-g08-test']);

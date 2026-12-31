@@ -127,7 +127,7 @@ describe('formatWorkspaceProjectsPromptSection', () => {
   });
 
   test('forbids Coordinator from inspecting or editing repo files directly when dispatch fails', () => {
-    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/never inspect or edit repository files directly/i);
+    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/never inspect\/edit repo files/i);
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toMatch(/dispatch_task.*fails/i);
   });
 
@@ -137,11 +137,9 @@ describe('formatWorkspaceProjectsPromptSection', () => {
   });
 
   test('instructs Coordinator to persist standing preferences and repo rules immediately via memory_write', () => {
-    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(
-      /memory_write.*same turn|immediately.*memory_write/i,
-    );
-    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/global.*project|cross-project.*project/i);
-    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/one-off|temporary/i);
+    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/memory_write.*same turn|same turn.*memory_write/i);
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('scope: "global"|"project"');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/one-off/i);
   });
 
   test('TURN_CLOSING_PROMPT guides ReplyUi tags alongside widget for structured comparisons', () => {
@@ -150,12 +148,10 @@ describe('formatWorkspaceProjectsPromptSection', () => {
     expect(TURN_CLOSING_PROMPT).toContain('```widget');
   });
 
-  test('parks offline-machine waits via dispatch_task and forbids English pre-tool narration and raw phase jargon', () => {
-    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/wait for an offline machine.*dispatch_task/i);
-    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(
-      /call tools silently first with zero text beforehand/i,
-    );
-    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/no raw internal phase terms/i);
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('scope: "global"');
+  test('parks offline-machine waits via dispatch_task and enforces silent pre-tool calls and no raw phase jargon', () => {
+    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/waiting for an offline machine.*dispatch/i);
+    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/call tools silently first/i);
+    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/no raw internal phase jargon/i);
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('scope: "global"|"project"');
   });
 });
