@@ -143,8 +143,8 @@ test("ConversationPane Worker view and Worker helper view both show scroll-to-la
   await app.waitUntil(() => !app.shows("scroll-to-latest"));
   await app.scroll("conversation-scroll", -350);
   await app.waitFor("scroll-to-latest");
-  const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR;
-  if (shotDir) await app.screenshot(`${shotDir}/01-worker-full-pane-scroll-to-latest.png`).catch(() => undefined);
+  const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
+  await app.screenshot(`${shotDir}/01-worker-full-pane-scroll-to-latest.png`).catch(() => undefined);
   await app.press("scroll-to-latest");
   await app.waitUntil(() => !app.shows("scroll-to-latest"));
 
@@ -157,7 +157,7 @@ test("ConversationPane Worker view and Worker helper view both show scroll-to-la
   await app.wait(200);
   await app.scroll("conversation-scroll", -350);
   await app.waitFor("scroll-to-latest", { timeout: 2500 });
-  if (shotDir) await app.screenshot(`${shotDir}/02-worker-helper-scroll-to-latest.png`).catch(() => undefined);
+  await app.screenshot(`${shotDir}/02-worker-helper-scroll-to-latest.png`).catch(() => undefined);
   await app.press("scroll-to-latest");
   await app.waitUntil(() => !app.shows("scroll-to-latest"));
 });
