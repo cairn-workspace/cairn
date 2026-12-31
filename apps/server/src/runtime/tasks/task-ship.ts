@@ -37,6 +37,11 @@ import {
 import { coordinatorRepositoryLabel } from '../../state/projects/project-instructions.js';
 import type { TeamStreamHub } from '../../system/events.js';
 import type { ChiefDeps } from '../coordinator/coordinator-store.js';
+import {
+  buildSettledLandingAttempt,
+  recordLastLandingAttempt,
+  sanitizeLandingMessage,
+} from './task-ship-landing-attempt.js';
 import { writeTodoPhase } from './todo-writers.js';
 
 const DEAD_SHIPPING_STATUSES: ReadonlySet<string> = new Set(['needs_attention', 'interrupted']);
@@ -424,6 +429,16 @@ export function startOarSessionShip(
   deps.store.writeSessionMetadata(sessionId, {
     ...(deps.store.readSessionMetadata(sessionId) ?? {}),
     pendingShip: { ...shipSpec, startedAt: at },
+    lastLandingAttempt: {
+      step: 'start_ship',
+      outcome: 'started',
+      errorCode: null,
+      message: null,
+      at,
+      targetBranch: shipSpec.targetBranch,
+      commitSha: null,
+      prUrl: null,
+    },
   });
   publishLinkedTodoForSession(deps.db, deps.hub, sessionId);
   beginMerge(deps, sessionId, shipId).catch((error: unknown) => {
@@ -490,7 +505,7 @@ async function beginMerge(
   const tested =
     target === null
       ? null
-      : await endMergeIfNotRelayed(deps, sessionId, shipId, () =>
+      : await endMergeIfNotRelayed(deps, sessionId, shipId, 'test_merge', () =>
           testMerge(deps, target, { expectedShipId: shipId }),
         );
   if (!isActiveShip(deps, sessionId, shipId)) {
@@ -498,7 +513,17 @@ async function beginMerge(
     return;
   }
   if (target !== null && tested?.kind === 'conflict') {
-    await endMergeIfNotRelayed(deps, sessionId, shipId, () =>
+    recordLastLandingAttempt(deps.store, sessionId, {
+      step: 'test_merge',
+      outcome: 'conflict',
+      errorCode: 'merge_conflict',
+      message: tested.conflict.files.join(', '),
+      at: nowMs(),
+      targetBranch: target.baseBranch,
+      commitSha: tested.conflict.baseSha,
+      prUrl: null,
+    });
+    await endMergeIfNotRelayed(deps, sessionId, shipId, 'main_catch_up', () =>
       handBackForMainCatchUp(deps, target, tested.conflict),
     );
     return;
@@ -594,6 +619,7 @@ async function endMergeIfNotRelayed<T>(
   deps: OarWorkerDispatchDeps,
   sessionId: string,
   shipId: string,
+  step: 'test_merge' | 'main_catch_up' | 'relay_ship_turn',
   relay: () => Promise<T>,
 ): Promise<T> {
   const expectedShipAt =
@@ -602,6 +628,16 @@ async function endMergeIfNotRelayed<T>(
   try {
     return await relay();
   } catch (error) {
+    recordLastLandingAttempt(deps.store, sessionId, {
+      step,
+      outcome: 'failed',
+      errorCode: 'landing_step_failed',
+      message: sanitizeLandingMessage(error instanceof Error ? error.message : String(error)),
+      at: nowMs(),
+      targetBranch: deps.store.readSessionMetadata(sessionId)?.pendingShip?.targetBranch ?? null,
+      commitSha: null,
+      prUrl: null,
+    });
     if (
       rollbackMergeIfStillPending(deps, sessionId, {
         shipId,
@@ -637,7 +673,7 @@ async function relayShipTurn(
     releaseOrphanedShippingLock(deps, sessionId, shipId);
     return;
   }
-  await endMergeIfNotRelayed(deps, sessionId, shipId, async () => {
+  await endMergeIfNotRelayed(deps, sessionId, shipId, 'relay_ship_turn', async () => {
     const { prompt } = shipPlanOf(deps, sessionId, shipId);
     await relayOarWorkerInput(
       deps,
@@ -666,17 +702,41 @@ export async function continueMergeAfterCatchUp(
     releaseShippingLock(deps.dispatchDeps, sessionId, shipId);
     return;
   }
-  const tested = await endMergeIfNotRelayed(deps.dispatchDeps, sessionId, shipId, () =>
-    testMerge(deps.dispatchDeps, target, { expectedShipId: shipId }),
+  const tested = await endMergeIfNotRelayed(
+    deps.dispatchDeps,
+    sessionId,
+    shipId,
+    'test_merge',
+    () => testMerge(deps.dispatchDeps, target, { expectedShipId: shipId }),
   );
   if (!isActiveShip(deps, sessionId, shipId)) return;
   if (tested.kind === 'conflict' && tested.conflict.baseSha === caughtUp.baseSha) {
+    recordLastLandingAttempt(deps.dispatchDeps.store, sessionId, {
+      step: 'main_catch_up',
+      outcome: 'conflict',
+      errorCode: 'main_catch_up_stuck',
+      message: tested.conflict.files.join(', '),
+      at: nowMs(),
+      targetBranch: target.baseBranch,
+      commitSha: tested.conflict.baseSha,
+      prUrl: null,
+    });
     markMainCatchUpStuck(deps, sessionId, tested.conflict.files.join(', '));
     releaseShippingLock(deps.dispatchDeps, sessionId, shipId);
     return;
   }
   if (tested.kind === 'conflict') {
-    await endMergeIfNotRelayed(deps.dispatchDeps, sessionId, shipId, () =>
+    recordLastLandingAttempt(deps.dispatchDeps.store, sessionId, {
+      step: 'test_merge',
+      outcome: 'conflict',
+      errorCode: 'merge_conflict',
+      message: tested.conflict.files.join(', '),
+      at: nowMs(),
+      targetBranch: target.baseBranch,
+      commitSha: tested.conflict.baseSha,
+      prUrl: null,
+    });
+    await endMergeIfNotRelayed(deps.dispatchDeps, sessionId, shipId, 'main_catch_up', () =>
       handBackForMainCatchUp(deps.dispatchDeps, target, tested.conflict),
     );
     return;
@@ -703,6 +763,17 @@ function settleStoppedMerge(deps: OarWorkerDispatchDeps, sessionId: string): boo
       terminalStatus: 'disposed',
     });
     if (settled === null) {
+      const stoppedAt = nowMs();
+      recordLastLandingAttempt(deps.store, sessionId, {
+        step: 'ship_turn',
+        outcome: 'cancelled',
+        errorCode: 'ship_turn_stopped',
+        message: SHIP_TURN_STOPPED,
+        at: stoppedAt,
+        targetBranch: row.ship.target ?? null,
+        commitSha: null,
+        prUrl: null,
+      });
       endMerge(
         deps,
         sessionId,
@@ -713,7 +784,7 @@ function settleStoppedMerge(deps: OarWorkerDispatchDeps, sessionId: string): boo
             ? { ownerMessageId: row.ship.ownerMessageId }
             : {}),
           reason: SHIP_TURN_STOPPED,
-          at: nowMs(),
+          at: stoppedAt,
         }),
       );
     }
@@ -944,9 +1015,17 @@ export function settleOarSessionShipIfPending(input: {
     .where(eq(session.id, input.sessionId))
     .run();
   if (metadata !== null) {
+    const isDisposedStop =
+      input.terminalStatus === 'disposed' && receipt === null && errorText === '';
     input.store.writeSessionMetadata(input.sessionId, {
       ...metadata,
       pendingShip: null,
+      lastLandingAttempt: buildSettledLandingAttempt({
+        finalShip,
+        isDisposedStop,
+        targetBranch: pendingShip.targetBranch,
+        at,
+      }),
     });
   }
 

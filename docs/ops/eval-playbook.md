@@ -58,3 +58,7 @@ Every live driver runs inside a temporary `homeDir` checked by `assertEvalTraceA
   1. Reproduce the production bug on `origin/main` and capture the minimal deterministic seed/input.
   2. Add a case with `tier: "regression"` and deterministic expectations (never mock the coordinator or model).
   3. Prove red-on-parent before the fix, then require 3/3 consecutive green runs (`pass^3 = 100%`) after the fix.
+
+### Registered Production Regression Cases
+
+- **`reg-8995-released-landing-diagnostic`** (`tier: "regression"`, `REGRESSION_PASS_POW_K = 3`, `pass^3 = 100%`, primary + paraphrased holdout `reg-8995-released-landing-diagnostic-holdout`): verifies in `apps/server/test/inspect-task-beforeseq-and-landing.test.ts` that a coordinator inspecting a released `waiting_merge` task receives persisted `lastLandingAttempt` metadata and paginates backward past the 50-event tail via `inspect_task(beforeSeq: nextBeforeSeq)`.
