@@ -110,6 +110,7 @@ export interface TraceItem {
   at?: number;
   state?: "active" | "stopped" | "failed";
   sender?: "coordinator" | "owner" | "system";
+  systemKind?: "main-catch-up";
   approval?: ApprovalAsk;
   errorInfo?: TraceErrorInfo;
   accountSwitch?: TraceAccountSwitchInfo;

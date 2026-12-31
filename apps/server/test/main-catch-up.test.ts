@@ -1,10 +1,25 @@
-import { eq } from 'drizzle-orm';
+import type { StreamRecord } from '@cairn/shared';
+import { eq, like } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { chiefMessage, chiefThread, session as sessionTable, todo } from '../src/db/schema.js';
+import {
+  chiefMessage,
+  chiefThread,
+  oarSessionFollowup,
+  session as sessionTable,
+  todo,
+} from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import {
+  collectHandoffFacts,
+  deterministicHandoffBrief,
+} from '../src/runtime/oar/oar-handoff-facts.js';
+import {
+  enrichLegacyUserRecordOrigin,
+  resolveFollowupInputOrigin,
+} from '../src/runtime/oar/worker-dispatch-followup-store.js';
 import { advanceMergeQueues } from '../src/runtime/tasks/task-ship.js';
-import { sweepWaitingTaskTests } from '../src/state/projects/main-catch-up.js';
+import { mainCatchUpPrompt, sweepWaitingTaskTests } from '../src/state/projects/main-catch-up.js';
 import {
   board,
   CLEAN_A,
@@ -293,5 +308,114 @@ describe('pressing 合并 tests against main at that moment', () => {
     const request = await t.answerTestMerge(CONFLICT_A, from);
     expect(request.source).toEqual({ kind: 'local', path: LOCAL_PATH });
     await expect.poll(() => t.catchUps()[0]?.text).toContain(`git fetch "${LOCAL_PATH}" main`);
+  });
+
+  test('mainCatchUpPrompt caps unrelated mainFiles to <= 15 preview lines prioritizing conflict directories', () => {
+    const mainFiles = [
+      'src/same-dir-1.tsx',
+      'src/same-dir-2.tsx',
+      ...Array.from({ length: 198 }, (_, i) => `unrelated/pkg-${i}/file-${i}.ts`),
+    ];
+    const prompt = mainCatchUpPrompt({
+      baseSha: MAIN_A,
+      baseBranch: 'main',
+      source: { kind: 'origin' },
+      files: ['src/a.tsx', 'src/b.tsx', 'src/c.tsx'],
+      mainFiles,
+      mainCommits: ['feat: move unrelated files'],
+    });
+    expect(prompt.length).toBeLessThan(4_000);
+    expect(prompt).toContain('src/a.tsx');
+    expect(prompt).toContain('src/b.tsx');
+    expect(prompt).toContain('src/c.tsx');
+    expect(prompt).toContain('src/same-dir-1.tsx');
+    expect(prompt).toContain('src/same-dir-2.tsx');
+    const filesSection =
+      prompt.split('Files `main` changed:\n')[1]?.split('\n\nFiles that conflict')[0] ?? '';
+    const listedMainFiles = filesSection
+      .split('\n')
+      .filter((line) => line.startsWith('- ') && !line.startsWith('- ... and '));
+    expect(listedMainFiles.length).toBeLessThanOrEqual(15);
+    expect(filesSection).toMatch(/and 185 more file\(s\)/);
+  });
+
+  test('handBackForMainCatchUp records origin=system and resolves automation main-catch-up origin', async () => {
+    const t = await board();
+    await t.catchUpThenAnswer();
+    const row = t.srv.db
+      .select()
+      .from(oarSessionFollowup)
+      .where(like(oarSessionFollowup.clientMessageId, 'main-catch-up-%'))
+      .get();
+    expect(row).toBeDefined();
+    expect(row?.origin).toBe('system');
+    expect(resolveFollowupInputOrigin(t.srv.db, 'sess_box', row!)).toEqual({
+      kind: 'automation',
+      source: 'main-catch-up',
+    });
+    expect(
+      enrichLegacyUserRecordOrigin(t.srv.db, 'sess_box', {
+        text: 'legacy catchup',
+        clientMessageId: 'main-catch-up-abc-1',
+      }),
+    ).toMatchObject({
+      origin: { kind: 'automation', source: 'main-catch-up' },
+    });
+  });
+});
+
+describe('non-rate-limit handoff brief keeps original todo goal and avoids stale quota errors', () => {
+  test('account_changed brief omits rate-limit wording, prefers todo.spec over polluted metadata.prompt, and strips raw tool noise', async () => {
+    const noisyRecords: StreamRecord[] = [
+      {
+        sessionId: 'sess-handoff',
+        runEpoch: 1,
+        oarSeq: 1,
+        globalSeq: 1,
+        at: 1_000,
+        kind: 'error',
+        payload: { failure: 'quota', reason: 'quota reached hours ago' },
+      },
+      ...Array.from({ length: 30 }, (_, i) => ({
+        sessionId: 'sess-handoff',
+        runEpoch: 2,
+        oarSeq: i + 2,
+        globalSeq: i + 2,
+        at: 2_000 + i * 100,
+        kind: 'tool' as const,
+        payload: {
+          type: 'tool',
+          stage: 'started',
+          input: { blob: 'x'.repeat(400) },
+        },
+      })),
+    ];
+    const store = {
+      readAll: () => noisyRecords,
+      readSessionMetadata: () => ({
+        prompt: 'The owner answered the question that paused this work.',
+      }),
+    };
+    const linkedTodoRow = {
+      spec: '原始页面排版重构需求',
+      request: null,
+      decisions: [],
+      sourceKind: 'orchestration' as const,
+      sourceRef: null,
+    };
+    const facts = await collectHandoffFacts(
+      { store },
+      {
+        sessionId: 'sess-handoff',
+        linkedTodoRow,
+        reason: 'account_changed',
+      },
+    );
+    const brief = deterministicHandoffBrief(facts);
+    expect(brief).toContain('原始页面排版重构需求');
+    expect(brief).not.toContain('The previous run was parked by provider rate limiting');
+    expect(brief).not.toContain('Why the previous run stopped: rate limited');
+    expect(brief).not.toContain('tool tool');
+    expect(brief.length).toBeLessThanOrEqual(4_500);
   });
 });

@@ -14,9 +14,9 @@ import {
   type SeparatedQuotaWindowInput,
   separatedEffectiveCapacity,
 } from '@cairn/shared';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { session } from '../db/schema.js';
+import { machine, session } from '../db/schema.js';
 import { accountWeightCalibration } from './account-weight-calibration.js';
 
 export const WORKER_RESERVE_THRESHOLD_PERCENT = 85;
@@ -111,13 +111,22 @@ export function collectSharedInFlightByAccountId(
   const now = input.now ?? Date.now();
   const counts = new Map<string, number>();
   if (store !== undefined) {
+    const isLocalMachine =
+      db.select({ kind: machine.kind }).from(machine).where(eq(machine.id, input.machineId)).get()
+        ?.kind === 'local';
+    const machineScope = isLocalMachine
+      ? or(
+          eq(session.machineId, input.machineId),
+          and(eq(session.kind, 'coordinator'), isNull(session.machineId)),
+        )
+      : eq(session.machineId, input.machineId);
     const activeRows = db
       .select({ id: session.id })
       .from(session)
       .where(
         and(
           eq(session.teamId, input.teamId),
-          eq(session.machineId, input.machineId),
+          machineScope,
           eq(session.runtime, input.runtime),
           inArray(session.kind, ['worker', 'coordinator']),
           inArray(session.status, ['opening', 'active']),

@@ -559,7 +559,18 @@ export function hasCheckoutWorkStep(items: readonly TraceItem[]): boolean {
   );
 }
 
+function isMainCatchUpUserRecord(p: Data, text?: string): boolean {
+  const clientId = str(p.clientMessageId);
+  if (clientId.startsWith("main-catch-up-")) return true;
+  if (p.origin && typeof p.origin === "object" && !Array.isArray(p.origin)) {
+    const o = obj(p.origin);
+    if (str(o.source) === "main-catch-up") return true;
+  }
+  return (text ?? "").trimStart().startsWith("The owner asked to merge this task, but ");
+}
+
 function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" | undefined {
+  if (isMainCatchUpUserRecord(p)) return "system";
   if (typeof p.origin === "string") {
     const raw = p.origin.trim();
     if (raw === "user" || raw === "owner") return "owner";
@@ -576,8 +587,7 @@ function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" |
         source === "synthetic" ||
         source === "message_task" ||
         source === "steer_task" ||
-        source === "ship" ||
-        source === "main-catch-up"
+        source === "ship"
       ) {
         return "coordinator";
       }
@@ -589,8 +599,7 @@ function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" |
     clientId.startsWith("steer-followup-") ||
     clientId.startsWith("message_task-") ||
     clientId.startsWith("steer_task-") ||
-    clientId.startsWith("ship-") ||
-    clientId.startsWith("main-catch-up-")
+    clientId.startsWith("ship-")
   ) {
     return "coordinator";
   }
@@ -794,14 +803,22 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
         awaitingSwitchReplay = false;
         if (normalized) lastShownUserText = normalized;
       }
-      const sender = rec.kind === "user" ? classifyUserRecordSender(p) : undefined;
-      const briefing = rec.kind === "user" ? extractCoordinatorBriefing(text) : undefined;
+      const mainCatchUp = rec.kind === "user" && isMainCatchUpUserRecord(p, text);
+      const sender =
+        rec.kind === "user"
+          ? mainCatchUp
+            ? "system"
+            : classifyUserRecordSender(p)
+          : undefined;
+      const briefing =
+        rec.kind === "user" && !mainCatchUp ? extractCoordinatorBriefing(text) : undefined;
       out.push({
         key,
         at,
         kind: rec.kind,
         title: str(p.title),
         ...(sender ? { sender } : {}),
+        ...(mainCatchUp ? { systemKind: "main-catch-up" as const } : {}),
         ...(briefing ? { briefing } : {}),
         ...(rec.kind === "approval" ? { approval: approvalOf(rec.sessionId, p) } : {}),
         ...(rec.kind === "error"

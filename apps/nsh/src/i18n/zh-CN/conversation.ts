@@ -121,6 +121,7 @@ export const zhCNConversation = {
   "timeDivider.date": "{month}月{day}日 {time}",
   "timeDivider.yearDate": "{year}年{month}月{day}日 {time}",
   "convParts.switchedTo": "已切换到 {label}",
+  "convParts.mainCatchUpTitle": "主干已更新，正在合并冲突并同步分支",
   "convParts.swapModel": "换模型",
   "convParts.retrying": "重试中…",
   "convParts.retry": "重试",

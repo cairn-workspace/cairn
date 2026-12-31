@@ -428,7 +428,17 @@ async function resumeSettledSessionWithFollowup(
       fresh.runtimeSessionId === null);
   let dispatchEvent = plan.event;
   if (needsContinuationHandoff) {
-    const facts = await collectHandoffFacts({ store: deps.store }, { sessionId: fresh.id });
+    const linkedTodoRow = deps.db.select().from(todo).where(eq(todo.latestBuildId, fresh.id)).get();
+    const resumeReason =
+      fresh.status === 'rate_limited'
+        ? 'rate_limited'
+        : accountChanged
+          ? 'account_changed'
+          : 'followup_resume';
+    const facts = await collectHandoffFacts(
+      { store: deps.store },
+      { sessionId: fresh.id, linkedTodoRow, reason: resumeReason },
+    );
     const brief = deterministicHandoffBrief(facts);
     dispatchEvent = {
       ...plan.event,
@@ -639,12 +649,14 @@ export async function drainOarSessionFollowups(
           row.status === 'opening' &&
           !epochHasRecords(deps.store, row.id, row.runEpoch)
         ) {
+          const priorPrompt = deps.store.readSessionMetadata(row.id)?.prompt;
           const plan = followupStartEventPlan(deps, row, {
             runEpoch: row.runEpoch,
             followup,
             targetRunner: runnerRef(deps.db, machineId),
           });
           plan.recordMetadata();
+          preserveContinuationPrompt(deps, row.id, priorPrompt);
           deps.machineHub.sendToMachine(machineId, plan.event);
         }
         continue;
@@ -916,7 +928,7 @@ export async function appendFollowupToParkedOfflineSession(
   row: SessionRow,
   body: { text: string; clientMessageId?: string; attachmentIds?: readonly string[] },
   opts?: {
-    origin?: 'user' | 'coordinator';
+    origin?: 'user' | 'coordinator' | 'system';
     grantAttachmentIds?: readonly string[];
     grantAttachmentTexts?: readonly string[];
   },
@@ -1002,7 +1014,7 @@ export async function relayOarWorkerInput(
   sessionId: string,
   body: OarWorkerInputRequest,
   opts?: {
-    origin?: 'user' | 'coordinator';
+    origin?: 'user' | 'coordinator' | 'system';
     grantAttachmentIds?: readonly string[];
     grantAttachmentTexts?: readonly string[];
   },

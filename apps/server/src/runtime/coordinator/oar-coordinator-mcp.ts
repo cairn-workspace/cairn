@@ -156,6 +156,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Optional Runner machine ID or name (e.g. "office-linux"). `[name](machine:<id>)` carries the ID. Omit to use the default online Runner.',
           },
+          accountId: {
+            type: 'string',
+            description:
+              'Optional runner account ID (from `read_settings`) to pin this Worker to a specific signed-in account on the target runner. Omit to let balanced routing pick automatically.',
+          },
           model: {
             type: 'string',
             description:

@@ -53,10 +53,15 @@ export interface OarWorkerInput {
 export class OarWorkerInputQueue {
   private readonly items: OarWorkerInput[] = [];
   private readonly waiters: Array<(value: OarWorkerInput | null) => void> = [];
+  private readonly seenClientMessageIds = new Set<string>();
   private closed = false;
 
   push(input: OarWorkerInput): void {
     if (this.closed) return;
+    if (input.clientMessageId !== undefined && input.clientMessageId !== '') {
+      if (this.seenClientMessageIds.has(input.clientMessageId)) return;
+      this.seenClientMessageIds.add(input.clientMessageId);
+    }
     const waiter = this.waiters.shift();
     if (waiter) waiter(input);
     else this.items.push(input);
@@ -73,6 +78,7 @@ export class OarWorkerInputQueue {
     if (this.closed) return;
     this.closed = true;
     this.items.length = 0;
+    this.seenClientMessageIds.clear();
     for (const waiter of this.waiters.splice(0)) waiter(null);
   }
 }

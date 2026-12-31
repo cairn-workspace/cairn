@@ -1,7 +1,9 @@
 import type { MachineAccountEntry, MachineVendorAccounts } from '@cairn/shared';
 import { effectiveAccountPlanWeight, quotaRenewedSinceHold } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { session as sessionTable } from '../src/db/schema.js';
+import { retireRunnerAccountOnQuota } from '../src/accounts/providers/account-switch-effects.js';
+import { machine as machineTable, session as sessionTable } from '../src/db/schema.js';
 import {
   acquireAccountDispatchReservation,
   collectSharedInFlightByAccountId,
@@ -724,6 +726,252 @@ describe('issue #8582: 8-account deterministic routing eval (T1-T9)', () => {
         releaseA();
         releaseB();
       }
+    } finally {
+      s.dispose();
+    }
+  });
+
+  it('prefers nearly expiring Pro accounts over an over-burned Ultra account (30% left, 5d to reset)', () => {
+    const ultra: MachineAccountEntry = {
+      id: 'ultra-1',
+      label: 'ultra-1',
+      state: 'signed-in',
+      plan: 'Google AI Ultra',
+      weight: 5,
+      paused: false,
+      usage: {
+        updatedAt: NOW,
+        windows: [
+          {
+            id: 'gemini-weekly',
+            name: 'gemini-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 70,
+            resetsAt: new Date(NOW + 5 * D).toISOString(),
+          },
+          {
+            id: 'gemini-5h',
+            name: 'gemini-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 0,
+            resetsAt: new Date(NOW + 5 * H).toISOString(),
+          },
+        ],
+      },
+    };
+    const proA: MachineAccountEntry = {
+      id: 'pro-a',
+      label: 'pro-a',
+      state: 'signed-in',
+      plan: 'Google AI Pro',
+      weight: 1,
+      paused: false,
+      usage: {
+        updatedAt: NOW,
+        windows: [
+          {
+            id: 'gemini-weekly',
+            name: 'gemini-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 50.9,
+            resetsAt: new Date(NOW + 1.63 * D).toISOString(),
+          },
+          {
+            id: 'gemini-5h',
+            name: 'gemini-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 26.8,
+            resetsAt: new Date(NOW + 4 * H).toISOString(),
+          },
+        ],
+      },
+    };
+    const proB: MachineAccountEntry = {
+      id: 'pro-b',
+      label: 'pro-b',
+      state: 'signed-in',
+      plan: 'Google AI Pro',
+      weight: 1,
+      paused: false,
+      usage: {
+        updatedAt: NOW,
+        windows: [
+          {
+            id: 'gemini-weekly',
+            name: 'gemini-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 61.4,
+            resetsAt: new Date(NOW + 1.84 * D).toISOString(),
+          },
+          {
+            id: 'gemini-5h',
+            name: 'gemini-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 0,
+            resetsAt: new Date(NOW + 5 * H).toISOString(),
+          },
+        ],
+      },
+    };
+    expect(pacedRemainingEffectiveCapacity(ultra, NOW, geminiScope)).toBeLessThan(
+      pacedRemainingEffectiveCapacity(proA, NOW, geminiScope),
+    );
+    expect(pacedRemainingEffectiveCapacity(ultra, NOW, geminiScope)).toBeLessThan(
+      pacedRemainingEffectiveCapacity(proB, NOW, geminiScope),
+    );
+    const pool: MachineVendorAccounts = {
+      activeAccountId: 'ultra-1',
+      routingMode: 'balanced',
+      accounts: [ultra, proA, proB],
+    };
+    expect(
+      chooseRunnerVendorAccount(pool, { now: NOW, scope: geminiScope, role: 'worker' })?.id,
+    ).not.toBe('ultra-1');
+    expect(
+      chooseRunnerVendorAccount(
+        { activeAccountId: 'ultra-1', routingMode: 'balanced', accounts: [ultra, proB] },
+        { now: NOW, scope: geminiScope, role: 'worker' },
+      )?.id,
+    ).toBe('pro-b');
+  });
+
+  it('aligns cooldownUntil to explicit upstream resetsAt instead of forcing a 5h lock, keeping 5h default when resetsAt is null', () => {
+    const s = bootServer({ authToken: 'owner-token-cooldown-align' });
+    try {
+      const acctA: MachineAccountEntry = {
+        id: 'acct-a',
+        label: 'acct-a',
+        state: 'signed-in',
+        paused: false,
+      };
+      const acctB: MachineAccountEntry = {
+        id: 'acct-b',
+        label: 'acct-b',
+        state: 'signed-in',
+        paused: false,
+      };
+      const mId = insertMachine(s, {
+        name: 'cooldown-runner',
+        kind: 'local',
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          accounts: {
+            antigravity: {
+              activeAccountId: 'acct-a',
+              routingMode: 'balanced',
+              accounts: [acctA, acctB],
+            },
+          },
+        },
+      });
+      const frames: Array<Record<string, unknown>> = [];
+      const unsub = s.machineHub.subscribeMachine(s.team.id, mId, (frame) => {
+        frames.push(frame as Record<string, unknown>);
+      });
+      try {
+        const row = s.db.select().from(machineTable).where(eq(machineTable.id, mId)).get()!;
+        const explicitReset = NOW + 53 * 60_000;
+        retireRunnerAccountOnQuota(
+          { db: s.db, hub: s.hub, machineHub: s.machineHub },
+          {
+            machineRow: row,
+            caps: row.capabilities,
+            vendor: 'antigravity',
+            fromAccountId: 'acct-a',
+            nextAccount: acctB,
+            model: 'gemini-4-neon',
+            resetsAt: explicitReset,
+            now: NOW,
+          },
+        );
+        const patchWithReset = frames.find(
+          (f) => f.type === 'machine.account.patch' && f.accountId === 'acct-a',
+        );
+        expect(patchWithReset?.limitedUntil).toBe(explicitReset);
+        expect(patchWithReset?.cooldownUntil).toBe(explicitReset);
+        const persistedA = s.db
+          .select()
+          .from(machineTable)
+          .where(eq(machineTable.id, mId))
+          .get()
+          ?.capabilities?.accounts?.antigravity?.accounts.find((a) => a.id === 'acct-a');
+        expect(persistedA?.groupHolds?.gemini?.limitedUntil).toBe(explicitReset);
+        expect(persistedA?.groupHolds?.gemini?.cooldownUntil).toBe(explicitReset);
+
+        frames.length = 0;
+        const row2 = s.db.select().from(machineTable).where(eq(machineTable.id, mId)).get()!;
+        retireRunnerAccountOnQuota(
+          { db: s.db, hub: s.hub, machineHub: s.machineHub },
+          {
+            machineRow: row2,
+            caps: row2.capabilities,
+            vendor: 'antigravity',
+            fromAccountId: 'acct-b',
+            nextAccount: acctA,
+            model: 'gemini-4-neon',
+            resetsAt: null,
+            now: NOW,
+          },
+        );
+        const patchNoReset = frames.find(
+          (f) => f.type === 'machine.account.patch' && f.accountId === 'acct-b',
+        );
+        expect(patchNoReset?.limitedUntil).toBe(NOW + 5 * H);
+        expect(patchNoReset?.cooldownUntil).toBe(NOW + 5 * H);
+      } finally {
+        unsub();
+      }
+    } finally {
+      s.dispose();
+    }
+  });
+
+  it('counts active local Coordinator sessions with machineId = null only on local machines', () => {
+    const s = bootServer({ authToken: 'owner-token-coord-null-machine' });
+    try {
+      const mLocal = insertMachine(s, { name: 'local-runner', kind: 'local' });
+      const mRemote = insertMachine(s, { name: 'remote-runner', kind: 'remote' });
+      s.db
+        .insert(sessionTable)
+        .values({
+          id: 'sess_coord_null_m',
+          teamId: s.team.id,
+          kind: 'coordinator',
+          runtime: 'antigravity',
+          machineId: null,
+          status: 'active',
+          epochCursors: {},
+          createdAt: NOW,
+          updatedAt: NOW,
+        })
+        .run();
+      const fakeStore = {
+        readSessionMetadata: (id: string) =>
+          id === 'sess_coord_null_m' ? { accountId: 'acct_shared' } : null,
+      };
+      const localCounts = collectSharedInFlightByAccountId(s.db, fakeStore, {
+        teamId: s.team.id,
+        machineId: mLocal,
+        runtime: 'antigravity',
+        vendor: 'antigravity',
+        now: NOW,
+      });
+      const remoteCounts = collectSharedInFlightByAccountId(s.db, fakeStore, {
+        teamId: s.team.id,
+        machineId: mRemote,
+        runtime: 'antigravity',
+        vendor: 'antigravity',
+        now: NOW,
+      });
+      expect(localCounts.get('acct_shared')).toBe(1);
+      expect(remoteCounts.get('acct_shared')).toBeUndefined();
     } finally {
       s.dispose();
     }

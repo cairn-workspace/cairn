@@ -91,9 +91,19 @@ export function effectivePacedRemainingCapacity(params: {
   ) {
     return effectiveRemainingCapacity(params.planWeight, params.shortUsedPercent);
   }
-  const weeklyCap =
-    effectiveRemainingCapacity(params.planWeight, params.weeklyUsedPercent) *
-    weeklyTimePacingMultiplier(params.weeklyRemainingMs);
+  const weeklyRemainingFraction = Math.max(0, Math.min(1, (100 - params.weeklyUsedPercent) / 100));
+  const hasWeeklyReset =
+    params.weeklyRemainingMs !== null &&
+    params.weeklyRemainingMs !== undefined &&
+    Number.isFinite(params.weeklyRemainingMs);
+  const weeklyCap = hasWeeklyReset
+    ? (() => {
+        const paceRatio =
+          weeklyRemainingFraction * weeklyTimePacingMultiplier(params.weeklyRemainingMs);
+        const pacedWeekly = paceRatio < 1 ? paceRatio ** 2 : paceRatio ** 1.8;
+        return params.planWeight * pacedWeekly;
+      })()
+    : params.planWeight * weeklyRemainingFraction;
   if (
     params.shortUsedPercent === null ||
     params.shortUsedPercent === undefined ||
@@ -102,7 +112,11 @@ export function effectivePacedRemainingCapacity(params: {
     return weeklyCap;
   }
   const shortRemainingFraction = Math.max(0, Math.min(1, (100 - params.shortUsedPercent) / 100));
-  return weeklyCap * shortRemainingFraction ** 0.8;
+  const shortFactor =
+    shortRemainingFraction >= 0.5
+      ? shortRemainingFraction ** 0.8
+      : 0.5 ** 0.8 * (shortRemainingFraction / 0.5) ** 2;
+  return weeklyCap * shortFactor;
 }
 
 export function effectiveCapacityScore(

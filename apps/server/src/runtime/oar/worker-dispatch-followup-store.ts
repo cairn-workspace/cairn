@@ -741,8 +741,7 @@ function isCoordinatorFollowup(
   if (followup.origin === 'user' || followup.origin === 'system') return false;
   if (
     followup.clientMessageId?.startsWith('steer-followup-') ||
-    followup.clientMessageId?.startsWith('ship-') ||
-    followup.clientMessageId?.startsWith('main-catch-up-')
+    followup.clientMessageId?.startsWith('ship-')
   ) {
     return true;
   }
@@ -765,6 +764,9 @@ export function resolveFollowupInputOrigin(
   sessionId: string,
   followup: FollowupRow,
 ): InputOrigin {
+  if (followup.clientMessageId?.startsWith('main-catch-up-')) {
+    return { kind: 'automation', source: 'main-catch-up' };
+  }
   if (followup.origin === 'system' || followup.clientMessageId?.startsWith('schedule-')) {
     return { kind: 'automation', source: 'schedule' };
   }
@@ -789,14 +791,13 @@ export function enrichLegacyUserRecordOrigin(
   if (followup !== undefined) {
     return { ...payload, origin: resolveFollowupInputOrigin(db, sessionId, followup) };
   }
+  if (clientMessageId.startsWith('main-catch-up-')) {
+    return { ...payload, origin: { kind: 'automation', source: 'main-catch-up' } };
+  }
   if (clientMessageId.startsWith('schedule-')) {
     return { ...payload, origin: { kind: 'automation', source: 'schedule' } };
   }
-  if (
-    clientMessageId.startsWith('steer-followup-') ||
-    clientMessageId.startsWith('ship-') ||
-    clientMessageId.startsWith('main-catch-up-')
-  ) {
+  if (clientMessageId.startsWith('steer-followup-') || clientMessageId.startsWith('ship-')) {
     return { ...payload, origin: { kind: 'user', source: 'coordinator' } };
   }
   return payload;
@@ -804,7 +805,9 @@ export function enrichLegacyUserRecordOrigin(
 
 function followupUserRecordBatch(followup: FollowupRow, coordinatorOrigin: boolean) {
   const origin =
-    followup.origin === 'system' || followup.clientMessageId?.startsWith('schedule-')
+    followup.origin === 'system' ||
+    followup.clientMessageId?.startsWith('schedule-') ||
+    followup.clientMessageId?.startsWith('main-catch-up-')
       ? ('system' as const)
       : coordinatorOrigin
         ? ('coordinator' as const)

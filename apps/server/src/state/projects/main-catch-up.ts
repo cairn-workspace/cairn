@@ -408,6 +408,27 @@ export function testWaitingTasksOfProject(
   }
 }
 
+const MAIN_FILES_PREVIEW_LIMIT = 15;
+
+function dirOfPath(filePath: string): string {
+  const idx = filePath.lastIndexOf('/');
+  return idx > 0 ? filePath.slice(0, idx) : '';
+}
+
+function selectMainFilesPreview(
+  mainFiles: readonly string[],
+  conflictFiles: readonly string[],
+): { preview: string[]; omitted: number } {
+  const unique = [...new Set(mainFiles)];
+  const conflictDirs = new Set(conflictFiles.map(dirOfPath));
+  const prioritized = [
+    ...unique.filter((file) => conflictDirs.has(dirOfPath(file))),
+    ...unique.filter((file) => !conflictDirs.has(dirOfPath(file))),
+  ];
+  const preview = prioritized.slice(0, MAIN_FILES_PREVIEW_LIMIT);
+  return { preview, omitted: Math.max(0, prioritized.length - preview.length) };
+}
+
 export function mainCatchUpPrompt(
   input: MainConflict & { baseBranch: string; source: WorkspaceTestMergeSource },
 ): string {
@@ -416,6 +437,11 @@ export function mainCatchUpPrompt(
       ? `git fetch origin ${input.baseBranch}`
       : `git fetch ${JSON.stringify(input.source.path)} ${input.baseBranch}`;
   const list = (items: readonly string[]) => items.map((item) => `- ${item}`).join('\n');
+  const mainPreview = selectMainFilesPreview(input.mainFiles, input.files);
+  const mainFilesText =
+    mainPreview.omitted > 0
+      ? `${list(mainPreview.preview)}\n- ... and ${mainPreview.omitted} more file(s) (run \`git diff --stat HEAD...FETCH_HEAD\` if needed)`
+      : list(mainPreview.preview);
   return [
     `The owner asked to merge this task, but \`${input.baseBranch}\` moved after you finished and your branch no longer merges cleanly with it. Catch your work up first; the merge runs after you finish.`,
     '',
@@ -423,7 +449,7 @@ export function mainCatchUpPrompt(
     list(input.mainCommits),
     '',
     `Files \`${input.baseBranch}\` changed:`,
-    list(input.mainFiles),
+    mainFilesText,
     '',
     'Files that conflict with your branch:',
     list(input.files),
@@ -462,7 +488,7 @@ export async function handBackForMainCatchUp(
           deps.store.readSessionMetadata(target.sessionId)?.pendingShip?.shipId ?? newRecordId(),
         ),
       },
-      { origin: 'coordinator' },
+      { origin: 'system' },
     );
   } catch (error) {
     writeMergeConflict(deps, target.sessionId, before);

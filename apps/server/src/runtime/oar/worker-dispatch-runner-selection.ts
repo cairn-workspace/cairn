@@ -649,6 +649,9 @@ export function tryWorkerDispatchRunner(
       runtime,
       model: options?.model,
       now: options?.now,
+      ...(options?.explicitAccountId !== undefined
+        ? { explicitAccountId: options.explicitAccountId }
+        : {}),
     });
     if (account.kind === 'eligible') {
       eligible.push(row);
