@@ -29,7 +29,7 @@ import { readableReply } from "../../lib/reply-ui/readable";
 import { type PlacedWork, type StepTokenUsage, type TraceItem, usageText } from "../../lib/work-trace";
 import { projectWorkTrace } from "../../lib/work-trace";
 import { approvalCard } from "../../lib/approval";
-import { settledCard } from "../../lib/pending-question";
+import { parseWorkerQuestionAnswer, settledCard } from "../../lib/pending-question";
 import {
   activeTodos,
   type ModelSwitchMark,
@@ -52,6 +52,7 @@ import { DiagramBlock, drawingOf, WidgetBlock } from "./LiveBlocks";
 import { draftInComposer } from "./ConversationComposer";
 import { AttachmentImage, PageCard, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
 import { QuestionInConversation } from "./QuestionPanel";
+import { WorkerQuestionAnswerReceipt } from "./QuestionReceipt";
 import { Appear } from "../../ui/appear";
 import { ReplyWaiting, UiPart } from "./ReplyUi";
 import { coordinatorOriginProps } from "../tasks/TaskOriginLink";
@@ -302,20 +303,29 @@ export function OarRecordRow(props: {
   const isFirstOrigin = () => props.groupState ? props.groupState.isFirstUser && props.coordinatorOrigin !== null && props.coordinatorOrigin !== undefined : Boolean(props.isFirstOrigin);
   const coordOrigin = () =>
     isCoord() ? coordinatorOriginProps(props.coordinatorOrigin, { isFirst: isFirstOrigin() }) : null;
+  const parsedWorkerQa = () =>
+    it().kind === "user" ? parseWorkerQuestionAnswer(it().text) : null;
 
   return (
     <View class={it().kind === "user" ? "items-end" : "items-start gap-2 w-full"}>
       <If when={it().kind === "user"}>
-        <UserBubble
-          text={it().text}
-          briefing={it().briefing}
-          at={it().at}
-          findKey={it().key}
-          origin={coordOrigin()}
-          groupedPrev={props.groupState ? props.groupState.groupedPrev : props.groupedPrev}
-          groupedNext={props.groupState ? props.groupState.groupedNext : props.groupedNext}
-          hideFooter={(props.groupState ? props.groupState.groupedNext : props.hideFooter) && !isCoord()}
-        />
+        <If
+          when={parsedWorkerQa()}
+          else={
+            <UserBubble
+              text={it().text}
+              briefing={it().briefing}
+              at={it().at}
+              findKey={it().key}
+              origin={coordOrigin()}
+              groupedPrev={props.groupState ? props.groupState.groupedPrev : props.groupedPrev}
+              groupedNext={props.groupState ? props.groupState.groupedNext : props.groupedNext}
+              hideFooter={(props.groupState ? props.groupState.groupedNext : props.hideFooter) && !isCoord()}
+            />
+          }
+        >
+          {(parsed) => <WorkerQuestionAnswerReceipt parsed={parsed()} origin={coordOrigin()} />}
+        </If>
       </If>
 
       <If when={it().kind === "work"}>

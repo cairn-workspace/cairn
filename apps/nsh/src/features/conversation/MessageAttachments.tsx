@@ -246,7 +246,7 @@ const FAN_HOVER_DELTA = [
 
 const STACK_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 
-function AttachmentStack(props: { items: readonly Attachment[] }) {
+export function AttachmentStack(props: { items: readonly Attachment[] }) {
   const spread = signal(false);
   const hovered = signal(false);
   const fannedCount = () => Math.min(props.items.length, FAN.length);
@@ -612,23 +612,6 @@ export function PageCard(props: { part: MessageFile; drawn: boolean }) {
   );
 }
 
-const BRIEFING_COLLAPSE_LINES = 4;
-const BRIEFING_COLLAPSE_CHARS = 220;
-
-function isLongBriefingText(text: string): boolean {
-  const lines = text.split("\n");
-  return lines.length > BRIEFING_COLLAPSE_LINES || text.length > BRIEFING_COLLAPSE_CHARS;
-}
-
-function previewBriefingText(text: string): string {
-  const lines = text.split("\n");
-  const clippedLines = lines.slice(0, BRIEFING_COLLAPSE_LINES).join("\n");
-  if (clippedLines.length > BRIEFING_COLLAPSE_CHARS) {
-    return `${clippedLines.slice(0, BRIEFING_COLLAPSE_CHARS - 1).trimEnd()}…`;
-  }
-  return lines.length > BRIEFING_COLLAPSE_LINES ? `${clippedLines.trimEnd()}…` : clippedLines;
-}
-
 const wordsOf = (body: string) => body || t("attachments.emptyMessage");
 
 export const userWords = (text: string) => wordsOf(splitQuote(splitMessageAttachments(text).text).body);
@@ -655,8 +638,7 @@ export function UserBubble(props: {
   const parts = () => ({ text: split().text, attachments: splitNotes(split().attachments).rest });
   const quoted = () => splitQuote(parts().text);
   const width = signal(520);
-  const briefingExpanded = signal(false);
-  const originFused = () => Boolean(props.briefing && props.origin);
+  const hasBriefing = () => Boolean(props.briefing && props.briefing.trim().length > 0);
   const copyPayload = () => [mentionsAsText(parts().text), props.briefing ?? ""].filter(Boolean).join("\n\n");
   const formattedTime = () => formatMessageTime(props.at);
   const cornerClass = () => {
@@ -674,46 +656,72 @@ export function UserBubble(props: {
     const item = single();
     return item?.kind === "file" ? item : null;
   };
-  const renderOriginBadge = (
-    origin: NonNullable<typeof props.origin>,
-    compact: boolean,
-  ) => (
-    <If
-      when={origin.onPress}
-      else={
-        <View
-          testID={origin.testID ?? "coordinator-message-origin"}
-          class={`shrink-0 flex-row items-center gap-1 ${compact ? "px-1 py-0.5" : "px-1.5 py-0.5"}`}
-        >
-          <If when={!compact}>
-            <Icon name="message" size={12} tone="muted" />
-          </If>
-          <Text class={`${compact ? "text-[11px]" : "text-[12px]"} text-muted-foreground`} style={{ numberOfLines: 1 }}>
-            {origin.label}
-          </Text>
-        </View>
-      }
-    >
-      {(onPress) => (
-        <Button
-          testID={origin.testID ?? "task-origin-link"}
-          onPress={onPress()}
-          style={{ cursor: INTERACTION_CURSOR.link }}
-          class={`shrink-0 flex-row items-center gap-1 rounded-md hover:bg-foreground/[0.055] active:bg-foreground/[0.14] ${
-            compact ? "px-1.5 py-0.5" : "px-1.5 py-0.5"
-          }`}
-        >
-          <If when={!compact}>
-            <Icon name="message" size={12} tone="muted" />
-          </If>
-          <Text class={`${compact ? "text-[11px]" : "text-[12px]"} text-muted-foreground`} style={{ numberOfLines: 1 }}>
-            {origin.label}
-          </Text>
+  const renderOriginBadge = (origin: NonNullable<typeof props.origin>) => {
+    const inner = (
+      <>
+        <Icon name="message" size={12} tone="muted" />
+        <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          {origin.label}
+        </Text>
+        <If when={hasBriefing()}>
+          <View
+            testID="coordinator-briefing-indicator"
+            class="h-[5px] w-[5px] rounded-full bg-status-waiting shrink-0"
+          />
+        </If>
+        <If when={Boolean(origin.onPress)}>
           <Icon name="chevron-right" size={12} tone="muted" />
-        </Button>
-      )}
-    </If>
-  );
+        </If>
+      </>
+    );
+    const badge = origin.onPress ? (
+      <Button
+        testID={origin.testID ?? "task-origin-link"}
+        onPress={origin.onPress}
+        style={{ cursor: INTERACTION_CURSOR.link }}
+        class="shrink-0 flex-row items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+      >
+        {inner}
+      </Button>
+    ) : (
+      <View
+        testID={origin.testID ?? "coordinator-message-origin"}
+        class="shrink-0 flex-row items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-foreground/[0.055]"
+      >
+        {inner}
+      </View>
+    );
+    const briefingText = props.briefing?.trim();
+    return (
+      <NativeTooltip
+        testID="coordinator-briefing-tooltip"
+        placement="top"
+        delay={160}
+        maxWidth={360}
+        text={briefingText ? undefined : t("attachments.noBriefing")}
+        content={
+          briefingText ? (
+            <View class="max-w-[332px] gap-1.5 py-0.5">
+              <View class="flex-row items-center gap-1">
+                <Icon name="message" size={12} tone="muted" />
+                <Text class="text-[11px] font-medium text-muted-foreground">
+                  {t("attachments.coordinatorBriefing")}
+                </Text>
+              </View>
+              <Text
+                class="text-[12px] leading-[18px] text-popover-foreground"
+                style={{ numberOfLines: 14, userSelect: "text" }}
+              >
+                {briefingText}
+              </Text>
+            </View>
+          ) : undefined
+        }
+      >
+        {badge}
+      </NativeTooltip>
+    );
+  };
   return (
     <View class="group w-full max-w-[76%] items-end gap-1.5" onLayout={(e) => width.set(e.bounds.size.width)}>
       <If when={image()}>{(value) => <AttachmentImage image={value()} maxWidth={width()} align="end" />}</If>
@@ -721,7 +729,7 @@ export function UserBubble(props: {
       <If when={parts().attachments.length > 1}>
         <AttachmentStack items={parts().attachments} />
       </If>
-      <If when={parts().text.length > 0 || notes().length > 0 || Boolean(props.briefing) || parts().attachments.length === 0}>
+      <If when={parts().text.length > 0 || notes().length > 0 || hasBriefing() || parts().attachments.length === 0}>
         <View
           testID="user-bubble"
           class={`max-w-full min-w-0 gap-2 ${cornerClass()} bg-bubble-user px-3 py-1.5 ${props.queued || props.offlineStatus ? "opacity-50" : ""}`}
@@ -731,55 +739,14 @@ export function UserBubble(props: {
           <If when={notes().length > 0}>
             <SentNotes notes={notes()} onOpen={(note) => void openAttachment(note)} />
           </If>
-          <If when={quoted().body.length > 0 || (!quoted().quote && notes().length === 0 && !props.briefing)}>
+          <If when={quoted().body.length > 0 || (!quoted().quote && notes().length === 0)}>
             <View selectable class="min-w-0 max-w-full">
-              <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class={`${READING} ${TEXT_SELECTION_CLASS} text-bubble-user-foreground/85`} />
+              <FindableText
+                findKey={props.findKey}
+                plain={wordsOf(quoted().body || (hasBriefing() ? props.briefing!.trim() : ""))}
+                class={`${READING} ${TEXT_SELECTION_CLASS} text-bubble-user-foreground/85`}
+              />
             </View>
-          </If>
-          <If when={props.briefing}>
-            {(briefing) => {
-              const longBriefing = () => isLongBriefingText(briefing());
-              const shownBriefing = () =>
-                briefingExpanded() || !longBriefing() ? briefing() : previewBriefingText(briefing());
-              return (
-                <View
-                  testID="coordinator-briefing-block"
-                  style={{ borderCurve: "continuous" }}
-                  class="min-w-0 max-w-full gap-1.5 rounded-[10px] bg-foreground/[0.04] border-[0.5px] border-hairline px-3 py-2 mt-2"
-                >
-                  <View class="flex-row items-center justify-between gap-2">
-                    <View class="min-w-0 shrink flex-row items-center gap-1">
-                      <Icon name="message" size={12} tone="muted" />
-                      <Text class="text-[11px] font-medium text-muted-foreground" style={{ numberOfLines: 1 }}>
-                        {t("attachments.coordinatorBriefing")}
-                      </Text>
-                    </View>
-                    <If when={props.origin}>
-                      {(origin) => renderOriginBadge(origin(), true)}
-                    </If>
-                  </View>
-                  <View selectable class="min-w-0 max-w-full">
-                    <FindableText
-                      findKey={props.findKey ? `${props.findKey}:briefing` : undefined}
-                      plain={wordsOf(shownBriefing())}
-                      class={`min-w-0 shrink text-[13px] leading-[20px] ${TEXT_SELECTION_CLASS} text-muted-foreground`}
-                    />
-                  </View>
-                  <If when={longBriefing()}>
-                    <Button
-                      testID="coordinator-briefing-toggle"
-                      onPress={() => briefingExpanded.update((v) => !v)}
-                      style={{ cursor: INTERACTION_CURSOR.link }}
-                      class="self-start rounded-md px-1 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-                    >
-                      <Text class="text-[11px] font-medium text-muted-foreground">
-                        {briefingExpanded() ? t("attachments.collapseBriefing") : t("attachments.expandBriefing")}
-                      </Text>
-                    </Button>
-                  </If>
-                </View>
-              );
-            }}
           </If>
         </View>
       </If>
@@ -800,7 +767,7 @@ export function UserBubble(props: {
           !props.hideFooter &&
           !props.queued &&
           !props.offlineStatus &&
-          (parts().text.length > 0 || Boolean(props.briefing) || Boolean(props.origin))
+          (parts().text.length > 0 || hasBriefing() || Boolean(props.origin))
         }
       >
         <MessageActions
@@ -810,12 +777,12 @@ export function UserBubble(props: {
           copiedLabel={traceText().copied}
           time={formattedTime()}
           trailing={
-            props.origin && !originFused() ? (
+            props.origin ? (
               <View class="flex-row items-center gap-1">
                 <If when={Boolean(formattedTime())}>
                   <Text class="text-[12px] text-muted-foreground/60 opacity-0 group-hover:opacity-100">·</Text>
                 </If>
-                {renderOriginBadge(props.origin, false)}
+                {renderOriginBadge(props.origin)}
               </View>
             ) : undefined
           }

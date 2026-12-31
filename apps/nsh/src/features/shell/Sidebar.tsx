@@ -324,14 +324,6 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
           {(m) => {
             const parts = () => partitionMachineVendors(m());
             const isDefault = () => active()?.id === m().id;
-            const osLine = () => {
-              const os = m().capabilities?.osPlatform;
-              const arch = m().capabilities?.arch;
-              if (os === "darwin") return arch ? `macOS ${arch}` : "macOS";
-              if (os === "linux") return arch ? `Linux ${arch}` : "Linux";
-              return os ?? "";
-            };
-            const runningCount = () => m().running?.length ?? 0;
             return (
               <View testID="place-popover-accounts" class="gap-2">
                 <View class="gap-1 pb-1.5 border-b-[0.5px] border-foreground/[0.08]">
@@ -368,13 +360,6 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                       />
                     </If>
                   </View>
-                  <Text class="px-2 text-[12px] text-muted-foreground">
-                    <If when={osLine()}>
-                      <Text class="font-mono text-[11px]">{osLine()}</Text>
-                      {" · "}
-                    </If>
-                    {!m().online ? t("sidebar.offlineShort") : runningCount() > 0 ? <>{t("sidebar.runningToken")} <Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{runningCount()}</Text></> : t("sidebar.idle")}
-                  </Text>
                 </View>
 
                 <AppScroll fadeEdges={20} class="max-h-[380px]" contentClass="gap-2 py-0.5">

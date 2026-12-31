@@ -31,7 +31,7 @@ import { defaultEffortFor, extractMessageText, isPureSystemNoise, phaseTone } fr
 import { mentionsAsText } from "../../lib/mentions";
 import { resolveRunningArrival } from "../../lib/running-arrival";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../../lib/window-shortcuts";
-import { answerFor, pendingQuestionsForTask, sameQuestionCard } from "../../lib/pending-question";
+import { answerFor, askAttachmentScope, pendingQuestionsForTask, sameQuestionCard } from "../../lib/pending-question";
 import { approvalCard } from "../../lib/approval";
 import { drawnPagesOf } from "../../lib/message-attachments";
 import { t as tr } from "../../i18n";
@@ -51,7 +51,7 @@ import { TranscriptQuoteContext } from "../../lib/transcript-quote";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { createScopedComposer } from "../../lib/use-scoped-composer";
-import { readyAttachmentTokensFor, takeQuestionAttachmentsForScope } from "../../lib/question-answer-attachments";
+import { readyAttachmentTokensFor } from "../../lib/question-answer-attachments";
 import { createVoiceInput } from "../../lib/voice-input";
 import {
   createVoiceConversation,
@@ -98,6 +98,7 @@ import {
   stopTaskThreadRun,
   taskModelChoiceOf,
   outboxForWorker,
+  pendingAttachmentsFor,
   retryOfflineMessage,
   withdrawOfflineMessage,
   withdrawQueuedTaskThreadInput,
@@ -319,7 +320,6 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       readCard,
       (answers) => answerQuestion(pending.card.requestId, answers, pending.threadId),
       () => dismissQuestion(pending.card.requestId, pending.threadId),
-      { onStartRevise: () => composer.editor.focus(), readDraft: () => untracked(composer.text), takeAttachments: () => takeQuestionAttachmentsForScope(attachmentScope()) },
     );
   });
   const activeTaskQuestion = () => {
@@ -689,7 +689,12 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
         const typed = session.draft();
         const canSubmit = Boolean(
           session.reviseLabel() !== null ||
-            answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted(), attachments: readyAttachmentTokensFor(scopedComposer.attachments()) }),
+            answerFor(prompt, {
+              typed,
+              checked: session.checked(),
+              highlighted: session.highlighted(),
+              attachments: readyAttachmentTokensFor(pendingAttachmentsFor(askAttachmentScope(session.card.requestId, session.step()))),
+            }),
         );
         return {
           busy: session.busy(),

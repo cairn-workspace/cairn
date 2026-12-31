@@ -1,10 +1,11 @@
 import { expect, test } from "nsh/test";
 import { submitQuestionAnswerWithAttachments } from "../src/lib/question-answer-attachments";
 import { pendingAttachmentsFor, setPendingAttachmentsFor } from "../src/store/app-store";
-import { createQuestionSession } from "../src/features/conversation/QuestionPanel";
+import { createQuestionSession, resetQuestionSessionStore } from "../src/features/conversation/QuestionPanel";
 import {
   answerFor,
   answerText,
+  askAttachmentScope,
   formatReviseFeedbackAnswer,
   type QuestionAnswer,
   type QuestionCard,
@@ -164,4 +165,64 @@ test("submitQuestionAnswerWithAttachments blocks while uploading/errored and cle
   expect(calls).toEqual([{ typed: "See screenshot", attachments: [IMG_TOKEN] }]);
   expect(clearedDraft).toBe(1);
   expect(pendingAttachmentsFor(scope)).toEqual([]);
+});
+
+test("decoupled AskUser step attachment scopes never pollute main composer and survive prev/next until final submit", async () => {
+  resetQuestionSessionStore();
+  const mainScope = "main";
+  const requestId = "ask-decoupled-1";
+  const s0 = askAttachmentScope(requestId, 0);
+  const s1 = askAttachmentScope(requestId, 1);
+  setPendingAttachmentsFor(mainScope, [
+    { id: "main-1", fileName: "main.png", mimeType: "image/png", sizeBytes: 10, uploading: false, token: IMG_TOKEN_2 },
+  ]);
+  setPendingAttachmentsFor(s0, [
+    { id: "ask-0", fileName: "mockup.png", mimeType: "image/png", sizeBytes: 10, uploading: false, token: IMG_TOKEN },
+  ]);
+
+  const delivered: QuestionAnswer[][] = [];
+  const card: QuestionCard = {
+    requestId,
+    status: "pending",
+    replaced: false,
+    questions: [
+      { header: "第一题", question: "附截图说明", options: [], multiSelect: false },
+      { header: "第二题", question: "选一个方案", options: [{ label: "A" }, { label: "B" }], multiSelect: false },
+    ],
+    answers: [],
+    attachments: [],
+  };
+  const session = createQuestionSession(card, async (answers) => {
+    delivered.push([...answers]);
+  });
+
+  // Submitting step 0 advances to step 1 without clearing step 0's attachment or touching main composer.
+  expect(session.submit("第一题回复")).toBe(true);
+  expect(session.step()).toBe(1);
+  expect(pendingAttachmentsFor(s0)).toHaveLength(1);
+  expect(pendingAttachmentsFor(mainScope)).toHaveLength(1);
+
+  // Going back restores step 0's draft & attachment scope remains intact.
+  session.goTo(0);
+  expect(session.draft()).toBe("第一题回复");
+  expect(pendingAttachmentsFor(s0)).toHaveLength(1);
+
+  session.goTo(1);
+  setPendingAttachmentsFor(s1, [
+    { id: "ask-1", fileName: "detail.webp", mimeType: "image/webp", sizeBytes: 10, uploading: false, token: IMG_TOKEN_2 },
+  ]);
+  session.pick(1);
+  await new Promise<void>((resolve) => setTimeout(resolve, 10));
+
+  expect(delivered).toEqual([
+    [
+      { header: "第一题", text: "第一题回复", attachments: [IMG_TOKEN] },
+      { header: "第二题", choices: ["B"], attachments: [IMG_TOKEN_2] },
+    ],
+  ]);
+  expect(pendingAttachmentsFor(s0)).toEqual([]);
+  expect(pendingAttachmentsFor(s1)).toEqual([]);
+  expect(pendingAttachmentsFor(mainScope)).toHaveLength(1);
+  setPendingAttachmentsFor(mainScope, []);
+  resetQuestionSessionStore();
 });

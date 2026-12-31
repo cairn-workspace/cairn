@@ -105,7 +105,7 @@ export function resolveStageSurface(input: {
       kind: "media",
       key: `media:${input.mediaViewerAttachmentId}`,
       initialDock: "compact",
-      expandOnHover: false,
+      expandOnHover: true,
       canScroll: false,
       attachmentId: input.mediaViewerAttachmentId,
       todoId: null,

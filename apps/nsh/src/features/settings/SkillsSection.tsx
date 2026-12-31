@@ -1,7 +1,7 @@
 import { ClippedText } from "../../ui/clipped-text";
 import { LITERAL_TEXT } from "../../ui/literal-text";
 import { Clipboard, effect, signal, Text, untracked, View } from "nsh";
-import { Button, Collapsible, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import type { CairnArchivedSkill, CairnSkill } from "../../api/types";
 import { t } from "../../i18n";
 import { isBootstrapPending } from "../../lib/async-list-state";
@@ -19,147 +19,95 @@ import {
   settingsSkillId,
 } from "../../store/app-store";
 import { openGlobalInstructionsResult, removeSkillResult, toggleSkillResult } from "../../store/app-store/settings";
-import { FoldChevron } from "../../ui/fold-chevron";
+import { Icon } from "../../ui/icons";
 import { SkeletonRows } from "../../ui/loading";
-import { MacButton, SettingsGroup, SettingsIconBadge, SettingsRow } from "../../ui/primitives";
+import {
+  MacButton,
+  SettingsGroup,
+  SettingsIconBadge,
+  SettingsPressRow,
+  SettingsRow,
+} from "../../ui/primitives";
 import { type FallibleAction, useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { SHEET_INPUT } from "../../ui/fields";
-import { FormSheet, RowMenuButton, SheetCard, SheetRow } from "../../ui/settings-parts";
-import { FILL } from "../../ui/surface-tokens";
+import { FormSheet, RowMenuButton, SheetCard, SheetRow, ToggleSwitch } from "../../ui/settings-parts";
+import { BackButton } from "../../ui/top-bar";
 import { AppScroll } from "../../ui/app-scroll";
 
 export const importSkillOpen = signal(false);
 
-const TWO_LINES = 150;
-
-const textUnits = (text: string) => [...text].reduce((sum, ch) => sum + (ch.charCodeAt(0) > 0x2e80 ? 2 : 1), 0);
-
 const skillKey = (s: CairnSkill) => s.id ?? s.name ?? "";
 
-function SkillRow(props: { skill: CairnSkill; action: FallibleAction<string>; onRead: () => void }) {
-  const open = signal(false);
+function SkillRow(props: {
+  skill: CairnSkill;
+  last: boolean;
+  action: FallibleAction<string>;
+  onOpen: () => void;
+}) {
   const name = () => props.skill.name ?? "";
   const description = () => (props.skill.description ?? "").trim();
   const off = () => props.skill.enabled === false;
-  const expandable = () => textUnits(description()) > TWO_LINES;
-  const toggleOpen = () => {
-    if (expandable()) open.update((v) => !v);
-  };
   return (
-    <View
-      testID={`skill-row-${skillKey(props.skill)}`}
-      class="border-b-[0.5px] border-hairline py-2.5 last:border-b-0"
-    >
-      <View class="flex-row items-center gap-3">
-        <View
-          onPress={expandable() ? toggleOpen : undefined}
-          style={expandable() ? { borderCurve: "continuous", cursor: "pointer" } : undefined}
-          class={`min-w-0 flex-1 gap-0.5 ${expandable() ? "-mx-1.5 rounded-[8px] px-1.5 py-0.5 hover:bg-foreground/[0.055]" : ""} ${off() ? "opacity-60" : ""}`}
+    <View class={`flex-row items-center gap-1 ${props.last ? "" : "border-b-[0.5px] border-hairline"}`}>
+      <View class="min-w-0 flex-1">
+        <SettingsPressRow
+          testID={`skill-row-${skillKey(props.skill)}`}
+          last
+          onPress={props.onOpen}
         >
-          <View class="flex-row items-center gap-1.5 min-w-0">
-            <ClippedText class="min-w-0 shrink text-[13px] font-medium text-foreground" text={name()} />
-            <If when={off()}>
-              <Text
-                class="h-4 shrink-0 rounded-[5px] bg-foreground/[0.07] px-1.5 text-[11px] leading-[16px] text-muted-foreground"
-                style={{ borderCurve: "continuous", numberOfLines: 1 }}
-              >
-                {t("hover.skill.off")}
+          <View class={`min-w-0 flex-1 gap-0.5 ${off() ? "opacity-60" : ""}`}>
+            <View class="flex-row items-center gap-1.5 min-w-0">
+              <ClippedText class="min-w-0 shrink text-[13px] font-medium text-foreground" text={name()} />
+              <If when={off()}>
+                <Text
+                  class="h-4 shrink-0 rounded-[5px] bg-foreground/[0.07] px-1.5 text-[11px] leading-[16px] text-muted-foreground"
+                  style={{ borderCurve: "continuous", numberOfLines: 1 }}
+                >
+                  {t("hover.skill.off")}
+                </Text>
+              </If>
+            </View>
+            <If when={description().length > 0}>
+              <Text class="text-[12px] leading-[17px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                {description()}
               </Text>
             </If>
           </View>
-          <If when={description().length > 0 && !open()}>
-            <Text class="text-[12px] leading-[18px] text-muted-foreground" style={{ numberOfLines: 2 }}>
-              {description()}
-            </Text>
-          </If>
-        </View>
-        <View class="shrink-0 flex-row items-center gap-1">
-          <If when={expandable()}>
-            <Button
-              testID={`skill-more-${skillKey(props.skill)}`}
-              accessibilityState={{ expanded: open() }}
-              onPress={toggleOpen}
-              style={{ borderCurve: "continuous" }}
-              class={`h-7 flex-row items-center gap-1 rounded-[7px] px-2 ${open() ? FILL.selected : FILL.idle}`}
-            >
-              <Text class="text-[12px] font-medium text-muted-foreground">
-                {open() ? t("skills.collapse") : t("skills.expand")}
-              </Text>
-              <FoldChevron open={open()} ms={160} />
-            </Button>
-          </If>
-          <RowMenuButton
-            testID={`skill-menu-${skillKey(props.skill)}`}
-            accessibilityLabel={t("skills.actionsFor", { name: name() })}
-            menu={() => [
-              { label: t("skills.viewMd"), symbol: "doc.text", onSelect: props.onRead },
-              { label: t("skills.copyName"), symbol: "doc.on.doc", onSelect: () => void Clipboard.writeText(name()) },
-              {
-                label: off() ? t("skills.enable") : t("skills.disable"),
-                symbol: off() ? "checkmark.circle" : "pause.circle",
-                disabled: props.action.pending(),
-                onSelect: () =>
-                  void props.action.run(() => toggleSkillResult(skillKey(props.skill), off()), {
-                    key: `toggle:${skillKey(props.skill)}`,
-                    fallbackError: t("storeSettings.saveFailedShort"),
-                  }),
-              },
-              { type: "separator" },
-              {
-                label: t("skills.archive"),
-                symbol: "archivebox",
-                disabled: props.action.pending(),
-                onSelect: () =>
-                  void props.action.run(() => removeSkillResult(skillKey(props.skill), name()), {
-                    key: `remove:${skillKey(props.skill)}`,
-                    fallbackError: t("storeSettings.removeFailed"),
-                  }),
-              },
-            ]}
-          />
-        </View>
+          <Icon name="chevron-right" size={16} tone="muted" />
+        </SettingsPressRow>
       </View>
-      <If when={expandable()}>
-        <Collapsible
-          class="w-full"
-          open={open()}
-          reveal
-          content={
-            <View
-              style={{ borderCurve: "continuous" }}
-              class="mt-2 gap-2.5 rounded-[10px] border-[0.5px] border-hairline bg-foreground/[0.025] px-3 py-2.5"
-            >
-              <Text class="text-[12px] leading-[19px] text-foreground/80">
-                {description()}
-              </Text>
-              <View class="flex-row flex-wrap items-center gap-1.5 border-t-[0.5px] border-hairline/70 pt-2">
-                <MacButton
-                  testID={`skill-read-${skillKey(props.skill)}`}
-                  label={t("skills.viewMd")}
-                  onPress={props.onRead}
-                />
-                <MacButton
-                  label={t("skills.copyName")}
-                  onPress={() => void Clipboard.writeText(name())}
-                />
-                <MacButton
-                  label={off() ? t("skills.enable") : t("skills.disable")}
-                  disabled={props.action.pending()}
-                  onPress={() =>
-                    void props.action.run(() => toggleSkillResult(skillKey(props.skill), off()), {
-                      key: `toggle:${skillKey(props.skill)}`,
-                      fallbackError: t("storeSettings.saveFailedShort"),
-                    })
-                  }
-                />
-              </View>
-            </View>
-          }
-        >
-          <View />
-        </Collapsible>
-      </If>
+      <View class="shrink-0 pr-0.5">
+        <RowMenuButton
+          testID={`skill-menu-${skillKey(props.skill)}`}
+          accessibilityLabel={t("skills.actionsFor", { name: name() })}
+          menu={() => [
+            { label: t("skills.viewMd"), symbol: "doc.text", onSelect: props.onOpen },
+            { label: t("skills.copyName"), symbol: "doc.on.doc", onSelect: () => void Clipboard.writeText(name()) },
+            {
+              label: off() ? t("skills.enable") : t("skills.disable"),
+              symbol: off() ? "checkmark.circle" : "pause.circle",
+              disabled: props.action.pending(),
+              onSelect: () =>
+                void props.action.run(() => toggleSkillResult(skillKey(props.skill), off()), {
+                  key: `toggle:${skillKey(props.skill)}`,
+                  fallbackError: t("storeSettings.saveFailedShort"),
+                }),
+            },
+            { type: "separator" },
+            {
+              label: t("skills.archive"),
+              symbol: "archivebox",
+              disabled: props.action.pending(),
+              onSelect: () =>
+                void props.action.run(() => removeSkillResult(skillKey(props.skill), name()), {
+                  key: `remove:${skillKey(props.skill)}`,
+                  fallbackError: t("storeSettings.removeFailed"),
+                }),
+            },
+          ]}
+        />
+      </View>
     </View>
   );
 }
@@ -252,12 +200,28 @@ function ImportSkillSheet() {
 }
 
 export function SkillsSection() {
-  const reading = signal<{ name: string; text: string } | null>(null);
+  const selectedSkillKey = signal("");
+  const docText = signal<string | null>(null);
+  const docLoading = signal(false);
+  const docError = signal<string | null>(null);
   const restoreAction = useFallibleAction<string>();
   const skillAction = useFallibleAction<string>();
+  let docRequestSeq = 0;
+
+  const allSkills = () => bootstrapData()?.skills ?? [];
+  const selectedSkill = () => {
+    const key = selectedSkillKey();
+    if (!key) return null;
+    return allSkills().find((s) => skillKey(s) === key) ?? null;
+  };
+  const selectedSourceTitle = () => {
+    const current = selectedSkill();
+    if (!current) return "";
+    return groupSkillsBySource([current])[0]?.title ?? "";
+  };
   const shown = () => {
     const q = settingsQuery().trim().toLowerCase();
-    return (bootstrapData()?.skills ?? []).filter(
+    return allSkills().filter(
       (s) => !q || `${s.name ?? ""} ${s.description ?? ""}`.toLowerCase().includes(q),
     );
   };
@@ -268,135 +232,310 @@ export function SkillsSection() {
     );
   };
   const groups = () => groupSkillsBySource(shown());
+
+  const loadSkillDoc = async (skill: CairnSkill) => {
+    const seq = ++docRequestSeq;
+    docLoading.set(true);
+    docError.set(null);
+    docText.set(null);
+    try {
+      const text = await readSkill(skillKey(skill));
+      if (seq !== docRequestSeq) return;
+      if (text === null) {
+        docError.set(t("skills.detailLoadFailed"));
+      } else {
+        docText.set(text);
+      }
+    } catch {
+      if (seq !== docRequestSeq) return;
+      docError.set(t("skills.detailLoadFailed"));
+    } finally {
+      if (seq === docRequestSeq) docLoading.set(false);
+    }
+  };
+
+  const openDetail = (skill: CairnSkill) => {
+    selectedSkillKey.set(skillKey(skill));
+    void loadSkillDoc(skill);
+  };
+
+  const closeDetail = () => {
+    docRequestSeq += 1;
+    selectedSkillKey.set("");
+    docText.set(null);
+    docError.set(null);
+    docLoading.set(false);
+  };
+
   effect(() => {
     if (bootstrapData()?.teamId) untracked(() => void loadArchivedSkills());
   });
-  const read = async (skill: CairnSkill) => {
-    const text = await readSkill(skillKey(skill));
-    if (text !== null) reading.set({ name: skill.name ?? "", text });
-  };
+  effect(() => {
+    if (settingsQuery().trim().length > 0 && untracked(selectedSkillKey)) {
+      untracked(closeDetail);
+    }
+  });
   effect(() => {
     const wanted = settingsSkillId();
     if (!wanted) return;
     settingsSkillId.set("");
-    const skill = untracked(bootstrapData)?.skills?.find((candidate) => candidate.id === wanted);
-    if (skill) untracked(() => void read(skill));
+    const skill = untracked(allSkills).find((candidate) => candidate.id === wanted);
+    if (skill) untracked(() => openDetail(skill));
   });
+
   return (
     <View testID="settings-skills-section" class="gap-5">
-      <If when={!settingsQuery().trim()}>
-        <View>
-          <SettingsGroup>
-            <SettingsRow
-              iconBadge={<SettingsIconBadge icon="file-text" size={24} />}
-              label={t("skills.globalInstructions")}
-              description={t("skills.globalInstructionsDesc")}
-            >
-              <MacButton
-                testID="instructions-edit"
-                label={t("skills.edit")}
-                busy={skillAction.pendingKey() === "instructions"}
-                disabled={skillAction.pending()}
-                onPress={() =>
-                  void skillAction.run(() => openGlobalInstructionsResult(), {
-                    key: "instructions",
-                    fallbackError: t("storeSettings.readGlobalFailed"),
-                  })
-                }
-              />
-            </SettingsRow>
-          </SettingsGroup>
-          <InlineErrorSlot
-            compact
-            class="pt-2"
-            slotTestID="skills-action-error-slot"
-            testID="skills-action-error"
-            message={skillAction.error()}
-            onDismiss={skillAction.clearError}
-          />
-        </View>
-      </If>
-      <If when={Boolean(settingsQuery().trim())}>
-        <InlineErrorSlot
-          compact
-          slotTestID="skills-action-error-slot"
-          testID="skills-action-error"
-          message={skillAction.error()}
-          onDismiss={skillAction.clearError}
-        />
-      </If>
-      <If when={shown().length === 0 && isBootstrapPending(connectionState(), bootstrapData() !== null)}>
-        <View testID="skills-loading" class="px-2 py-2">
-          <SkeletonRows count={3} label={t("skills.loading")} />
-        </View>
-      </If>
-      <If when={shown().length === 0 && archived().length === 0 && !isBootstrapPending(connectionState(), bootstrapData() !== null)}>
-        <Text class="py-10 text-center text-[13px] text-muted-foreground">
-          {settingsQuery().trim() ? t("skills.emptyMatch") : t("skills.empty")}
-        </Text>
-      </If>
-      <Each of={groups()} key={(g) => g.key}>
-        {(g) => (
-          <View testID={`skills-group-${g().key}`}>
-            <SettingsGroup
-              title={g().title}
-              note={t("skills.countSuffix", { count: g().items.length })}
-            >
-              <Each of={g().items} key={skillKey}>
-                {(s) => <SkillRow skill={s()} action={skillAction} onRead={() => void read(s())} />}
-              </Each>
-            </SettingsGroup>
-          </View>
-        )}
-      </Each>
-      <If when={archived().length > 0}>
-        <View testID="skills-archived-section">
-          <SettingsGroup
-            title={t("skills.archivedGroup")}
-            note={t("skills.countSuffix", { count: archived().length })}
-          >
-            <Each of={archived()} key={(s) => s.id}>
-              {(s) => (
-                <ArchivedSkillRow
-                  skill={s()}
-                  busy={restoreAction.pendingKey() === s().id}
-                  disabled={restoreAction.pending()}
-                  onRestore={() =>
-                    void restoreAction.run(() => restoreSkill(s().id), {
-                      key: s().id,
-                      fallbackError: t("storeSettings.restoreSkillFailed"),
-                    })
-                  }
+      <If when={selectedSkill()}>
+        {(skill) => {
+          const key = () => skillKey(skill());
+          const name = () => skill().name ?? "";
+          const description = () => (skill().description ?? "").trim();
+          const off = () => skill().enabled === false;
+          return (
+            <View testID={`skill-detail-${key()}`} class="gap-4">
+              <View class="flex-row items-center gap-2.5">
+                <BackButton
+                  testID="skill-detail-back"
+                  label={t("skills.backLabel")}
+                  onPress={closeDetail}
                 />
-              )}
-            </Each>
-          </SettingsGroup>
-          <InlineErrorSlot
-            compact
-            testID="skills-restore-error"
-            message={restoreAction.error()}
-            onDismiss={restoreAction.clearError}
-            class="pt-1.5"
-          />
+              </View>
+
+              <SettingsGroup>
+                <View class="flex-row items-center gap-3 py-3">
+                  <SettingsIconBadge icon="layers" size={32} />
+                  <View class="min-w-0 flex-1 gap-0.5">
+                    <View class="flex-row items-center gap-2 min-w-0">
+                      <ClippedText class="min-w-0 shrink text-[15px] font-semibold text-foreground" text={name()} />
+                      <If when={off()}>
+                        <Text
+                          class="h-4 shrink-0 rounded-[5px] bg-foreground/[0.07] px-1.5 text-[11px] leading-[16px] text-muted-foreground"
+                          style={{ borderCurve: "continuous", numberOfLines: 1 }}
+                        >
+                          {t("hover.skill.off")}
+                        </Text>
+                      </If>
+                    </View>
+                    <If when={selectedSourceTitle().length > 0}>
+                      <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                        {selectedSourceTitle()}
+                      </Text>
+                    </If>
+                  </View>
+                  <View class="shrink-0 flex-row items-center gap-2">
+                    <Text class="text-[12px] text-muted-foreground">{t("skills.detailEnabled")}</Text>
+                    <ToggleSwitch
+                      testID={`skill-detail-toggle-${key()}`}
+                      accessibilityLabel={t("skills.detailEnabled")}
+                      checked={!off()}
+                      disabled={skillAction.pending()}
+                      onChange={() =>
+                        void skillAction.run(() => toggleSkillResult(key(), off()), {
+                          key: `toggle:${key()}`,
+                          fallbackError: t("storeSettings.saveFailedShort"),
+                        })
+                      }
+                    />
+                  </View>
+                </View>
+
+                <If when={description().length > 0}>
+                  <View class="border-t-[0.5px] border-hairline py-3">
+                    <Text
+                      class="text-[13px] leading-[20px] text-foreground/85"
+                      style={{ userSelect: "text" }}
+                    >
+                      {description()}
+                    </Text>
+                  </View>
+                </If>
+
+                <View class="flex-row flex-wrap items-center gap-2 border-t-[0.5px] border-hairline py-2.5">
+                  <MacButton
+                    testID={`skill-copy-name-${key()}`}
+                    label={t("skills.copyName")}
+                    onPress={() => void Clipboard.writeText(name())}
+                  />
+                  <If when={Boolean(docText())}>
+                    <MacButton
+                      testID={`skill-copy-all-${key()}`}
+                      label={t("skills.copyAll")}
+                      onPress={() => void Clipboard.writeText(docText() ?? "")}
+                    />
+                  </If>
+                  <MacButton
+                    testID={`skill-archive-${key()}`}
+                    label={t("skills.archive")}
+                    disabled={skillAction.pending()}
+                    onPress={() =>
+                      void skillAction
+                        .run(() => removeSkillResult(key(), name()), {
+                          key: `remove:${key()}`,
+                          fallbackError: t("storeSettings.removeFailed"),
+                        })
+                        .then((ok) => {
+                          if (ok) closeDetail();
+                        })
+                    }
+                  />
+                </View>
+              </SettingsGroup>
+
+              <InlineErrorSlot
+                compact
+                slotTestID="skills-action-error-slot"
+                testID="skills-action-error"
+                message={skillAction.error()}
+                onDismiss={skillAction.clearError}
+              />
+
+              <SettingsGroup title={t("skills.detailDocTitle")}>
+                <View testID="skill-reader" class="py-2.5">
+                  <If when={docLoading()}>
+                    <SkeletonRows count={4} label={t("skills.loading")} />
+                  </If>
+                  <InlineErrorSlot
+                    compact
+                    testID="skill-doc-error"
+                    message={!docLoading() ? docError() : null}
+                    onRetry={() => void loadSkillDoc(skill())}
+                    onDismiss={() => docError.set(null)}
+                  />
+                  <If when={!docLoading() && !docError() && docText() !== null}>
+                    <If
+                      when={(docText() ?? "").trim().length > 0}
+                      else={
+                        <Text class="py-4 text-center text-[12px] text-muted-foreground">
+                          {t("skills.detailEmptyDoc")}
+                        </Text>
+                      }
+                    >
+                      <AppScroll fadeEdges style={{ maxHeight: 380 }} contentClass="py-1">
+                        <Text
+                          class="font-mono text-[12px] leading-[19px] text-foreground"
+                          style={{ userSelect: "text" }}
+                        >
+                          {docText() ?? ""}
+                        </Text>
+                      </AppScroll>
+                    </If>
+                  </If>
+                </View>
+              </SettingsGroup>
+            </View>
+          );
+        }}
+      </If>
+
+      <If when={!selectedSkill()}>
+        <View class="gap-5">
+          <If when={!settingsQuery().trim()}>
+            <View>
+              <SettingsGroup>
+                <SettingsRow
+                  iconBadge={<SettingsIconBadge icon="file-text" size={24} />}
+                  label={t("skills.globalInstructions")}
+                  description={t("skills.globalInstructionsDesc")}
+                >
+                  <MacButton
+                    testID="instructions-edit"
+                    label={t("skills.edit")}
+                    busy={skillAction.pendingKey() === "instructions"}
+                    disabled={skillAction.pending()}
+                    onPress={() =>
+                      void skillAction.run(() => openGlobalInstructionsResult(), {
+                        key: "instructions",
+                        fallbackError: t("storeSettings.readGlobalFailed"),
+                      })
+                    }
+                  />
+                </SettingsRow>
+              </SettingsGroup>
+              <InlineErrorSlot
+                compact
+                class="pt-2"
+                slotTestID="skills-action-error-slot"
+                testID="skills-action-error"
+                message={skillAction.error()}
+                onDismiss={skillAction.clearError}
+              />
+            </View>
+          </If>
+          <If when={Boolean(settingsQuery().trim())}>
+            <InlineErrorSlot
+              compact
+              slotTestID="skills-action-error-slot"
+              testID="skills-action-error"
+              message={skillAction.error()}
+              onDismiss={skillAction.clearError}
+            />
+          </If>
+          <If when={shown().length === 0 && isBootstrapPending(connectionState(), bootstrapData() !== null)}>
+            <View testID="skills-loading" class="px-2 py-2">
+              <SkeletonRows count={3} label={t("skills.loading")} />
+            </View>
+          </If>
+          <If when={shown().length === 0 && archived().length === 0 && !isBootstrapPending(connectionState(), bootstrapData() !== null)}>
+            <Text class="py-10 text-center text-[13px] text-muted-foreground">
+              {settingsQuery().trim() ? t("skills.emptyMatch") : t("skills.empty")}
+            </Text>
+          </If>
+          <Each of={groups()} key={(g) => g.key}>
+            {(g) => (
+              <View testID={`skills-group-${g().key}`}>
+                <SettingsGroup
+                  title={g().title}
+                  note={t("skills.countSuffix", { count: g().items.length })}
+                >
+                  <Each of={g().items} key={skillKey}>
+                    {(s, index) => (
+                      <SkillRow
+                        skill={s()}
+                        last={index() === g().items.length - 1}
+                        action={skillAction}
+                        onOpen={() => openDetail(s())}
+                      />
+                    )}
+                  </Each>
+                </SettingsGroup>
+              </View>
+            )}
+          </Each>
+          <If when={archived().length > 0}>
+            <View testID="skills-archived-section">
+              <SettingsGroup
+                title={t("skills.archivedGroup")}
+                note={t("skills.countSuffix", { count: archived().length })}
+              >
+                <Each of={archived()} key={(s) => s.id}>
+                  {(s) => (
+                    <ArchivedSkillRow
+                      skill={s()}
+                      busy={restoreAction.pendingKey() === s().id}
+                      disabled={restoreAction.pending()}
+                      onRestore={() =>
+                        void restoreAction.run(() => restoreSkill(s().id), {
+                          key: s().id,
+                          fallbackError: t("storeSettings.restoreSkillFailed"),
+                        })
+                      }
+                    />
+                  )}
+                </Each>
+              </SettingsGroup>
+              <InlineErrorSlot
+                compact
+                testID="skills-restore-error"
+                message={restoreAction.error()}
+                onDismiss={restoreAction.clearError}
+                class="pt-1.5"
+              />
+            </View>
+          </If>
         </View>
       </If>
+
       <ImportSkillSheet />
-      <FormSheet
-        testID="skill-reader"
-        open={reading() !== null}
-        width={600}
-        icon={<SettingsIconBadge icon="layers" size={24} />}
-        title={reading()?.name ?? ""}
-        confirm={t("skills.copyAll")}
-        onConfirm={() => void Clipboard.writeText(reading()?.text ?? "")}
-        onClose={() => reading.set(null)}
-      >
-        <AppScroll fadeEdges class="h-[360px] rounded-[14px] bg-card" contentClass="p-3.5">
-          <Text class="font-mono text-[12px] leading-[18px] text-foreground" style={{ userSelect: "text" }}>
-            {reading()?.text ?? ""}
-          </Text>
-        </AppScroll>
-      </FormSheet>
     </View>
   );
 }

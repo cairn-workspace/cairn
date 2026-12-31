@@ -21,7 +21,7 @@ import { hasMarkdownList } from "../../lib/composer-doc";
 import { draftScopeForView } from "../../lib/composer-drafts";
 import { lastSentConversationText } from "../../lib/composer-recall";
 import { extractMessageText, isPureSystemNoise, phaseTone } from "../../lib/format";
-import { firstPendingQuestion, quickAnswersOf, sameQuestionCard } from "../../lib/pending-question";
+import { askAttachmentScope, firstPendingQuestion, quickAnswersOf, sameQuestionCard } from "../../lib/pending-question";
 import { isPhone } from "../../lib/phone";
 import { SHORTCUTS } from "../../lib/shortcuts";
 import {
@@ -47,7 +47,7 @@ import {
   uploadStageDroppedUris,
   uploadStagePastedFiles,
 } from "../../lib/stage-portal-actions";
-import { readyAttachmentTokensFor, takeQuestionAttachmentsForScope } from "../../lib/question-answer-attachments";
+import { readyAttachmentTokensFor } from "../../lib/question-answer-attachments";
 import { createVoiceInput } from "../../lib/voice-input";
 import {
   createVoiceConversation,
@@ -77,8 +77,8 @@ import {
   modelNeededOpen,
   onboardingOpen,
   outboxForConversation,
-  MAIN_ATTACHMENT_SCOPE,
   pendingAttachments,
+  pendingAttachmentsFor,
   quotedSnippet,
   rightExpanded,
   rightOpen,
@@ -261,9 +261,7 @@ export function StageCoordinatorPortal() {
       return current && current.requestId === card.requestId ? current : card;
     };
     return {
-      session: createQuestionSession(readCard, undefined, undefined, {
-        takeAttachments: () => takeQuestionAttachmentsForScope(MAIN_ATTACHMENT_SCOPE),
-      }),
+      session: createQuestionSession(readCard),
       quick: quickAnswersOf(card) !== null,
     };
   });
@@ -390,7 +388,7 @@ export function StageCoordinatorPortal() {
     hoveringDock.set(false);
     if (composer.editor.isFocused) composer.editor.blur();
     const s = untracked(surface);
-    if (s && !s.expandOnHover && s.initialDock === "compact") {
+    if (s && s.initialDock === "compact") {
       dispatch(
         { type: "retract-to-default", defaultDock: s.initialDock },
         { ...untracked(pinGuards), inputFocused: false, hoveringDock: false },
@@ -408,6 +406,25 @@ export function StageCoordinatorPortal() {
   const openTail = () => {
     syncViewForStageTail(untracked(targetView));
     dispatch({ type: "open-tail" });
+  };
+
+  const handleDockEnter = () => {
+    if (!untracked(surface) || untracked(isAnnotatingCurrent)) return;
+    hoveringDock.set(true);
+    if (untracked(portalState).dock === "compact" && activeOrWarmSurface().expandOnHover) {
+      dispatch({ type: "hover-enter" });
+    }
+  };
+
+  const handleDockLeave = () => {
+    if (!untracked(surface)) return;
+    hoveringDock.set(false);
+    if (activeOrWarmSurface().expandOnHover) {
+      dispatch(
+        { type: "hover-leave" },
+        { ...untracked(pinGuards), hoveringDock: false },
+      );
+    }
   };
 
   const toggleTail = () => {
@@ -660,9 +677,12 @@ export function StageCoordinatorPortal() {
         pasteFiles: (paste) => uploadStagePastedFiles(paste),
         activeQuestion: () => {
           const session = question();
+          const atts = session
+            ? readyAttachmentTokensFor(pendingAttachmentsFor(askAttachmentScope(session.card.requestId, session.step())))
+            : [];
           return toWindowQuestionControls(session, session?.draft() ?? "", () => composer.editor.blur(), (s) => {
             s.submit();
-          }, readyAttachmentTokensFor(pendingAttachments()));
+          }, atts);
         },
       }),
     );
@@ -930,17 +950,19 @@ export function StageCoordinatorPortal() {
             />
           </If>
 
+          <View
+            class="min-h-11 justify-end"
+            style={{ pointerEvents: "box-none" }}
+            onMouseEnter={handleDockEnter}
+            onMouseLeave={handleDockLeave}
+          >
           <If
             when={portalState().dock === "full" && !isAnnotatingCurrent()}
             else={
               <If when={!isAnnotatingCurrent()}>
                 <View
                   style={{ pointerEvents: "box-none" }}
-                  class="h-11 items-center justify-end"
-                  onMouseEnter={() => {
-                    if (!untracked(surface)) return;
-                    if (activeOrWarmSurface().expandOnHover) dispatch({ type: "hover-enter" });
-                  }}
+                  class="items-center justify-end"
                 >
                   {(() => {
                     const isDark = () => activeOrWarmSurface().kind === "media";
@@ -972,6 +994,7 @@ export function StageCoordinatorPortal() {
                           <Button
                             testID="stage-portal-compact-btn"
                             accessibilityLabel={t("stagePortal.expandDockLabel")}
+                            onMouseEnter={handleDockEnter}
                             onMouseMove={handleDockSwipeMove}
                             onMouseUp={resetSwipe}
                             onPress={() => {
@@ -1042,19 +1065,6 @@ export function StageCoordinatorPortal() {
             }
           >
             <View
-              onMouseEnter={() => {
-                if (untracked(surface)) hoveringDock.set(true);
-              }}
-              onMouseLeave={() => {
-                if (!untracked(surface)) return;
-                hoveringDock.set(false);
-                if (activeOrWarmSurface().expandOnHover) {
-                  dispatch(
-                    { type: "hover-leave" },
-                    { ...untracked(pinGuards), hoveringDock: false },
-                  );
-                }
-              }}
               onFocus={() => {
                 if (untracked(surface)) inputFocused.set(true);
               }}
@@ -1065,42 +1075,6 @@ export function StageCoordinatorPortal() {
               }}
               class="gap-0"
             >
-              <If when={!portalState().tailOpen && !isAnnotatingCurrent() && !question() && !popoverOpen() && targetMessages().length > 0}>
-                <View style={{ pointerEvents: "box-none" }} class="items-end pr-3 -mb-[1px] relative z-10">
-                  <NativeTooltip
-                    text={t("stagePortal.openTailLabel")}
-                    keys={SHORTCUTS.toggleStageTail.keys}
-                    placement="top"
-                    testID="tooltip-stage-history"
-                  >
-                    <FloatingSurface
-                      preset="pill"
-                      testID="stage-portal-history-pill"
-                      style={{
-                        ...glassOverPage(),
-                        borderTopLeftRadius: 11,
-                        borderTopRightRadius: 11,
-                        borderBottomLeftRadius: 0,
-                        borderBottomRightRadius: 0,
-                      }}
-                    >
-                      <Button
-                        testID="stage-portal-history-btn"
-                        accessibilityLabel={t("stagePortal.openTailLabel")}
-                        onPress={toggleTail}
-                        class="h-6 flex-row items-center px-2.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-                      >
-                        <Text
-                          class="text-[11px] font-medium text-muted-foreground"
-                          style={{ fontVariant: ["tabular-nums"], userSelect: "none" }}
-                        >
-                          {t("stagePortal.historyPill", { count: targetMessages().length })}
-                        </Text>
-                      </Button>
-                    </FloatingSurface>
-                  </NativeTooltip>
-                </View>
-              </If>
               <SharedComposerShell
                 testID="stage-portal-composer"
                 inputTestID="stage-portal-input"
@@ -1122,7 +1096,7 @@ export function StageCoordinatorPortal() {
                 running={targetRunning()}
                 singleRow={composerSingleRow()}
                 hideSend={false}
-                overPage
+                overPage={activeOrWarmSurface().kind !== "media"}
                 stopLabel={t("convPane.stopRun")}
                 onSend={() => submitDraft()}
                 onStop={() => void stopActiveRun()}
@@ -1147,6 +1121,28 @@ export function StageCoordinatorPortal() {
                 }
                 controls={
                   <>
+                    <If when={!portalState().tailOpen && !isAnnotatingCurrent() && !question() && !popoverOpen() && targetMessages().length > 0}>
+                      <NativeTooltip
+                        text={t("stagePortal.openTailLabel")}
+                        keys={SHORTCUTS.toggleStageTail.keys}
+                        placement="top"
+                        testID="tooltip-stage-history"
+                      >
+                        <Button
+                          testID="stage-portal-history-btn"
+                          accessibilityLabel={t("stagePortal.openTailLabel")}
+                          onPress={toggleTail}
+                          class="h-7 shrink-0 flex-row items-center rounded-full px-2.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+                        >
+                          <Text
+                            class="text-[12px] font-medium text-muted-foreground"
+                            style={{ fontVariant: ["tabular-nums"], userSelect: "none" }}
+                          >
+                            {t("stagePortal.historyPill", { count: targetMessages().length })}
+                          </Text>
+                        </Button>
+                      </NativeTooltip>
+                    </If>
                     <ModelPickerPopover
                       open={stageModelPickerOpen}
                       onOpenChange={(next) => stageModelPickerOpen.set(next)}
@@ -1161,6 +1157,7 @@ export function StageCoordinatorPortal() {
               />
             </View>
           </If>
+          </View>
         </View>
       </View>
     </If>

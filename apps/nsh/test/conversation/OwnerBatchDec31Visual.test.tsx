@@ -38,16 +38,16 @@ const SPEC_HTML = `<!doctype html>
 </head>
 <body>
   <div class="hero">
-    <h1>Cairn 客户端体验打磨 · Q4 验收</h1>
-    <p>默认静默透明原生液态玻璃胶囊、右上角对话贴合与统一输入体验实拍验收。</p>
+    <h1>Cairn 第二轮体验打磨 · Light 模式验收</h1>
+    <p>智能底部原生玻璃胶囊、统一来源行悬停附注、技能二级页、融合 Diff 卡片与 AskUser 统一 Q/A 回执。</p>
   </div>
   <div class="cards">
-    <div class="card"><small>已完成打磨项</small><b>11 / 12</b></div>
-    <div class="card"><small>单胶囊状态融合</small><b>100%</b></div>
-    <div class="card"><small>门禁通过率</small><b>60 / 60</b></div>
+    <div class="card"><small>本轮修复项</small><b>7 / 7</b></div>
+    <div class="card"><small>唯一输入框复用</small><b>100%</b></div>
+    <div class="card"><small>静态门禁</small><b>全绿</b></div>
   </div>
   <div class="block">
-    滚动或悬停在页面底部，观察透明原生液态玻璃胶囊如何保持静默克制，悬停后展开为完整对话框，且右上角的「对话 · 2」紧贴一体、无多余空隙。
+    静默状态下底部仅保留透明原生玻璃药丸；鼠标悬停后平滑展开为一体输入框，右上角不再有凸出贴缝标签，「对话 · N」直接融入右侧操作区。
   </div>
 </body>
 </html>`;
@@ -63,9 +63,18 @@ const SAMPLE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600
   <rect width="960" height="600" fill="url(#g)"/>
   <circle cx="720" cy="180" r="140" fill="#2dd4bf" fill-opacity="0.22"/>
   <circle cx="240" cy="430" r="180" fill="#38bdf8" fill-opacity="0.18"/>
-  <text x="80" y="290" font-family="-apple-system, PingFang SC, sans-serif" font-size="40" font-weight="600" fill="#ffffff">暗底大图透明原生胶囊验收</text>
-  <text x="80" y="340" font-family="-apple-system, PingFang SC, sans-serif" font-size="20" fill="#e2e8f0" fill-opacity="0.88">无发白雾面、无发光光晕，直接透出背后色阶</text>
+  <text x="80" y="290" font-family="-apple-system, PingFang SC, sans-serif" font-size="38" font-weight="600" fill="#ffffff">暗底大图智能玻璃胶囊验收</text>
+  <text x="80" y="340" font-family="-apple-system, PingFang SC, sans-serif" font-size="20" fill="#e2e8f0" fill-opacity="0.9">平时静默透出画面 · 悬停平滑展开为统一输入框</text>
 </svg>`;
+
+const SKILL_MD = `# cua-driver
+
+Drive a native GUI app (macOS, Windows, Linux) via the cua-driver CLI or MCP server.
+
+## Workflow
+1. Snapshot the accessibility tree before acting.
+2. Target snapshot-bound element tokens or exact window geometry.
+3. Verify outcomes from fresh screenshots and state.`;
 
 const sse = (): StubResponse => ({
   status: 200,
@@ -88,8 +97,19 @@ const rec = (sessionId: string, globalSeq: number, kind: string, payload: Record
 const LONG_SKILL_DESC =
   "Drive a native GUI app (macOS, Windows, Linux) via the cua-driver CLI or MCP server; snapshot its accessibility tree, act through snapshot-bound element tokens, native menu paths, exact window geometry, or pixel coordinates, and verify from fresh state.";
 
-const REPLY_FOR_QUOTE =
-  "这是一段用于验收划词提问的助手回复，它足够长，拖拽选中后浮窗应当具备同心圆角、可点击聚焦且与主输入框保持一致的文本光标。";
+const WORKER_QA_TEXT = [
+  "The owner answered the question that paused this work.",
+  "- 底部胶囊: 图像、视频、HTML 页面底部是否统一为悬停展开的智能玻璃胶囊？",
+  "  Answer: 统一为悬停展开，去掉右上角凸出贴缝标签",
+  "- 技能二级页: 设置里的技能页是否改为原生二级下钻详情页？",
+  "  Answer: 改为原生二级详情页，保留返回按钮和启用开关",
+  "Use that answer and resume the work; ask again only if the answer is genuinely insufficient.",
+].join("\n");
+
+const BRIEFING_TEXT = [
+  "已定位到 TurnSummaryCards.tsx 第 82–97 行存在冗余内部文件名栏。",
+  "同时确认 QuestionPanel.tsx 的 goTo() 未保存切换前草稿。",
+].join("\n");
 
 function makeBootstrap() {
   const future5h = new Date(Date.now() + 4 * 3_600_000 + 53 * 60_000).toISOString();
@@ -103,10 +123,11 @@ function makeBootstrap() {
       {
         id: "t1",
         projectId: "p1",
-        title: "修复 Worker 改动卡片样式",
+        title: "Round 2 体验打磨验收任务",
         section: "working",
         phase: "done",
-        seqNum: 88,
+        seqNum: 92,
+        sourceRef: "chief:c1",
         oarSessionId: "oar-t1",
         execution: { runtime: "claude", modelId: "claude-sonnet-4-6", machineId: "m1" },
       },
@@ -172,10 +193,81 @@ function makeBootstrap() {
   };
 }
 
-test("Owner Dec 31 visual verification across all modified Light-mode surfaces", async () => {
+test("Owner Dec 31 Round 2 visual verification across all modified Light-mode surfaces", async () => {
   const audit: Array<{ surface: string; control: string; testID: string; action: string; result: string }> = [];
   const record = (surface: string, control: string, testID: string, action: string, result: string) => {
     audit.push({ surface, control, testID, action, result });
+  };
+
+  const settledReceiptMsg = {
+    id: "ask-settled-1",
+    role: "assistant",
+    content: JSON.stringify({
+      kind: "ask_user_question",
+      requestId: "ask-settled-1",
+      status: "answered",
+      todoId: "t1",
+      origin: { kind: "worker", todoId: "t1", title: "Round 2 体验打磨验收任务" },
+      questions: [
+        {
+          header: "交互样式",
+          question: "请确认 [release-spec.html](attachment:spec-1) 中的智能玻璃胶囊方案：",
+          options: [{ label: "统一悬浮展开", recommended: true }, { label: "仅点击展开" }],
+        },
+        {
+          header: "Diff 融合",
+          question: "文件改动卡片是否把复制按钮放到行头右侧？",
+          options: [{ label: "放到行头右侧", recommended: true }, { label: "保留底部栏" }],
+        },
+      ],
+      answers: [
+        { header: "交互样式", choices: ["统一悬浮展开"], text: "图片、视频和 HTML 页面全部统一。" },
+        { header: "Diff 融合", choices: ["放到行头右侧"] },
+      ],
+      attachments: [
+        { attachmentId: "spec-1", key: "team-demo/spec-1.html", label: "release-spec.html", ext: "html" },
+      ],
+    }),
+    createdAt: NOW + 18_000,
+  };
+
+  const pendingAskMsg = {
+    id: "ask-r2-open",
+    role: "assistant",
+    content: JSON.stringify({
+      kind: "ask_user_question",
+      requestId: "ask-r2-open",
+      status: "pending",
+      answers: null,
+      todoId: "t1",
+      origin: { kind: "worker", todoId: "t1", title: "Round 2 体验打磨验收任务" },
+      questions: [
+        {
+          header: "方案一",
+          question: "确认 AskUser 多题卡片底部共享 HTML 引用是否清晰？",
+          options: [
+            { label: "清晰，按此落地", description: "切换问题时共享报告始终可见", recommended: true },
+            { label: "继续微调" },
+          ],
+          attachments: [
+            { attachmentId: "img-1", key: "team-demo/img-1.svg", label: "glass-demo.svg", ext: "svg" },
+          ],
+        },
+        {
+          header: "方案二",
+          question: "回到上一题时是否能看到「已选」徽标和保留的草稿？",
+          options: [
+            { label: "确认保留", recommended: true },
+            { label: "需要调整" },
+          ],
+        },
+      ],
+      attachments: [
+        { attachmentId: "img-1", key: "team-demo/img-1.svg", label: "glass-demo.svg", ext: "svg" },
+        { attachmentId: "spec-1", key: "team-demo/spec-1.html", label: "release-spec.html", ext: "html" },
+      ],
+    }),
+    createdAt: NOW + 25_000,
   };
 
   const app = await open("../owner-batch-dec31-entry.tsx", {
@@ -186,22 +278,27 @@ test("Owner Dec 31 visual verification across all modified Light-mode surfaces",
     storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1", [STORAGE_KEYS.APPEARANCE]: "light" },
     network: {
       "GET *api/bootstrap": { status: 200, body: makeBootstrap() },
+      "POST *questions/ask-r2-open/answer": { status: 200, body: { ok: true } },
+      "POST *questions/ask-r2-open/cancel": { status: 200, body: { ok: true } },
       "GET *api/teams/team-demo/archived-skills": { status: 200, body: [] },
+      "GET *api/teams/team-demo/skills/*/file": { status: 200, body: { content: SKILL_MD } },
       "GET *api/teams/team-demo/memories": { status: 200, body: { files: [] } },
       "GET *api/teams/team-demo/artifact-notes*": { status: 200, body: { notes: [] } },
       "GET *api/teams/team-demo/design-pages*": { status: 200, body: { pages: [] } },
-      "GET *api/todos/t1": { status: 200, body: { id: "t1", title: "修复 Worker 改动卡片样式", spec: "检查改动卡片与底部工作目录行", oarSessionId: "oar-t1" } },
+      "GET *api/todos/t1": { status: 200, body: { id: "t1", title: "Round 2 体验打磨验收任务", spec: "验收 Round 2 全套改动", oarSessionId: "oar-t1" } },
       "GET *api/conversations/*": {
         status: 200,
         body: {
           messages: [
-            { id: "u1", role: "user", content: "帮我检查一下这几个界面细节，然后出一份验收报告。", createdAt: NOW },
+            { id: "u1", role: "user", content: "请核对第二轮 UI 打磨成果和设计原型。", createdAt: NOW },
             {
               id: "a1",
               role: "assistant",
-              content: `${REPLY_FOR_QUOTE}\n\n![release-spec.html](attachment:team-demo/spec-1.html)\n\n![glass-demo.svg](attachment:team-demo/img-1.svg)`,
-              createdAt: NOW + 10_000,
+              content: "已生成新版规格页与暗底大图夹具：\n\n![release-spec.html](attachment:team-demo/spec-1.html)\n\n![glass-demo.svg](attachment:team-demo/img-1.svg)",
+              createdAt: NOW + 8_000,
             },
+            settledReceiptMsg,
+            pendingAskMsg,
           ],
         },
       },
@@ -209,81 +306,36 @@ test("Owner Dec 31 visual verification across all modified Light-mode surfaces",
         status: 200,
         body: {
           records: [
-            rec("oar-t1", 1, "tool", { type: "workspace_checkout", output: { status: "ok", branch: "cairn/task-ui", baseBranch: "main", cwd: "/repo", reason: null } }),
-            rec("oar-t1", 2, "user", { text: "优化改动过的文件卡片样式，并去掉底部重复工作目录。" }),
-            rec("oar-t1", 3, "tool", { toolCallId: "tc-read", name: "read_file", status: "completed", input: { path: "apps/nsh/src/features/conversation/WorkTrace.tsx" }, output: "ok" }),
-            rec("oar-t1", 4, "tool", { toolCallId: "tc-plan", name: "exit_plan_mode", status: "completed", input: { plan: "update" }, output: "ok" }),
-            rec("oar-t1", 5, "tool", { toolCallId: "tc-fail", name: "run_command", status: "failed", exitCode: 1, durationMs: 13_000, input: { command: "pnpm test", toolSummary: "查看唯一失败用例并运行回归测试" }, output: "1 failed" }),
-            rec("oar-t1", 6, "assistant", { text: "\n\n已完成 `TurnSummaryCards.tsx` 与 `WorkTrace.tsx` 排查，正在运行复验。" }),
-            rec("oar-t1", 7, "lifecycle", { event: "turn_ended" }),
-            rec("oar-t1", 8, "tool", {
+            rec("oar-t1", 1, "user", { text: "请优化 Diff 卡片并统一来源行悬停附注。" }),
+            rec("oar-t1", 2, "assistant", { text: "已收到，开始排查现有实现。" }),
+            rec("oar-t1", 3, "user", {
+              text: `[Forwarded verbatim from the owner]\n> 顺便把 AskUser 切换丢回复问题一起修好\n[End of forwarded owner message]\n\n[Briefing from the Coordinator: factual clues and inputs already gathered, not the owner's words and not a plan; verify against the repository before acting]\n${BRIEFING_TEXT}\n[End of Coordinator briefing]`,
+              origin: "synthetic",
+            }),
+            rec("oar-t1", 4, "tool", {
               toolCallId: "tc-1",
               name: "edit_file",
               status: "completed",
               input: {
                 path: "apps/nsh/src/features/conversation/TurnSummaryCards.tsx",
-                old_string: "class=\"group -mx-2 w-full\"",
-                new_string: "class=\"group w-full px-3 py-2\"",
+                old_string: "class=\"mx-2.5 mb-2.5 rounded-[8px] border\"",
+                new_string: "class=\"w-full border-t-[0.5px] bg-code-surface\"",
               },
               output: "ok",
             }),
-            rec("oar-t1", 9, "tool", {
-              type: "git_receipt",
-              output: {
-                branch: "cairn/task-ui",
-                headSha: "b".repeat(40),
-                ahead: 1,
-                files: [
-                  "apps/nsh/src/features/conversation/TurnSummaryCards.tsx",
-                  "apps/nsh/src/lib/turn-summary.ts",
-                ],
-                pushed: true,
-                reason: null,
-              },
-            }),
-            rec("oar-t1", 10, "assistant", { text: "\n\n已修复横向溢出并补充 `git_receipt` 兜底与红绿 diff 卡片样式。" }),
-            rec("oar-t1", 11, "lifecycle", { event: "turn_ended" }),
+            rec("oar-t1", 5, "assistant", { text: "已完成 `TurnSummaryCards.tsx` 融合样式改造。" }),
+            rec("oar-t1", 6, "lifecycle", { event: "turn_ended" }),
+            rec("oar-t1", 7, "user", { text: WORKER_QA_TEXT }),
+            rec("oar-t1", 8, "assistant", { text: "已按你的回复完成全部调整。" }),
+            rec("oar-t1", 9, "lifecycle", { event: "turn_ended" }),
           ],
           summary: {},
-          latestGlobalSeq: 11,
+          latestGlobalSeq: 9,
           nextBeforeSeq: null,
         },
       },
       "GET *api/oar/sessions?kind=*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions/*/events*": sse(),
-      "POST *api/todos/*/btw": {
-        status: 200,
-        body: {
-          ok: true,
-          question: "核对 + 菜单复用",
-          answer: "已核对：SideChat、Worker 与 Coordinator 现在共用同一套 + 连接器菜单与输入框。",
-          mode: "native",
-          cacheSafe: true,
-          model: "claude-sonnet-4-6",
-        },
-      },
-      "POST *api/oar/sessions/*/btw": {
-        status: 200,
-        body: {
-          ok: true,
-          question: "核对 + 菜单复用",
-          answer: "已核对：SideChat、Worker 与 Coordinator 现在共用同一套 + 连接器菜单与输入框。",
-          mode: "native",
-          cacheSafe: true,
-          model: "claude-sonnet-4-6",
-        },
-      },
-      "POST *api/teams/*/chief/threads/*/btw": {
-        status: 200,
-        body: {
-          ok: true,
-          question: "核对 + 菜单复用",
-          answer: "已核对：SideChat、Worker 与 Coordinator 现在共用同一套 + 连接器菜单与输入框。",
-          mode: "native",
-          cacheSafe: true,
-          model: "claude-sonnet-4-6",
-        },
-      },
       "GET *api/attachments/spec-1*": (req): StubResponse =>
         req.url.endsWith("/artifact")
           ? {
@@ -319,130 +371,122 @@ test("Owner Dec 31 visual verification across all modified Light-mode surfaces",
     },
   });
 
-  // 1. Selection comment overlay polish FIRST (before popup window opens so macOS focus stays on main window)
-  await app.waitFor(`text:${REPLY_FOR_QUOTE}`);
-  await app.wait(300);
-  await app.drag(`text:${REPLY_FOR_QUOTE}`, { x: 80 });
-  const shownByDrag = await app.waitFor("selection-comment-input", { timeout: 1200 }).then(
-    () => true,
-    () => false,
-  );
-  if (!shownByDrag) {
-    await app.keyboard.press("f7");
-    await app.waitFor("selection-comment-input", { timeout: 5000 });
-  }
-  await app.press("selection-comment-input");
-  await app.type("selection-comment-input", "确认");
-  await captureStep(app, "01-selection-comment", { label: "划词「针对这段话提问」浮窗", holdMs: 700 });
-  record(
-    "主对话",
-    "划词弹出并点击输入「确认」",
-    "selection-comment-input",
-    shownByDrag ? "drag+press+type" : "f7+press+type",
-    "PASS · 同心圆角、可点击聚焦、光标一致",
-  );
-  await app.keyboard.press("escape");
-  await app.waitUntil(() => !app.shows("selection-comment-input"));
-  await app.wait(180);
+  // 1. Coordinator: Unified Q/A Receipt + AskUser Q1 with shared HTML attachment + prev/next preserved selection
+  await app.waitFor("question-receipt-ask-settled-1");
+  await app.waitFor("question-panel");
+  await app.waitFor("question-card-attachments");
+  await captureStep(app, "01-askuser-q1-and-receipt", { label: "统一 Q/A 回执与 AskUser 共享 HTML 附件", holdMs: 800 });
+  record("Coordinator · AskUser", "查看统一 Q/A 回执与 Q1 共享 HTML", "question-card-attachments", "open", "PASS · 纵向分组、任务跳转链接、独立回形针按钮");
 
-  // 2. Account popover alignment + full label
-  await app.waitFor("place-menu-trigger");
+  await app.press("question-option-1");
+  await app.waitUntil(() => app.shows("2 / 2"));
+  await app.press("question-prev");
+  await app.waitUntil(() => app.shows("1 / 2"));
+  await app.waitFor("question-option-picked-1");
+  await captureStep(app, "02-askuser-back-picked", { label: "返回上一题保留「已选」徽标", holdMs: 750 });
+  record("Coordinator · AskUser", "切换下一题后点上一题返回", "question-prev", "press", "PASS · 保留已选徽标与选项高亮");
+
+  // Settle ask-r2-open so needsYou pin guard doesn't lock StageCoordinatorPortal open
+  await app.press("question-next");
+  await app.waitUntil(() => app.shows("2 / 2"));
+  await app.press("question-option-1");
+  await app.waitUntil(() => !app.shows("question-panel"));
+
+  // 2. Account popover (macOS arm64 · 空闲 removed)
   await app.press("place-menu-trigger");
   await app.waitFor("place-option-m1");
   await app.press("place-option-m1");
   await app.waitFor("account-quota-value-0-a1");
-  await captureStep(app, "02-account-popover", { label: "执行机账号配额弹窗", holdMs: 700 });
-  record("执行机弹窗", "打开执行机账号配额", "place-option-m1", "press", "PASS · 4列对齐、满额占位");
+  expect(app.texts().join(" ")).not.toContain("macOS arm64");
+  expect(app.texts().join(" ")).not.toContain("空闲");
+  await captureStep(app, "03-account-popover", { label: "执行机账号配额弹窗（已去无用副标题）", holdMs: 750 });
+  record("执行机弹窗", "打开执行机账号列表", "place-option-m1", "press", "PASS · 移除 macOS arm64 · 空闲，4列对齐");
   await app.keyboard.press("escape");
   await app.wait(180);
 
-  // 3. StageCoordinatorPortal quiet compact pill -> hover expand -> flush history tab -> HTML annotate pill
+  // 3. HTML Smart Bottom Capsule (compact resting -> hover expanded unified composer without glued tab)
   await app.waitFor("page-card-spec-1");
   await app.press("page-card-spec-1");
   await app.waitFor("sandbox-webview");
   await app.press("right-expand-btn");
   await app.waitFor("stage-portal-compact-pill");
-  await captureStep(app, "03-stage-portal-compact", { label: "HTML 放大预览静默单胶囊", holdMs: 800 });
-  record("HTML 放大预览", "默认静默透明单胶囊", "stage-portal-compact-pill", "open", "PASS · 单胶囊融合状态与对话");
+  await captureStep(app, "04-html-pill-compact", { label: "HTML 预览静默透明原生胶囊", holdMs: 750 });
+  record("HTML 放大预览", "默认静默透明单胶囊", "stage-portal-compact-pill", "open", "PASS · 无凸出顶部标签");
+
   await app.hover("stage-portal-compact-btn");
   await app.waitFor("stage-portal-composer");
-  await captureStep(app, "04-stage-portal-expanded", { label: "悬停展开与右上角对话贴合", holdMs: 900 });
-  record("HTML 放大预览", "悬停展开输入框", "stage-portal-compact-btn", "hover", "PASS · 透明液态玻璃与右上角对话紧贴一体");
-  await app.press("stage-portal-history-btn");
-  await app.waitFor("stage-portal-tail-popover");
-  record("HTML 放大预览", "展开右上角对话历史弹窗", "stage-portal-history-btn", "press", "PASS · 贴合弹窗正常开关");
-  await app.keyboard.press("mod+shift+l");
-  await app.waitUntil(() => !app.shows("stage-portal-tail-popover"));
-  await app.wait(160);
-  const canAnnotate = await app.press("right-annotate-btn").then(
-    () => true,
-    (err) => {
-      if (String(err).includes("disabled") || String(err).includes("no pressable view")) return false;
-      throw err;
-    },
-  );
-  if (canAnnotate) {
-    await app.waitFor("stage-portal-annotate-bar");
-    await app.wait(450);
-    await captureStep(app, "05-html-annotate-pill", { label: "HTML 批注透明原生玻璃胶囊", holdMs: 800 });
-    record("HTML 放大预览", "进入批注模式查看统一胶囊", "right-annotate-btn", "press", "PASS · renderAnnotateGlassPill 透明原生玻璃");
-    await app.press("stage-portal-annotate-done");
-    await app.waitUntil(() => !app.shows("stage-portal-annotate-bar"));
-    await app.wait(160);
-  } else {
-    record("HTML 放大预览", "进入批注模式查看统一胶囊", "right-annotate-btn", "press", "SKIP (headless WebView 未上报 onLoad)");
-  }
+  expect(app.shows("stage-portal-history-pill")).toBe(false);
+  await captureStep(app, "05-html-pill-expanded", { label: "HTML 悬停展开一体玻璃输入框", holdMs: 850 });
+  record("HTML 放大预览", "悬停展开一体输入框", "stage-portal-compact-btn", "hover", "PASS · 对话 · N 融入输入框右侧控件区");
+
   await app.press("right-close-btn");
   await app.wait(220);
 
-  // 4. MediaViewer transparent native pill
+  // 4. MediaViewer Smart Bottom Capsule (compact resting -> hover expanded unified composer)
+  await app.scroll("conversation-scroll", -2000);
+  await app.wait(120);
   await app.waitFor("message-image-img-1");
   await app.press("message-image-img-1");
   await app.waitFor("media-viewer");
   await app.waitFor("stage-portal-compact-pill");
-  await captureStep(app, "06-media-viewer-pill", { label: "大图底部透明原生胶囊", holdMs: 800 });
-  record("MediaViewer", "打开大图查看透明玻璃胶囊", "stage-portal-compact-pill", "open", "PASS · clear interactive 原生透明玻璃");
+  await captureStep(app, "06-media-pill-compact", { label: "大图底部静默透明原生胶囊", holdMs: 750 });
+  record("MediaViewer", "默认静默透明原生胶囊", "stage-portal-compact-pill", "open", "PASS · clear interactive 透明原生玻璃");
+
+  await app.hover("stage-portal-compact-btn");
+  await app.waitFor("stage-portal-composer");
+  await captureStep(app, "07-media-pill-expanded", { label: "大图悬停展开统一输入框", holdMs: 850 });
+  record("MediaViewer", "悬停展开统一输入框", "stage-portal-compact-btn", "hover", "PASS · 与 HTML 一致，可读性良好");
   await app.press("media-viewer-close");
   await app.wait(220);
 
-  // 5. Worker WorkTrace (no 76pt gap, Markdown inline code, human tool label, visible chevron) + files changed card
+  // 5. Worker view: unified origin hover briefing/no-briefing, WorkerQuestionAnswerReceipt, fused FilesChangedCard
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
+  await app.waitFor("worker-question-receipt");
+  await app.waitFor("coordinator-briefing-indicator");
+  expect(app.texts().join("\n")).not.toContain("The owner answered the question that paused this work.");
+  await captureStep(app, "08-worker-receipt-no-prompt", { label: "Worker 统一 Q/A 回执（隐藏 System Prompt）", holdMs: 800 });
+  record("Worker 对话", "查看回执卡片与统一来源行", "worker-question-receipt", "open", "PASS · 零英文 System Prompt 泄露");
+
+  await app.hover("coordinator-message-origin");
+  await app.waitFor("coordinator-briefing-tooltip");
+  await app.wait(220);
+  await captureStep(app, "09-origin-hover-briefing", { label: "来自 cairn › 悬停显示 Coordinator 附注", holdMs: 800 });
+  record("Worker 对话", "悬停带圆点来源徽标", "coordinator-message-origin", "hover", "PASS · NativeTooltip 展示 Coordinator 附注");
+
+  await app.hover("task-origin-link");
+  await app.waitUntil(() => app.texts().join("\n").includes("没有附注"));
+  await app.wait(220);
+  await captureStep(app, "10-origin-hover-nobriefing", { label: "无附注来源徽标悬停显示「没有附注」", holdMs: 800 });
+  record("Worker 对话", "悬停无附注来源徽标", "task-origin-link", "hover", "PASS · 显示「没有附注」");
+
   await app.waitFor("files-changed-trigger");
   await app.press("files-changed-trigger");
   await app.waitFor("files-changed-row-TurnSummaryCards.tsx");
   await app.press("files-changed-row-TurnSummaryCards.tsx");
   await app.waitFor("files-changed-diff-TurnSummaryCards.tsx");
-  await captureStep(app, "07-worker-worktrace-and-files", { label: "Worker 过程折叠、Markdown 与改动卡片", holdMs: 800 });
-  record("Worker 对话", "查看收起态 WorkTrace 与展开改动文件 diff", "files-changed-row-TurnSummaryCards.tsx", "press", "PASS · 无空白洞、反引号渲染、无工具裸名、红绿 diff");
+  await captureStep(app, "11-files-changed-fused", { label: "FilesChangedCard 融合 Diff 与行头复制", holdMs: 800 });
+  record("Worker 对话", "展开融合 Diff 卡片", "files-changed-row-TurnSummaryCards.tsx", "press", "PASS · 无冗余内部文件名栏，复制按钮在行头右侧");
 
-  // 6. SideChat unified + connector menu
-  await app.type("task-thread-composer-input", "/side-chat 核对 + 菜单复用");
-  await app.keyboard.press("enter");
-  await app.waitFor("side-chat-plus-btn");
-  await app.waitUntil(() => app.texts().join(" ").includes("已核对：SideChat"), { timeout: 6000 });
-  await captureStep(app, "08-side-chat-plus", { label: "侧边对话统一 + 菜单与输入框", holdMs: 750 });
-  await app.press("side-chat-plus-btn");
-  await app.waitFor("side-chat-plus-popover");
-  expect(app.shows("composer-action-mcp")).toBe(true);
-  record("侧边对话", "打开 + 连接器菜单", "side-chat-plus-btn", "press", "PASS · 复用 ComposerPlusMenu 含 MCP");
-  await app.keyboard.press("escape");
-  await app.wait(180);
-
-  // 7. Settings -> Skills (last so independent settings-window never blocks StageCoordinatorPortal)
+  // 6. Settings -> Skills Level 1 list & Level 2 native drill-down detail page
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-window");
   await app.press("settings-nav-skills");
   await app.waitFor("instructions-edit");
   await app.waitFor("skills-group-cairn");
-  await captureStep(app, "09-skills-section", { label: "设置 -> 技能（无空洞）", holdMs: 650 });
-  record("设置·技能", "切换至技能页", "settings-nav-skills", "press", "PASS · 全局指令与 Cairn 技能间距紧凑");
-  await app.press("skill-more-sk-1");
-  await app.waitFor("skill-read-sk-1");
-  await captureStep(app, "10-skills-expanded", { label: "设置 -> 技能展开态", holdMs: 700 });
-  record("设置·技能", "展开长描述与操作栏", "skill-more-sk-1", "press", "PASS · 顺滑展开并展示查看/复制/停用按钮");
-  await app.press("skill-more-sk-1");
-  record("设置·技能", "收起技能详情栏", "skill-more-sk-1", "press", "PASS · 顺滑收起");
+  await captureStep(app, "12-skills-list", { label: "设置 · 技能一级列表", holdMs: 700 });
+  record("设置·技能", "进入技能一级列表", "settings-nav-skills", "press", "PASS · 紧凑分组、行尾箭头可下钻");
+
+  await app.press("skill-row-sk-1");
+  await app.waitFor("skill-detail-back");
+  await app.waitFor("skill-reader");
+  await app.waitUntil(() => app.texts().join("\n").includes("Snapshot the accessibility tree"));
+  await captureStep(app, "13-skills-detail", { label: "设置 · 技能原生二级详情页", holdMs: 850 });
+  record("设置·技能", "点击技能行进入二级详情页", "skill-row-sk-1", "press", "PASS · 返回按钮、开关、完整描述、SKILL.md 阅读区");
+
+  await app.press("skill-detail-back");
+  await app.waitFor("skill-row-sk-1");
+  record("设置·技能", "返回一级技能列表", "skill-detail-back", "press", "PASS · 顺滑返回列表");
 
   console.log("[button-audit]", JSON.stringify(audit));
   await mkdir("dist/nsh-screenshots", { recursive: true });

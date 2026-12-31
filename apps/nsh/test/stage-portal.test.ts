@@ -81,7 +81,7 @@ test("resolveStageSurface activates only on eligible expanded Stage surfaces and
     kind: "media",
     key: "media:img-9",
     initialDock: "compact",
-    expandOnHover: false,
+    expandOnHover: true,
     canScroll: false,
     attachmentId: "img-9",
     todoId: null,

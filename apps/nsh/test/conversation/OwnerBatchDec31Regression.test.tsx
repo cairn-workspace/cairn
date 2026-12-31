@@ -278,9 +278,11 @@ test("account popover aligns 4 quota columns and shows full label instead of bla
   const v2 = app.layout("account-quota-value-2-a1")!;
   expect(Math.abs(v0.x - v2.x)).toBeLessThanOrEqual(1);
   expect(app.texts().join(" ")).toContain("满额");
+  expect(app.texts().join(" ")).not.toContain("macOS arm64");
+  expect(app.texts().join(" ")).not.toContain("空闲");
 });
 
-test("skills section removes blank gap between global instructions and Cairn skills and expands inline action bar", async () => {
+test("skills section removes blank gap between global instructions and Cairn skills and opens native secondary detail page", async () => {
   const longDesc = "Drive a native GUI app (macOS, Windows, Linux) via the cua-driver CLI or MCP server; snapshot its accessibility tree, act through snapshot-bound element tokens, native menu paths, exact window geometry, or pixel coordinates, and verify from fresh state.";
   const app = await open("../../App.tsx", {
     platform: "macos",
@@ -320,9 +322,12 @@ test("skills section removes blank gap between global instructions and Cairn ski
   const gap = groupBox.y - (editBox.y + editBox.height);
   expect(gap).toBeLessThanOrEqual(48);
 
-  await app.press("skill-more-sk-1");
-  await app.waitFor("skill-read-sk-1");
-  expect(app.shows("skill-read-sk-1")).toBe(true);
+  await app.press("skill-row-sk-1");
+  await app.waitFor("skill-detail-back");
+  expect(app.shows("skill-detail-toggle-sk-1")).toBe(true);
+  expect(app.shows("skill-reader")).toBe(true);
+  await app.press("skill-detail-back");
+  await app.waitFor("skill-row-sk-1");
 });
 
 test("SideChatTab mounts unified ComposerPlusMenu with MCP connector and dragging UserBubble does not open SelectionCommentOverlay", async () => {
@@ -419,4 +424,139 @@ test("Item 13: WorkTrace strips leading blank lines, preserves settled turns acr
     afterReactivate,
   );
   expect(afterSettle.open).toBe(true);
+});
+
+test("Round 2: AskUser keeps prev/next replies & shared HTML attachment, hides Worker system prompt leak, and fuses FilesChangedCard copy into header", async () => {
+  const workerQa = [
+    "The owner answered the question that paused this work.",
+    "- 胶囊形态: 底部胶囊是否统一悬浮展开？",
+    "  Answer: 统一悬浮展开",
+    "- 技能页: 是否改用二级菜单？",
+    "  Answer: 用原生二级菜单",
+    "Use that answer and resume the work; ask again only if the answer is genuinely insufficient.",
+  ].join("\n");
+  const app = await open("../../App.tsx", {
+    platform: "macos",
+    width: 1200,
+    height: 820,
+    colorScheme: "light",
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1", [STORAGE_KEYS.APPEARANCE]: "light" },
+    network: {
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen", locale: "zh" },
+          projects: [{ id: "p1", name: "Cairn" }],
+          todos: [
+            {
+              id: "t-r2",
+              title: "Round 2 验收任务",
+              projectId: "p1",
+              section: "working",
+              phase: "building",
+              oarSessionId: "oar-r2",
+              sourceRef: "chief:c1",
+            },
+          ],
+          machines: [],
+          chiefThreads: [{ id: "c1", title: "Main" }],
+          coordinatorChief: { threadId: "c1" },
+        },
+      },
+      "GET *api/conversations/*": {
+        status: 200,
+        body: {
+          messages: [
+            {
+              id: "ask-r2-multi",
+              role: "assistant",
+              content: JSON.stringify({
+                kind: "ask_user_question",
+                requestId: "ask-r2-multi",
+                status: "pending",
+                answers: null,
+                todoId: "t-r2",
+                origin: { kind: "worker", todoId: "t-r2", title: "Round 2 验收任务" },
+                questions: [
+                  {
+                    header: "方案一",
+                    question: "确认交互稿？",
+                    options: [{ label: "通过", recommended: true }, { label: "微调" }],
+                    attachments: [{ attachmentId: "att-p1", key: "k/p1.html", label: "proto-1.html", ext: "html" }],
+                  },
+                  {
+                    header: "方案二",
+                    question: "是否保留快捷键？",
+                    options: [{ label: "保留" }, { label: "移除" }],
+                  },
+                ],
+                attachments: [
+                  { attachmentId: "att-p1", key: "k/p1.html", label: "proto-1.html", ext: "html" },
+                  { attachmentId: "att-shared", key: "k/shared.html", label: "shared-report.html", ext: "html" },
+                ],
+              }),
+              createdAt: NOW,
+            },
+          ],
+        },
+      },
+      "GET *api/oar/sessions?kind=*": { status: 200, body: { sessions: [] } },
+      "GET *api/oar/sessions/oar-r2/records*": {
+        status: 200,
+        body: {
+          records: [
+            rec("oar-r2", 1, "user", { text: workerQa }),
+            rec("oar-r2", 2, "tool", {
+              callId: "ed-1",
+              name: "edit_file",
+              stage: "ended",
+              result: "ok",
+              input: { path: "apps/nsh/src/TurnSummaryCards.tsx", old_string: "const a = 1;", new_string: "const a = 2;" },
+            }),
+            rec("oar-r2", 3, "assistant", { text: "已完成修改。" }),
+            rec("oar-r2", 4, "lifecycle", { event: "turn_ended" }),
+          ],
+          summary: {},
+          latestGlobalSeq: 4,
+        },
+      },
+      "GET *api/oar/sessions/oar-r2/events*": sse(),
+    },
+  });
+
+  await app.waitFor("question-panel");
+  await app.waitFor("question-card-attachments");
+  expect(app.shows("question-attach-btn")).toBe(true);
+  expect(app.shows("id:question-card-attachments >> question-attachment-att-shared")).toBe(true);
+
+  await app.press("question-option-1");
+  await app.waitUntil(() => app.shows("2 / 2"));
+  // Shared HTML attachment stays visible on step 2 too!
+  expect(app.shows("id:question-card-attachments >> question-attachment-att-shared")).toBe(true);
+
+  await app.press("question-prev");
+  await app.waitUntil(() => app.shows("1 / 2"));
+  expect(app.shows("question-option-picked-1")).toBe(true);
+
+  // Open Worker thread and confirm system prompt envelope is hidden behind WorkerQuestionAnswerReceipt.
+  await app.press("question-origin-badge");
+  await app.waitFor("worker-question-receipt");
+  const workerTexts = app.texts().join("\n");
+  expect(workerTexts).not.toContain("The owner answered the question that paused this work.");
+  expect(workerTexts).not.toContain("Use that answer and resume");
+  expect(workerTexts).toContain("统一悬浮展开");
+  expect(workerTexts).toContain("用原生二级菜单");
+
+  // Confirm fused FilesChangedCard places copy button cleanly on the file row header, above the diff.
+  await app.waitFor("files-changed-trigger");
+  await app.press("files-changed-trigger");
+  await app.waitFor("files-changed-row-TurnSummaryCards.tsx");
+  await app.press("files-changed-row-TurnSummaryCards.tsx");
+  await app.waitFor("files-changed-diff-TurnSummaryCards.tsx");
+  const rowBox = app.layout("files-changed-row-TurnSummaryCards.tsx")!;
+  const copyBox = app.layout("files-changed-copy-TurnSummaryCards.tsx")!;
+  const diffBox = app.layout("files-changed-diff-TurnSummaryCards.tsx")!;
+  expect(Math.abs(copyBox.y - rowBox.y)).toBeLessThanOrEqual(10);
+  expect(copyBox.y + copyBox.height).toBeLessThanOrEqual(diffBox.y + 4);
 });

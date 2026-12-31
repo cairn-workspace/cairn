@@ -77,24 +77,9 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
                             content={
                               <View
                                 testID={`files-changed-diff-${file().name}`}
-                                style={{ borderCurve: "continuous" }}
-                                class="mx-2.5 mb-2.5 overflow-hidden rounded-[8px] border-[0.5px] border-hairline bg-code-surface"
+                                class="w-full border-t-[0.5px] border-hairline/70 bg-code-surface"
                               >
-                                <View class="flex-row items-center justify-between gap-2 border-b-[0.5px] border-hairline/70 bg-foreground/[0.025] px-2.5 py-1">
-                                  <Text
-                                    class="min-w-0 flex-1 font-mono text-[11px] text-muted-foreground"
-                                    style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}
-                                  >
-                                    {file().path}
-                                  </Text>
-                                  <CopyButton
-                                    testID={`files-changed-copy-${file().name}`}
-                                    text={() => file().diffLines.join("\n")}
-                                    label={t("convParts.copy")}
-                                    copiedLabel={t("convParts.copied")}
-                                  />
-                                </View>
-                                <AppScroll style={{ maxHeight: 240 }} contentClass="py-1">
+                                <AppScroll style={{ maxHeight: 240 }} contentClass="py-1.5">
                                   <Each
                                     of={file().diffLines}
                                     key={(line, i) => `${file().path}-${i}-${line}`}
@@ -105,7 +90,7 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
                                       return (
                                         <Text
                                           style={{ userSelect: "text" }}
-                                          class={`px-2.5 py-[1px] font-mono text-[12px] leading-[18px] ${
+                                          class={`px-3 py-[1px] font-mono text-[12px] leading-[18px] ${
                                             added()
                                               ? "bg-status-running/[0.09] text-status-running"
                                               : removed()
@@ -122,46 +107,63 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
                               </View>
                             }
                           >
-                            <Button
-                              testID={`files-changed-row-${file().name}`}
-                              accessibilityState={{ expanded: diffOpen() }}
-                              onPress={() => {
-                                holdTraceScroll();
-                                openDiffPath.set(diffOpen() ? null : file().path);
-                              }}
-                              class="group w-full flex-row items-center gap-2 px-3 py-2 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+                            <View
+                              class={`group w-full flex-row items-center gap-1 pr-2 ${
+                                diffOpen() ? "bg-foreground/[0.03]" : "hover:bg-foreground/[0.055]"
+                              }`}
                             >
-                              <Text
-                                class="shrink-0 font-mono text-[12px] font-medium text-foreground/90"
-                                style={{ numberOfLines: 1 }}
+                              <Button
+                                testID={`files-changed-row-${file().name}`}
+                                accessibilityState={{ expanded: diffOpen() }}
+                                onPress={() => {
+                                  holdTraceScroll();
+                                  openDiffPath.set(diffOpen() ? null : file().path);
+                                }}
+                                class="min-w-0 flex-1 flex-row items-center gap-2 pl-3 pr-1 py-2 active:bg-foreground/[0.14]"
                               >
-                                {file().name}
-                              </Text>
-                              <If when={Boolean(file().dir)}>
                                 <Text
-                                  class="min-w-0 flex-1 font-mono text-[12px] text-muted-foreground/75"
-                                  style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}
+                                  class="shrink-0 font-mono text-[12px] font-medium text-foreground/90"
+                                  style={{ numberOfLines: 1 }}
                                 >
-                                  {file().dir}
+                                  {file().name}
                                 </Text>
-                              </If>
-                              <If when={!file().dir}>
-                                <View class="flex-1" />
-                              </If>
-                              <View class="flex-row items-center gap-2 shrink-0">
-                                {fileCounts(file())}
-                                <View
-                                  testID={`files-changed-row-chevron-${file().name}`}
-                                  class={`transition-opacity duration-150 ${
-                                    diffOpen()
-                                      ? "opacity-100"
-                                      : "opacity-60 group-hover:opacity-100 group-focus-visible:opacity-100"
-                                  }`}
-                                >
-                                  <FoldChevron open={diffOpen()} ms={150} />
+                                <If when={Boolean(file().dir)}>
+                                  <Text
+                                    class="min-w-0 flex-1 font-mono text-[12px] text-muted-foreground/75"
+                                    style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}
+                                  >
+                                    {file().dir}
+                                  </Text>
+                                </If>
+                                <If when={!file().dir}>
+                                  <View class="flex-1" />
+                                </If>
+                                <View class="flex-row items-center gap-2 shrink-0">
+                                  {fileCounts(file())}
+                                  <View
+                                    testID={`files-changed-row-chevron-${file().name}`}
+                                    class={`transition-opacity duration-150 ${
+                                      diffOpen()
+                                        ? "opacity-100"
+                                        : "opacity-60 group-hover:opacity-100 group-focus-visible:opacity-100"
+                                    }`}
+                                  >
+                                    <FoldChevron open={diffOpen()} ms={150} />
+                                  </View>
                                 </View>
-                              </View>
-                            </Button>
+                              </Button>
+                              <CopyButton
+                                testID={`files-changed-copy-${file().name}`}
+                                text={() => file().diffLines.join("\n")}
+                                label={t("convParts.copy")}
+                                copiedLabel={t("convParts.copied")}
+                                class={
+                                  diffOpen()
+                                    ? "opacity-100"
+                                    : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                                }
+                              />
+                            </View>
                           </Collapsible>
                         </If>
                         <If when={!hasDiff()}>
