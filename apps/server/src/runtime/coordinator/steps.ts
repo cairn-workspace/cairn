@@ -74,6 +74,13 @@ export function enqueueChiefStep(
 ): string {
   const threadRow = getChiefThread(deps, threadId);
   if (!threadRow) throw new HttpError(404, `chief thread ${threadId}`);
+  if (
+    opts.trigger !== 'user' &&
+    !opts.provenance.startsWith('im:') &&
+    opts.ownerMessageIds.length > 0
+  ) {
+    throw new HttpError(403, `non-user wake (${opts.provenance}) cannot carry ownerMessageIds`);
+  }
   const id = opts.id ?? newRecordId();
   const wakeDirectNote =
     opts.trigger !== 'user' ? (directThreadMessagesSinceLastTurn(deps.db, threadId) ?? '') : '';

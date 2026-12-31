@@ -16,7 +16,7 @@ import { chooseRunnerVendorAccount } from '../src/machines/runner-account-eligib
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { resolveCoordinatorRuntimeInfo } from '../src/runtime/coordinator/agent-settings-control-plane.js';
 import { startCoordinator } from '../src/runtime/coordinator/index.js';
-import { handleGetRuntimeInfo } from '../src/runtime/coordinator/oar-coordinator-mcp-query.js';
+import { handleGetRuntimeAndQuota } from '../src/runtime/coordinator/oar-coordinator-mcp-query.js';
 import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
 import { relayOarWorkerInput } from '../src/runtime/oar/oar-worker-dispatch.js';
 import { bootServer, insertMachine, machineToken, seedRoute, type TestServer } from './helpers.js';
@@ -416,7 +416,7 @@ describe('L2-5: get_runtime_info truthification from active session and ACP vend
       nativeSessionAccountId: 'acct-ultra',
     });
 
-    const result = await handleGetRuntimeInfo({
+    const result = await handleGetRuntimeAndQuota({
       db: s.db,
       teamId: s.team.id,
       store,
@@ -424,7 +424,7 @@ describe('L2-5: get_runtime_info truthification from active session and ACP vend
       threadId: 'chief-truth-1',
     });
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       runtime: 'claude',
       harness: 'claude',
       vendor: 'claude',
@@ -432,6 +432,7 @@ describe('L2-5: get_runtime_info truthification from active session and ACP vend
       machine: 'dev-studio',
       accountId: 'acct-ultra',
       activeAccount: 'ultra@example.test',
+      settingsReadAllowed: true,
     });
   });
 
@@ -623,14 +624,14 @@ describe('L2-5: get_runtime_info truthification from active session and ACP vend
           (entry): entry is { name: string; invoke: (args: object) => Promise<unknown> } =>
             typeof entry === 'object' &&
             entry !== null &&
-            Reflect.get(entry, 'name') === 'get_runtime_info' &&
+            Reflect.get(entry, 'name') === 'get_runtime_and_quota' &&
             typeof Reflect.get(entry, 'invoke') === 'function',
         )
       : undefined;
     expect(tool).toBeDefined();
     const capturedRuntimeInfo = await tool?.invoke({});
 
-    expect(capturedRuntimeInfo).toEqual({
+    expect(capturedRuntimeInfo).toMatchObject({
       runtime: 'codex',
       harness: 'codex',
       vendor: 'codex',
@@ -638,6 +639,7 @@ describe('L2-5: get_runtime_info truthification from active session and ACP vend
       machine: 'mini-live',
       accountId: 'acct-ultra',
       activeAccount: 'ultra@example.test',
+      settingsReadAllowed: true,
     });
   });
 });

@@ -1,4 +1,3 @@
-import type { HostToolDefinition } from '@cairn/oar-runtime';
 import {
   type AccountVendor,
   accountVendorOfHarnessRuntime,
@@ -18,7 +17,6 @@ import {
   CAIRN_API_OPS,
   type CairnApiOpDef,
   evaluateAgentOpAccess,
-  listAgentVisibleOps,
   normalizeAgentToolGroups,
   summarizeAgentToolPolicies,
 } from '@cairn/shared/client-api';
@@ -31,9 +29,6 @@ import { HttpError } from '../../lib/errors.js';
 import { proposeAction } from '../../runtime/actions/proposal-store.js';
 import { harnessRuntimeForTeamProvider } from '../../runtime/tasks/dispatch-eligibility.js';
 import { localeOfTeam } from '../../system/user-locale.js';
-import type { CoordinatorMcpDeps } from './oar-coordinator-mcp-validation.js';
-
-export const SETTINGS_SNAPSHOT_TOOL_NAME = 'get_settings_snapshot';
 
 export const patchAgentToolGroupsBodySchema = z
   .object({
@@ -198,6 +193,7 @@ function accountDisplayLabel(entry: {
 export function buildDesensitizedAgentSnapshot(
   db: Pick<Db, 'select'>,
   teamId: string,
+  opts?: { readonly scopeProjectId?: string | null | undefined },
 ): AgentSettingsSnapshot {
   const agentTools = readAgentToolSettings(db, teamId);
   const profile = coordinatorProfile(db, teamId);
@@ -322,6 +318,7 @@ export function buildDesensitizedAgentSnapshot(
     hasKey: row.apiKeyCipher !== null,
   }));
 
+  const scopeProjectId = opts?.scopeProjectId ?? null;
   const projectRows = db
     .select({
       id: project.id,
@@ -335,7 +332,11 @@ export function buildDesensitizedAgentSnapshot(
       archivedAt: project.archivedAt,
     })
     .from(project)
-    .where(eq(project.teamId, teamId))
+    .where(
+      scopeProjectId !== null
+        ? and(eq(project.teamId, teamId), eq(project.id, scopeProjectId))
+        : eq(project.teamId, teamId),
+    )
     .orderBy(asc(project.name))
     .all();
 
@@ -677,41 +678,6 @@ export function dispatchAgentToolOp(
     };
   }
   return { status: 'allowed', opId: op.id };
-}
-
-export function buildAgentSettingsControlPlaneTools(
-  deps: CoordinatorMcpDeps,
-): HostToolDefinition[] {
-  const groups = readAgentToolGroups(deps.db, deps.teamId);
-  const visible = listAgentVisibleOps(groups);
-  const canReadSnapshot = visible.some((op) => op.id === 'settings.agent-snapshot');
-  if (!canReadSnapshot) {
-    return [];
-  }
-  return [
-    {
-      name: SETTINGS_SNAPSHOT_TOOL_NAME,
-      description:
-        'Read-only desensitized snapshot of team agent tool permissions, active runtime/account, backup pool metadata, project configs (shipInstruction, landingMode, proactivity, baseBranch), and quota summary. Never returns API keys, tokens, cookies, localPath, or secrets.',
-      inputSchema: {
-        type: 'object',
-        properties: {},
-        additionalProperties: false,
-      },
-      invoke: async () => {
-        dispatchAgentToolOp(
-          {
-            db: deps.db,
-            teamId: deps.teamId,
-            threadId: deps.threadId ?? null,
-            scopeProjectId: deps.projectId ?? null,
-          },
-          { opId: 'settings.agent-snapshot' },
-        );
-        return buildDesensitizedAgentSnapshot(deps.db, deps.teamId);
-      },
-    },
-  ];
 }
 
 export const FORBIDDEN_COORDINATOR_TOOL_NAMES: ReadonlySet<string> = new Set(

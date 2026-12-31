@@ -1,21 +1,12 @@
-import type { Db } from '../../db/client.js';
 import type { build } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import { mergingBuildsOf } from '../../state/builds/merging-builds.js';
 import type { BuildDeps } from './build-core.js';
 import { retryIsParked } from './retry-policy.js';
 
+export { mergingBuildsOf };
+
 type BuildRow = typeof build.$inferSelect;
-
-const mergingBuildsByDb = new WeakMap<Db, Set<string>>();
-
-export function mergingBuildsOf(db: Db): Set<string> {
-  let set = mergingBuildsByDb.get(db);
-  if (set === undefined) {
-    set = new Set<string>();
-    mergingBuildsByDb.set(db, set);
-  }
-  return set;
-}
 
 export function hasActiveStep(deps: BuildDeps, buildId: string): boolean {
   // The step table is gone, so no step row can be active. The in-memory merge
