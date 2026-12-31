@@ -1008,9 +1008,18 @@ export function placeCoordinatorWork(
     const isQuestion = !skip && m.role === "assistant" && questionCardOf(m.content) !== null;
     return { m, at, skip, words, spokenIn, saidAt, isProseFold, isQuestion };
   });
+  const workTurns = new Set<number>();
+  for (const [step, span] of spans) {
+    if (step.kind !== "card" && step.kind !== "note") {
+      workTurns.add(span.turn);
+    }
+  }
   const isMidTurnCard = (idx: number): boolean => {
     const cur = msgMeta[idx];
     if (!cur || !cur.isQuestion) return false;
+    if (!workTurns.has(cur.spokenIn)) return false;
+    const card = questionCardOf(cur.m.content);
+    if (!card || card.status === "cancelled") return false;
     const turnEnd = turnStarts[cur.spokenIn] ?? Number.POSITIVE_INFINITY;
     for (let j = idx + 1; j < msgMeta.length; j++) {
       const nxt = msgMeta[j]!;

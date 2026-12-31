@@ -640,3 +640,30 @@ test("merges rich timeline fixture steps around a mid-turn ask_user card and gro
   const workerGroups = groupOarRecords(fixture.workerRecords as never, true);
   expect(workerGroups.filter((g) => g.kind === "work").map((g) => g.steps?.length)).toEqual([3, 2]);
 });
+
+test("never folds standalone or cancelled ask_user cards when the turn has no work steps", () => {
+  const cancelledCard = {
+    kind: "ask_user_question",
+    requestId: "ask-old-1",
+    status: "cancelled",
+    cancelKind: "superseded_by_message",
+    questions: [{ header: "旧确认", question: "上一版方向是否继续？", options: [{ label: "继续" }] }],
+    answers: null,
+  };
+  const answeredCard = {
+    kind: "ask_user_question",
+    requestId: "ask-standalone-1",
+    status: "answered",
+    questions: [{ header: "合并确认", question: "是否合并改动？", options: [{ label: "合并" }] }],
+    answers: [{ header: "合并确认", text: "合并" }],
+  };
+  const messages = [
+    { id: "m-u", role: "user", content: "核对进度", createdAt: 1_000 },
+    { id: "q-cancel", role: "assistant", content: JSON.stringify(cancelledCard), createdAt: 2_000 },
+    { id: "q-ans", role: "assistant", content: JSON.stringify(answeredCard), createdAt: 3_000 },
+    { id: "m-a", role: "assistant", content: "已收到。", createdAt: 4_000 },
+  ] as never;
+  const placed = placeCoordinatorWork(messages, [], false);
+  expect(placed.folded.size).toBe(0);
+  expect(placed.before.size).toBe(0);
+});
