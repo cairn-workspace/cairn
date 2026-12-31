@@ -11,6 +11,7 @@ import {
   groupOarRecords,
   placeCoordinatorWork,
 } from "../../src/lib/work-trace";
+import { createRichTimelineFixture } from "./rich-timeline-fixture";
 
 test("coordinator keeps each parallel result on its own call", () => {
   const steps = extractMessageWorkSteps({
@@ -599,4 +600,43 @@ test("every tool Cairn has reads as words in both languages", () => {
   expect(unread).toEqual([]);
   expect(activityLabel({ phase: "tool", tool: "open_thread" }, "zh")).toBe("新建对话");
   expect(activityLabel({ phase: "tool", tool: "ask_user" }, "zh")).toBe("");
+});
+
+test("merges rich timeline fixture steps around a mid-turn ask_user card and groups worker records", () => {
+  const fixture = createRichTimelineFixture();
+  const askCard = {
+    kind: "ask_user_question",
+    requestId: fixture.pendingQuestion.id,
+    status: "answered",
+    questions: fixture.pendingQuestion.questions,
+    answers: [{ header: "Visual gate check", choices: ["Approve and capture"] }],
+  };
+  const messages = [
+    fixture.coordinatorMessages[0],
+    { id: "m-rich-ask", role: "assistant", content: JSON.stringify(askCard), createdAt: fixture.now - 117_000 },
+    ...fixture.coordinatorMessages.slice(1),
+  ] as never;
+  const rec = (globalSeq: number, offsetMs: number, kind: string, payload: Record<string, unknown>) =>
+    ({ sessionId: "c1", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: fixture.now - offsetMs, kind, payload }) as never;
+  const records = [
+    rec(1, 120_000, "user", { text: fixture.coordinatorMessages[0].content }),
+    rec(2, 119_000, "tool", { callId: "pre", stage: "started", tool: "bash", input: { command: "ls" } }),
+    rec(3, 118_000, "tool", { callId: "pre", stage: "ended", result: "ok" }),
+    rec(4, 117_500, "tool", { callId: "ask", stage: "started", tool: "AskUserQuestion", input: {} }),
+    rec(5, 116_500, "tool", { callId: "ask", stage: "ended", result: "ok" }),
+    rec(6, 116_000, "tool", { callId: "post", stage: "started", tool: "bash", input: { command: "pwd" } }),
+    rec(7, 115_500, "tool", { callId: "post", stage: "ended", result: "ok" }),
+    rec(8, 115_000, "lifecycle", { event: "turn_ended" }),
+  ];
+  const placed = placeCoordinatorWork(messages, records, false);
+  expect(placed.folded.has("m-rich-ask")).toBe(true);
+  const group = placed.before.get("m-rich-2")!;
+  expect(group.steps.map((s) => (s.kind === "card" ? `card:${s.cardMessageId}` : s.command))).toEqual([
+    "ls",
+    "card:m-rich-ask",
+    "pwd",
+  ]);
+  expect(group.durationMs).toBe(4_000);
+  const workerGroups = groupOarRecords(fixture.workerRecords as never, true);
+  expect(workerGroups.filter((g) => g.kind === "work").map((g) => g.steps?.length)).toEqual([3, 2]);
 });
