@@ -152,6 +152,10 @@ test("AccountParts web quota scan enforces offline disabled state, 3-state inlin
   expect(app.shows("account-quota-web-error-db-2")).toBe(false);
   assertZeroLayoutShift(idleSnap, captureLayoutSnapshot(app, layoutOpts), 1);
 
+  if (app.shows("account-login-sheet")) {
+    await app.keyboard.press("Escape");
+    await app.waitUntil(() => !app.shows("account-login-sheet"));
+  }
   await app.press("account-quota-web-error-db-1-dismiss");
   await app.waitUntil(() => !app.shows("account-quota-web-error-db-1"));
   assertZeroLayoutShift(idleSnap, captureLayoutSnapshot(app, layoutOpts), 1);
