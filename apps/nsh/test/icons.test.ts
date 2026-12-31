@@ -3,6 +3,7 @@ import { PROJECT_ICONS } from "../../../packages/shared/src/protocol/project-ico
 import { CONVERSATION_ACTIONS, SEARCH_ACTIONS } from "../src/lib/search-items";
 import { BADGE_NAMES, badgeSvg } from "../src/ui/badge-glyphs";
 import { GLYPHS } from "../src/ui/glyph-registry";
+import { SYSTEM_ICON_SOURCES } from "../src/lib/system-icons";
 import { ALL_SF_SYMBOLS, ICON_SPECS, LUCIDE_FALLBACK_KEYS, RAYCAST_ICON_KEYS } from "../src/ui/icon-registry";
 import { HARDWARE_FALLBACK_KINDS, resolveIconRender } from "../src/ui/icons";
 
@@ -76,4 +77,14 @@ test("settings badges share one palette and one light", () => {
   const faces = new Set(BADGE_NAMES.map((name) => badgeSvg(name).match(/id="face".*?<\/linearGradient>/)?.[0]));
   expect(faces.size <= 7).toBe(true);
   expect(BADGE_NAMES.filter((name) => !badgeSvg(name).includes("feDropShadow"))).toEqual([]);
+  for (const key of [
+    "settings-general", "settings-folder", "settings-models", "settings-monitor",
+    "settings-globe", "settings-layers", "settings-clock", "settings-usage",
+    "settings-sliders", "settings-search", "settings-message", "settings-key",
+    "settings-microphone", "settings-route", "settings-file-text",
+  ] as const) {
+    expect(Array.isArray(SYSTEM_ICON_SOURCES[key]) && SYSTEM_ICON_SOURCES[key].length > 0).toBe(true);
+  }
+  expect(badgeSvg("plug")).toContain("#12bd17");
+  expect(badgeSvg("git-branch")).toContain("#6a28dc");
 });
