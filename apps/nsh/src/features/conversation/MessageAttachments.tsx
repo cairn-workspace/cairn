@@ -420,6 +420,11 @@ function PendingTile(props: { file: PendingAttachment; scope?: string }) {
     return attachmentId ? { kind: "file", key: attachmentId, attachmentId, label: fileName, ext: ext() } : null;
   };
   const note = () => (props.file.note ? { ...props.file, note: props.file.note } : null);
+  const copyableImage = () =>
+    image() ??
+    (props.file.note && props.file.attachmentId && !failed()
+      ? { attachmentId: props.file.attachmentId, label: props.file.note.body, mime: props.file.mimeType || "image/png" }
+      : null);
   const press = () => {
     if (failed()) return void retryPendingAttachment(props.file.id, props.scope);
     if (props.file.note) return openPendingNote(props.file);
@@ -433,6 +438,10 @@ function PendingTile(props: { file: PendingAttachment; scope?: string }) {
           testID={`pending-${props.file.id}`}
           accessibilityLabel={`${failed() ? t("attachments.reupload") : t("attachments.view")} ${props.file.fileName}`}
           onPress={press}
+          onContextMenu={(e) => {
+            const value = copyableImage();
+            if (value) openImageContextMenu(value, e);
+          }}
           style={{
             height: TILE,
             borderRadius: 12,

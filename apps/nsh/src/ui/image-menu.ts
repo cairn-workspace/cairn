@@ -5,7 +5,10 @@ import { t } from "../i18n";
 import { LOCAL_IMAGE, type MessageImage } from "../lib/message-attachments";
 import { hostConfig, openNativeMenu, showToast } from "../store/app-store";
 
-export async function resolveImageDataUri(image: Pick<MessageImage, "attachmentId" | "mime">): Promise<string> {
+export type CopyableImage = Pick<MessageImage, "attachmentId" | "mime"> | { dataUri: string };
+
+export async function resolveImageDataUri(image: CopyableImage): Promise<string> {
+  if ("dataUri" in image) return image.dataUri;
   if (image.attachmentId.startsWith(LOCAL_IMAGE)) {
     const path = image.attachmentId.slice(LOCAL_IMAGE.length);
     const bytes = await readFile(path);
@@ -17,7 +20,7 @@ export async function resolveImageDataUri(image: Pick<MessageImage, "attachmentI
   return attachmentSource(host, image.attachmentId, image.mime);
 }
 
-export async function copyImageToClipboard(image: Pick<MessageImage, "attachmentId" | "mime">): Promise<void> {
+export async function copyImageToClipboard(image: CopyableImage): Promise<void> {
   try {
     const dataUri = await resolveImageDataUri(image);
     await Clipboard.writeImage(dataUri);
@@ -28,7 +31,7 @@ export async function copyImageToClipboard(image: Pick<MessageImage, "attachment
 }
 
 export function openImageContextMenu(
-  image: Pick<MessageImage, "attachmentId" | "mime">,
+  image: CopyableImage,
   e?: Pick<ContextMenuEvent, "pagePosition">,
 ): void {
   openNativeMenu(

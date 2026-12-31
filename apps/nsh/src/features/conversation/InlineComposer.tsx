@@ -37,8 +37,11 @@ export function InlineComposer(props: {
     (props.action ? ACTION_ROOM : 0) +
     (props.leading ? LEADING_ROOM : 0) +
     (props.voice?.available() ? ACTION_ROOM : 0);
-  const singleRow = () =>
-    !words().includes("\n") && estimatedTextWidth(words() || props.placeholder) <= placed().width - taken();
+  const singleRow = () => {
+    if (words().includes("\n")) return false;
+    const room = placed().width - taken();
+    return estimatedTextWidth(props.placeholder) <= room && estimatedTextWidth(words()) <= room;
+  };
   effect(() => {
     cleanup(keymap.bind({ escape: () => props.onClose() }, { when: "always", overFocused: true }));
   });

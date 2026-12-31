@@ -205,6 +205,7 @@ export function SentNotes(props: { notes: readonly SentNote[]; onOpen: (note: Se
             testID={`sent-note-${note().n}`}
             accessibilityLabel={t("attachments.viewNamed", { label: note().body })}
             onPress={() => props.onOpen(note())}
+            onContextMenu={(e) => openImageContextMenu(note(), e)}
             style={{ cursor: INTERACTION_CURSOR.media }}
             class="flex-row items-center gap-2.5 rounded-[8px] px-1.5 py-1 hover:bg-foreground/[0.055]"
           >
