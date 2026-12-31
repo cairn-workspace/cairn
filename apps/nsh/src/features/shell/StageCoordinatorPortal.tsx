@@ -296,7 +296,7 @@ export function StageCoordinatorPortal() {
       const convId = conversationIdForView(v);
       return lastSentConversationText(messages(), outboxForConversation(hostConfig(), convId, projectId, teamId));
     },
-    { scope: targetDraftScope, registerMain: false },
+    { scope: targetDraftScope, registerMain: false, isActive: () => portalVisible() },
   );
 
   const voice = createVoiceInput({

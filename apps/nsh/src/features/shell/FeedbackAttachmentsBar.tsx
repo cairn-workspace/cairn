@@ -4,7 +4,8 @@ import { FEEDBACK_MAX_ATTACHMENTS } from "../../../../../packages/shared/src/too
 import { t } from "../../i18n";
 import { Icon } from "../../ui/icons";
 import { Spinner } from "../../ui/loading";
-import { MacButton } from "../../ui/primitives";
+import { NativeTooltip } from "../../ui/native-tooltip";
+import { CONTROL_FILL } from "../../ui/primitives";
 import {
   type FeedbackAttachmentDraft,
   formatFeedbackAttachmentSize,
@@ -12,35 +13,29 @@ import {
 
 export function FeedbackAttachmentsBar(props: {
   attachments: readonly FeedbackAttachmentDraft[];
-  fileDropActive: boolean;
   busy: boolean;
   onPick: () => void;
   onRemove: (localId: string) => void;
 }) {
+  const limitReached = () => props.attachments.length >= FEEDBACK_MAX_ATTACHMENTS;
+  const disabled = () => props.busy || limitReached();
+
   return (
-    <View
-      testID="feedback-attachments-bar"
-      style={{ borderCurve: "continuous" }}
-      class={`h-[40px] flex-row items-center gap-2 rounded-[10px] border-[0.5px] px-2.5 ${
-        props.fileDropActive
-          ? "border-accent bg-foreground/[0.06]"
-          : "border-hairline bg-foreground/[0.03]"
-      }`}
-    >
-      <If
-        when={props.attachments.length > 0}
-        else={
-          <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-            <Icon name="paperclip" size={12} tone="muted" />
-            <Text
-              testID="feedback-attach-hint"
-              class="min-w-0 flex-1 text-[12px] text-muted-foreground"
-            >
-              {props.fileDropActive ? t("feedback.dropHere") : t("feedback.attachHint")}
-            </Text>
-          </View>
-        }
-      >
+    <View testID="feedback-attachments-bar" class="h-[34px] flex-row items-center gap-2">
+      <NativeTooltip text={t("feedback.attach")} placement="top" testID="tooltip-feedback-attach">
+        <Button
+          testID="feedback-attach-btn"
+          accessibilityLabel={t("feedback.attach")}
+          disabled={disabled()}
+          onPress={props.onPick}
+          class={`h-7 w-7 shrink-0 items-center justify-center rounded-full ${
+            disabled() ? "bg-foreground/[0.04] opacity-50" : CONTROL_FILL
+          }`}
+        >
+          <Icon name="plus" size={16} tone={disabled() ? "muted" : "fg"} />
+        </Button>
+      </NativeTooltip>
+      <If when={props.attachments.length > 0}>
         <Scroll
           horizontal
           class="min-w-0 flex-1"
@@ -75,7 +70,10 @@ export function FeedbackAttachmentsBar(props: {
                     tone="muted"
                   />
                 </If>
-                <Text class="max-w-[110px] text-[11px] text-foreground">
+                <Text
+                  class="max-w-[120px] text-[11px] text-foreground"
+                  style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}
+                >
                   {item().fileName}
                 </Text>
                 <Text class="text-[10px] text-muted-foreground">
@@ -95,12 +93,6 @@ export function FeedbackAttachmentsBar(props: {
           </Each>
         </Scroll>
       </If>
-      <MacButton
-        testID="feedback-attach-btn"
-        label={props.attachments.length > 0 ? "+" : t("feedback.attach")}
-        disabled={props.busy || props.attachments.length >= FEEDBACK_MAX_ATTACHMENTS}
-        onPress={props.onPick}
-      />
     </View>
   );
 }

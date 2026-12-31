@@ -16,7 +16,7 @@ async function openMenuAndSheet(app: Awaited<ReturnType<typeof open>>) {
   await app.waitFor("feedback-sheet");
 }
 
-test("feedback sheet submits through account menu with busy guard and settles with issue link", async () => {
+test("feedback sheet is minimal, previews on Command+Return before submitting, always includes logs, and settles with issue link", async () => {
   const bodies: Array<{ reportId?: string; message?: string; includeLogs?: boolean; route?: string }> = [];
   const app = await open("../../App.tsx", {
     platform: "macos",
@@ -46,15 +46,26 @@ test("feedback sheet submits through account menu with busy guard and settles wi
   });
 
   await openMenuAndSheet(app);
+  // Minimal compose state: no log toggle, no verbose attach hint or attach button text, no route string.
   expect(app.enabled("feedback-sheet-confirm")).toBe(false);
+  expect(app.shows("feedback-include-logs")).toBe(false);
+  expect(app.shows("feedback-attach-hint")).toBe(false);
+  expect(app.shows("feedback-attach-btn")).toBe(true);
   expect(
-    app.texts().some((line) => line.includes("只在你点击提交后发送") || line.includes("Sent only when you press Submit")),
+    app.texts().some(
+      (line) =>
+        line.includes("拖拽、粘贴或选择") ||
+        line.includes("Drop, paste, or attach") ||
+        line.includes("附带最近运行日志") ||
+        line.includes("Include recent logs") ||
+        line.includes("添加附件") ||
+        line === "Attach",
+    ),
   ).toBe(false);
-  expect(
-    app.texts().some((line) => line.includes("自动脱敏并截断") || line.includes("Automatically redacted and bounded")),
-  ).toBe(false);
+  expect(app.texts().some((line) => line.includes("Cairn Stable"))).toBe(false);
+
   const layoutOpts = {
-    siblingTestIds: ["feedback-message", "feedback-include-logs"],
+    siblingTestIds: ["feedback-dropzone"],
     actionButtonTestIds: ["feedback-sheet-confirm", "feedback-sheet-cancel"],
   };
   const formIdleSnap = captureLayoutSnapshot(app, layoutOpts);
@@ -63,6 +74,31 @@ test("feedback sheet submits through account menu with busy guard and settles wi
   await app.type("feedback-message", "Windows MCP helper failed to start");
   expect(app.enabled("feedback-sheet-confirm")).toBe(true);
   assertZeroLayoutShift(formIdleSnap, captureLayoutSnapshot(app, layoutOpts), 0);
+
+  // Command+Return enters preview and sends NO request yet.
+  await app.keyboard.press("mod+enter");
+  await app.waitFor("feedback-preview");
+  expect(bodies.length).toBe(0);
+  expect(app.shows("feedback-preview-message")).toBe(true);
+  expect(app.shows("feedback-preview-route")).toBe(true);
+  expect(app.shows("feedback-preview-logs")).toBe(true);
+  expect(app.shows("feedback-preview-back")).toBe(true);
+  expect(app.texts().some((line) => line.includes("Windows MCP helper failed to start"))).toBe(true);
+  expect(app.texts().some((line) => line.includes("Cairn") && line.includes("macOS") && line.includes("Stable"))).toBe(true);
+  expect(app.texts().some((line) => line.includes(t("feedback.previewLogsIncluded")))).toBe(true);
+
+  const previewSnap = captureLayoutSnapshot(app, layoutOpts);
+  assertZeroLayoutShift(formIdleSnap, previewSnap, 0);
+
+  // Back returns to compose with draft intact.
+  await app.press("feedback-preview-back");
+  await app.waitFor("feedback-message");
+  expect(app.value("feedback-message")).toBe("Windows MCP helper failed to start");
+  expect(bodies.length).toBe(0);
+
+  // Enter preview again and submit.
+  await app.press("feedback-sheet-confirm");
+  await app.waitFor("feedback-preview");
   const idleConfirm = app.layout("feedback-sheet-confirm")!;
 
   await app.press("feedback-sheet-confirm");
@@ -77,7 +113,6 @@ test("feedback sheet submits through account menu with busy guard and settles wi
   } catch {
     // busy confirm button is natively disabled
   }
-  expect(app.enabled("feedback-sheet-confirm")).toBe(false);
   expect(bodies.length).toBe(1);
   expect(bodies[0]?.message).toBe("Windows MCP helper failed to start");
   expect(bodies[0]?.includeLogs).toBe(true);
@@ -90,8 +125,8 @@ test("feedback sheet submits through account menu with busy guard and settles wi
   await app.waitFor("feedback-settled", { timeout: 15000 });
   expect(app.shows("feedback-view-issue")).toBe(true);
   expect(app.shows("feedback-sheet-cancel")).toBe(false);
+  expect(app.shows("feedback-preview-back")).toBe(false);
   const settledConfirmY = app.layout("feedback-sheet-confirm")!.y;
-  console.log(`SETTLED_CONFIRM_DELTA_Y=${Math.abs(settledConfirmY - idleConfirmY)}`);
   expect(Math.abs(settledConfirmY - idleConfirmY)).toBeLessThanOrEqual(1);
   expect(bodies[0]?.reportId).toBeTruthy();
 
@@ -105,9 +140,10 @@ test("feedback sheet submits through account menu with busy guard and settles wi
   await openMenuAndSheet(app);
   expect(app.value("feedback-message")).toBe("");
   expect(app.shows("feedback-settled")).toBe(false);
+  expect(app.shows("feedback-preview")).toBe(false);
 });
 
-test("422 shows inline error with zero shift and draft intact until retry and reuses reportId for queued outcome", async () => {
+test("422 shows inline error in preview with zero shift and draft intact until retry and reuses reportId for queued outcome", async () => {
   const bodies: Array<{ reportId?: string; message?: string }> = [];
   const app = await open("../../App.tsx", {
     platform: "macos",
@@ -141,23 +177,23 @@ test("422 shows inline error with zero shift and draft intact until retry and re
 
   await openMenuAndSheet(app);
   await app.type("feedback-message", "Keep my draft safe");
-  const idleSnap = captureLayoutSnapshot(app, {
-    siblingTestIds: ["feedback-message", "feedback-include-logs"],
+  await app.press("feedback-sheet-confirm");
+  await app.waitFor("feedback-preview");
+  const layoutOpts = {
+    siblingTestIds: ["feedback-dropzone"],
     actionButtonTestIds: ["feedback-sheet-confirm", "feedback-sheet-cancel"],
-  });
+  };
+  const idleSnap = captureLayoutSnapshot(app, layoutOpts);
   const idleConfirm = app.layout("feedback-sheet-confirm")!;
   await app.press("feedback-sheet-confirm");
 
   await app.waitFor("feedback-sheet-error");
-  assertZeroLayoutShift(idleSnap, captureLayoutSnapshot(app, {
-    siblingTestIds: ["feedback-message", "feedback-include-logs"],
-    actionButtonTestIds: ["feedback-sheet-confirm", "feedback-sheet-cancel"],
-  }), 0);
+  assertZeroLayoutShift(idleSnap, captureLayoutSnapshot(app, layoutOpts), 0);
   const errorConfirm = app.layout("feedback-sheet-confirm")!;
   expect(Math.abs(errorConfirm.y - idleConfirm.y)).toBeLessThanOrEqual(0);
   expect(Math.abs(errorConfirm.width - idleConfirm.width)).toBeLessThanOrEqual(0);
   expect(app.shows("feedback-settled")).toBe(false);
-  expect(app.value("feedback-message")).toBe("Keep my draft safe");
+  expect(app.shows("feedback-preview")).toBe(true);
   expect(app.texts().some((line) => line.includes("HTTP 413") || line.includes("relay rejected report"))).toBe(false);
   expect(app.texts().some((line) => line.includes(t("feedback.errTooLarge")))).toBe(true);
 
@@ -176,7 +212,7 @@ test("422 shows inline error with zero shift and draft intact until retry and re
   expect(app.shows("feedback-settled")).toBe(false);
 });
 
-test("dismissing inline error keeps draft and clears error slot", async () => {
+test("dismissing inline error keeps preview and draft intact", async () => {
   const app = await open("../../App.tsx", {
     platform: "macos",
     colorScheme: "light",
@@ -195,13 +231,18 @@ test("dismissing inline error keeps draft and clears error slot", async () => {
   await openMenuAndSheet(app);
   await app.type("feedback-message", "Keep after dismiss");
   await app.press("feedback-sheet-confirm");
+  await app.waitFor("feedback-preview");
+  await app.press("feedback-sheet-confirm");
   await app.waitFor("feedback-sheet-error");
   expect(app.texts().some((line) => line.includes("HTTP 400") || line.includes("relay rejected report"))).toBe(false);
   expect(app.texts().some((line) => line.includes(t("feedback.errRejected")))).toBe(true);
   await app.press("feedback-sheet-error-dismiss");
   await app.waitUntil(() => !app.shows("feedback-sheet-error"));
-  expect(app.value("feedback-message")).toBe("Keep after dismiss");
+  expect(app.shows("feedback-preview")).toBe(true);
   expect(app.enabled("feedback-sheet-confirm")).toBe(true);
+  await app.press("feedback-preview-back");
+  await app.waitFor("feedback-message");
+  expect(app.value("feedback-message")).toBe("Keep after dismiss");
 });
 
 test("closing mid-flight ignores stale completion and next open starts clean", async () => {
@@ -235,6 +276,8 @@ test("closing mid-flight ignores stale completion and next open starts clean", a
   await openMenuAndSheet(app);
   await app.type("feedback-message", "Draft closed before response");
   await app.press("feedback-sheet-confirm");
+  await app.waitFor("feedback-preview");
+  await app.press("feedback-sheet-confirm");
   await app.waitUntil(() => sentCount === 1);
   await app.press("feedback-sheet-cancel");
   await app.waitUntil(() => app.count("feedback-sheet") === 0);
@@ -242,6 +285,7 @@ test("closing mid-flight ignores stale completion and next open starts clean", a
 
   await openMenuAndSheet(app);
   expect(app.shows("feedback-settled")).toBe(false);
+  expect(app.shows("feedback-preview")).toBe(false);
   expect(app.shows("feedback-sheet-error")).toBe(false);
   expect(app.value("feedback-message")).toBe("");
 });
@@ -288,13 +332,20 @@ test("editing draft after 422 rejection mints a fresh reportId and settles as se
   await openMenuAndSheet(app);
   await app.type("feedback-message", "First broken wording");
   await app.press("feedback-sheet-confirm");
+  await app.waitFor("feedback-preview");
+  await app.press("feedback-sheet-confirm");
   await app.waitFor("feedback-sheet-error");
   expect(bodies.length).toBe(1);
 
+  await app.press("feedback-preview-back");
+  await app.waitFor("feedback-message");
   await app.type("feedback-message", " plus more context");
   const editedText = (app.value("feedback-message") ?? "").trim();
   expect(editedText).not.toBe("First broken wording");
   expect(editedText.length).toBeGreaterThan(0);
+
+  await app.press("feedback-sheet-confirm");
+  await app.waitFor("feedback-preview");
   await app.press("feedback-sheet-confirm");
 
   await app.waitFor("feedback-settled", { timeout: 15000 });
@@ -341,6 +392,8 @@ test("transient 5xx probes outbox status and settles as queued instead of showin
 
   await openMenuAndSheet(app);
   await app.type("feedback-message", "Transient server 503 after saving to outbox");
+  await app.press("feedback-sheet-confirm");
+  await app.waitFor("feedback-preview");
   const beforeY = app.layout("feedback-sheet-confirm")!.y;
   await app.press("feedback-sheet-confirm");
   await app.waitFor("feedback-settled", { timeout: 15000 });
@@ -353,7 +406,7 @@ test("transient 5xx probes outbox status and settles as queued instead of showin
   expect(Math.abs(app.layout("feedback-sheet-confirm")!.y - beforeY)).toBeLessThanOrEqual(1);
 });
 
-test("Windows shows the submitted desktop environment even without logs", async () => {
+test("Windows previews desktop environment and always includes logs", async () => {
   const reports: Array<{ route?: string; includeLogs: boolean; message: string }> = [];
   const app = await open("../../App.tsx", {
     platform: "windows",
@@ -370,22 +423,24 @@ test("Windows shows the submitted desktop environment even without logs", async 
     },
   });
   await openMenuAndSheet(app);
+  expect(app.shows("feedback-include-logs")).toBe(false);
+  await app.type("feedback-message", "Opening a task is slow");
+  await app.press("feedback-sheet-confirm");
+  await app.waitFor("feedback-preview");
   expect(reports.length).toBe(0);
   const context = app.texts().find((line) => line.includes("Windows") && line.includes("Cairn"));
   expect(context).toContain(`Cairn Stable ${nshConfig.version}`);
   expect(context).toContain(process.arch);
-  await app.press("feedback-include-logs");
-  await app.type("feedback-message", "Opening a task is slow");
   await app.press("feedback-sheet-confirm");
   await app.waitFor("feedback-settled");
   expect(reports.length).toBe(1);
   expect(reports[0]?.route).toBe(context);
-  expect(reports[0]?.includeLogs).toBe(false);
+  expect(reports[0]?.includeLogs).toBe(true);
   expect(reports[0]?.message).toBe("Opening a task is slow");
   expect(reports[0]?.route?.includes("undefined")).toBe(false);
 });
 
-test("mod+enter submits feedback while the multiline message input is focused (#8214)", async () => {
+test("mod+enter opens preview first and second mod+enter submits (#8214)", async () => {
   const bodies: Array<{ reportId?: string; message?: string; includeLogs?: boolean }> = [];
   const app = await open("../../App.tsx", {
     platform: "macos",
@@ -416,9 +471,14 @@ test("mod+enter submits feedback while the multiline message input is focused (#
   await openMenuAndSheet(app);
   await app.type("feedback-message", "Shortcut submit test from focused multiline input");
   await app.keyboard.press("mod+enter");
+  await app.waitFor("feedback-preview");
+  expect(bodies.length).toBe(0);
+
+  await app.keyboard.press("mod+enter");
   await app.waitFor("feedback-settled", { timeout: 15000 });
   expect(bodies.length).toBe(1);
   expect(bodies[0]?.message).toBe("Shortcut submit test from focused multiline input");
+  expect(bodies[0]?.includeLogs).toBe(true);
 });
 
 test("account menu exposes feedback entry next to docs and release notes in en-US and zh-CN, and opening a draft never submits (#7935)", async () => {
@@ -458,16 +518,14 @@ test("account menu exposes feedback entry next to docs and release notes in en-U
 
     await app.press("account-menu-feedback");
     await app.waitFor("feedback-sheet");
-    expect(app.texts().some((line) => line.includes(nshConfig.version))).toBe(true);
+    expect(app.shows("feedback-include-logs")).toBe(false);
     await app.type("feedback-message", "Draft only, do not submit");
-    await app.nativeEvent("feedback-include-logs", "change", { checked: false });
     await app.press("feedback-sheet-cancel");
     await app.waitUntil(() => !app.shows("feedback-sheet"));
 
     expect(submitCalls).toBe(0);
   }
 });
-
 
 const TINY_PNG = new Uint8Array(
   Buffer.from(
@@ -476,11 +534,12 @@ const TINY_PNG = new Uint8Array(
   ),
 );
 
-test("supports picking screenshots and videos, preview chips, removal, inline validation, and submitting attachments with zero layout shift", async () => {
+test("supports picking screenshots and videos via + button, preview chips, removal, inline validation, and previewing attachments before submit", async () => {
   let grantSeq = 0;
   const bodies: Array<{
     reportId?: string;
     message?: string;
+    includeLogs?: boolean;
     attachments?: Array<{ attachmentId?: string; fileName: string; mimeType: string; sizeBytes: number; kind: string }>;
   }> = [];
 
@@ -527,12 +586,12 @@ test("supports picking screenshots and videos, preview chips, removal, inline va
 
   await openMenuAndSheet(app);
   const layoutOpts = {
-    siblingTestIds: ["feedback-message", "feedback-attachments-bar", "feedback-include-logs"],
+    siblingTestIds: ["feedback-message", "feedback-attachments-bar"],
     actionButtonTestIds: ["feedback-sheet-confirm", "feedback-sheet-cancel"],
   };
   const idleSnap = captureLayoutSnapshot(app, layoutOpts);
   expect(app.shows("feedback-attach-btn")).toBe(true);
-  expect(app.shows("feedback-attach-hint")).toBe(true);
+  expect(app.shows("feedback-attach-hint")).toBe(false);
 
   await app.type("feedback-message", "Feedback with attached screenshot and clip");
   app.onPick(() => [
@@ -557,9 +616,16 @@ test("supports picking screenshots and videos, preview chips, removal, inline va
   await app.waitUntil(() => !app.shows("feedback-attachment-fbatt-2"));
   expect(app.shows("feedback-attachment-fbatt-1")).toBe(true);
 
+  // Preview shows attachment chip before submitting.
+  await app.keyboard.press("mod+enter");
+  await app.waitFor("feedback-preview");
+  expect(app.shows("feedback-preview-attachment-fbatt-1")).toBe(true);
+  expect(bodies).toHaveLength(0);
+
   await app.press("feedback-sheet-confirm");
   await app.waitFor("feedback-settled", { timeout: 15000 });
   expect(bodies).toHaveLength(1);
+  expect(bodies[0]?.includeLogs).toBe(true);
   expect(bodies[0]?.attachments).toEqual([
     {
       attachmentId: "att_1",
@@ -590,7 +656,7 @@ test("shows inline upload error without losing draft when attachment upload fail
   await openMenuAndSheet(app);
   await app.type("feedback-message", "Draft must survive upload error");
   const layoutOpts = {
-    siblingTestIds: ["feedback-message", "feedback-attachments-bar", "feedback-include-logs"],
+    siblingTestIds: ["feedback-message", "feedback-attachments-bar"],
     actionButtonTestIds: ["feedback-sheet-confirm", "feedback-sheet-cancel"],
   };
   const idleSnap = captureLayoutSnapshot(app, layoutOpts);
@@ -602,4 +668,3 @@ test("shows inline upload error without losing draft when attachment upload fail
   expect(app.value("feedback-message")).toBe("Draft must survive upload error");
   assertZeroLayoutShift(idleSnap, captureLayoutSnapshot(app, layoutOpts), 0);
 });
-

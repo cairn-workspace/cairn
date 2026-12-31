@@ -275,3 +275,127 @@ test("ignores stale remote load after switching chats", async () => {
 
   manager.dispose();
 });
+
+test("beginSend/clear/endSend never bounce stale drafts back across interleaved PUT, GET, and activate while keeping sibling scope intact", async () => {
+  const storage = createMemoryStorage();
+  const server = new Map<string, ComposerDraftSnapshot>([
+    ["chief:p2", { content: "sibling-draft", updatedAt: 10 }],
+  ]);
+  let tick = 10;
+  const pendingGets: Array<{ scope: string; resolve: () => void }> = [];
+  const pendingPuts: Array<{ scope: string; content: string; resolve: () => void; reject: () => void }> = [];
+  let inFlightSend = false;
+  const bouncedDuringSend: string[] = [];
+
+  const transport: ComposerDraftTransport = {
+    load: (scope) =>
+      new Promise((resolve) => {
+        pendingGets.push({
+          scope,
+          resolve: () => resolve(server.get(scope) ?? { content: "", updatedAt: null }),
+        });
+      }),
+    save: (scope, content) =>
+      new Promise((resolve, reject) => {
+        pendingPuts.push({
+          scope,
+          content,
+          resolve: () => {
+            if (content === "") {
+              server.delete(scope);
+              resolve({ content: "", updatedAt: null });
+              return;
+            }
+            tick += 1;
+            const snap = { content, updatedAt: tick };
+            server.set(scope, snap);
+            resolve(snap);
+          },
+          reject: () => reject(new Error("transient put failure")),
+        });
+      }),
+  };
+
+  const manager = new ComposerDraftManager({
+    storage,
+    transport: () => transport,
+    onDraft: (scope, content) => {
+      if (scope === "chief:p1" && inFlightSend && content !== "") {
+        bouncedDuringSend.push(content);
+      }
+    },
+    debounceMs: 5000,
+  });
+
+  // Deterministic LCG PRNG for reproducible interleaving verification.
+  let seed = 0x5f3759df;
+  const nextRand = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed;
+  };
+
+  const drainPromise = async (promise: Promise<void>) => {
+    let done = false;
+    void promise.finally(() => {
+      done = true;
+    });
+    for (let ticks = 0; ticks < 50 && !done; ticks += 1) {
+      while (pendingPuts.length > 0) pendingPuts.shift()!.resolve();
+      while (pendingGets.length > 0) pendingGets.shift()!.resolve();
+      await Promise.resolve();
+    }
+    expect(done).toBe(true);
+    await promise;
+  };
+
+  await drainPromise(manager.activate("chief:p1"));
+
+  // Seeded interleaving across edit -> flush -> beginSend -> activate -> stale GET/PUT settle -> clear.
+  for (let round = 0; round < 32; round += 1) {
+    const words = `msg-${round}`;
+    manager.edit("chief:p1", words);
+    if (nextRand() % 2 === 0) void manager.flush("chief:p1");
+    if (nextRand() % 2 === 0) void manager.activate("chief:p1");
+
+    inFlightSend = true;
+    manager.beginSend("chief:p1");
+    const putCountBefore = pendingPuts.length;
+    void manager.activate("chief:p1");
+    void manager.flush("chief:p1");
+    // No new PUT may start while sending.
+    expect(pendingPuts.length).toBe(putCountBefore);
+
+    // Shuffle settlement of in-flight GETs and PUTs while sending.
+    while (pendingGets.length > 0 || pendingPuts.length > 0) {
+      const pickGet = pendingGets.length > 0 && (pendingPuts.length === 0 || nextRand() % 2 === 0);
+      if (pickGet) {
+        pendingGets.shift()!.resolve();
+      } else {
+        const put = pendingPuts.shift()!;
+        if (nextRand() % 5 === 0) put.reject();
+        else put.resolve();
+      }
+      await Promise.resolve();
+    }
+
+    expect(bouncedDuringSend).toEqual([]);
+    await drainPromise(manager.clear("chief:p1"));
+    inFlightSend = false;
+
+    expect(server.has("chief:p1")).toBe(false);
+    expect(server.get("chief:p2")?.content).toBe("sibling-draft");
+  }
+
+  // Also test an in-flight PUT W failing AFTER clear() starts: clear() must still send PUT "".
+  manager.edit("chief:p1", "fail-while-clearing");
+  const flushFlight = manager.flush("chief:p1");
+  expect(pendingPuts).toHaveLength(1);
+  const firstPut = pendingPuts.shift()!;
+  const clearAfterFail = manager.clear("chief:p1");
+  firstPut.reject();
+  await drainPromise(Promise.all([flushFlight, clearAfterFail]).then(() => undefined));
+  expect(server.has("chief:p1")).toBe(false);
+  expect(server.get("chief:p2")?.content).toBe("sibling-draft");
+
+  manager.dispose();
+});

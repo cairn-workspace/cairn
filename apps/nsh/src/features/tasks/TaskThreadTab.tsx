@@ -222,7 +222,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   cleanup(() => clearTimeout(initialSettleTimer));
 
   const scope = `todo:${props.todoId}`;
-  let sendingWords: string | null = null;
+  let lastKnownText = "";
   const draftManager = new ComposerDraftManager({
     storage: Storage,
     transport: () => {
@@ -236,9 +236,9 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     },
     onDraft: (s, content) => {
       if (s !== scope) return;
-      const shown = sendingWords !== null && content === sendingWords ? "" : content;
-      if (untracked(composer.text) === shown) return;
-      composer.setText(shown);
+      lastKnownText = content;
+      if (untracked(composer.text) === content) return;
+      composer.setText(content);
     },
   });
   cleanup(() => draftManager.dispose());
@@ -365,7 +365,8 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     if (!untracked(() => scopedComposer.canSend(words)) || untracked(thread).sending || sendAction.pending()) return false;
     const sideChat = parseSideChatCommand(words);
     if (sideChat.isSideChat) {
-      sendingWords = words;
+      draftManager.beginSend(scope);
+      lastKnownText = "";
       composer.setText("");
       const ok = await sendAction.run(
         async () => {
@@ -375,12 +376,15 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
         { key: "send", fallbackError: tr("btw.failedFallback") },
       );
       lastFailedSend = ok ? null : { body: words, sideChat: sideChat.question, key: "send" };
-      sendingWords = null;
       const afterSend = { ok, currentText: untracked(composer.text) };
       if (shouldClearPersistedDraft(afterSend)) void draftManager.clear(scope);
       else if (shouldRestoreDraftText(afterSend)) {
+        draftManager.endSend(scope);
+        lastKnownText = words;
         composer.setText(words);
         draftManager.edit(scope, words);
+      } else {
+        draftManager.endSend(scope);
       }
       return ok;
     }
@@ -394,19 +398,23 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       : undefined;
     scrollCtrl.onSend();
     if (quote) quoted.set(null);
-    sendingWords = words;
+    draftManager.beginSend(scope);
+    lastKnownText = "";
     composer.setText("");
     const ok = await dispatchThreadMessage(body, arrival, "send");
-    sendingWords = null;
     const afterSend = { ok, currentText: untracked(composer.text) };
     if (shouldClearPersistedDraft(afterSend)) {
       void draftManager.clear(scope);
     } else if (shouldRestoreDraftText(afterSend)) {
+      draftManager.endSend(scope);
+      lastKnownText = words;
       composer.setText(words);
       draftManager.edit(scope, words);
       if (quote && shouldRestoreClearedQuote({ ok, currentQuotePresent: Boolean(untracked(quoted)) })) {
         quoted.set(quote);
       }
+    } else {
+      draftManager.endSend(scope);
     }
     return ok;
   };
@@ -449,7 +457,8 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       else void sendDraft();
     },
     (next) => {
-      if (next === "" && sendingWords !== null) return;
+      if (next === lastKnownText) return;
+      lastKnownText = next;
       draftManager.edit(scope, next);
     },
     () => {
@@ -462,6 +471,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
           : lastSentConversationText(visibleMessages(), offlineWorkerMessages()),
       );
       if (!last) return;
+      lastKnownText = last;
       composer.setText(last);
       draftManager.edit(scope, last);
     },
@@ -520,11 +530,13 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   createVoiceSounds({ talking: talk.active, hearing: voice.active });
   cleanup(talk.end);
 
-  effect(() => {
+  const transportKey = computed(() => {
     const host = hostConfig();
-    const teamId = bootstrapData()?.teamId;
-    void host;
-    void teamId;
+    const teamId = bootstrapData()?.teamId ?? "";
+    return host && teamId ? `${host.url}|${teamId}` : "";
+  });
+  effect(() => {
+    void transportKey();
     untracked(() => void draftManager.activate(scope));
   });
 

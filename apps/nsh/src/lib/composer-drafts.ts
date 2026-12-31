@@ -43,6 +43,7 @@ interface ScopeState {
   updatedAt: number | null;
   dirty: boolean;
   localLoaded: boolean;
+  sending: boolean;
   version: number;
   readSeq: number;
   timer: ReturnType<typeof setTimeout> | null;
@@ -109,6 +110,8 @@ export class ComposerDraftManager {
     this.activeScope = scope;
     const state = this.ensure(scope);
 
+    if (state.sending) return;
+
     if (!state.localLoaded) {
       if (switched) {
         this.options.onDraft(scope, state.content);
@@ -116,27 +119,42 @@ export class ComposerDraftManager {
       const loadVersion = state.version;
       const stored = await this.readStorage(scope);
       state.localLoaded = true;
-      if (!this.disposed && state.version === loadVersion && stored !== null) {
+      if (!this.disposed && !state.sending && state.version === loadVersion && stored !== null) {
         state.content = stored.content;
         state.updatedAt = stored.updatedAt;
         state.dirty = stored.dirty;
         if (this.activeScope === scope) {
           this.options.onDraft(scope, state.content);
         }
-      } else if (!this.disposed && this.activeScope === scope) {
+      } else if (!this.disposed && !state.sending && this.activeScope === scope) {
         this.options.onDraft(scope, state.content);
       }
-    } else if (this.activeScope === scope) {
+    } else if (this.activeScope === scope && !state.sending) {
       this.options.onDraft(scope, state.content);
     }
 
+    if (state.sending) return;
     await this.syncScope(scope);
+  }
+
+  beginSend(scope: string): void {
+    const state = this.ensure(scope);
+    state.localLoaded = true;
+    this.cancelTimer(state);
+    state.sending = true;
+    state.version += 1;
+  }
+
+  endSend(scope: string): void {
+    const state = this.entries.get(scope);
+    if (state) state.sending = false;
   }
 
   edit(scope: string, content: string): void {
     if (this.disposed) return;
     const state = this.ensure(scope);
     state.localLoaded = true;
+    state.sending = false;
     if (content === state.content && !state.lastSaveFailed) return;
     state.version += 1;
     state.content = content;
@@ -150,8 +168,10 @@ export class ComposerDraftManager {
   async clear(scope: string): Promise<void> {
     const state = this.ensure(scope);
     state.localLoaded = true;
+    state.sending = false;
     this.cancelTimer(state);
-    const hadContent = state.content !== "" || state.updatedAt !== null || state.dirty;
+    const hadContent =
+      state.content !== "" || state.updatedAt !== null || state.dirty || state.saving !== null;
     state.version += 1;
     state.content = "";
     if (!hadContent) {
@@ -162,6 +182,7 @@ export class ComposerDraftManager {
     }
     state.dirty = true;
     state.lastSaveFailed = false;
+    if (state.saving !== null) state.drain = true;
     await this.writeStorage(scope, state);
     await this.flush(scope);
   }
@@ -170,6 +191,7 @@ export class ComposerDraftManager {
     const state = this.entries.get(scope);
     if (!state) return Promise.resolve();
     this.cancelTimer(state);
+    if (state.sending) return Promise.resolve();
     if (state.saving !== null) {
       state.drain = true;
       return state.saving;
@@ -212,7 +234,13 @@ export class ComposerDraftManager {
     } catch {
       return;
     }
-    if (this.disposed || seq !== state.readSeq || startedAt !== state.version || state.dirty) {
+    if (
+      this.disposed ||
+      state.sending ||
+      seq !== state.readSeq ||
+      startedAt !== state.version ||
+      state.dirty
+    ) {
       return;
     }
     if (remote.updatedAt === state.updatedAt && remote.content === state.content) {
@@ -230,6 +258,7 @@ export class ComposerDraftManager {
 
   private async saveLoop(scope: string, state: ScopeState): Promise<void> {
     while (state.dirty) {
+      if (state.sending) return;
       const transport = this.options.transport();
       if (transport === null) return;
       const sent = state.content;
@@ -238,11 +267,15 @@ export class ComposerDraftManager {
       try {
         saved = await transport.save(scope, sent.slice(0, COMPOSER_DRAFT_MAX_CHARS));
       } catch {
-        state.lastSaveFailed = true;
+        if (state.drain && sent !== "" && state.content === "" && !state.sending) {
+          continue;
+        }
+        if (!state.sending) state.lastSaveFailed = true;
         await this.writeStorage(scope, state);
         return;
       }
       state.version += 1;
+      if (state.sending) return;
       const changedMeanwhile = state.content !== sent;
       state.updatedAt = saved.updatedAt;
       state.dirty = changedMeanwhile;
@@ -264,6 +297,7 @@ export class ComposerDraftManager {
         updatedAt: null,
         dirty: false,
         localLoaded: false,
+        sending: false,
         version: 0,
         readSeq: 0,
         timer: null,

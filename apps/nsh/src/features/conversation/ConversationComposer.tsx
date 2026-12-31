@@ -2,6 +2,7 @@ import {
   type Bounds,
   cleanup,
   Clipboard,
+  computed,
   effect,
   keymap,
   signal,
@@ -78,17 +79,87 @@ export interface StageComposerControl {
 let composerSession: ComposerEditorSession | undefined;
 let stageComposerControl: StageComposerControl | null = null;
 
-type DraftSyncListener = {
+type ManagedComposerPeer = {
   id: symbol;
-  onSync: (scope: string, content: string) => void;
+  scope: () => string;
+  applyExternal: (content: string) => void;
 };
 
-const draftSyncListeners = new Set<DraftSyncListener>();
+type ManagedDraftHub = {
+  draftManager: ComposerDraftManager;
+  peers: Set<ManagedComposerPeer>;
+  sendingScopes: Map<string, string>;
+};
 
-function broadcastDraftSync(senderId: symbol, scope: string, content: string): void {
-  for (const listener of draftSyncListeners) {
-    if (listener.id !== senderId) listener.onSync(scope, content);
+let draftHub: ManagedDraftHub | null = null;
+
+function acquireDraftHub(peer: ManagedComposerPeer): ManagedDraftHub {
+  if (!draftHub) {
+    const hub: ManagedDraftHub = {
+      peers: new Set(),
+      sendingScopes: new Map(),
+      draftManager: new ComposerDraftManager({
+        storage: Storage,
+        transport: () => {
+          const host = hostConfig();
+          const teamId = bootstrapData()?.teamId;
+          if (!host || !teamId) return null;
+          return {
+            load: (scope) => fetchComposerDraft(host, teamId, scope),
+            save: (scope, content) => saveComposerDraft(host, teamId, scope, content),
+          };
+        },
+        onDraft: (scope, content) => {
+          if (hub.sendingScopes.has(scope)) return;
+          for (const entry of hub.peers) {
+            if (untracked(entry.scope) === scope) entry.applyExternal(content);
+          }
+        },
+      }),
+    };
+    draftHub = hub;
   }
+  draftHub.peers.add(peer);
+  return draftHub;
+}
+
+function releaseDraftHub(hub: ManagedDraftHub, peer: ManagedComposerPeer): void {
+  hub.peers.delete(peer);
+  if (hub.peers.size === 0 && draftHub === hub) {
+    hub.draftManager.dispose();
+    draftHub = null;
+  }
+}
+
+function editSharedDraft(
+  hub: ManagedDraftHub,
+  scope: string,
+  content: string,
+  senderId: symbol | null,
+): void {
+  hub.sendingScopes.delete(scope);
+  hub.draftManager.edit(scope, content);
+  for (const entry of hub.peers) {
+    if (entry.id !== senderId && untracked(entry.scope) === scope) {
+      entry.applyExternal(content);
+    }
+  }
+}
+
+function beginSharedSend(hub: ManagedDraftHub, scope: string, words: string): void {
+  hub.sendingScopes.set(scope, words);
+  hub.draftManager.beginSend(scope);
+  for (const entry of hub.peers) {
+    if (untracked(entry.scope) === scope) entry.applyExternal("");
+  }
+}
+
+function clearSharedDraft(hub: ManagedDraftHub, scope: string): void {
+  hub.sendingScopes.delete(scope);
+  for (const entry of hub.peers) {
+    if (untracked(entry.scope) === scope) entry.applyExternal("");
+  }
+  void hub.draftManager.clear(scope);
 }
 
 export function toWindowQuestionControls(
@@ -202,71 +273,60 @@ export function createManagedComposer(
   onSubmit: () => void,
   onQueue?: () => void,
   lastSentMessage?: () => string | null,
-  opts?: { scope?: () => string; registerMain?: boolean },
+  opts?: { scope?: () => string; registerMain?: boolean; isActive?: () => boolean },
 ) {
   const currentDraftScope = () => (opts?.scope ? opts.scope() : draftScopeForView(activeView()));
   const registerMain = opts?.registerMain !== false;
-  const listenerId = Symbol("managed-composer");
-  let sending: { scope: string; words: string } | null = null;
-  const isSending = (scope: string) => sending?.scope === scope;
-  const draftManager = new ComposerDraftManager({
-    storage: Storage,
-    transport: () => {
-      const host = hostConfig();
-      const teamId = bootstrapData()?.teamId;
-      if (!host || !teamId) return null;
-      return {
-        load: (scope) => fetchComposerDraft(host, teamId, scope),
-        save: (scope, content) => saveComposerDraft(host, teamId, scope, content),
-      };
-    },
-    onDraft: (scope, content) => {
-      if (untracked(currentDraftScope) !== scope) return;
-      const shown = isSending(scope) && content === sending?.words ? "" : content;
-      if (untracked(composer.text) === shown) return;
-      composer.setText(shown);
-    },
-  });
-  cleanup(() => draftManager.dispose());
-  const composer = createComposerEditor(
+  const isActive = opts?.isActive ?? (() => true);
+  const peerId = Symbol("managed-composer");
+  let lastKnownText = "";
+  const rawComposer = createComposerEditor(
     onSubmit,
     (next) => {
-      const scope = untracked(currentDraftScope);
-      if (next === "" && isSending(scope)) return;
-      draftManager.edit(scope, next);
-      broadcastDraftSync(listenerId, scope, next);
+      if (!untracked(isActive)) return;
+      if (next === lastKnownText) return;
+      lastKnownText = next;
+      editSharedDraft(hub, untracked(currentDraftScope), next, peerId);
     },
     onQueue,
     () => {
       const last = lastSentMessage ? untracked(lastSentMessage) : null;
       if (!last) return;
       const scope = untracked(currentDraftScope);
-      composer.setText(last);
-      draftManager.edit(scope, last);
-      broadcastDraftSync(listenerId, scope, last);
+      peer.applyExternal(last);
+      editSharedDraft(hub, scope, last, peerId);
     },
   );
-  const syncListener: DraftSyncListener = {
-    id: listenerId,
-    onSync: (scope, content) => {
-      if (untracked(currentDraftScope) !== scope) return;
-      if (isSending(scope)) return;
-      if (untracked(composer.text) === content) return;
-      composer.setText(content);
-      draftManager.edit(scope, content);
+  const composer: ComposerEditorSession = {
+    ...rawComposer,
+    setText: (next) => {
+      lastKnownText = next;
+      rawComposer.setText(next);
     },
   };
-  draftSyncListeners.add(syncListener);
-  cleanup(() => {
-    draftSyncListeners.delete(syncListener);
-  });
+  const peer: ManagedComposerPeer = {
+    id: peerId,
+    scope: currentDraftScope,
+    applyExternal: (content) => {
+      lastKnownText = content;
+      if (untracked(rawComposer.text) !== content) {
+        rawComposer.setText(content);
+      }
+    },
+  };
+  const hub = acquireDraftHub(peer);
+  const draftManager = hub.draftManager;
+  cleanup(() => releaseDraftHub(hub, peer));
   if (registerMain) composerSession = composer;
-  effect(() => {
-    const scope = currentDraftScope();
+  const transportKey = computed(() => {
     const host = hostConfig();
-    const teamId = bootstrapData()?.teamId;
-    void host;
-    void teamId;
+    const teamId = bootstrapData()?.teamId ?? "";
+    return host && teamId ? `${host.url}|${teamId}` : "";
+  });
+  effect(() => {
+    if (!isActive()) return;
+    const scope = currentDraftScope();
+    void transportKey();
     void draftManager.activate(scope);
   });
   effect(() => {
@@ -277,9 +337,8 @@ export function createManagedComposer(
       if (untracked(coordinatorDraft) !== seed) return;
       coordinatorDraft.set(null);
       const text = [untracked(composer.text).trim(), seed].filter(Boolean).join("\n\n");
-      composer.setText(text);
-      draftManager.edit("chief", text);
-      broadcastDraftSync(listenerId, "chief", text);
+      peer.applyExternal(text);
+      editSharedDraft(hub, "chief", text, peerId);
       focusComposer();
     });
   });
@@ -287,24 +346,23 @@ export function createManagedComposer(
     const scope = untracked(currentDraftScope);
     const words = untracked(composer.text);
     const nothingNewTyped = () => untracked(currentDraftScope) === scope && !untracked(composer.text);
-    sending = { scope, words };
-    composer.setText("");
-    broadcastDraftSync(listenerId, scope, "");
+    beginSharedSend(hub, scope, words);
     const sent = await submit();
-    sending = null;
-    if (sent && (nothingNewTyped() || untracked(currentDraftScope) !== scope)) void draftManager.clear(scope);
-    if (!sent && nothingNewTyped()) {
-      composer.setText(words);
-      draftManager.edit(scope, words);
-      broadcastDraftSync(listenerId, scope, words);
+    if (sent && (nothingNewTyped() || untracked(currentDraftScope) !== scope)) {
+      hub.sendingScopes.delete(scope);
+      void draftManager.clear(scope);
+    } else if (!sent && nothingNewTyped()) {
+      hub.sendingScopes.delete(scope);
+      draftManager.endSend(scope);
+      editSharedDraft(hub, scope, words, null);
+    } else {
+      hub.sendingScopes.delete(scope);
+      draftManager.endSend(scope);
     }
     return sent;
   };
   const clearCurrentDraft = () => {
-    const scope = untracked(currentDraftScope);
-    composer.setText("");
-    void draftManager.clear(scope);
-    broadcastDraftSync(listenerId, scope, "");
+    clearSharedDraft(hub, untracked(currentDraftScope));
   };
   return { composer, draftManager, currentDraftScope, sendAndEmpty, clearCurrentDraft };
 }
