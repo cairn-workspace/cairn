@@ -18,7 +18,10 @@ import { linkedTaskRefForSession, resolveTaskSessionId } from './coordinator-tas
 import { describeSteerOutcome, describeStopOutcome } from './coordinator-tool-summary.js';
 import { mergeAuthority, quotedOwnerMessage, recordMergeRequest } from './merge-authority.js';
 import { handleAskUser } from './oar-coordinator-mcp-query.js';
-import { updateRecordedTodoWithoutStarting } from './oar-coordinator-mcp-todo-link.js';
+import {
+  resolvePrerequisiteDeferredStart,
+  updateRecordedTodoWithoutStarting,
+} from './oar-coordinator-mcp-todo-link.js';
 import {
   buildCoordinatorDispatchDeps,
   type CoordinatorMcpDeps,
@@ -71,6 +74,7 @@ export function createCoordinatorDispatchRuntime(
         'taskId',
         'sourceTaskId',
         'supersedesTaskId',
+        'autoStartAfterTaskId',
         'mode',
         'model',
         'effort',
@@ -175,8 +179,14 @@ export async function handleMessageTask(
             ? targetTodoRow.mode
             : null;
         const effectiveTaskMode: TodoMode | undefined = explicitMode ?? targetTodoRow.mode;
+        const deferredStart = resolvePrerequisiteDeferredStart(
+          deps,
+          str(args, 'autoStartAfterTaskId'),
+          targetTodoRow.id,
+        );
         const updated = updateRecordedTodoWithoutStarting(deps, targetTodoRow, {
           rawBriefing: text,
+          ...(deferredStart !== undefined ? { deferredStart } : {}),
           ...(explicitOwnerMessageIds !== undefined ? { explicitOwnerMessageIds } : {}),
           ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
         });
@@ -214,6 +224,9 @@ export async function handleMessageTask(
         'taskId and sessionId do not refer to the same task; pass only one identifier or a matching pair',
       );
     }
+  }
+  if (str(args, 'autoStartAfterTaskId') !== undefined) {
+    throw new HttpError(400, 'autoStartAfterTaskId is only supported on unstarted Up next tasks');
   }
   const targetSessionId = resolveTaskSessionId(deps.db, deps.teamId, target, 'message_task');
   const row = deps.db

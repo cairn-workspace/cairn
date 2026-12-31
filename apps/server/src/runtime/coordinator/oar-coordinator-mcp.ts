@@ -194,6 +194,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Default true. Pass false to save a new task or append to an unstarted taskId under Up next without starting a Worker (e.g. "先记下来，先别开始"). Start later with dispatch_task and its taskId.',
           },
+          autoStartAfterTaskId: {
+            type: 'string',
+            description:
+              'Optional prerequisite task ID when start is false: once that task finishes, the server automatically launches this Up next task (falling back to memory-deferred auto-start if runner memory is low).',
+          },
           ownerMessageIds: {
             type: 'array',
             items: { type: 'string' },
@@ -233,6 +238,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             enum: [...TODO_MODES],
             description:
               'Optional mode update when messaging an unarchived task (e.g. mode: "execute" promotes lookup -> execute or plan -> execute in place).',
+          },
+          autoStartAfterTaskId: {
+            type: 'string',
+            description:
+              'Optional prerequisite task ID when updating an unstarted Up next task (phase="todo"): once that task finishes, the server automatically launches this task.',
           },
           mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
           clientMessageId: { type: 'string' },
