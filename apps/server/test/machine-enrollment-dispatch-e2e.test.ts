@@ -191,7 +191,7 @@ describe('remote machine enrollment approval and task dispatch E2E', () => {
     expect(completeRes.status).toBe(200);
 
     const afterRows = server.db.select().from(todo).where(eq(todo.id, createdTodo.id)).all();
-    expect(afterRows[0]?.section).toBe('done');
+    expect(afterRows[0]?.phase).toBe('done');
     expect(readFileSync(outputFile, 'utf8')).toBe(`completed:${createdTodo.id}:${machineId}\n`);
   });
 });
