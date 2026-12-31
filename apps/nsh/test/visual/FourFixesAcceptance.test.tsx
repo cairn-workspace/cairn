@@ -474,7 +474,7 @@ test("visual acceptance: runtime updates & progress, responsive settings, live m
   await app.keyboard.press("enter");
   await app.waitUntil(() => browserActions.length === 1);
   await app.waitUntil(() => !app.shows("browser-blank-overlay"));
-  await app.wait(bridge ? 2200 : 300);
+  await app.wait(bridge ? 1000 : 300);
 
   // Open a second tab via dedicated Option+Cmd+T shortcut inside the same single row and navigate it
   await app.keyboard.press("mod+alt+t");
@@ -484,8 +484,13 @@ test("visual acceptance: runtime updates & progress, responsive settings, live m
   await app.type("browser-url-input", "https://www.iana.org/domains/reserved");
   await app.keyboard.press("enter");
   await app.waitUntil(() => browserActions.length === 3);
-  await app.wait(bridge ? 2400 : 300);
+  await app.wait(bridge ? 1100 : 300);
   await captureStep(app.window("main"), "05-safari-glass-multitab-live", { label: "原生液态玻璃双标签（⌥⌘T 新建）与单玻璃 Mac 胶囊" });
+
+  // Verify toolbar icon hover state and native ⌥⌘T tooltip
+  await app.hover("browser-tab-new");
+  await app.wait(450);
+  await captureStep(app.window("main"), "05d-browser-toolbar-hover", { label: "顶栏原生玻璃加号 Hover 态与 ⌥⌘T 快捷键提示" });
 
   // Take over via clicking the screen, hand back via clicking outside (backdrop), verify stale 409 recovery
   await app.press("computer-live-takeover-overlay");
@@ -504,7 +509,7 @@ test("visual acceptance: runtime updates & progress, responsive settings, live m
   const linuxItem = app.menu()!.find((m) => m.label.includes("Ubuntu Build"));
   expect(linuxItem).toBeTruthy();
   await app.chooseMenuItem(linuxItem!.label);
-  await app.wait(bridge ? 2200 : 400);
+  await app.wait(bridge ? 1000 : 400);
   await captureStep(app.window("main"), "05b-cross-machine-browser", { label: "底部单玻璃胶囊切换至 Ubuntu Build 远程浏览器" });
 
   // Expand full-width browser view and verify takeover border wraps the centered single glass capsule
@@ -516,7 +521,7 @@ test("visual acceptance: runtime updates & progress, responsive settings, live m
   expect(app.shows("computer-live-say")).toBe(false);
   expect(app.shows("computer-live-seat-owner")).toBe(false);
   expect(app.shows("computer-live-control-error")).toBe(false);
-  await app.wait(bridge ? 1600 : 300);
+  await app.wait(bridge ? 800 : 300);
   await captureStep(app.window("main"), "05c-browser-expanded-takeover", { label: "放大全宽接管态：居中单玻璃 Ubuntu Build 胶囊与接管边框" });
 
   // Restore panel and hand back cleanly via Escape
@@ -530,7 +535,7 @@ test("visual acceptance: runtime updates & progress, responsive settings, live m
     { surface: "设备列表弹窗", control: "缺失项标灰（Ubuntu Build · Antigravity / Claude）", testID: "runtime-list-update-popover", action: "view", result: "PASS · 缺失项使用 muted-foreground + 图标淡化" },
     { surface: "设备列表弹窗", control: "全机并集一键补齐按钮", testID: "runtime-sync-union-btn", action: "press", result: "PASS · PUT /harness-versions 并保持弹窗显示 3px 蓝色进度条" },
     { surface: "浏览器顶栏", control: "原生玻璃后退/前进胶囊 + Hover 提示", testID: "browser-nav-pill", action: "layout", result: "PASS · GlassPillGroup + GlassIconButton（h-9 原生液态玻璃）" },
-    { surface: "浏览器顶栏", control: "Safari 原生玻璃地址/标签滑块 + ⌥⌘T 新建", testID: "browser-tab-new", action: "mod+alt+t", result: "PASS · GlassCircleButton + 不抢占全局 ⌘T" },
+    { surface: "浏览器顶栏", control: "Safari 原生白色玻璃地址/标签滑块 + ⌥⌘T 新建", testID: "browser-tab-new", action: "hover / mod+alt+t", result: "PASS · 激活标签补齐 bg-toolbar-tab 与顶栏胶囊一致，GlassCircleButton Hover 与 ⌥⌘T 提示正常" },
     { surface: "浏览器底部", control: "单液态玻璃机器胶囊（无 Cairn|你）", testID: "browser-machine-picker", action: "chooseMenuItem", result: "PASS · 居中玻璃胶囊切换 Ubuntu Build，接管菜单含交还项" },
     { surface: "浏览器放大接管", control: "点击画面接管 / Esc 交还", testID: "right-expand-btn", action: "press / escape", result: "PASS · 接管边框对称包裹单玻璃胶囊，0 错误" },
   ]));

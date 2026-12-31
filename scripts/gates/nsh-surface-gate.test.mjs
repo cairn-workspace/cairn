@@ -1271,3 +1271,22 @@ test('runtime execution traces render zero decorative icons (apps/nsh/AGENTS.md)
   );
   assert.equal(summarySrc.includes('CategoryBar'), false, 'colored CategoryBar must stay retired');
 });
+
+test('every thumb surface pairs with bg-toolbar-tab so macOS native glass stays crisp white instead of transparent', () => {
+  const thumbUsers = sources(APP).filter((path) =>
+    /surfaceShellClass\("thumb"\)/.test(readFileSync(path, 'utf8')),
+  );
+  assert.ok(
+    thumbUsers.length >= 2,
+    'expected both RightPanel and ComputerLive to use thumb surface',
+  );
+  for (const path of thumbUsers) {
+    const src = readFileSync(path, 'utf8');
+    if (relative(APP, path) === 'src/ui/surface-tokens.ts') continue;
+    assert.match(
+      src,
+      /surfaceShellClass\("thumb"\)\}[\s\S]{0,120}bg-toolbar-tab/,
+      `${relative(APP, path)} uses surfaceShellClass("thumb") without bg-toolbar-tab`,
+    );
+  }
+});

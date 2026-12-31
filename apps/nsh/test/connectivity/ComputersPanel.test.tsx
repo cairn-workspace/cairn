@@ -373,6 +373,8 @@ test("browser toolbar shows blank-page hint on fresh browser, validates URLs, an
   ]);
 
   await auto.app.waitFor("browser-toolbar");
+  await auto.app.hover("browser-tab-new");
+  await auto.app.wait(450);
   await auto.app.press("browser-tab-new");
   await auto.app.waitUntil(() => auto.browserActions().length === 5);
   expect(auto.browserActions()[4]).toEqual({ action: "tab_new" });

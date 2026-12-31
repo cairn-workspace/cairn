@@ -1168,7 +1168,9 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                     const busy = () => installing() || updatingRuntime() === `${machine().id}:${gap().updateTarget}`;
                     return (
                       <View testID={`machine-runtime-missing-${gap().runtime}`} class="min-h-[42px] flex-row items-center gap-2.5 border-b-[0.5px] border-hairline/70 last:border-b-0">
-                        <SourceMark provider={gap().runtime} size={15} />
+                        <View style={{ opacity: 0.6 }}>
+                          <SourceMark provider={gap().runtime} size={15} />
+                        </View>
                         <ClippedText class="text-[13px] text-muted-foreground" boxClass="flex-1" text={gap().label} />
                         <If
                           when={gap().progress && gap().progress!.phase !== "completed" ? gap().progress : null}

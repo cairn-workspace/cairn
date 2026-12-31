@@ -8,6 +8,7 @@ import {
   cornerOf,
   FloatingSurface,
   FloatingWindow,
+  type FloatingAlign,
   type FloatingPlacement,
   type FloatingRect,
   shouldMovePopup,
@@ -24,6 +25,7 @@ export type TooltipBoundsInput = {
   tooltipSize: { width: number; height: number };
   zoom: number;
   placement: TooltipPlacement;
+  align?: FloatingAlign;
   offset: number;
   margin: number;
 };
@@ -73,7 +75,7 @@ export function computeTooltipBounds(input: TooltipBoundsInput): TooltipBoundsRe
     size: input.tooltipSize,
     zoom: input.zoom,
     placement: input.placement,
-    align: "center",
+    align: input.align ?? "center",
     offset: input.offset,
     margin: input.margin,
   });
@@ -84,6 +86,7 @@ export function NativeTooltip(props: {
   keys?: readonly string[];
   content?: JSX.Element;
   placement?: TooltipPlacement;
+  align?: FloatingAlign;
   offset?: number;
   delay?: number;
   disabled?: boolean;
@@ -181,6 +184,7 @@ export function NativeTooltip(props: {
       tooltipSize: { width: w, height: h },
       zoom: z(),
       placement: props.placement ?? "top",
+      align: props.align,
       offset: props.offset ?? DEFAULT_OFFSET,
       margin: DEFAULT_MARGIN,
     });

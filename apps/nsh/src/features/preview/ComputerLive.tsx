@@ -6,6 +6,7 @@ import {
   computed,
   effect,
   keymap,
+  lifecycle,
   reduceMotion,
   signal,
   Text,
@@ -594,7 +595,7 @@ export function ComputerLive(props: {
                 <View
                   testID={`browser-tab-${tab().id}`}
                   style={{ ...SURFACE_PRESETS.thumb, borderCurve: "continuous", minWidth: compactBar() ? 112 : 140 }}
-                  class={`h-7 flex-row items-center gap-1 rounded-full pr-1 ${surfaceShellClass("thumb")} ${compactBar() ? "flex-[2.4] pl-1.5" : "flex-[2.2] pl-2"}`}
+                  class={`h-7 flex-row items-center gap-1 rounded-full pr-1 ${surfaceShellClass("thumb")} ${lifecycle() === "active" ? "bg-toolbar-tab" : "bg-toolbar-tab/85"} ${compactBar() ? "flex-[2.4] pl-1.5" : "flex-[2.2] pl-2"}`}
                 >
                   <If
                     when={browserTabs().length > 1}
@@ -651,6 +652,7 @@ export function ComputerLive(props: {
           text={t("shortcuts.panels.newBrowserTab")}
           keys={SHORTCUTS.newBrowserTab.keys}
           placement="bottom"
+          align="end"
         >
           <GlassCircleButton
             testID="browser-tab-new"
