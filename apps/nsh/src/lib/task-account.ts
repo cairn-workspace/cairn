@@ -1,10 +1,15 @@
 import { t } from "../i18n";
 import {
+  type AccountSwitchUnavailableReason,
+  evaluateAccountSwitchAvailability,
+} from "../../../../packages/shared/src/models/account-switch-eligibility";
+import {
   ACCOUNT_SWITCH_EVENT,
   accountVendorOfProvider,
   accountVendorSignsInOncePerRunner,
   type AccountSwitchRecord,
   accountSwitchRecordSchema,
+  isAccountVendor,
   isQuotaOrRateLimitError,
 } from "../../../../packages/shared/src/models/runner-accounts";
 import type {
@@ -23,23 +28,38 @@ export type TaskAccountStatus = "unsupported" | "offline" | "no-other-account" |
 export interface TaskAccountState {
   status: TaskAccountStatus;
   sessionId: string | null;
+  sessionStatus: string | null;
   hostId: string | null;
   hostName: string;
   host: CairnMachine | null;
   online: boolean;
   vendor: string | null;
   vendorLabel: string;
+  model: string | null;
   slot: MachineVendorAccounts | null;
   currentAccountId: string | null;
   currentAccountLabel: string;
   accounts: MachineAccountEntry[];
   otherAccounts: MachineAccountEntry[];
+  eligibleSpares: MachineAccountEntry[];
+  unavailableReason: AccountSwitchUnavailableReason | null;
   canSignIn: boolean;
   rateLimited: boolean;
   switching: boolean;
   latestSwitch: AccountSwitchRecord | null;
+  latestActiveSwitch: AccountSwitchRecord | null;
 }
 
+function activeEpochOf(
+  session: CairnOarSession | null,
+  records: readonly OarStreamRecord[],
+): number {
+  let max = typeof session?.runEpoch === "number" && session.runEpoch > 0 ? session.runEpoch : 0;
+  for (const rec of records) {
+    if (typeof rec.runEpoch === "number" && rec.runEpoch > max) max = rec.runEpoch;
+  }
+  return max;
+}
 
 export function accountSwitchRecordOf(rec: OarStreamRecord): AccountSwitchRecord | null {
   if (rec.kind !== "lifecycle") return null;
@@ -49,9 +69,13 @@ export function accountSwitchRecordOf(rec: OarStreamRecord): AccountSwitchRecord
   return accountSwitchRecordSchema.safeParse(payload).data ?? null;
 }
 
-export function latestAccountSwitch(records: readonly OarStreamRecord[]): AccountSwitchRecord | null {
+export function latestAccountSwitch(
+  records: readonly OarStreamRecord[],
+  epoch?: number,
+): AccountSwitchRecord | null {
   let latest: AccountSwitchRecord | null = null;
   for (const rec of records) {
+    if (epoch !== undefined && rec.runEpoch !== epoch) continue;
     const parsed = accountSwitchRecordOf(rec);
     if (parsed) latest = parsed;
   }
@@ -63,17 +87,27 @@ export function isSessionRateLimited(
   records: readonly OarStreamRecord[],
 ): boolean {
   if (session?.status === "rate_limited") return true;
+  const activeEpoch = activeEpochOf(session, records);
   let unsettled = false;
   for (const rec of records) {
+    if (activeEpoch > 0 && rec.runEpoch !== activeEpoch) continue;
     const sw = accountSwitchRecordOf(rec);
     if (sw?.state === "switched") {
       unsettled = false;
     } else if (
       rec.kind === "lifecycle" &&
-      (rec.payload?.event === "turn_started" || rec.payload?.event === "turn_active")
+      (rec.payload?.event === "turn_started" ||
+        rec.payload?.event === "turn_active" ||
+        rec.payload?.event === "opened" ||
+        rec.payload?.event === "control_accepted")
     ) {
       unsettled = false;
-    } else if (rec.kind === "assistant") {
+    } else if (
+      rec.kind === "user" ||
+      rec.kind === "assistant" ||
+      rec.kind === "thinking" ||
+      rec.kind === "tool"
+    ) {
       unsettled = false;
     } else if (rec.kind === "error" && isQuotaOrRateLimitError(rec.payload)) {
       unsettled = true;
@@ -108,34 +142,47 @@ export function resolveTaskAccountState(input: {
   machines: readonly CairnMachine[];
   serverHost: CairnMachine | null;
   records: readonly OarStreamRecord[];
+  now?: number;
 }): TaskAccountState {
   const sessionId = input.session?.id ?? input.todo?.oarSessionId ?? null;
+  const sessionStatus = input.session?.status ?? null;
   const runtime = input.session?.runtime ?? input.todo?.execution?.runtime ?? null;
   const vendor = input.session?.account?.vendor ?? accountVendorOfProvider(runtime);
   const vendorLabel = vendor ? providerName(vendor) : "";
+  const model = input.session?.model?.trim() || input.todo?.execution?.modelId?.trim() || null;
+  const activeEpoch = activeEpochOf(input.session, input.records);
   const latestSwitch = latestAccountSwitch(input.records);
+  const latestActiveSwitch =
+    activeEpoch > 0 ? latestAccountSwitch(input.records, activeEpoch) : latestSwitch;
   const rateLimited = isSessionRateLimited(input.session, input.records);
-  const switching = latestSwitch?.state === "switching";
+  const switching =
+    Boolean(input.session?.switchingAccount) ||
+    (latestActiveSwitch?.state === "switching" && sessionStatus !== "rate_limited");
 
   if (!sessionId || !vendor) {
     return {
       status: "unsupported",
       sessionId,
+      sessionStatus,
       hostId: null,
       hostName: "",
       host: null,
       online: false,
       vendor: null,
       vendorLabel: "",
+      model,
       slot: null,
       currentAccountId: null,
       currentAccountLabel: "",
       accounts: [],
       otherAccounts: [],
+      eligibleSpares: [],
+      unavailableReason: null,
       canSignIn: false,
       rateLimited: false,
       switching: false,
       latestSwitch,
+      latestActiveSwitch,
     };
   }
 
@@ -156,6 +203,14 @@ export function resolveTaskAccountState(input: {
     : null;
   const currentAccountLabel = accountDisplayName(currentEntry, currentAccountId) || vendorLabel;
   const otherAccounts = accounts.filter((a) => a.id !== currentAccountId);
+  const availability = evaluateAccountSwitchAvailability({
+    vendor: isAccountVendor(vendor) ? vendor : null,
+    model: model ?? undefined,
+    online,
+    accounts,
+    currentAccountId,
+    now: input.now ?? Date.now(),
+  });
   const canSignIn = Boolean(host && online && (slot?.detected || slot?.canSignIn !== false));
 
   let status: TaskAccountStatus;
@@ -170,21 +225,26 @@ export function resolveTaskAccountState(input: {
   return {
     status,
     sessionId,
+    sessionStatus,
     hostId,
     hostName,
     host,
     online,
     vendor,
     vendorLabel,
+    model,
     slot,
     currentAccountId,
     currentAccountLabel,
     accounts,
     otherAccounts,
+    eligibleSpares: availability.eligibleSpares,
+    unavailableReason: availability.unavailableReason,
     canSignIn,
     rateLimited,
     switching,
     latestSwitch,
+    latestActiveSwitch,
   };
 }
 

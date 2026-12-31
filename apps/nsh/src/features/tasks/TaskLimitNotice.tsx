@@ -3,9 +3,10 @@ import { Button } from "nsh/base";
 import type { CairnTodo } from "../../api/types";
 import { t } from "../../i18n";
 import { providerName } from "../../lib/format";
-import { accountRemainingSummary, eligibleSpareAccounts } from "../../lib/model-quota";
+import { accountRemainingSummary } from "../../lib/model-quota";
 import { accountDisplayName, type TaskAccountState } from "../../lib/task-account";
 import { quotaResumeArmed, quotaResumeTime } from "../../lib/task-standing";
+import { automaticSwitching } from "../../store/account-switching";
 import {
   quotaResumeBusyTodoId,
   selectView,
@@ -62,11 +63,64 @@ export function TaskLimitNotice(props: {
   const st = () => props.state();
   const waiting = () => {
     const todo = props.todo();
-    return todo?.quotaWait && todo.phase !== "done" && todo.phase !== "cancelled" ? todo : null;
+    if (!todo?.quotaWait || todo.phase === "done" || todo.phase === "cancelled") return null;
+    const status = st().sessionStatus;
+    if ((status === "active" || status === "opening" || status === "warm_idle") && !st().rateLimited && !st().switching) {
+      return null;
+    }
+    return todo;
   };
   const atLimit = () => st().status !== "unsupported" && st().rateLimited;
   const armed = () => quotaResumeArmed(waiting());
-  const spares = () => eligibleSpareAccounts(st().otherAccounts);
+  const spares = () => st().eligibleSpares;
+  const switchStoppedReason = () => {
+    const latest = st().latestActiveSwitch;
+    if ((latest?.state === "blocked" || latest?.state === "aborted") && latest.reason && latest.reason !== "no-account") {
+      return latest.reason;
+    }
+    if (automaticSwitching() === false) return "setting-disabled";
+    return null;
+  };
+  const isSwitching = () =>
+    st().switching ||
+    (automaticSwitching() === true &&
+      st().online &&
+      spares().length > 0 &&
+      st().sessionStatus !== "rate_limited" &&
+      switchStoppedReason() === null &&
+      st().rateLimited);
+  const unavailableReasonText = () => {
+    if (isSwitching() || spares().length > 0 || st().otherAccounts.length === 0) return null;
+    switch (st().unavailableReason) {
+      case "all-cooling-down":
+        return t("taskLimit.reason.allCoolingDown");
+      case "all-paused":
+        return t("taskLimit.reason.allPaused");
+      case "all-paused-or-cooling":
+        return t("taskLimit.reason.allPausedOrCooling");
+      case "all-unavailable":
+        return t("taskLimit.reason.allUnavailable");
+      case "offline":
+        return t("taskLimit.reason.offline");
+      default:
+        return null;
+    }
+  };
+  const stoppedReasonText = () => {
+    if (isSwitching() || spares().length === 0) return null;
+    switch (switchStoppedReason()) {
+      case "setting-disabled":
+        return t("taskLimit.reason.settingDisabled");
+      case "non-subscription":
+        return t("taskLimit.reason.nonSubscription");
+      case "history-cannot-move":
+        return t("taskLimit.reason.historyCannotMove");
+      case "owner-changed-selection":
+        return t("taskLimit.reason.ownerChangedSelection");
+      default:
+        return null;
+    }
+  };
   const updating = () =>
     resumeAction.pending() || (waiting() !== null && quotaResumeBusyTodoId() === waiting()?.id);
 
@@ -85,11 +139,13 @@ export function TaskLimitNotice(props: {
   const title = () => {
     const label = limitedAccount(st()) || providerName(waiting()?.quotaWait?.providerId ?? "");
     const limit = t(waiting()?.quotaWait?.kind === "capacity" ? "taskLimit.capacity" : "taskLimit.quota", { label });
-    if (st().switching) return t("taskLimit.switching", { limit });
-    if (!waiting()) return t("taskLimit.paused", { limit });
+    if (isSwitching()) return t("taskLimit.switching", { limit });
+    const reason = unavailableReasonText() ?? stoppedReasonText();
+    const withReason = (text: string) => (reason ? t("taskLimit.withReason", { limit: text, reason }) : text);
+    if (!waiting()) return withReason(t("taskLimit.paused", { limit }));
     const time = quotaResumeTime(waiting());
-    if (armed()) return time ? t("taskLimit.resumesAt", { limit, time }) : t("taskLimit.resumes", { limit });
-    return time ? t("taskLimit.resetsAt", { limit, time }) : t("taskLimit.paused", { limit });
+    if (armed()) return withReason(time ? t("taskLimit.resumesAt", { limit, time }) : t("taskLimit.resumes", { limit }));
+    return withReason(time ? t("taskLimit.resetsAt", { limit, time }) : t("taskLimit.paused", { limit }));
   };
 
   const switchOne = (accountId: string, label: string) => {
@@ -107,7 +163,7 @@ export function TaskLimitNotice(props: {
       };
     });
 
-  const nothingToDecide = () => st().switching || (armed() && spares().length === 0);
+  const nothingToDecide = () => isSwitching() || (armed() && spares().length === 0);
 
   return (
     <If when={waiting() !== null || atLimit()}>
@@ -124,7 +180,7 @@ export function TaskLimitNotice(props: {
         >
           {title()}
         </Text>
-        <If when={!st().switching}>
+        <If when={!isSwitching()}>
           <View class="shrink-0 flex-row items-center gap-1.5">
             <If when={spares().length === 1}>
               {() => {

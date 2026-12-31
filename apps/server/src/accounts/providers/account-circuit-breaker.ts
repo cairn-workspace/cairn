@@ -44,14 +44,60 @@ function breakerKey(teamId: string, vendor: AccountVendor, quotaGroup: string): 
   return `${teamId}:${vendor}:${quotaGroup}`;
 }
 
+const PERSONAL_ACCOUNT_QUOTA_TEXT_RE =
+  /(?:individual|third[- ]party|personal|account|plan|weekly|daily|5h)\s+quota|quota\s+(?:reached|exhausted|exceeded|limit)|usage\s+limit|out\s+of\s+quota|hit\s+(?:your|the)\s+(?:usage\s+)?limit|upgrade\s+your\s+subscription/i;
+
+function firstNonEmptyString(...values: readonly unknown[]): string {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim() !== '') return value.trim();
+  }
+  return '';
+}
+
+export function isPersonalAccountQuotaPayload(errorPayload: unknown): boolean {
+  if (typeof errorPayload === 'string') {
+    return PERSONAL_ACCOUNT_QUOTA_TEXT_RE.test(errorPayload);
+  }
+  if (errorPayload === null || typeof errorPayload !== 'object' || Array.isArray(errorPayload)) {
+    return false;
+  }
+  const rec = errorPayload as Record<string, unknown>;
+  const outcome =
+    rec.outcome !== null && typeof rec.outcome === 'object' && !Array.isArray(rec.outcome)
+      ? (rec.outcome as Record<string, unknown>)
+      : null;
+  if (
+    rec.failure === 'quota' ||
+    rec.code === 'quota' ||
+    outcome?.failure === 'quota' ||
+    outcome?.code === 'quota'
+  ) {
+    return true;
+  }
+  const text = [rec.reason, rec.message, rec.error]
+    .filter((value): value is string => typeof value === 'string' && value.trim() !== '')
+    .join('\n');
+  return text !== '' && PERSONAL_ACCOUNT_QUOTA_TEXT_RE.test(text);
+}
+
 export function normalizeRateLimitSignature(errorPayload: unknown): string {
   if (typeof errorPayload === 'string') {
     return errorPayload.trim().toLowerCase().slice(0, 120) || 'rate_limit';
   }
-  if (errorPayload !== null && typeof errorPayload === 'object') {
+  if (errorPayload !== null && typeof errorPayload === 'object' && !Array.isArray(errorPayload)) {
     const rec = errorPayload as Record<string, unknown>;
-    const code = typeof rec.code === 'string' ? rec.code : '';
-    const message = typeof rec.message === 'string' ? rec.message : '';
+    const outcome =
+      rec.outcome !== null && typeof rec.outcome === 'object' && !Array.isArray(rec.outcome)
+        ? (rec.outcome as Record<string, unknown>)
+        : null;
+    const code = firstNonEmptyString(
+      rec.code,
+      rec.failure,
+      outcome?.code,
+      outcome?.failure,
+      typeof rec.outcome === 'string' ? rec.outcome : undefined,
+    );
+    const message = firstNonEmptyString(rec.message, rec.reason, rec.error);
     const combined = `${code}:${message}`.trim().toLowerCase().slice(0, 120);
     if (combined !== ':') return combined;
   }
@@ -98,6 +144,9 @@ export function recordVendorRateLimitFailure(input: {
   readonly errorPayload: unknown;
   readonly now: number;
 }): { readonly tripped: boolean; readonly openUntil: number | null } {
+  if (isPersonalAccountQuotaPayload(input.errorPayload)) {
+    return { tripped: false, openUntil: null };
+  }
   const quotaGroup = resolveRoutingQuotaGroup(input.vendor, input.model);
   const key = breakerKey(input.teamId, input.vendor, quotaGroup);
   const signature = normalizeRateLimitSignature(input.errorPayload);

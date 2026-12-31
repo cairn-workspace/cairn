@@ -40,6 +40,7 @@ export interface OarWorkerDispatchDeps {
         sessionId: string;
         machineId: string;
         accountId?: string;
+        automatic?: boolean;
       }) => Promise<{ runEpoch: number }>)
     | undefined;
   /** Parks a session behind a Gate 3 quota wait when all eligible runners are rate limited. */

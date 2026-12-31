@@ -193,8 +193,13 @@ export type MachineAccountEntry = Pick<SharedMachineAccountEntry, "id"> & {
   label?: SharedMachineAccountEntry["label"];
   identity?: string | null;
   state?: string;
+  paused?: boolean;
   plan?: string | null;
   hostLogin?: boolean;
+  limitedUntil?: number;
+  cooldownUntil?: number;
+  heldAt?: number;
+  groupHolds?: SharedMachineAccountEntry["groupHolds"];
   usage?: { windows?: MachineAccountWindow[]; updatedAt?: number } | null;
   quotaSync?: {
     refreshing?: boolean;
@@ -775,6 +780,8 @@ export interface CairnOarSession {
   status: string;
   machineId?: string | null;
   account?: CairnOarSessionAccount | null;
+  model?: string | null;
+  switchingAccount?: boolean;
   runEpoch?: number;
   queuedInputs?: OarQueuedInput[];
   context?: CairnContextUsage | null;

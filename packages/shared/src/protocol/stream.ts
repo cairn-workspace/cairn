@@ -515,6 +515,8 @@ export const oarSessionSchema = z.object({
   machineId: recordId.nullable(),
   projectId: recordId.nullable().optional(),
   account: oarSessionAccountSchema.nullable().optional(),
+  model: z.string().min(1).max(200).nullable().optional(),
+  switchingAccount: z.boolean().optional(),
   queuedInputs: z
     .array(z.object({ clientMessageId: nonBlankText, text: nonBlankText, at: epochMs }))
     .optional(),
