@@ -150,8 +150,24 @@ function halfFrame({ screen, corner: customCorner }: Stage, side: -1 | 1) {
   return { path, length: straight + Math.PI * corner };
 }
 
+export type TakeoverCanvasContext = Pick<
+  CanvasRenderingContext2D,
+  | "fillStyle"
+  | "strokeStyle"
+  | "lineWidth"
+  | "save"
+  | "restore"
+  | "clip"
+  | "fill"
+  | "stroke"
+  | "setLineDash"
+  | "beginPath"
+  | "closePath"
+  | "arc"
+>;
+
 export function paintTakeover(
-  cx: CanvasRenderingContext2D,
+  cx: TakeoverCanvasContext,
   stage: Stage,
   t: number,
   palette: TakeoverPalette,

@@ -79,7 +79,7 @@ describe('GET /api/bootstrap?mode=skeleton machine capabilities', () => {
     insertMachine(s, {
       name: 'runner-windows',
       capabilities: {
-        osPlatform: 'win32',
+        osPlatform: 'windows',
         osVersion: '11',
         arch: 'x64',
         mcpServers: ['mcp-win'],

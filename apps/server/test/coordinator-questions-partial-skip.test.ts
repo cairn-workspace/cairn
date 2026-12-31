@@ -76,7 +76,7 @@ describe('multi-question partial skip', () => {
           header: '批准',
           question: '允许合入吗？',
           options: [
-            { label: '允许', decision: 'allow' },
+            { label: '允许', decision: 'allow-once' },
             { label: '拒绝', decision: 'refuse' },
           ],
         },

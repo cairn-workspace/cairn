@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { browserToShow } from "../../src/lib/machine-surfaces";
+import { assertZeroLayoutShift, captureLayoutSnapshot } from "../assert-layout-stability";
 import { open } from "../open-app";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 
@@ -347,10 +348,21 @@ test("browser toolbar shows blank-page hint on fresh browser, validates URLs, an
   await auto.app.waitFor("browser-toolbar");
   await auto.app.waitFor("browser-blank-overlay");
 
+  const beforeError = captureLayoutSnapshot(auto.app, {
+    siblingTestIds: ["browser-toolbar"],
+    actionButtonTestIds: ["browser-nav-back", "browser-tab-new"],
+  });
   await auto.app.clear("browser-url-input");
   await auto.app.type("browser-url-input", "not a valid url");
   await auto.app.keyboard.press("enter");
   await auto.app.waitFor("browser-nav-error");
+  assertZeroLayoutShift(
+    beforeError,
+    captureLayoutSnapshot(auto.app, {
+      siblingTestIds: ["browser-toolbar"],
+      actionButtonTestIds: ["browser-nav-back", "browser-tab-new"],
+    }),
+  );
   expect(auto.browserActions()).toEqual([]);
 
   await auto.app.clear("browser-url-input");

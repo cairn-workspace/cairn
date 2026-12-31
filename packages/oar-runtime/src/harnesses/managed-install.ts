@@ -285,6 +285,7 @@ export interface InstallManagedRuntimeOptions extends ManagedRuntimeRegistryOver
   readonly now?: () => number;
   readonly platform?: NodeJS.Platform;
   readonly env?: NodeJS.ProcessEnv;
+  readonly cairnHome?: string;
   readonly runXattr?: (target: string) => Promise<void> | void;
 }
 

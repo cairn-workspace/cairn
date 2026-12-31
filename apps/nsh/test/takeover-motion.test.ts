@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import { actLasts, flightLasts, POINTER_ACTS } from "../src/lib/cairn-pointer";
 import { bezier } from "../src/lib/curves";
-import { css, paintTakeover, pointerHome, seatInk, type Stage, TAKEOVER_MS, thumbAt } from "../src/lib/takeover-motion";
+import { css, paintTakeover, pointerHome, seatInk, type Stage, type TakeoverCanvasContext, TAKEOVER_MS, thumbAt } from "../src/lib/takeover-motion";
 import { TAKEOVER_COLORS } from "../src/ui/surface-tokens";
 
 test("the switch starts and ends exactly on a seat", () => {
@@ -50,19 +50,19 @@ function createRecordingContext() {
   const fills: string[] = [];
   const strokes: string[] = [];
   const arcs: Array<{ x: number; y: number; r: number }> = [];
-  let fillStyle = "";
-  let strokeStyle = "";
-  const ctx = {
+  let fillStyle: TakeoverCanvasContext["fillStyle"] = "";
+  let strokeStyle: TakeoverCanvasContext["strokeStyle"] = "";
+  const ctx: TakeoverCanvasContext = {
     get fillStyle() {
       return fillStyle;
     },
-    set fillStyle(next: string) {
+    set fillStyle(next) {
       fillStyle = next;
     },
     get strokeStyle() {
       return strokeStyle;
     },
-    set strokeStyle(next: string) {
+    set strokeStyle(next) {
       strokeStyle = next;
     },
     lineWidth: 0,
@@ -70,10 +70,10 @@ function createRecordingContext() {
     restore() {},
     clip() {},
     fill() {
-      fills.push(fillStyle);
+      fills.push(String(fillStyle));
     },
     stroke() {
-      strokes.push(strokeStyle);
+      strokes.push(String(strokeStyle));
     },
     setLineDash() {},
     beginPath() {},
@@ -82,7 +82,7 @@ function createRecordingContext() {
       arcs.push({ x, y, r });
     },
   };
-  return { ctx: ctx as unknown as Parameters<typeof paintTakeover>[0], fills, strokes, arcs };
+  return { ctx, fills, strokes, arcs };
 }
 
 test("single-capsule takeover paints a paper contrast backing at rest and stays clean while idle", () => {
