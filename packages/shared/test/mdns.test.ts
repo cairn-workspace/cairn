@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { isMdnsGhostAddress, parseDiscoveredLanHost } from '../src/tools/mdns.js';
+import {
+  deduplicateLanHosts,
+  isMdnsGhostAddress,
+  parseDiscoveredLanHost,
+} from '../src/tools/mdns.js';
 
 describe('isMdnsGhostAddress', () => {
   test.each([
@@ -232,6 +236,45 @@ describe('LAN discovery query & host normalization (#6064)', () => {
     expect(normalized.map((h) => [h.instanceId, h.url])).toEqual([
       ['inst-1', 'http://192.168.1.20:8787'],
       ['inst-2', 'http://192.168.1.25:8787'],
+    ]);
+  });
+});
+
+describe('deduplicateLanHosts and unmatched bracket guard', () => {
+  test('does not strip unmatched brackets when checking ghost addresses', () => {
+    expect(isMdnsGhostAddress('[::1')).toBe(false);
+    expect(isMdnsGhostAddress('::1]')).toBe(false);
+  });
+
+  test('filters empty or excluded ids and prefers IPv4 over IPv6 while preserving first-seen order', () => {
+    const mk = (instanceId: string, address: string) => ({
+      instanceId,
+      hostName: instanceId || 'empty',
+      address,
+      port: 8787,
+      url: `http://${address}:8787`,
+      version: null,
+      source: 'lan' as const,
+    });
+    const result = deduplicateLanHosts(
+      [
+        mk('', '192.168.1.10'),
+        mk('self-1', '192.168.1.11'),
+        mk('excl-1', '192.168.1.12'),
+        mk('peer-upgrade', 'fe80::1'),
+        mk('peer-upgrade', '192.168.1.20'),
+        mk('peer-keep-v4', '192.168.1.30'),
+        mk('peer-keep-v4', 'fe80::2'),
+        mk('peer-keep-v4', '192.168.1.31'),
+        mk('peer-keep-v6', 'fe80::3'),
+        mk('peer-keep-v6', 'fe80::4'),
+      ],
+      { selfInstanceId: 'self-1', excludeInstanceIds: ['excl-1'] },
+    );
+    expect(result.map((h) => [h.instanceId, h.address])).toEqual([
+      ['peer-upgrade', '192.168.1.20'],
+      ['peer-keep-v4', '192.168.1.30'],
+      ['peer-keep-v6', 'fe80::3'],
     ]);
   });
 });
