@@ -280,10 +280,27 @@ export async function handleMessageTask(
   const clientMessageId = str(args, 'clientMessageId');
   const mergeRequest = quotedOwnerMessage(deps, args, 'mergeRequestQuote');
 
+  const explicitOwnerMessageIds = parseOwnerMessageIds(args);
+  const steerForward = resolveSteerOwnerAttachments(
+    deps,
+    text,
+    targetSessionId,
+    explicitOwnerMessageIds,
+  );
+  const pathsBlock =
+    targetPaths !== undefined && targetPaths.length > 0
+      ? `[Known paths]\n${targetPaths.map((p) => `- ${p}`).join('\n')}`
+      : '';
+  const bodyParts = [steerForward.text.trim(), pathsBlock].filter((p) => p !== '');
+  if (bodyParts.length === 0) {
+    throw new HttpError(
+      400,
+      'message_task requires text, targetPaths, or an owner message in this turn to forward',
+    );
+  }
   if (row.status === 'stopping') {
     throw new HttpError(409, 'Worker is stopping');
   }
-  const explicitOwnerMessageIds = parseOwnerMessageIds(args);
   const targetTodoForMode = deps.db
     .select()
     .from(todo)
@@ -329,23 +346,6 @@ export async function handleMessageTask(
       }));
     }
     effectiveTaskMode = explicitMode;
-  }
-  const steerForward = resolveSteerOwnerAttachments(
-    deps,
-    text,
-    targetSessionId,
-    explicitOwnerMessageIds,
-  );
-  const pathsBlock =
-    targetPaths !== undefined && targetPaths.length > 0
-      ? `[Known paths]\n${targetPaths.map((p) => `- ${p}`).join('\n')}`
-      : '';
-  const bodyParts = [steerForward.text.trim(), pathsBlock].filter((p) => p !== '');
-  if (bodyParts.length === 0) {
-    throw new HttpError(
-      400,
-      'message_task requires text, targetPaths, or an owner message in this turn to forward',
-    );
   }
   const combinedBody = bodyParts.join('\n\n');
   const forwardedText =
