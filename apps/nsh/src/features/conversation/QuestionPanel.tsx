@@ -22,7 +22,7 @@ import {
   splitTaskHeading,
 } from "../../lib/pending-question";
 import {
-  activeTodos,
+  allTodos,
   answerQuestion,
   dismissQuestion,
   mediaViewer,
@@ -391,7 +391,7 @@ export function QuestionPanel(props: {
     if (approval()) return t("approval.placeholder");
     return prompt().options.length > 0 ? t("convPane.placeholderQuestionOptions") : t("convPane.placeholderQuestion");
   };
-  const linkedTodo = () => linkedTodoOfCard(card(), activeTodos());
+  const linkedTodo = () => linkedTodoOfCard(card(), allTodos());
   const originWorker = () => {
     const origin = card().origin;
     if (origin?.kind === "worker") return { todoId: origin.todoId, title: origin.title, todo: linkedTodo() };
