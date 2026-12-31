@@ -6,7 +6,7 @@ import { t } from "../../i18n";
 import { showToast } from "../../lib/toast";
 import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/color-schemes";
 import { appInfo, batch, Notifications, setColorScheme, setTheme, Storage, signal } from "nsh";
-import { isWindowsDesktop } from "../../lib/platform/index";
+import { isWindowsDesktop, supportsQuitUpdateHandoff } from "../../lib/platform/index";
 import { Application, isAvailable, Window } from "nsh/desktop";
 import { VersionUpdater } from "cairn/native";
 import { checkForUpdate, downloadUpdate, shellInfo } from "nsh/updater";
@@ -424,7 +424,7 @@ const appUpdateApi: AppUpdateApi = {
       Application.quit();
     },
     scheduleQuitHandoff: async () => {
-      if (!isWindowsDesktop()) return;
+      if (!supportsQuitUpdateHandoff()) return;
       try {
         const root = await VersionUpdater.currentInstallRoot();
         await VersionUpdater.scheduleQuitHandoff(root);
