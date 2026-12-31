@@ -8,7 +8,6 @@ import {
   type NotificationRecord,
   type NotificationType,
   OAR_TASK_ENDED_REASON,
-  REPLY_UI_VS_HTML_PROMPT,
   redactSecrets,
   STEP_DESCRIPTION_PROMPT,
   sanitizeAskUserQuestions,
@@ -759,7 +758,6 @@ export function buildOarAppendSystemPrompt(
     existing,
     hasPolicy ? workerPrompts.buildWorkerHelperInstructions(helperPolicy) : '',
     hasPolicy ? workerPrompts.WORKER_HAND_BACK_INSTRUCTIONS : '',
-    hasPolicy ? REPLY_UI_VS_HTML_PROMPT : '',
     hasPolicy ? STEP_DESCRIPTION_PROMPT : '',
     traced?.text ?? '',
     hasPolicy && helperPolicy !== 'none'
