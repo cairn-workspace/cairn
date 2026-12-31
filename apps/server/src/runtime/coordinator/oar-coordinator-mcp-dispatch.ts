@@ -351,6 +351,7 @@ async function dispatchTask(
             message: `Waiting for ${offlineTargetMachine.name} to reconnect`,
             requestedAt: nowMs(),
             ...(deps.threadId ? { threadId: deps.threadId } : {}),
+            ...(str(args, 'accountId') !== undefined ? { accountId: str(args, 'accountId') } : {}),
           }
         : undefined;
     const deferredStart = prerequisiteDeferredStart ?? offlineDeferredStart;
@@ -538,6 +539,7 @@ async function dispatchTask(
       ? findTeamProjectByIdOrName(deps.db, deps.teamId, rawProjectId)
       : undefined;
   const projectId = resolvedProject?.id ?? rawProjectId;
+  const accountId = str(args, 'accountId');
   const rawHelperPolicy = str(args, 'helperPolicy');
   const helperPolicy =
     rawHelperPolicy === 'inherit' || rawHelperPolicy === 'none' ? rawHelperPolicy : undefined;
@@ -827,6 +829,7 @@ async function dispatchTask(
       title: resolvedTitle,
       ...(projectId !== undefined ? { projectId } : {}),
       ...(machineId !== undefined ? { machineId } : {}),
+      ...(accountId !== undefined ? { accountId } : {}),
       ...(clientMessageId !== undefined ? { clientMessageId } : {}),
       ...(effectiveRouteModel !== null ? { routeOverrideModel: effectiveRouteModel } : {}),
       ...(explicitThinkingLevel !== undefined ? { overrideEffort: explicitThinkingLevel } : {}),
@@ -848,6 +851,7 @@ async function dispatchTask(
         message: (err.message.trim() || 'Runner memory is critically low').slice(0, 500),
         requestedAt: nowMs(),
         ...(deps.threadId ? { threadId: deps.threadId } : {}),
+        ...(accountId !== undefined ? { accountId } : {}),
       };
       const saved =
         targetTodoRow !== null &&
