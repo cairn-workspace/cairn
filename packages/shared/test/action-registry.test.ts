@@ -34,7 +34,7 @@ describe('slice 1 action registry', () => {
       ['app', 'coordinator'],
       ['app', 'coordinator'],
       ['app', 'coordinator'],
-      ['coordinator'],
+      [],
     ]);
     expect(SLICE1_ACTIONS.map((entry) => entry.id)).not.toContain('settings.favorite-model.add');
     expect(projectDeleteAction.standingGrant).toBe(false);
@@ -50,6 +50,7 @@ describe('slice 1 action registry', () => {
     expect(CHIEF_REMOTE_TOOLS.map((entry) => entry.name)).not.toContain('delete_project');
     expect(CHIEF_REMOTE_TOOLS.map((entry) => entry.name)).not.toContain('archive_project');
     expect(CHIEF_REMOTE_TOOLS.map((entry) => entry.name)).not.toContain('unarchive_project');
+    expect(CHIEF_REMOTE_TOOLS.map((entry) => entry.name)).not.toContain('delete_tasks');
   });
 
   test('every slice 1 action forbids standing grants, resolves by tool name, and enforces delete output schema', () => {

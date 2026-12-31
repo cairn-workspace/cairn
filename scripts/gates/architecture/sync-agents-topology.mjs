@@ -233,7 +233,7 @@ if (isMain) {
   const targetIdx = args.indexOf('--target');
   const explicitTarget = targetIdx !== -1 ? args[targetIdx + 1] : null;
   const targetFile =
-    explicitTarget ?? (check || write ? path.join(DEFAULT_REPO_ROOT, 'AGENTS.md') : null);
+    explicitTarget ?? (check || write ? path.join(DEFAULT_REPO_ROOT, 'ARCHITECTURE.md') : null);
   if (!targetFile) {
     process.stdout.write(renderTopologyMarkdown(loadTopology(TOPOLOGY_PATH)));
     process.exit(0);

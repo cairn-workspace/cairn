@@ -206,7 +206,7 @@ overrides:
   css-what@<8.1.0: 8.1.0
 
 patchedDependencies:
-  '@botiverse/oar@0.159.1': dce91137386dd3f6217cd0736ccd999458697a5fa52d4eaf3ca42664e8de6e15
+  '@botiverse/oar@0.159.1': 004fd4178150d1382e0e7728b267c06475abd796285a46b470bbee45fc01855d
 
 importers:
 
@@ -274,7 +274,7 @@ importers:
         version: 2.16.1(@modelcontextprotocol/server@2.6.0)(zod@4.6.7)
       '@botiverse/oar':
         specifier: 0.159.1
-        version: 0.159.1(patch_hash=dce91137386dd3f6217cd0736ccd999458697a5fa52d4eaf3ca42664e8de6e15)(@cfworker/json-schema@4.1.9)(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.4)(zod@4.6.7)
+        version: 0.159.1(patch_hash=004fd4178150d1382e0e7728b267c06475abd796285a46b470bbee45fc01855d)(@cfworker/json-schema@4.1.9)(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.4)(zod@4.6.7)
       '@modelcontextprotocol/server':
         specifier: 2.6.0
         version: 2.6.0
@@ -332,7 +332,7 @@ importers:
     dependencies:
       '@botiverse/oar':
         specifier: 0.159.1
-        version: 0.159.1(patch_hash=dce91137386dd3f6217cd0736ccd999458697a5fa52d4eaf3ca42664e8de6e15)(@cfworker/json-schema@4.1.9)(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.4)(zod@4.6.7)
+        version: 0.159.1(patch_hash=004fd4178150d1382e0e7728b267c06475abd796285a46b470bbee45fc01855d)(@cfworker/json-schema@4.1.9)(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.4)(zod@4.6.7)
       '@cfworker/json-schema':
         specifier: 4.1.9
         version: 4.1.9
@@ -516,7 +516,7 @@ importers:
         version: 2.38.0
       '@botiverse/oar':
         specifier: 0.159.1
-        version: 0.159.1(patch_hash=dce91137386dd3f6217cd0736ccd999458697a5fa52d4eaf3ca42664e8de6e15)(@cfworker/json-schema@4.1.9)(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.4)(zod@4.6.7)
+        version: 0.159.1(patch_hash=004fd4178150d1382e0e7728b267c06475abd796285a46b470bbee45fc01855d)(@cfworker/json-schema@4.1.9)(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.4)(zod@4.6.7)
       '@cairn/shared':
         specifier: workspace:*
         version: link:../shared
@@ -547,7 +547,7 @@ importers:
     dependencies:
       '@botiverse/oar':
         specifier: 0.159.1
-        version: 0.159.1(patch_hash=dce91137386dd3f6217cd0736ccd999458697a5fa52d4eaf3ca42664e8de6e15)(@cfworker/json-schema@4.1.9)(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.4)(zod@4.6.7)
+        version: 0.159.1(patch_hash=004fd4178150d1382e0e7728b267c06475abd796285a46b470bbee45fc01855d)(@cfworker/json-schema@4.1.9)(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.4)(zod@4.6.7)
       '@earendil-works/pi-ai':
         specifier: ^1.11.0
         version: 1.11.0(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(undici@7.30.5)(ws@8.23.4)(zod@4.6.7)
@@ -5965,7 +5965,7 @@ snapshots:
       - zod
     optional: true
 
-  '@botiverse/oar@0.159.1(patch_hash=dce91137386dd3f6217cd0736ccd999458697a5fa52d4eaf3ca42664e8de6e15)(@cfworker/json-schema@4.1.9)(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.4)(zod@4.6.7)':
+  '@botiverse/oar@0.159.1(patch_hash=004fd4178150d1382e0e7728b267c06475abd796285a46b470bbee45fc01855d)(@cfworker/json-schema@4.1.9)(@earendil-works/chord@1.10.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4))(@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.9)(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.4)(zod@4.6.7)':
     dependencies:
       '@agentclientprotocol/sdk': 1.9.0(zod@4.6.7)
       cross-spawn: 7.1.2

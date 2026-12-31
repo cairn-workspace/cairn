@@ -22,18 +22,46 @@ import { testTempDir } from './test-temp-dir.js';
 
 const CRED_HOST = 'http://127.0.0.1:1';
 const CRED = { username: 'git', password: 'cairn_fresh_token_123', url: `${CRED_HOST}/repo.git` };
+const CRED_FILL = `url=${CRED.url}\n\n`;
+const CRED_CONTEXTS = [
+  'http://127.0.0.1:1/repo',
+  'http://127.0.0.1:1/repo.git',
+  'https://127.0.0.1:1/repo',
+  'https://127.0.0.1:1/repo.git',
+];
+
+function credentialEntries(env: NodeJS.ProcessEnv, from = 0): Array<[string, string]> {
+  const count = Number(env.GIT_CONFIG_COUNT ?? '0');
+  const entries: Array<[string, string]> = [];
+  for (let i = from; i < count; i++) {
+    entries.push([env[`GIT_CONFIG_KEY_${i}`] ?? '', env[`GIT_CONFIG_VALUE_${i}`] ?? '']);
+  }
+  return entries;
+}
+
+function expectScopedHelpers(env: NodeJS.ProcessEnv, contexts: readonly string[], from = 0): void {
+  const entries = credentialEntries(env, from);
+  expect(entries).toHaveLength(contexts.length * 2);
+  contexts.forEach((context, index) => {
+    const key = context === '' ? 'credential.helper' : `credential.${context}.helper`;
+    const [resetKey, resetValue] = entries[index * 2] ?? [];
+    const [helperKey, helperValue] = entries[index * 2 + 1] ?? [];
+    expect(resetKey).toBe(key);
+    expect(resetValue).toBe('');
+    expect(helperKey).toBe(key);
+    expect(helperValue).toContain('CAIRN_GIT_CRED_');
+  });
+}
 
 const MEA_AUTH_FAILURE =
   'remote: Invalid username or token. Password authentication is not supported.\n' +
   "fatal: Authentication failed for 'https://github.com/xiechimon/cairn.git/'";
 
 describe('gitCredentialEnv — per-step credential env injection (02 §8, nothing on disk)', () => {
-  test('precondition: an empty credential.helper value resets the system/global helper list', () => {
+  test('precondition: an empty helper value scoped to the bound repository resets the system/global helpers for that repository only', () => {
     const env = gitCredentialEnv(CRED, {});
-    expect(env.GIT_CONFIG_COUNT).toBe('2');
-    expect(env.GIT_CONFIG_KEY_0).toBe('credential.helper');
-    expect(env.GIT_CONFIG_VALUE_0).toBe('');
-    expect(env.GIT_CONFIG_KEY_1).toBe('credential.helper');
+    expect(env.GIT_CONFIG_COUNT).toBe(String(CRED_CONTEXTS.length * 2));
+    expectScopedHelpers(env, CRED_CONTEXTS);
     expect(env.GIT_CONFIG_VALUE_1).toContain('CAIRN_GIT_CRED_PASSWORD');
     expect(env.CAIRN_GIT_CRED_USERNAME).toBe(CRED.username);
     expect(env.CAIRN_GIT_CRED_PASSWORD).toBe(CRED.password);
@@ -48,7 +76,7 @@ describe('gitCredentialEnv — per-step credential env injection (02 §8, nothin
     writeFileSync(join(home, '.gitconfig'), `[credential]\n\thelper = ${staleHelper}\n`);
 
     const res = spawnSync('git', ['credential', 'fill'], {
-      input: 'protocol=http\nhost=127.0.0.1:1\n\n',
+      input: CRED_FILL,
       encoding: 'utf8',
       env: {
         ...process.env,
@@ -77,16 +105,14 @@ describe("gitCredentialEnv — appended after the parent environment's GIT_CONFI
     GIT_CONFIG_VALUE_2: 'store',
   };
 
-  test("failure mode 1: parent's 3 entries kept verbatim, reset and helper land at 3 and 4, COUNT=5", () => {
+  test("failure mode 1: parent's 3 entries kept verbatim, scoped resets and helpers start at 3", () => {
     const env = { ...PARENT, ...gitCredentialEnv(CRED, PARENT) };
-    expect(env.GIT_CONFIG_COUNT).toBe('5');
+    expect(env.GIT_CONFIG_COUNT).toBe(String(3 + CRED_CONTEXTS.length * 2));
     for (const i of [0, 1, 2]) {
       expect(env[`GIT_CONFIG_KEY_${i}`]).toBe(PARENT[`GIT_CONFIG_KEY_${i}`]);
       expect(env[`GIT_CONFIG_VALUE_${i}`]).toBe(PARENT[`GIT_CONFIG_VALUE_${i}`]);
     }
-    expect(env.GIT_CONFIG_KEY_3).toBe('credential.helper');
-    expect(env.GIT_CONFIG_VALUE_3).toBe('');
-    expect(env.GIT_CONFIG_KEY_4).toBe('credential.helper');
+    expectScopedHelpers(env, CRED_CONTEXTS, 3);
     expect(env.GIT_CONFIG_VALUE_4).toContain('CAIRN_GIT_CRED_PASSWORD');
     expect(env.CAIRN_GIT_CRED_PASSWORD).toBe(CRED.password);
   });
@@ -100,21 +126,22 @@ describe("gitCredentialEnv — appended after the parent environment's GIT_CONFI
       GIT_CONFIG_VALUE_1: '/etc/ssl/proxy-ca.crt',
     };
     const env = { ...parent, ...gitCredentialEnv(CRED, parent) };
-    expect(env.GIT_CONFIG_COUNT).toBe('4');
+    expect(env.GIT_CONFIG_COUNT).toBe(String(2 + CRED_CONTEXTS.length * 2));
     expect(env.GIT_CONFIG_KEY_0).toBe('http.proxy');
     expect(env.GIT_CONFIG_KEY_1).toBe('http.sslCAInfo');
-    expect(env.GIT_CONFIG_VALUE_2).toBe('');
+    expectScopedHelpers(env, CRED_CONTEXTS, 2);
     expect(env.GIT_CONFIG_VALUE_3).toContain('CAIRN_GIT_CRED_PASSWORD');
     expect(env.CAIRN_GIT_CRED_PASSWORD).toBe(CRED.password);
   });
 
-  test('failure mode 2: parent has no GIT_CONFIG_* → COUNT=2, reset at 0, helper at 1', () => {
+  test('failure mode 2: parent has no GIT_CONFIG_* → scoped resets and helpers start at 0', () => {
     const env = gitCredentialEnv(CRED, { PATH: '/usr/bin', HOME: '/home/x' });
-    expect(env.GIT_CONFIG_COUNT).toBe('2');
-    expect(env.GIT_CONFIG_VALUE_0).toBe('');
-    expect(env.GIT_CONFIG_VALUE_1).toContain('CAIRN_GIT_CRED_PASSWORD');
+    expect(env.GIT_CONFIG_COUNT).toBe(String(CRED_CONTEXTS.length * 2));
+    expectScopedHelpers(env, CRED_CONTEXTS);
     expect(env.CAIRN_GIT_CRED_PASSWORD).toBe(CRED.password);
-    expect(Object.keys(env).filter((k) => k.startsWith('GIT_CONFIG_'))).toHaveLength(5);
+    expect(Object.keys(env).filter((k) => k.startsWith('GIT_CONFIG_'))).toHaveLength(
+      1 + CRED_CONTEXTS.length * 4,
+    );
   });
 
   test.each<[string, NodeJS.ProcessEnv]>([
@@ -123,11 +150,10 @@ describe("gitCredentialEnv — appended after the parent environment's GIT_CONFI
     ['尾随字符', { GIT_CONFIG_COUNT: '1x', GIT_CONFIG_KEY_0: 'a.b', GIT_CONFIG_VALUE_0: 'c' }],
     ['缺 KEY', { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'a.b', GIT_CONFIG_VALUE_0: 'c' }],
     ['缺 VALUE', { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'a.b' }],
-  ])('失败方式 3：父环境 COUNT %s → 退回从 0 写（COUNT=2）', (_label, parent) => {
+  ])('失败方式 3：父环境 COUNT %s → 退回从 0 写', (_label, parent) => {
     const env = { ...parent, ...gitCredentialEnv(CRED, parent) };
-    expect(env.GIT_CONFIG_COUNT).toBe('2');
-    expect(env.GIT_CONFIG_KEY_0).toBe('credential.helper');
-    expect(env.GIT_CONFIG_VALUE_0).toBe('');
+    expect(env.GIT_CONFIG_COUNT).toBe(String(CRED_CONTEXTS.length * 2));
+    expectScopedHelpers(env, CRED_CONTEXTS);
     expect(env.GIT_CONFIG_VALUE_1).toContain('CAIRN_GIT_CRED_PASSWORD');
     expect(env.CAIRN_GIT_CRED_PASSWORD).toBe(CRED.password);
   });
@@ -153,7 +179,7 @@ describe("gitCredentialEnv — appended after the parent environment's GIT_CONFI
     expect(probe.stdout.trim()).toBe('kept');
 
     const fill = spawnSync('git', ['credential', 'fill'], {
-      input: 'protocol=http\nhost=127.0.0.1:1\n\n',
+      input: CRED_FILL,
       encoding: 'utf8',
       env,
     });
@@ -168,7 +194,7 @@ describe("gitCredentialEnv — appended after the parent environment's GIT_CONFI
     vi.stubEnv('GIT_CONFIG_VALUE_0', 'kept');
     try {
       const env = gitCredentialEnv(CRED);
-      expect(env.GIT_CONFIG_COUNT).toBe('2');
+      expect(env.GIT_CONFIG_COUNT).toBe(String(CRED_CONTEXTS.length * 2));
       await expect(runGitOk(['config', '--get', 'cairn.probe'], { env })).rejects.toThrow();
     } finally {
       vi.unstubAllEnvs();
@@ -206,23 +232,54 @@ function seededWorktree(originUrl: string): string {
   return dir;
 }
 
-describe('gitCredentialEnv — the helper answers only for the host the credential was issued to (#1484)', () => {
+describe('gitCredentialEnv — the helper answers only for the repository the credential was issued to (#1484, #8966)', () => {
   test.each([
-    ['https://github.com/o/r.git', 'https', 'github.com'],
-    ['https://github.com:443/o/r', 'https', 'github.com:443'],
-    ['http://127.0.0.1:8787/git/team/r', 'http', '127.0.0.1:8787'],
-    ['https://x-access-token@GitHub.com/o/r.git', 'https', 'GitHub.com'],
-    ['http://cairn_server:8787/git/t/r.git', 'http', 'cairn_server:8787'],
-    ['http://[::1]:8787/git/t/r', 'http', '[::1]:8787'],
-  ])('失败方式 1：绑定 %s → protocol %s、host %s，前面仍是空值重置', (url, protocol, host) => {
-    const env = gitCredentialEnv({ ...CRED, url }, {});
-    expect(env.GIT_CONFIG_COUNT).toBe('2');
-    expect(env.GIT_CONFIG_KEY_0).toBe('credential.helper');
-    expect(env.GIT_CONFIG_VALUE_0).toBe('');
-    expect(env.GIT_CONFIG_KEY_1).toBe('credential.helper');
-    expect(env.CAIRN_GIT_CRED_PROTOCOL).toBe(protocol);
-    expect(env.CAIRN_GIT_CRED_HOST).toBe(host);
-  });
+    [
+      'https://github.com/o/r.git',
+      'https',
+      'github.com',
+      ['https://github.com/o/r', 'https://github.com/o/r.git'],
+    ],
+    [
+      'https://github.com:443/o/r',
+      'https',
+      'github.com:443',
+      ['https://github.com:443/o/r', 'https://github.com:443/o/r.git'],
+    ],
+    [
+      'http://127.0.0.1:8787/git/team/r',
+      'http',
+      '127.0.0.1:8787',
+      [
+        'http://127.0.0.1:8787/git/team/r',
+        'http://127.0.0.1:8787/git/team/r.git',
+        'https://127.0.0.1:8787/git/team/r',
+        'https://127.0.0.1:8787/git/team/r.git',
+      ],
+    ],
+    [
+      'https://x-access-token@GitHub.com/o/r.git',
+      'https',
+      'GitHub.com',
+      ['https://GitHub.com/o/r', 'https://GitHub.com/o/r.git'],
+    ],
+    [
+      'https://github.com/o/r.git/',
+      'https',
+      'github.com',
+      ['https://github.com/o/r', 'https://github.com/o/r.git'],
+    ],
+    ['http://cairn_server:8787/git/t/r.git', 'http', 'cairn_server:8787', ['']],
+    ['https://github.com', 'https', 'github.com', ['https://github.com']],
+  ])(
+    '失败方式 1：绑定 %s → protocol %s、host %s，只重置并接管这个仓库的 URL',
+    (url, protocol, host, contexts) => {
+      const env = gitCredentialEnv({ ...CRED, url }, {});
+      expectScopedHelpers(env, contexts);
+      expect(env.CAIRN_GIT_CRED_PROTOCOL).toBe(protocol);
+      expect(env.CAIRN_GIT_CRED_HOST).toBe(host);
+    },
+  );
 
   test.each([
     '',
@@ -230,13 +287,60 @@ describe('gitCredentialEnv — the helper answers only for the host the credenti
     'git@github.com:o/r.git',
     'file:///srv/r.git',
     'ssh://git@github.com/o/r',
-  ])('失败方式 2：绑定 %j（不是 http(s)）→ 只有重置，没有 helper', (url) => {
+  ])('失败方式 2：绑定 %j（不是 http(s)）→ 不写任何 credential 配置', (url) => {
     const env = gitCredentialEnv({ ...CRED, url }, {});
-    expect(env.GIT_CONFIG_COUNT).toBe('1');
-    expect(env.GIT_CONFIG_KEY_0).toBe('credential.helper');
-    expect(env.GIT_CONFIG_VALUE_0).toBe('');
+    expect(env.GIT_CONFIG_COUNT).toBeUndefined();
+    expect(Object.keys(env).filter((k) => k.startsWith('GIT_CONFIG_'))).toEqual([]);
     expect(Object.keys(env).filter((k) => k.startsWith('CAIRN_GIT_CRED_'))).toEqual([]);
+    expect(env.GIT_TERMINAL_PROMPT).toBe('0');
     expect(JSON.stringify(env)).not.toContain(CRED.password);
+  });
+
+  test('#8966: real git — a cairn-workspace/cairn credential never answers for xiechimon/cairn-evidence; the machine helper does', () => {
+    const home = testTempDir('cairn-git-cross-repo-');
+    const machineHelper = join(home, 'machine-helper.sh');
+    writeFileSync(
+      machineHelper,
+      '#!/bin/sh\necho username=owner\necho password=MACHINE_OWN_TOKEN\n',
+    );
+    chmodSync(machineHelper, 0o755);
+    writeFileSync(
+      join(home, '.gitconfig'),
+      `[credential "https://github.com"]\n\thelper =\n\thelper = ${machineHelper}\n`,
+    );
+    const base: NodeJS.ProcessEnv = {
+      ...envWithoutGitConfig(),
+      HOME: home,
+      GIT_CONFIG_NOSYSTEM: '1',
+    };
+    const session = {
+      username: 'x-access-token',
+      password: 'ghs_single_repo_session_token',
+      url: 'https://github.com/cairn-workspace/cairn.git',
+    };
+    const env = { ...base, ...gitCredentialEnv(session, base) };
+    const fill = (url: string) =>
+      spawnSync('git', ['credential', 'fill'], { input: `url=${url}\n\n`, encoding: 'utf8', env })
+        .stdout;
+    for (const url of [
+      'https://github.com/cairn-workspace/cairn.git',
+      'https://github.com/cairn-workspace/cairn',
+      'https://github.com/cairn-workspace/cairn.git/info/refs',
+    ]) {
+      const out = fill(url);
+      expect(out).toContain(`password=${session.password}`);
+      expect(out).not.toContain('MACHINE_OWN_TOKEN');
+    }
+    for (const url of [
+      'https://github.com/xiechimon/cairn-evidence.git',
+      'https://github.com/xiechimon/cairn-evidence',
+      'https://github.com/cairn-workspace/cairn-evidence.git',
+      'https://github.com/cairn-workspace',
+    ]) {
+      const out = fill(url);
+      expect(out).toContain('password=MACHINE_OWN_TOKEN');
+      expect(out).not.toContain(session.password);
+    }
   });
 
   test('failure modes 3/4: real git — bound host gets the token, other hosts do not, global helper for the same host is reset', () => {
@@ -254,22 +358,23 @@ describe('gitCredentialEnv — the helper answers only for the host the credenti
       GIT_CONFIG_NOSYSTEM: '1',
     };
     const env = { ...base, ...gitCredentialEnv(CRED, base) };
-    const fill = (protocol: string, host: string) =>
+    const fill = (url: string) =>
       spawnSync('git', ['credential', 'fill'], {
-        input: `protocol=${protocol}\nhost=${host}\n\n`,
+        input: `url=${url}\n\n`,
         encoding: 'utf8',
         env,
       }).stdout;
 
-    const bound = fill('http', '127.0.0.1:1');
+    const bound = fill(CRED.url);
     expect(bound).toContain(`password=${CRED.password}`);
     expect(bound).not.toContain('STALE_REVOKED');
-    for (const [protocol, host] of [
-      ['http', '127.0.0.1:2'],
-      ['http', '127.0.0.1'],
-      ['http', 'example.invalid'],
-    ] as const) {
-      expect(fill(protocol, host)).not.toContain(CRED.password);
+    for (const url of [
+      'http://127.0.0.1:2/repo.git',
+      'http://127.0.0.1/repo.git',
+      'http://example.invalid/repo.git',
+      'http://127.0.0.1:1/other.git',
+    ]) {
+      expect(fill(url)).not.toContain(CRED.password);
     }
   });
 
@@ -310,7 +415,7 @@ describe('gitCredentialEnv — the helper answers only for the host the credenti
     };
     const fill = (bound: string, protocol: string) =>
       spawnSync('git', ['credential', 'fill'], {
-        input: `protocol=${protocol}\nhost=cairn.internal\n\n`,
+        input: `url=${protocol}://cairn.internal/git/t/r.git\n\n`,
         encoding: 'utf8',
         env: { ...base, ...gitCredentialEnv({ ...CRED, url: bound }, base) },
       }).stdout;
@@ -338,7 +443,7 @@ describe('gitCredentialEnv — the helper answers only for the host the credenti
       GIT_TRACE: trace,
     };
     const out = spawnSync('git', ['credential', 'fill'], {
-      input: 'protocol=http\nhost=127.0.0.1:1\n\n',
+      input: CRED_FILL,
       encoding: 'utf8',
       env: { ...base, ...gitCredentialEnv(CRED, base) },
     }).stdout;
@@ -398,7 +503,7 @@ describe('gitCredentialEnv — username and password in the helper are handed to
       GIT_CONFIG_NOSYSTEM: '1',
     };
     const out = spawnSync('git', ['credential', 'fill'], {
-      input: 'protocol=http\nhost=127.0.0.1:1\n\n',
+      input: `url=${cred.url}\n\n`,
       encoding: 'utf8',
       env: { ...base, ...gitCredentialEnv(cred, base) },
     }).stdout;

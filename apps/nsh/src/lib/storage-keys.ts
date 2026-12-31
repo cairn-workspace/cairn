@@ -32,6 +32,7 @@ export const STORAGE_KEYS = {
   VOICE_MOCK_TRANSCRIPT: "cairn.voice.mockTranscript",
   DRAFT_PREFIX: "cairn.draft.v1.",
   MANUAL_UNREAD_TODOS: "cairn.sidebar.manual-unread.v1",
+  COLLAPSED_QUESTIONS: "cairn.questions.collapsed.v1",
   PHONE_MAKE_HERO_DISMISSED: "cairn.phoneMake.heroDismissed",
 } as const;
 

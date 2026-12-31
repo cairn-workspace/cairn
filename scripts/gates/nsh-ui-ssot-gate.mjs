@@ -231,7 +231,7 @@ function main() {
       );
     }
     console.error(
-      `[nsh-ui-ssot-gate] See apps/nsh/AGENTS.md; re-run \`node scripts/gates/nsh-ui-ssot-gate.mjs\``,
+      `[nsh-ui-ssot-gate] Reuse shared primitives in apps/nsh/src/ui/, design tokens in apps/nsh/tokens.json, and canonical icons in apps/nsh/src/ui/icons.tsx instead of duplicating local UI controls or raw colors (see AGENTS.md; re-run \`node scripts/gates/nsh-ui-ssot-gate.mjs\`).`,
     );
     process.exit(1);
   }

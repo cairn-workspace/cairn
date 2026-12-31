@@ -7,7 +7,7 @@ import {
   runnerNeedsVersionUpdate,
   SSE_EVENT_TYPES,
 } from '@cairn/shared';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, or } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import { type machine as machineTable, session } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
@@ -36,7 +36,7 @@ export function resumeAndPublishQueuedWorkers(
         eq(session.teamId, teamId),
         eq(session.kind, 'worker'),
         eq(session.status, 'parked_offline'),
-        isNull(session.machineId),
+        or(isNull(session.machineId), eq(session.machineId, machineId)),
       ),
     )
     .all()

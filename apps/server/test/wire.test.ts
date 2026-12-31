@@ -132,6 +132,7 @@ const INFERRED_ROUTES = [
   'DELETE /api/teams/{id}/secrets/{sid}',
   'POST /api/teams/{id}/secret-requests',
   'POST /api/teams/{id}/code-requests',
+  'POST /api/teams/{id}/connector-requests',
   'POST /api/teams/{id}/project-create-requests',
   'GET /api/teams/{id}/web-search',
   'PUT /api/teams/{id}/web-search',
@@ -318,6 +319,7 @@ const M2C_ROUTES = [
   'DELETE /api/teams/{id}/secrets/{sid}',
   'POST /api/teams/{id}/secret-requests',
   'POST /api/teams/{id}/code-requests',
+  'POST /api/teams/{id}/connector-requests',
   'POST /api/teams/{id}/project-create-requests',
 ];
 

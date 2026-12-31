@@ -38,7 +38,7 @@ describe('server memory tool SSOT', () => {
     expect(search?.inputSchema).toEqual(MEMORY_TOOL_CATALOG.memorySearch.inputSchema);
 
     const write = tools.find((t) => t.name === TOOL_NAMES.memoryWrite);
-    expect(write?.description).toBe(MEMORY_TOOL_CATALOG.memoryWrite.description);
+    expect(write?.description).toBe(MEMORY_TOOL_CATALOG.memoryWrite.coordinatorDescription);
     expect(write?.inputSchema).toEqual(MEMORY_TOOL_CATALOG.memoryWrite.inputSchema);
   });
 });

@@ -7,8 +7,10 @@ import {
   cancelPendingQuestions,
   closeMergeCardsForSession,
   closeQuestionsOwnerWrotePast,
+  pendingQuestionInThread,
   questionsAnsweredBy,
 } from '../src/runtime/coordinator/coordinator-question-store.js';
+import { listLocalApiPending } from '../src/system/local-api-pending.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();
@@ -147,4 +149,30 @@ test('cancelPendingQuestions parks unparked merge cards, keeps existing parkedAt
   const alreadyParked = readQuestion('merge-already-parked');
   expect(alreadyParked?.status).toBe('pending');
   expect(alreadyParked?.parkedAt).toBe(BASE - 500);
+});
+
+test('askQuestionContentOf, pendingQuestionInThread, and listLocalApiPending accept object-form JSON content', () => {
+  const objCard: AskUserQuestionContent = {
+    kind: ASK_USER_QUESTION_KIND,
+    requestId: 'obj-pending-q',
+    status: 'pending',
+    questions: [{ header: '缓存清理', question: '是否开启自动清理旧缓存？', options: [] }],
+    answers: null,
+  };
+  H.s.db
+    .insert(chiefMessage)
+    .values({
+      id: 'obj-pending-q',
+      threadId: H.threadId,
+      role: 'assistant',
+      content: objCard,
+      createdAt: BASE + 200,
+    })
+    .run();
+
+  expect(readQuestion('obj-pending-q')?.requestId).toBe('obj-pending-q');
+  expect(pendingQuestionInThread(H.s.db, H.threadId)?.requestId).toBe('obj-pending-q');
+  expect(listLocalApiPending(H.s.db, H.s.team.id).questions.map((q) => q.requestId)).toContain(
+    'obj-pending-q',
+  );
 });

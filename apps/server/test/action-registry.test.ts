@@ -1,4 +1,4 @@
-import type { ActionEntry } from '@cairn/shared';
+import { type ActionEntry, todoDeleteAction } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { getTableConfig } from 'drizzle-orm/sqlite-core';
 import { describe, expect, test } from 'vitest';
@@ -311,6 +311,24 @@ describe('proposal binding and approval cards', () => {
         v: 3,
       })
       .run();
+    const todoDeleteTestRegistry: readonly ActionEntry[] = [
+      { ...todoDeleteAction, surfaces: ['coordinator'] },
+    ];
+    expectStatus(
+      () =>
+        executeAction(
+          { db: s.db, reposDir: s.reposDir, locale: 'en' },
+          {
+            id: 'todo.delete',
+            input: { todoIds: ['todo-1'] },
+            actor: 'coordinator',
+            surface: 'coordinator',
+            teamId: s.team.id,
+            threadId,
+          },
+        ),
+      403,
+    );
     const proposed = executeAction(
       { db: s.db, reposDir: s.reposDir, locale: 'en' },
       {
@@ -320,6 +338,7 @@ describe('proposal binding and approval cards', () => {
         surface: 'coordinator',
         teamId: s.team.id,
         threadId,
+        registry: todoDeleteTestRegistry,
       },
     );
     expect(proposed.status).toBe('pending');
@@ -345,6 +364,7 @@ describe('proposal binding and approval cards', () => {
             surface: 'coordinator',
             teamId: s.team.id,
             threadId,
+            registry: todoDeleteTestRegistry,
           },
         ),
       404,

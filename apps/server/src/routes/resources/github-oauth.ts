@@ -7,6 +7,11 @@ import {
   startGithubConnectionAuthorize,
 } from '../../accounts/providers/oauth.js';
 import {
+  checkGithubInstallationPermissions,
+  github403PermissionFields,
+  isGithubForbiddenError,
+} from '../../integrations/github-app-permissions.js';
+import {
   deleteGithubConnection,
   readGithubConnectionStatus,
   refreshingGithubFetch,
@@ -146,9 +151,36 @@ export function createGithubOAuthResourceRoutes(ctx: AppContext) {
       }
     })
 
-    .get('/api/teams/:id/github/connection', conditionalGet(), (c) => {
+    .get('/api/teams/:id/github/connection', conditionalGet(), async (c) => {
       const teamId = requireTeam(ctx, c.req.param('id'));
-      return c.json(readGithubConnectionStatus({ db: ctx.db, box: ctx.secretBox }, teamId));
+      const status = readGithubConnectionStatus({ db: ctx.db, box: ctx.secretBox }, teamId);
+      if (!status.connected) return c.json(status);
+      const app = githubAppOfDeps(
+        ctx.mcpGithubApp === undefined ? {} : { githubApp: ctx.mcpGithubApp },
+      );
+      const perms = await checkGithubInstallationPermissions(
+        {
+          ...githubAppOf(ctx),
+          db: ctx.db,
+          box: ctx.secretBox,
+          githubFetch: ctx.githubFetch,
+          githubBaseFetch: ctx.githubBaseFetch,
+          oauthClient: ctx.oauthClient,
+          app,
+        },
+        teamId,
+      );
+      return c.json({
+        ...status,
+        ...(perms.missingPermissions.length > 0
+          ? {
+              missingPermissions: perms.missingPermissions,
+              ...(perms.updatePermissionsUrl !== undefined
+                ? { updatePermissionsUrl: perms.updatePermissionsUrl }
+                : {}),
+            }
+          : {}),
+      });
     })
 
     .delete('/api/teams/:id/github/connection', (c) => {
@@ -211,16 +243,41 @@ export function createGithubOAuthResourceRoutes(ctx: AppContext) {
       );
       let repos: GithubUserRepo[];
       let grantReposUrl: string | null = null;
-      if (isGithubAppUserToken(access.token)) {
-        const listed = await githubAppUserRepos(fetchImpl, access.token);
-        repos = listed.repos;
-        if (listed.installations === 0 || listed.selectionLimited) {
-          grantReposUrl = githubConnectionInstallUrl(
-            githubAppOfDeps(ctx.mcpGithubApp === undefined ? {} : { githubApp: ctx.mcpGithubApp }),
+      const app = githubAppOfDeps(
+        ctx.mcpGithubApp === undefined ? {} : { githubApp: ctx.mcpGithubApp },
+      );
+      try {
+        if (isGithubAppUserToken(access.token)) {
+          const listed = await githubAppUserRepos(fetchImpl, access.token);
+          repos = listed.repos;
+          if (listed.installations === 0 || listed.selectionLimited) {
+            grantReposUrl = githubConnectionInstallUrl(app);
+          }
+        } else {
+          repos = await githubUserRepos(fetchImpl, access.token);
+        }
+      } catch (err) {
+        if (isGithubForbiddenError(err)) {
+          const fields = await github403PermissionFields(
+            {
+              ...githubAppOf(ctx),
+              db: ctx.db,
+              box: ctx.secretBox,
+              githubFetch: ctx.githubFetch,
+              githubBaseFetch: ctx.githubBaseFetch,
+              oauthClient: ctx.oauthClient,
+              app,
+            },
+            teamId,
+          );
+          throw new HttpError(
+            403,
+            err instanceof Error ? err.message : 'GitHub permission denied',
+            'github-app-missing-permissions',
+            fields,
           );
         }
-      } else {
-        repos = await githubUserRepos(fetchImpl, access.token);
+        throw err;
       }
       const q = c.req.query('q')?.trim().toLowerCase() ?? '';
       const hits = q === '' ? repos : repos.filter((r) => r.fullName.toLowerCase().includes(q));

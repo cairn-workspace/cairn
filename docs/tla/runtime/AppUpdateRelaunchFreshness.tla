@@ -16,6 +16,7 @@
 \*   "installWithoutArchive"           relaunch calls installAndRestart when no verified archive exists
 \*   "quitOverridesRelaunch"           late quit handoff overwrites a claimed relaunch and double-installs
 \*   "quitHandoffStaleVersion"         background upgrade to v2 leaves quit handoff pinned to stale v1
+\*   "macosDropsBackupBeforeCommit"    macOS deletes N-1 backup before boot-health commit (#8940)
 
 EXTENDS Naturals
 
@@ -29,6 +30,9 @@ VARIABLES
   nshLockHeld,
   recheckOnline,
   installedVersion,
+  rollbackBackupVersion,
+  bootHealthPending,
+  rollbackBroken,
   relaunchInstalledStale,
   concurrentRustOp,
   downgradedReady,
@@ -40,7 +44,7 @@ VARIABLES
   quitInstalledStale
 
 vars == <<phase, readyVersion, remoteVersion, nshArchiveVersion, nshLockHeld,
-          recheckOnline, installedVersion, relaunchInstalledStale,
+          recheckOnline, installedVersion, rollbackBackupVersion, bootHealthPending, rollbackBroken, relaunchInstalledStale,
           concurrentRustOp, downgradedReady, installedWithoutArchive,
           quitHandoffScheduled, quitHandoffVersion, relaunchClaimed,
           doubleInstallConflict, quitInstalledStale>>
@@ -55,6 +59,9 @@ Init ==
   /\ nshLockHeld = FALSE
   /\ recheckOnline = TRUE
   /\ installedVersion = 0
+  /\ rollbackBackupVersion = 0
+  /\ bootHealthPending = FALSE
+  /\ rollbackBroken = FALSE
   /\ relaunchInstalledStale = FALSE
   /\ concurrentRustOp = FALSE
   /\ downgradedReady = FALSE
@@ -70,7 +77,7 @@ PublishNewer ==
   /\ remoteVersion < MaxVer
   /\ remoteVersion' = remoteVersion + 1
   /\ UNCHANGED <<phase, readyVersion, nshArchiveVersion, nshLockHeld,
-                 recheckOnline, installedVersion, relaunchInstalledStale,
+                 recheckOnline, installedVersion, rollbackBackupVersion, bootHealthPending, rollbackBroken, relaunchInstalledStale,
                  concurrentRustOp, downgradedReady, installedWithoutArchive,
                  quitHandoffScheduled, quitHandoffVersion, relaunchClaimed,
                  doubleInstallConflict, quitInstalledStale>>
@@ -79,7 +86,7 @@ PublishNewer ==
 ToggleOnline ==
   /\ recheckOnline' = ~recheckOnline
   /\ UNCHANGED <<phase, readyVersion, remoteVersion, nshArchiveVersion,
-                 nshLockHeld, installedVersion, relaunchInstalledStale,
+                 nshLockHeld, installedVersion, rollbackBackupVersion, bootHealthPending, rollbackBroken, relaunchInstalledStale,
                  concurrentRustOp, downgradedReady, installedWithoutArchive,
                  quitHandoffScheduled, quitHandoffVersion, relaunchClaimed,
                  doubleInstallConflict, quitInstalledStale>>
@@ -98,6 +105,7 @@ BgCheckFresh ==
        THEN quitHandoffVersion' = remoteVersion
        ELSE UNCHANGED quitHandoffVersion
   /\ UNCHANGED <<remoteVersion, nshLockHeld, recheckOnline, installedVersion,
+                 rollbackBackupVersion, bootHealthPending, rollbackBroken,
                  relaunchInstalledStale, concurrentRustOp, downgradedReady,
                  installedWithoutArchive, quitHandoffScheduled, relaunchClaimed,
                  doubleInstallConflict, quitInstalledStale>>
@@ -113,7 +121,7 @@ BgCheckStaleMirror ==
             /\ downgradedReady' = TRUE
        ELSE /\ UNCHANGED <<readyVersion, nshArchiveVersion, downgradedReady>>
   /\ UNCHANGED <<phase, remoteVersion, nshLockHeld, recheckOnline,
-                 installedVersion, relaunchInstalledStale, concurrentRustOp,
+                 installedVersion, rollbackBackupVersion, bootHealthPending, rollbackBroken, relaunchInstalledStale, concurrentRustOp,
                  installedWithoutArchive, quitHandoffScheduled, quitHandoffVersion,
                  relaunchClaimed, doubleInstallConflict, quitInstalledStale>>
 
@@ -132,7 +140,7 @@ ScheduleQuitHandoff ==
             /\ quitHandoffVersion' = readyVersion
             /\ UNCHANGED doubleInstallConflict
   /\ UNCHANGED <<phase, readyVersion, remoteVersion, nshArchiveVersion, nshLockHeld,
-                 recheckOnline, installedVersion, relaunchInstalledStale,
+                 recheckOnline, installedVersion, rollbackBackupVersion, bootHealthPending, rollbackBroken, relaunchInstalledStale,
                  concurrentRustOp, downgradedReady, installedWithoutArchive,
                  relaunchClaimed, quitInstalledStale>>
 
@@ -144,6 +152,9 @@ VoluntaryQuit ==
   /\ ~relaunchClaimed
   /\ phase' = "installing"
   /\ installedVersion' = quitHandoffVersion
+  /\ rollbackBackupVersion' = IF Mut = "macosDropsBackupBeforeCommit" THEN 0 ELSE installedVersion
+  /\ bootHealthPending' = TRUE
+  /\ rollbackBroken' = (rollbackBroken \/ (Mut = "macosDropsBackupBeforeCommit"))
   /\ quitInstalledStale' = (quitInstalledStale \/ (quitHandoffVersion < readyVersion))
   /\ quitHandoffScheduled' = FALSE
   /\ UNCHANGED <<readyVersion, remoteVersion, nshArchiveVersion, nshLockHeld,
@@ -162,22 +173,26 @@ RelaunchClick ==
   /\ IF Mut = "relaunchSkipsRecheck"
        THEN /\ phase' = "installing"
             /\ installedVersion' = readyVersion
+            /\ rollbackBackupVersion' = installedVersion
+            /\ bootHealthPending' = TRUE
             /\ relaunchInstalledStale' =
                  (relaunchInstalledStale \/ (recheckOnline /\ remoteVersion > readyVersion))
-            /\ UNCHANGED <<nshLockHeld, concurrentRustOp, installedWithoutArchive>>
+            /\ UNCHANGED <<nshLockHeld, concurrentRustOp, installedWithoutArchive, rollbackBroken>>
        ELSE IF Mut = "relaunchTimeoutAcquiresRustLock"
               THEN /\ nshLockHeld' = TRUE
                    /\ concurrentRustOp' = TRUE
                    /\ phase' = "peeking"
-                   /\ UNCHANGED <<installedVersion, relaunchInstalledStale, installedWithoutArchive>>
+                   /\ UNCHANGED <<installedVersion, rollbackBackupVersion, bootHealthPending, rollbackBroken, relaunchInstalledStale, installedWithoutArchive>>
               ELSE IF Mut = "installWithoutArchive"
                      THEN /\ phase' = "installing"
                           /\ nshArchiveVersion' = 0
                           /\ installedWithoutArchive' = TRUE
                           /\ installedVersion' = readyVersion
-                          /\ UNCHANGED <<nshLockHeld, relaunchInstalledStale, concurrentRustOp>>
+                          /\ rollbackBackupVersion' = installedVersion
+                          /\ bootHealthPending' = TRUE
+                          /\ UNCHANGED <<nshLockHeld, relaunchInstalledStale, concurrentRustOp, rollbackBroken>>
                      ELSE /\ phase' = "peeking"
-                          /\ UNCHANGED <<nshLockHeld, installedVersion, relaunchInstalledStale,
+                          /\ UNCHANGED <<nshLockHeld, installedVersion, rollbackBackupVersion, bootHealthPending, rollbackBroken, relaunchInstalledStale,
                                          concurrentRustOp, installedWithoutArchive>>
   /\ UNCHANGED <<readyVersion, remoteVersion, recheckOnline, downgradedReady,
                  quitHandoffVersion, doubleInstallConflict, quitInstalledStale>>
@@ -192,7 +207,7 @@ PeekFindsNewer ==
   /\ phase' = "upgrading"
   /\ nshLockHeld' = TRUE
   /\ UNCHANGED <<readyVersion, remoteVersion, nshArchiveVersion, recheckOnline,
-                 installedVersion, relaunchInstalledStale, concurrentRustOp,
+                 installedVersion, rollbackBackupVersion, bootHealthPending, rollbackBroken, relaunchInstalledStale, concurrentRustOp,
                  downgradedReady, installedWithoutArchive, quitHandoffScheduled,
                  quitHandoffVersion, relaunchClaimed, doubleInstallConflict,
                  quitInstalledStale>>
@@ -206,6 +221,9 @@ UpgradeAndInstall ==
   /\ nshArchiveVersion' = remoteVersion
   /\ nshLockHeld' = FALSE
   /\ installedVersion' = remoteVersion
+  /\ rollbackBackupVersion' = IF Mut = "macosDropsBackupBeforeCommit" THEN 0 ELSE installedVersion
+  /\ bootHealthPending' = TRUE
+  /\ rollbackBroken' = (rollbackBroken \/ (Mut = "macosDropsBackupBeforeCommit"))
   /\ UNCHANGED <<remoteVersion, recheckOnline, relaunchInstalledStale,
                  concurrentRustOp, downgradedReady, installedWithoutArchive,
                  quitHandoffScheduled, quitHandoffVersion, relaunchClaimed,
@@ -219,11 +237,36 @@ PeekFallsBackToReady ==
   /\ nshArchiveVersion = readyVersion
   /\ phase' = "installing"
   /\ installedVersion' = nshArchiveVersion
+  /\ rollbackBackupVersion' = IF Mut = "macosDropsBackupBeforeCommit" THEN 0 ELSE installedVersion
+  /\ bootHealthPending' = TRUE
+  /\ rollbackBroken' = (rollbackBroken \/ (Mut = "macosDropsBackupBeforeCommit"))
   /\ UNCHANGED <<readyVersion, remoteVersion, nshArchiveVersion, nshLockHeld,
                  recheckOnline, relaunchInstalledStale, concurrentRustOp,
                  downgradedReady, installedWithoutArchive, quitHandoffScheduled,
                  quitHandoffVersion, relaunchClaimed, doubleInstallConflict,
                  quitInstalledStale>>
+
+BootCommitHealthy ==
+  /\ phase = "installing"
+  /\ bootHealthPending
+  /\ bootHealthPending' = FALSE
+  /\ rollbackBackupVersion' = 0
+  /\ UNCHANGED <<phase, readyVersion, remoteVersion, nshArchiveVersion, nshLockHeld,
+                 recheckOnline, installedVersion, rollbackBroken, relaunchInstalledStale,
+                 concurrentRustOp, downgradedReady, installedWithoutArchive,
+                 quitHandoffScheduled, quitHandoffVersion, relaunchClaimed,
+                 doubleInstallConflict, quitInstalledStale>>
+
+BootRollbackToPrev ==
+  /\ phase = "installing"
+  /\ bootHealthPending
+  /\ installedVersion' = rollbackBackupVersion
+  /\ bootHealthPending' = FALSE
+  /\ UNCHANGED <<phase, readyVersion, remoteVersion, nshArchiveVersion, nshLockHeld,
+                 recheckOnline, rollbackBackupVersion, rollbackBroken, relaunchInstalledStale,
+                 concurrentRustOp, downgradedReady, installedWithoutArchive,
+                 quitHandoffScheduled, quitHandoffVersion, relaunchClaimed,
+                 doubleInstallConflict, quitInstalledStale>>
 
 Next ==
   \/ PublishNewer
@@ -236,6 +279,8 @@ Next ==
   \/ PeekFindsNewer
   \/ UpgradeAndInstall
   \/ PeekFallsBackToReady
+  \/ BootCommitHealthy
+  \/ BootRollbackToPrev
 
 Spec == Init /\ [][Next]_vars
 
@@ -247,6 +292,9 @@ TypeOK ==
   /\ nshLockHeld \in BOOLEAN
   /\ recheckOnline \in BOOLEAN
   /\ installedVersion \in 0..MaxVer
+  /\ rollbackBackupVersion \in 0..MaxVer
+  /\ bootHealthPending \in BOOLEAN
+  /\ rollbackBroken \in BOOLEAN
   /\ relaunchInstalledStale \in BOOLEAN
   /\ concurrentRustOp \in BOOLEAN
   /\ downgradedReady \in BOOLEAN
@@ -263,4 +311,5 @@ InvNeverDowngradesReady == ~downgradedReady
 InvNoInstallWithoutArchive == ~installedWithoutArchive
 InvNoDoubleInstallConflict == ~doubleInstallConflict
 InvQuitHandoffInstallsLatestReady == ~quitInstalledStale
+InvRollbackBackupPreservedUntilCommit == ~rollbackBroken
 ====

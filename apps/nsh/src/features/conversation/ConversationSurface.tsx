@@ -2,7 +2,7 @@ import { cleanup, Clipboard, computed, type JSX, View, type ViewRef } from "nsh"
 import { liveQuickReplies } from "../../../../../packages/shared/src/protocol/quick-replies";
 import type { CairnArtifact, CairnTodo } from "../../api/types";
 import { t } from "../../i18n";
-import { codeCardOf, isCardMessage, projectCreateCardOf } from "../../lib/code-card";
+import { codeCardOf, connectorCardOf, isCardMessage, projectCreateCardOf } from "../../lib/code-card";
 import {
   extractAccountSwitchedNotice,
   extractAutomationTrigger,
@@ -73,6 +73,7 @@ import { CodeCard } from "../preview/CodeCard";
 import { OwnBrowserSetupPanel } from "../preview/OwnBrowserSetupCard";
 import { TakeoverCard } from "../preview/TakeoverCard";
 import { CreateProjectCard } from "../projects/CreateProjectCard";
+import { ConnectorCard } from "../settings/ConnectorCard";
 import { SecretCard } from "../settings/SecretCard";
 import { MachineHandoffBanner } from "../shell/MachineHandoffBanner";
 import { OfflineOutboxList } from "../shell/OfflineOutboxList";
@@ -89,7 +90,6 @@ import { HoldingWorkTrace } from "./HoldingUpdatesIndicator";
 import { PageCard, UserBubble } from "./MessageAttachments";
 import { QuestionInConversation, type QuestionSession } from "./QuestionPanel";
 import { AccountSwitchedDivider, CompactionSummaryDivider, QuotaExhaustedDivider } from "./QuotaRecapDivider";
-import { FilesChangedCard } from "./TurnSummaryCards";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 
 type QueuedInputItem = NonNullable<NonNullable<ReturnType<typeof currentOarSession>>["queuedInputs"]>[number];
@@ -281,7 +281,12 @@ function OarTranscript(props: OarTranscriptProps) {
         if (names.size > 0) nextInlineImgs = names;
       }
       const prevWork = prev?.kind === "work" ? prev : undefined;
-      const settledAssistant = entry.kind === "assistant" && !entry.streaming && entry.state !== "stopped";
+      const settledAssistant =
+        entry.kind === "assistant" &&
+        !entry.streaming &&
+        entry.state !== "stopped" &&
+        next?.kind !== "error" &&
+        next?.kind !== "account_switch";
       map.set(entry.key, {
         idx: i,
         nextInlineImgs,
@@ -359,10 +364,11 @@ function OarTranscript(props: OarTranscriptProps) {
                       drawnPages={props.drawnPages?.()}
                       groupState={group()}
                       coordinatorOrigin={props.taskOrigin()}
+                      runtime={props.todo()?.execution?.runtime ?? props.taskAccount().vendor}
+                      machineId={props.taskAccount().hostId}
+                      changedFiles={prevChangedFiles()}
+                      freshFiles={mounted}
                     />
-                    <If when={prevChangedFiles().length > 0}>
-                      <FilesChangedCard files={prevChangedFiles()} fresh={mounted} />
-                    </If>
                     <TaskFirstRequestMeta
                       show={() => group().isFirstUser && !hasCheckoutInWork()}
                       branch={props.checkoutBranch}
@@ -419,6 +425,7 @@ function OarTranscript(props: OarTranscriptProps) {
 export interface ConversationChiefTranscriptProps {
   switchMarksAfter: (visibleId: string | null) => ReturnType<typeof modelSwitchMarks>;
   visibleMessages: () => ReturnType<typeof messages>;
+  allMessages?: () => ReturnType<typeof messages>;
   queuedChiefIds: () => Set<string>;
   coordinatorWorkBefore: () => Map<string, PlacedWork>;
   coordinatorWorkTrailing: () => PlacedWork | undefined;
@@ -467,6 +474,27 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
     }
     return out;
   });
+  const messageById = computed(() => {
+    const map = new Map<string, ReturnType<typeof messages>[number]>();
+    for (const m of props.allMessages?.() ?? props.visibleMessages()) {
+      map.set(m.id, m);
+    }
+    return map;
+  });
+  const renderEmbeddedCard = (cardMsgId: string): JSX.Element | null => {
+    const m = messageById().get(cardMsgId);
+    if (!m) return null;
+    const raw = questionCardOf(m.content);
+    const card = raw && settledCard(raw, settledQuestions().get(raw.requestId));
+    if (!card) return null;
+    return (
+      <QuestionInConversation
+        card={card}
+        session={props.asked()?.session.card.requestId === card.requestId ? (props.asked()?.session ?? null) : null}
+        typing={props.draft().trim().length > 0}
+      />
+    );
+  };
   return (
     <>
       <If when={messagesLoading()}>
@@ -573,7 +601,7 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
                   <TimeDivider at={msg().createdAt} />
                 </If>
                 <If when={props.coordinatorWorkBefore().get(msg().id)}>
-                  {(work) => <CoordinatorWork work={work()} />}
+                  {(work) => <CoordinatorWork work={work()} renderCard={renderEmbeddedCard} />}
                 </If>
                 <If when={props.startedTasks().before.get(msg().id)}>
                   {(tasks) => <TaskGroup tasks={tasks()} />}
@@ -648,6 +676,7 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
                   </If>
                   <If when={takeoverCard()}>{(card) => <TakeoverCard card={card()} />}</If>
                   <If when={isUser() ? null : codeCardOf(msg().content)}>{(card) => <CodeCard card={card()} />}</If>
+                  <If when={isUser() ? null : connectorCardOf(msg().content)}>{(card) => <ConnectorCard card={card()} />}</If>
                   <If when={isUser() ? null : projectCreateCardOf(msg().content)}>{(card) => <CreateProjectCard card={card()} />}</If>
                   <If when={!isUser() && !isCardMessage(msg().content) && !takeoverCard() && text().length > 0}>
                     <View
@@ -711,7 +740,7 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
           />
         </If>
         <OfflineOutboxList items={props.offlineConversationMessages} onRetry={(id) => void retryOfflineMessage(id)} onWithdraw={withdrawOfflineMessage} />
-        <If when={props.coordinatorWorkTrailing()}>{(work) => <CoordinatorWork work={work()} />}</If>
+        <If when={props.coordinatorWorkTrailing()}>{(work) => <CoordinatorWork work={work()} renderCard={renderEmbeddedCard} />}</If>
         <If when={props.startedTasks().trailing.length > 0}>
           <TaskGroup tasks={props.startedTasks().trailing} />
         </If>

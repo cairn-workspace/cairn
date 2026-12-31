@@ -27,6 +27,8 @@ export const githubConnectionStatusSchema = z.object({
   login: z.string().optional(),
   scope: z.string().optional(),
   disconnectReason: z.string().optional(),
+  missingPermissions: z.array(z.string()).optional(),
+  updatePermissionsUrl: httpsUrlSchema.optional(),
 });
 export type GithubConnectionStatus = z.infer<typeof githubConnectionStatusSchema>;
 

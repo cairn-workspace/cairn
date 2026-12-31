@@ -4,7 +4,6 @@ import {
   latestGitReceipt,
   type OarWorkerAdditionalWorkspace,
   type OarWorkerShipSpec,
-  projectRepositoryLabel,
   resolveDefaultBranch,
   type StreamRecord,
   shipClientMessageId,
@@ -35,6 +34,7 @@ import {
   mergeTargetOf,
   testMerge,
 } from '../../state/projects/main-catch-up.js';
+import { coordinatorRepositoryLabel } from '../../state/projects/project-instructions.js';
 import type { TeamStreamHub } from '../../system/events.js';
 import type { ChiefDeps } from '../coordinator/coordinator-store.js';
 import { writeTodoPhase } from './todo-writers.js';
@@ -104,7 +104,7 @@ export function buildCoordinatorShipPromptSection(
     const repos = repositoriesOfProjectRow(row) ?? [];
     const repoList =
       repos.length > 1
-        ? `, repos: ${repos.map((r, i) => `${projectRepositoryLabel(r)}${i === 0 ? ' (default)' : ''}`).join(', ')}`
+        ? `, repos: ${repos.map((r, i) => `${coordinatorRepositoryLabel(r)}${i === 0 ? ' (default)' : ''}`).join(', ')}`
         : '';
     return `- ${row.name} (id: ${row.id}, base: ${baseBranch}${repoList}${customTag})`;
   });
@@ -728,6 +728,47 @@ export function endMergeOfStoppedSession(deps: OarWorkerDispatchDeps, sessionId:
   if (settleStoppedMerge(deps, sessionId)) {
     advanceMergeQueueOfSession(deps, sessionId);
   }
+}
+
+export function isPendingShipAlreadyLandedInEpoch(input: {
+  db: Db;
+  store: OarStreamStore;
+  sessionId: string;
+  runEpoch: number;
+}): boolean {
+  const row = input.db.select().from(session).where(eq(session.id, input.sessionId)).get();
+  if (row?.ship?.state !== 'shipping') return false;
+  const metadata = input.store.readSessionMetadata(input.sessionId);
+  const pendingShip = metadata?.pendingShip ?? null;
+  if (pendingShip === null) return false;
+  const shipFollowup = input.db
+    .select({ state: oarSessionFollowup.state, targetEpoch: oarSessionFollowup.targetEpoch })
+    .from(oarSessionFollowup)
+    .where(
+      and(
+        eq(oarSessionFollowup.sessionId, input.sessionId),
+        eq(oarSessionFollowup.clientMessageId, shipClientMessageId(pendingShip.shipId)),
+      ),
+    )
+    .get();
+  const shipRunEpoch =
+    (shipFollowup?.state === 'resuming' || shipFollowup?.state === 'delivered') &&
+    shipFollowup.targetEpoch !== null
+      ? shipFollowup.targetEpoch
+      : null;
+  if (shipRunEpoch === null || input.runEpoch !== shipRunEpoch) return false;
+  const receipt = latestEpochReceipt(input.store.readAll(input.sessionId), input.runEpoch);
+  if (receipt === null) return false;
+  const changedExtras = (receipt.additionalReceipts ?? []).filter(
+    (extra) => extra.reason !== 'no_changes' && (extra.ahead > 0 || extra.ship !== undefined),
+  );
+  if (changedExtras.length > 0) {
+    const primaryChanged =
+      receipt.reason !== 'no_changes' && (receipt.ahead > 0 || receipt.ship !== undefined);
+    if (primaryChanged && receipt.ship?.state !== 'shipped') return false;
+    return changedExtras.every((extra) => extra.ship?.state === 'shipped');
+  }
+  return receipt.ship?.state === 'shipped';
 }
 
 export function settleOarSessionShipIfPending(input: {

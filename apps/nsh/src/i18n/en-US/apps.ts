@@ -14,6 +14,8 @@ export const enUSApps: Record<keyof typeof zhCNApps, string> = {
   "apps.remove": "Remove",
   "apps.actionsFor": "Actions for {title}",
   "apps.relogin": "Sign in again",
+  "apps.updateGithubPermissions": "Accept new permissions",
+  "apps.missingGithubPermissions": "Missing permissions: {permissions}",
   "apps.waitingAuth": "Waiting for auth…",
   "apps.reopenAuth": "Re-open",
   "apps.detailStatus": "Status",

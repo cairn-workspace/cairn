@@ -1,6 +1,9 @@
+import type { RawEvent } from '@botiverse/oar';
 import { describe, expect, test } from 'vitest';
 import {
+  createNativeOarQuotaTurnNormalizer,
   createQuotaSignalTurnNormalizer,
+  isStandaloneQuotaNoticeText,
   MIN_QUOTA_SIGNAL_COOLDOWN_MS,
   normalizeQuotaSignal,
   parseResetsInDurationMs,
@@ -8,7 +11,23 @@ import {
 
 const NOW = 1_750_000_000_000;
 
-describe('issue #8150: single-source QuotaSignalNormalizer', () => {
+function makeFrame(
+  type: string,
+  events: readonly Record<string, unknown>[],
+  seq: number,
+  receivedAt = NOW,
+): RawEvent {
+  return {
+    sessionId: 'native-1',
+    agentPath: [],
+    seq,
+    receivedAt,
+    kind: 'frame',
+    body: { type, events: events as never, native: {} },
+  };
+}
+
+describe('issue #8150 & #8956: single-source QuotaSignalNormalizer', () => {
   test('parses Resets-in duration variants cleanly', () => {
     expect(parseResetsInDurationMs('Resets in 3h26m51s.')).toBe((3 * 3600 + 26 * 60 + 51) * 1000);
     expect(parseResetsInDurationMs('Resets in 12h11m55s')).toBe((12 * 3600 + 11 * 60 + 55) * 1000);
@@ -22,22 +41,84 @@ describe('issue #8150: single-source QuotaSignalNormalizer', () => {
     );
   });
 
-  test('normalizes Antigravity ACP 5-hour third-party usage limit with strict 3p isolation even on ambiguous model alias', () => {
+  test('normalizes Antigravity 5-hour third-party usage limit with strict 3p isolation', () => {
     const raw =
       '\u26a0 5-hour third-party usage limit reached. Switch to Gemini models or wait for your limit to reset. Resets in 3h26m51s.';
-    const signal = normalizeQuotaSignal({
-      vendor: 'antigravity',
-      model: 'custom-uncatalogued-alias',
-      text: raw,
-      now: NOW,
-    });
-    expect(signal).toEqual({
+    expect(
+      normalizeQuotaSignal({
+        vendor: 'antigravity',
+        model: 'custom-uncatalogued-alias',
+        text: raw,
+        now: NOW,
+      }),
+    ).toEqual({
       kind: 'rate_limited',
       vendor: 'antigravity',
       quotaGroup: '3p',
       resetsAtMs: NOW + (3 * 3600 + 26 * 60 + 51) * 1000,
       reason: raw,
     });
+  });
+
+  test('matches Individual and Third-party quota reached with strict 3p vs gemini isolation', () => {
+    const individual =
+      '\u26a0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 1d2h30m.';
+    expect(
+      normalizeQuotaSignal({
+        vendor: 'antigravity',
+        model: 'claude-sonnet-5',
+        text: individual,
+        standalone: true,
+        now: NOW,
+      }),
+    ).toEqual({
+      kind: 'rate_limited',
+      vendor: 'antigravity',
+      quotaGroup: '3p',
+      resetsAtMs: NOW + (26 * 3600 + 30 * 60) * 1000,
+      reason: individual,
+    });
+    expect(
+      normalizeQuotaSignal({
+        vendor: 'antigravity',
+        model: 'gemini-2.5-pro',
+        text: individual,
+        standalone: true,
+        now: NOW,
+      })?.quotaGroup,
+    ).toBe('gemini');
+    const explicit = normalizeQuotaSignal({
+      vendor: 'antigravity',
+      model: 'gemini-2.5-pro',
+      text: 'Third-party quota reached. Please switch to Gemini models or upgrade your subscription to increase your limits. Resets in 2h15m.',
+      standalone: true,
+      now: NOW,
+    });
+    expect(explicit?.quotaGroup).toBe('3p');
+    expect(explicit?.resetsAtMs).toBe(NOW + (2 * 3600 + 15 * 60) * 1000);
+  });
+
+  test('guards standalone assistant prose that quotes or discusses a quota error', () => {
+    const quoted =
+      'The CLI printed: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 78h11m19s.';
+    expect(isStandaloneQuotaNoticeText(quoted)).toBe(false);
+    expect(isStandaloneQuotaNoticeText('"Third-party quota reached. Resets in 2h15m."')).toBe(
+      false,
+    );
+    expect(
+      isStandaloneQuotaNoticeText(
+        'When handling 5-hour third-party usage limit reached errors, Cairn switches accounts.',
+      ),
+    ).toBe(false);
+    expect(
+      normalizeQuotaSignal({
+        vendor: 'antigravity',
+        model: 'claude-sonnet-5',
+        text: quoted,
+        standalone: true,
+        now: NOW,
+      }),
+    ).toBeNull();
   });
 
   test('applies bounded 60s minimum cooldown on missing or already-elapsed resetsAt', () => {
@@ -50,7 +131,6 @@ describe('issue #8150: single-source QuotaSignalNormalizer', () => {
     });
     expect(fromElapsed?.resetsAtMs).toBe(NOW + MIN_QUOTA_SIGNAL_COOLDOWN_MS);
     expect(fromElapsed?.quotaGroup).toBe('3p');
-
     const fromZero = normalizeQuotaSignal({
       vendor: 'claude',
       status: 429,
@@ -68,7 +148,6 @@ describe('issue #8150: single-source QuotaSignalNormalizer', () => {
     });
     const warning =
       '\u26a0 5-hour third-party usage limit reached. Switch to Gemini models or wait for your limit to reset. Resets in 3h26m51s.';
-
     const first = normalizer.processRecord({
       at: NOW,
       kind: 'assistant',
@@ -82,19 +161,102 @@ describe('issue #8150: single-source QuotaSignalNormalizer', () => {
       quotaGroup: '3p',
       resetsAt: NOW + (3 * 3600 + 26 * 60 + 51) * 1000,
     });
+    expect(
+      normalizer.processRecord({
+        at: NOW + 100,
+        kind: 'assistant',
+        payload: { event: 'text_delta', text: warning },
+      }),
+    ).toBeNull();
+    expect(
+      normalizer.processRecord({
+        at: NOW + 200,
+        kind: 'assistant',
+        payload: { event: 'text_delta', text: 'Normal assistant reply.' },
+      })?.kind,
+    ).toBe('assistant');
+    expect(
+      normalizer.processRecord({
+        at: NOW + 300,
+        kind: 'assistant',
+        payload: {
+          event: 'text_delta',
+          text: 'The CLI says: Individual quota reached. Resets in 1h30m.',
+        },
+      })?.kind,
+    ).toBe('assistant');
+  });
 
-    const duplicate = normalizer.processRecord({
-      at: NOW + 100,
-      kind: 'assistant',
-      payload: { event: 'text_delta', text: warning },
+  test('native OAR turn normalizer intercepts plain-text notices after tools and usage frames', () => {
+    const normalizer = createNativeOarQuotaTurnNormalizer({
+      vendor: 'antigravity',
+      model: 'claude-sonnet-5',
+      now: () => NOW,
     });
-    expect(duplicate).toBeNull();
+    const notice =
+      '\n\u26a0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h30m.\n';
+    const toolStart = makeFrame(
+      'tool_call',
+      [{ kind: 'tool_call_started', callId: 'c1', tool: 'read_file' }],
+      1,
+    );
+    const toolEnd = makeFrame(
+      'tool_call_update',
+      [{ kind: 'tool_call_ended', callId: 'c1', result: 'ok' }],
+      2,
+    );
+    const usage = makeFrame(
+      'usage_update',
+      [{ kind: 'usage', usage: { input: 10, output: 5 } }],
+      3,
+    );
+    const text1 = makeFrame('agent_message_chunk', [{ kind: 'text_delta', text: notice }], 4);
+    const textDup = makeFrame('agent_message_chunk', [{ kind: 'text_delta', text: notice }], 5);
+    const end = makeFrame(
+      'session/prompt',
+      [{ kind: 'turn_ended', outcome: { kind: 'completed' } }],
+      6,
+    );
 
-    const normalText = normalizer.processRecord({
-      at: NOW + 200,
-      kind: 'assistant',
-      payload: { event: 'text_delta', text: 'Normal assistant reply.' },
+    expect(normalizer.processRawEvent(toolStart)).toBe(toolStart);
+    expect(normalizer.processRawEvent(toolEnd)).toBe(toolEnd);
+    expect(normalizer.processRawEvent(usage)).toBe(usage);
+    expect(normalizer.processRawEvent(text1)).toBeNull();
+    expect(normalizer.processRawEvent(textDup)).toBeNull();
+
+    const rewrittenEnd = normalizer.processRawEvent(end);
+    expect(rewrittenEnd?.kind === 'frame' ? rewrittenEnd.body.events[0] : null).toMatchObject({
+      kind: 'turn_ended',
+      outcome: {
+        kind: 'failed',
+        failure: 'quota',
+        quotaGroup: '3p',
+        resetsAt: new Date(NOW + (2 * 3600 + 30 * 60) * 1000).toISOString(),
+      },
     });
-    expect(normalText?.kind).toBe('assistant');
+  });
+
+  test('native OAR turn normalizer keeps quoted quota prose as completed assistant text', () => {
+    const normalizer = createNativeOarQuotaTurnNormalizer({
+      vendor: 'antigravity',
+      model: 'claude-sonnet-5',
+      now: () => NOW,
+    });
+    const text = makeFrame(
+      'agent_message_chunk',
+      [{ kind: 'text_delta', text: 'The CLI printed: Individual quota reached. Resets in 2h30m.' }],
+      1,
+    );
+    const end = makeFrame(
+      'session/prompt',
+      [{ kind: 'turn_ended', outcome: { kind: 'completed' } }],
+      2,
+    );
+    expect(normalizer.processRawEvent(text)).toBe(text);
+    const endOut = normalizer.processRawEvent(end);
+    expect(endOut?.kind === 'frame' ? endOut.body.events[0] : null).toEqual({
+      kind: 'turn_ended',
+      outcome: { kind: 'completed' },
+    });
   });
 });

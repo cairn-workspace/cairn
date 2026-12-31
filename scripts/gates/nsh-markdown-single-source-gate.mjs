@@ -69,7 +69,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   console.log(result.message);
   if (!result.ok) {
     console.error(
-      `[nsh-markdown-single-source-gate] See apps/nsh/AGENTS.md; re-run \`node scripts/gates/nsh-markdown-single-source-gate.mjs\``,
+      `[nsh-markdown-single-source-gate] Render markdown exclusively through the shared markdown renderer under apps/nsh/src/ui/ instead of adding a parallel parser or renderer (see AGENTS.md; re-run \`node scripts/gates/nsh-markdown-single-source-gate.mjs\`).`,
     );
     process.exit(1);
   }
