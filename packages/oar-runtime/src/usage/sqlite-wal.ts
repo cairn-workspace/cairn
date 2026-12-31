@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
  * uncheckpointed rows are never missed. Deletes the copy on completion.
  */
 function runReadOnly(path: string, read: (db: DatabaseSync) => void): void {
-  const db = new DatabaseSync(path, { readOnly: true });
+  const db = new DatabaseSync(path, { readOnly: true, readBigInts: true });
   try {
     read(db);
   } finally {

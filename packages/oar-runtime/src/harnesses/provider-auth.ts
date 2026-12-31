@@ -53,8 +53,9 @@ function isGenericLabel(value: string | undefined): boolean {
 }
 
 function toIsoExpiresAt(value: unknown): string | undefined {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return undefined;
-  const ms = value < 1e12 ? value * 1000 : value;
+  const num = typeof value === 'bigint' ? Number(value) : value;
+  if (typeof num !== 'number' || !Number.isFinite(num) || num <= 0) return undefined;
+  const ms = num < 1e12 ? num * 1000 : num;
   const date = new Date(ms);
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
@@ -142,7 +143,7 @@ function readOpenCodeDb(dbPath: string): OpencodeAuthProbeResult['account'] | un
   if (!existsSync(dbPath)) return undefined;
   let db: DatabaseSync | undefined;
   try {
-    db = new DatabaseSync(dbPath, { readOnly: true });
+    db = new DatabaseSync(dbPath, { readOnly: true, readBigInts: true });
     const tables = new Set(
       (
         db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{
@@ -185,7 +186,12 @@ function readOpenCodeDb(dbPath: string): OpencodeAuthProbeResult['account'] | un
           parsed as Record<string, unknown>,
         );
         if (account === undefined) continue;
-        const activeVal = typeof row.active === 'number' ? row.active : null;
+        const activeVal =
+          typeof row.active === 'number'
+            ? row.active
+            : typeof row.active === 'bigint'
+              ? Number(row.active)
+              : null;
         const score = credentialPriority(providerId, activeVal, account.email !== undefined);
         if (bestCred === undefined || score > bestCred.score) {
           bestCred = { score, account };

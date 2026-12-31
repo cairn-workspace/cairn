@@ -82,7 +82,7 @@ function dbSignature(dbPath: string): DbSignature | null {
 function withReadOnlySqliteSnapshot<T>(dbPath: string, read: (db: DatabaseSync) => T): T {
   const walPath = `${dbPath}-wal`;
   if (!existsSync(walPath)) {
-    const db = new DatabaseSync(dbPath, { readOnly: true });
+    const db = new DatabaseSync(dbPath, { readOnly: true, readBigInts: true });
     try {
       return read(db);
     } finally {
@@ -96,7 +96,7 @@ function withReadOnlySqliteSnapshot<T>(dbPath: string, read: (db: DatabaseSync) 
     copyFileSync(walPath, `${copyPath}-wal`);
     const shmPath = `${dbPath}-shm`;
     if (existsSync(shmPath)) copyFileSync(shmPath, `${copyPath}-shm`);
-    const db = new DatabaseSync(copyPath, { readOnly: true });
+    const db = new DatabaseSync(copyPath, { readOnly: true, readBigInts: true });
     try {
       return read(db);
     } finally {
@@ -131,8 +131,9 @@ function parseJsonRecord(raw: unknown): Record<string, unknown> | null {
 }
 
 function normalizeTs(value: unknown, fallbackMs: number): number {
-  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-    return value < 1e11 ? Math.round(value * 1000) : Math.round(value);
+  const num = typeof value === 'bigint' ? Number(value) : value;
+  if (typeof num === 'number' && Number.isFinite(num) && num > 0) {
+    return num < 1e11 ? Math.round(num * 1000) : Math.round(num);
   }
   return fallbackMs;
 }
@@ -174,7 +175,7 @@ function scanOpenCodeDb(
     // opening read-only avoids copying a potentially multi-GB DB on every bounded scan round.
     let db: DatabaseSync;
     try {
-      db = new DatabaseSync(dbPath, { readOnly: true });
+      db = new DatabaseSync(dbPath, { readOnly: true, readBigInts: true });
     } catch {
       withReadOnlySqliteSnapshot(dbPath, (snap) => {
         scanOpenCodeDbInner(snap, dbPath, sig, cairnDirs, out, maxEntries, entryHashes);
