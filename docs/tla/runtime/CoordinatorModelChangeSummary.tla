@@ -37,7 +37,7 @@ Init ==
 Pick(m) ==
   /\ m # picked
   /\ picked' = m
-  /\ IF m = session
+  /\ IF m = session /\ Mut # "keepDraftOnRevert"
      THEN draft' = None /\ writing' = None
      ELSE UNCHANGED <<draft, writing>>
   /\ UNCHANGED <<msgs, session, marker, gap, early>>

@@ -75,7 +75,7 @@ ExecuteLow(g) ==
 
 AttemptForbid(g) ==
   /\ g \in Groups
-  /\ IF Mut = "allowForbid" /\ g \in enabledGroups /\ registered[<<g, "forbid">>]
+  /\ IF (Mut = "allowForbid" /\ g \in enabledGroups /\ registered[<<g, "forbid">>]) \/ (Mut = "executeUnregisteredForbid" /\ g \in enabledGroups)
        THEN forbidExecuted' = TRUE
        ELSE UNCHANGED forbidExecuted
   /\ UNCHANGED <<enabledGroups, registered, pendingGroup, pendingApproved,
