@@ -2,7 +2,7 @@ import { cleanup, Clipboard, computed, type JSX, View, type ViewRef } from "nsh"
 import { liveQuickReplies } from "../../../../../packages/shared/src/protocol/quick-replies";
 import type { CairnArtifact, CairnTodo } from "../../api/types";
 import { t } from "../../i18n";
-import { codeCardOf, isCardMessage, projectCreateCardOf } from "../../lib/code-card";
+import { codeCardOf, connectorCardOf, isCardMessage, projectCreateCardOf } from "../../lib/code-card";
 import {
   extractAccountSwitchedNotice,
   extractAutomationTrigger,
@@ -73,6 +73,7 @@ import { CodeCard } from "../preview/CodeCard";
 import { OwnBrowserSetupPanel } from "../preview/OwnBrowserSetupCard";
 import { TakeoverCard } from "../preview/TakeoverCard";
 import { CreateProjectCard } from "../projects/CreateProjectCard";
+import { ConnectorCard } from "../settings/ConnectorCard";
 import { SecretCard } from "../settings/SecretCard";
 import { MachineHandoffBanner } from "../shell/MachineHandoffBanner";
 import { OfflineOutboxList } from "../shell/OfflineOutboxList";
@@ -648,6 +649,7 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
                   </If>
                   <If when={takeoverCard()}>{(card) => <TakeoverCard card={card()} />}</If>
                   <If when={isUser() ? null : codeCardOf(msg().content)}>{(card) => <CodeCard card={card()} />}</If>
+                  <If when={isUser() ? null : connectorCardOf(msg().content)}>{(card) => <ConnectorCard card={card()} />}</If>
                   <If when={isUser() ? null : projectCreateCardOf(msg().content)}>{(card) => <CreateProjectCard card={card()} />}</If>
                   <If when={!isUser() && !isCardMessage(msg().content) && !takeoverCard() && text().length > 0}>
                     <View

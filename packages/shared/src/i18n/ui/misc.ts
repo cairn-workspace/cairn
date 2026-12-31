@@ -40,6 +40,10 @@ export const UI_MISC = {
     zh: '「{project}」需要关联代码：{description}',
     en: 'Link the code of "{project}": {description}',
   },
+  'misc.connector_request.notice': {
+    zh: '需要连接 {name}：{description}',
+    en: 'Connect {name}: {description}',
+  },
   'misc.project_create_request.notice': {
     zh: '确认创建项目「{name}」',
     en: 'Confirm creating project "{name}"',

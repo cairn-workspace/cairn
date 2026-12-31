@@ -21,7 +21,7 @@ import { t } from "../i18n";
 import { type ToolId, undoes } from "../i18n/tools";
 import { questionCardOf } from "./pending-question";
 import { displayRaw, formatToolOutput } from "./tool-payload";
-import { codeCardOf } from "./code-card";
+import { codeCardOf, connectorCardOf } from "./code-card";
 import { secretCardOf } from "./secret-card";
 import { reportedTaskOf } from "./reported-tasks";
 import { ownBrowserSetupCallOf } from "./own-browser-setup";
@@ -1009,7 +1009,7 @@ export function placeCoordinatorWork(
   let trailing: PlacedWork | undefined;
   let last: { group: PlacedWork; turn: number; endedAt: number } | undefined;
   const cards = new Set<ToolId | undefined>(
-    messages.flatMap((m): ToolId[] => (questionCardOf(m.content) ? ["askUser"] : secretCardOf(m.content) ? ["requestSecret"] : codeCardOf(m.content) ? ["requestCode"] : [])),
+    messages.flatMap((m): ToolId[] => (questionCardOf(m.content) ? ["askUser"] : secretCardOf(m.content) ? ["requestSecret"] : codeCardOf(m.content) ? ["requestCode"] : connectorCardOf(m.content) ? ["requestConnector"] : [])),
   );
   const firstShown = rows[0]?.at ?? Number.NEGATIVE_INFINITY;
   const inOrder = [...spans].sort(([, a], [, b]) => a.startedAt - b.startedAt);

@@ -4,6 +4,8 @@ import {
   type AskUserQuestionContent,
   type CodeCardContent,
   type CodeRequestAnswer,
+  type ConnectorCardContent,
+  type ConnectorRequestAnswer,
   decisionOfAnswer,
   type ProjectCreateAnswer,
   type ProjectCreateCardContent,
@@ -44,6 +46,7 @@ import {
 import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
 import type { ProjectPatchDeps } from '../../state/projects/project-validation.js';
 import { answerCodeCard } from './code-cards.js';
+import { answerConnectorCard } from './connector-cards.js';
 import {
   askQuestionContentOf,
   cancelQuestion,
@@ -121,6 +124,12 @@ export interface SettleCodeCardInput {
   projectPatchDeps: ProjectPatchDeps;
 }
 
+export interface SettleConnectorCardInput {
+  kind: 'connector';
+  teamId: string;
+  answer: ConnectorRequestAnswer;
+}
+
 export interface SettleProjectCreateCardInput {
   kind: 'project_create';
   teamId: string;
@@ -134,6 +143,7 @@ export type SettleInteractionCardInput =
   | SettleProposalCardInput
   | SettleSecretCardInput
   | SettleCodeCardInput
+  | SettleConnectorCardInput
   | SettleProjectCreateCardInput;
 
 export type SettleInteractionCardResult =
@@ -148,6 +158,7 @@ export type SettleInteractionCardResult =
   | { kind: 'chief_question'; content: AskUserQuestionContent | null; cancelled?: true }
   | { kind: 'secret'; result: SecretRequestAnswered }
   | { kind: 'code'; card: CodeCardContent }
+  | { kind: 'connector'; card: ConnectorCardContent }
   | { kind: 'project_create'; card: ProjectCreateCardContent };
 
 const inFlightSettlementsByDb = new WeakMap<object, Map<string, Promise<unknown>>>();
@@ -576,6 +587,10 @@ export async function settleInteractionCard(
       input.pairedDeviceId,
     );
     return { kind: 'code', card };
+  }
+  if (input.kind === 'connector') {
+    const card = answerConnectorCard(deps, input.teamId, input.answer);
+    return { kind: 'connector', card };
   }
   if (input.kind === 'project_create') {
     const card = await answerProjectCreateCard(

@@ -10,6 +10,7 @@ import {
   askUserAttachmentIdsSchema,
   askUserQuestionSchema,
   CODE_REQUEST_POSTED,
+  CONNECTOR_REQUEST_POSTED,
   CREATE_PROJECT_TOOL,
   isChiefConversationId,
   latestGitReceipt,
@@ -18,6 +19,7 @@ import {
   projectArchiveAction,
   projectUnarchiveAction,
   REQUEST_CODE_TOOL,
+  REQUEST_CONNECTOR_TOOL,
   REQUEST_SECRET_TOOL,
   SECRET_REQUEST_POSTED,
   SLICE1_ACTIONS,
@@ -50,6 +52,7 @@ import { TeamStreamHub } from '../../system/events.js';
 import { resolveCoordinatorRuntimeInfo } from './agent-settings-control-plane.js';
 import { searchCairnDocs } from './cairn-docs-search.js';
 import { postCodeCard } from './code-cards.js';
+import { postConnectorCard } from './connector-cards.js';
 import { ASK_PARKED_REASON, openWorkerCard } from './coordinator-question-store.js';
 import {
   ASK_PARK_MS,
@@ -931,6 +934,11 @@ export function handleRequestSecret(deps: CoordinatorMcpDeps, args: Record<strin
 export function handleRequestCode(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
   const card = postCodeCard(...cardPlace(deps, REQUEST_CODE_TOOL, args));
   return { requestId: card.requestId, status: card.status, note: CODE_REQUEST_POSTED };
+}
+
+export function handleRequestConnector(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
+  const card = postConnectorCard(...cardPlace(deps, REQUEST_CONNECTOR_TOOL, args));
+  return { requestId: card.requestId, status: card.status, note: CONNECTOR_REQUEST_POSTED };
 }
 
 export async function handleGetRuntimeInfo(

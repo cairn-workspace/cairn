@@ -1,0 +1,198 @@
+import {
+  type ConnectorCardContent,
+  type ConnectorRequestAnswer,
+  connectorCardOf,
+  connectorRequestConnected,
+  connectorRequestDeclined,
+  connectorRequestParamsSchema,
+  directoryKey,
+  REQUEST_CONNECTOR_TOOL,
+  resolveDirectoryConnector,
+  type UserRecord,
+  uiText,
+} from '@cairn/shared';
+import { eq } from 'drizzle-orm';
+import { chiefMessage, mcpConnector } from '../../db/schema.js';
+import { HttpError, notFound } from '../../lib/errors.js';
+import { newRecordId, nowMs } from '../../lib/ids.js';
+import { publishQuestion } from './coordinator-question-store.js';
+import { type ChiefQuestionDeps, persistWaitingCoordinatorCard } from './coordinator-questions.js';
+import type { ChiefDeps } from './coordinator-store.js';
+import {
+  getChiefThread,
+  pickedProjectOf,
+  promptWithPickedProject,
+  requireCoordinatorRule,
+  requireWritableQuestionTarget,
+} from './helpers.js';
+import { enqueueChiefStep } from './steps.js';
+
+type Db = ChiefDeps['db'];
+
+function matchesConnectorRow(
+  row: { slug: string; label: string; catalogId: string | null },
+  slug: string,
+  name: string,
+): boolean {
+  const slugLower = slug.toLowerCase();
+  const key = directoryKey(name);
+  return (
+    row.slug.toLowerCase() === slugLower ||
+    (row.catalogId !== null && row.catalogId.toLowerCase() === slugLower) ||
+    directoryKey(row.slug) === key ||
+    directoryKey(row.label) === key
+  );
+}
+
+function findTeamConnector(
+  db: Db,
+  teamId: string,
+  slug: string,
+  name: string,
+  connectorId?: string,
+) {
+  const rows = db
+    .select({
+      id: mcpConnector.id,
+      slug: mcpConnector.slug,
+      label: mcpConnector.label,
+      catalogId: mcpConnector.catalogId,
+      status: mcpConnector.status,
+    })
+    .from(mcpConnector)
+    .where(eq(mcpConnector.teamId, teamId))
+    .all();
+  if (connectorId !== undefined) {
+    const byId = rows.find((row) => row.id === connectorId);
+    if (byId !== undefined) return byId;
+  }
+  return rows.find((row) => matchesConnectorRow(row, slug, name));
+}
+
+function waitingCard(db: Db, threadId: string, slug: string): ConnectorCardContent | undefined {
+  const key = slug.toLowerCase();
+  for (const row of db
+    .select({ content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(eq(chiefMessage.threadId, threadId))
+    .all()) {
+    const card = connectorCardOf(row.content);
+    if (card?.status === 'waiting' && card.slug.toLowerCase() === key) return card;
+  }
+  return undefined;
+}
+
+export function postConnectorCard(
+  deps: ChiefQuestionDeps & { user?: UserRecord },
+  input: {
+    teamId: string;
+    threadId: string;
+    projectId: string | null;
+    askedFor: string[];
+    params: Record<string, unknown>;
+  },
+): ConnectorCardContent {
+  const parsed = connectorRequestParamsSchema.safeParse(input.params);
+  if (!parsed.success) {
+    throw new HttpError(400, parsed.error.issues[0]?.message ?? 'invalid parameters');
+  }
+  const resolved = resolveDirectoryConnector(parsed.data.connector);
+  const existing = findTeamConnector(deps.db, input.teamId, resolved.slug, resolved.name);
+  if (existing !== undefined && existing.status === 'connected') {
+    throw new HttpError(
+      409,
+      `connector "${existing.label}" is already connected; use it directly instead of requesting it`,
+    );
+  }
+  const open = waitingCard(deps.db, input.threadId, resolved.slug);
+  if (open !== undefined) return open;
+  const card: ConnectorCardContent = {
+    kind: REQUEST_CONNECTOR_TOOL,
+    requestId: `connector-${newRecordId()}`,
+    status: 'waiting',
+    slug: resolved.slug,
+    name: resolved.name,
+    description: parsed.data.description,
+    logoUrl: resolved.logoUrl,
+    askedFor: input.askedFor,
+  };
+  return persistWaitingCoordinatorCard(deps, {
+    threadId: input.threadId,
+    projectId: input.projectId,
+    card,
+    notice: uiText(deps.user?.locale ?? 'zh', 'misc.connector_request.notice', {
+      name: card.name,
+      description: card.description,
+    }),
+  });
+}
+
+function waitingRow(deps: ChiefDeps, teamId: string, requestId: string) {
+  const row = deps.db.select().from(chiefMessage).where(eq(chiefMessage.id, requestId)).get();
+  const card = connectorCardOf(row?.content);
+  const thread = row === undefined ? undefined : getChiefThread(deps, row.threadId);
+  if (row === undefined || card === null || thread?.teamId !== teamId) {
+    throw notFound(`connector request ${requestId}`);
+  }
+  requireWritableQuestionTarget(deps.db, thread, [row.projectId]);
+  if (card.status === 'connected') {
+    throw new HttpError(409, 'connector request already connected');
+  }
+  return { card, threadId: thread.id, projectId: row.projectId };
+}
+
+export function answerConnectorCard(
+  deps: ChiefDeps,
+  teamId: string,
+  answer: ConnectorRequestAnswer,
+): ConnectorCardContent {
+  const asked = waitingRow(deps, teamId, answer.requestId).card;
+  if (answer.decision === 'cancel') {
+    if (asked.status !== 'waiting') {
+      throw new HttpError(409, 'connector request already declined');
+    }
+    return settle(deps, teamId, answer.requestId, { status: 'declined' });
+  }
+  requireCoordinatorRule(deps, teamId);
+  const row = findTeamConnector(deps.db, teamId, asked.slug, asked.name, answer.connectorId);
+  if (row === undefined) {
+    throw new HttpError(409, `connector "${asked.name}" is not connected yet`);
+  }
+  return settle(deps, teamId, answer.requestId, {
+    status: 'connected',
+    connected: { connectorId: row.id, label: row.label },
+  });
+}
+
+function settle(
+  deps: ChiefDeps,
+  teamId: string,
+  requestId: string,
+  outcome: Pick<ConnectorCardContent, 'status' | 'connected'>,
+): ConnectorCardContent {
+  const settled = deps.db.transaction(() => {
+    const { card: before, threadId, projectId } = waitingRow(deps, teamId, requestId);
+    requireCoordinatorRule(deps, teamId);
+    const card: ConnectorCardContent = { ...before, ...outcome, settledAt: nowMs() };
+    deps.db
+      .update(chiefMessage)
+      .set({ content: JSON.stringify(card) })
+      .where(eq(chiefMessage.id, requestId))
+      .run();
+    enqueueChiefStep(deps, threadId, {
+      ownerMessageIds: [...card.askedFor, requestId],
+      prompt: promptWithPickedProject(
+        pickedProjectOf(deps.db, teamId, projectId),
+        card.connected !== undefined
+          ? connectorRequestConnected(card, card.connected.label)
+          : connectorRequestDeclined(card),
+      ),
+      trigger: 'user',
+      turnOrigin: 'woken',
+      scopeProjectId: projectId,
+    });
+    return { card, threadId };
+  });
+  publishQuestion(deps, settled.threadId, requestId);
+  return settled.card;
+}
