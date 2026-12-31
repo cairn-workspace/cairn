@@ -62,8 +62,6 @@ export const zhCNProviders = {
 
   "question.needsChoice": "这个问题只能从上面选一项",
   "question.needsAnswer": "需要你回答",
-  "question.originCoordinator": "Coordinator",
-  "question.originWorker": "任务：{task}",
   "question.fromTask": "来自任务：{task}",
   "question.mergeTitle": "确认合并",
   "question.mergeFromTask": "确认合并：{task}",
