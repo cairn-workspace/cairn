@@ -68,20 +68,26 @@ describe('cloud TTS batching and auto-mode system fallback (#8864)', () => {
         fetchFn: async () => {
           cloudCalls += 1;
           if (cloudCalls === 1) {
-            return new Response(
-              JSON.stringify({
-                candidates: [
-                  {
-                    content: {
-                      parts: [
-                        { inlineData: { data: Buffer.from([1, 2, 3, 4]).toString('base64') } },
-                      ],
-                    },
+            const ssePayload = JSON.stringify({
+              candidates: [
+                {
+                  content: {
+                    parts: [
+                      {
+                        inlineData: {
+                          mimeType: 'audio/pcm;rate=24000',
+                          data: Buffer.from([1, 2, 3, 4]).toString('base64'),
+                        },
+                      },
+                    ],
                   },
-                ],
-              }),
-              { status: 200, headers: { 'content-type': 'application/json' } },
-            );
+                },
+              ],
+            });
+            return new Response(`data: ${ssePayload}\n\n`, {
+              status: 200,
+              headers: { 'content-type': 'text/event-stream' },
+            });
           }
           return new Response(
             JSON.stringify({ error: { message: 'RESOURCE_EXHAUSTED quota exceeded' } }),
