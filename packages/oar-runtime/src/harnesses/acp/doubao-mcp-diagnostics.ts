@@ -1,6 +1,11 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { posix, win32 } from 'node:path';
 import { DOUBAO_ACP_AGENT_ID } from '@cairn/shared';
+import {
+  formatDoubaoStorageOverflowHint,
+  isDoubaoAcpAgent,
+  isDoubaoStorageOverflowError,
+} from './doubao-storage-hygiene.js';
 import { resolveAcpSpawnCommand } from './platform.js';
 import { type AcpProcess, AcpRequestRejectError, acpChildEnv } from './process.js';
 import { AcpOpenError, mergeAgentEnv } from './wire-helpers.js';
@@ -329,6 +334,15 @@ export async function sendAcpSessionOpenWithDoubaoFallback(args: {
     });
     return { response };
   } catch (error) {
+    if (isDoubaoAcpAgent(args.agentId, args.command) && isDoubaoStorageOverflowError(error)) {
+      const hint = formatDoubaoStorageOverflowHint({
+        env: acpChildEnv(mergeAgentEnv(args.agentEnv, args.sessionEnv)),
+      });
+      throw new AcpOpenError(
+        `${args.formatFailure(error)} [${hint}]`,
+        args.proc.stderrTailForDiagnostics(),
+      );
+    }
     if (
       args.agentId !== DOUBAO_ACP_AGENT_ID ||
       !isDoubaoMcpHelperUnavailableError(error, args.proc.stderrTailForDiagnostics())
