@@ -22,9 +22,14 @@ import {
   INITIAL_WORK_TRACE_UI_STATE,
   isSingleQuietStep,
   partitionSettledSteps,
+  isWorkTraceRowOpen,
   reactivateWorkTrace,
-  setWorkTracePeeking,
+  readWorkTraceSessionState,
+  settleWorkTrace,
+  setWorkTraceRowOpen,
+  shouldAnimateWorkTraceSettle,
   toggleWorkTraceTurn,
+  writeWorkTraceSessionState,
 } from "../../lib/work-trace-disclosure";
 import { MEASURE, TYPE } from "../../ui/typography-tokens";
 import { imageFileNameOf, localImage } from "../../lib/message-attachments";
@@ -113,8 +118,8 @@ function TraceDisclosure(props: {
 
 const ROW_LABEL = `${TYPE.trace} text-muted-foreground transition-colors duration-150 group-hover:text-foreground`;
 
-function ThoughtRow(props: { step: WorkStep; onToggle?: (open: boolean) => void }) {
-  const open = signal(false);
+function ThoughtRow(props: { step: WorkStep; initialOpen?: boolean; onToggle?: (rowKey: string, open: boolean) => void }) {
+  const open = signal(props.initialOpen ?? false);
   const s = () => props.step;
   const words = () => s().detail.trim();
   return (
@@ -125,7 +130,7 @@ function ThoughtRow(props: { step: WorkStep; onToggle?: (open: boolean) => void 
       fixed={words() === ""}
       toggle={() => {
         open.update((v) => !v);
-        props.onToggle?.(open());
+        props.onToggle?.(s().key, open());
       }}
       content={
         <View testID="work-thought-text" class="flex-row min-w-0">
@@ -342,8 +347,8 @@ function StepCard(props: { step: WorkStep; running: boolean }) {
   );
 }
 
-function ToolStepRow(props: { step: WorkStep; active: boolean; onToggle?: (open: boolean) => void }) {
-  const open = signal(false);
+function ToolStepRow(props: { step: WorkStep; active: boolean; initialOpen?: boolean; onToggle?: (rowKey: string, open: boolean) => void }) {
+  const open = signal(props.initialOpen ?? false);
   const s = () => props.step;
   const isCheckout = () => s().title === WORKSPACE_CHECKOUT_STEP_TITLE;
   const running = () => props.active && s().status === "running";
@@ -354,7 +359,7 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; onToggle?: (open:
       open={open()}
       toggle={() => {
         open.update((v) => !v);
-        props.onToggle?.(open());
+        props.onToggle?.(s().key, open());
       }}
       content={<StepCard step={s()} running={running()} />}
     >
@@ -391,17 +396,17 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; onToggle?: (open:
   );
 }
 
-function StepRow(props: { step: WorkStep; active: boolean; onToggle?: (open: boolean) => void }) {
+function StepRow(props: { step: WorkStep; active: boolean; isRowOpen?: (rowKey: string) => boolean; onToggle?: (rowKey: string, open: boolean) => void }) {
   return (
     <View class="w-full">
       <If when={props.step.kind === "thinking"}>
-        <ThoughtRow step={props.step} onToggle={props.onToggle} />
+        <ThoughtRow step={props.step} initialOpen={props.isRowOpen?.(props.step.key)} onToggle={props.onToggle} />
       </If>
       <If when={props.step.kind !== "thinking" && isRememberedStep(props.step)}>
         <RememberedStepRow step={props.step} active={props.active} />
       </If>
       <If when={props.step.kind !== "thinking" && !isRememberedStep(props.step)}>
-        <ToolStepRow step={props.step} active={props.active} onToggle={props.onToggle} />
+        <ToolStepRow step={props.step} active={props.active} initialOpen={props.isRowOpen?.(props.step.key)} onToggle={props.onToggle} />
       </If>
     </View>
   );
@@ -436,13 +441,13 @@ function ImageStepGrid(props: { paths: string[] }) {
   );
 }
 
-function StepRows(props: { steps: WorkStep[]; active: boolean; live?: () => boolean; onToggle?: (open: boolean) => void }) {
+function StepRows(props: { steps: WorkStep[]; active: boolean; live?: () => boolean; isRowOpen?: (rowKey: string) => boolean; onToggle?: (rowKey: string, open: boolean) => void }) {
   return (
     <View>
       <Each of={props.steps} key={(s) => s.key}>
         {(s) => (
           <Appear fresh={props.live?.() ?? false}>
-            <StepRow step={s()} active={props.active} onToggle={props.onToggle} />
+            <StepRow step={s()} active={props.active} isRowOpen={props.isRowOpen} onToggle={props.onToggle} />
           </Appear>
         )}
       </Each>
@@ -455,11 +460,13 @@ interface GroupLook {
   current: boolean;
   stopped: boolean;
   live: () => boolean;
-  onToggle: (open: boolean) => void;
+  isRowOpen: (rowKey: string) => boolean;
+  onToggle: (rowKey: string, open: boolean) => void;
 }
 
 function TraceGroup(props: GroupLook & { steps: WorkStep[] }) {
-  const inner = signal(false);
+  const groupKey = () => `group:${props.steps[0]?.key ?? ""}`;
+  const inner = signal(props.isRowOpen(groupKey()));
   return (
     <TraceDisclosure
       testID="trace-group"
@@ -467,9 +474,9 @@ function TraceGroup(props: GroupLook & { steps: WorkStep[] }) {
       open={inner()}
       toggle={() => {
         inner.update((v) => !v);
-        props.onToggle(inner());
+        props.onToggle(groupKey(), inner());
       }}
-      content={<StepRows steps={props.steps} active={props.active} live={props.live} />}
+      content={<StepRows steps={props.steps} active={props.active} live={props.live} isRowOpen={props.isRowOpen} onToggle={props.onToggle} />}
     >
       <If when={props.current}>
         <ShimmerText testID="trace-current-step" class={`shrink ${TYPE.trace} text-muted-foreground`} style={{ numberOfLines: 1 }}>
@@ -490,7 +497,7 @@ function StepList(props: GroupLook & { steps: WorkStep[]; flat: boolean; nestedG
     <If when={props.flat} else={<TraceGroup {...props} />}>
       <If
         when={props.nestedGroups !== false}
-        else={<StepRows steps={props.steps} active={props.active} live={props.live} onToggle={props.onToggle} />}
+        else={<StepRows steps={props.steps} active={props.active} live={props.live} isRowOpen={props.isRowOpen} onToggle={props.onToggle} />}
       >
         <View class="gap-0.5">
           <Each
@@ -506,6 +513,7 @@ function StepList(props: GroupLook & { steps: WorkStep[]; flat: boolean; nestedG
                   <StepRow
                     step={(entry() as { kind: "single"; step: WorkStep }).step}
                     active={props.active}
+                    isRowOpen={props.isRowOpen}
                     onToggle={props.onToggle}
                   />
                 </If>
@@ -571,6 +579,7 @@ function TraceGroupWithImages(
 }
 
 export function WorkTraceDisclosure(props: {
+  traceKey?: string;
   steps: WorkStep[];
   durationMs?: number;
   dedupImageNames?: ReadonlySet<string>;
@@ -581,12 +590,16 @@ export function WorkTraceDisclosure(props: {
   renderCard?: (messageId: string) => JSX.Element | null;
   state?: TraceItem["state"];
 }) {
-  const uiState = signal(INITIAL_WORK_TRACE_UI_STATE);
+  const saved = readWorkTraceSessionState(props.traceKey);
   const active = () => props.state === "active";
   const isStopped = () => props.state === "stopped";
+  const initiallyActive = untracked(active);
   let shown = false;
-  let wasActive = untracked(active);
-  let everActive = wasActive;
+  let wasActive = initiallyActive || Boolean(saved?.wasActive);
+  let everActive = initiallyActive || Boolean(saved?.everActive);
+  const uiState = signal(saved ? (!initiallyActive && saved.wasActive ? settleWorkTrace(saved.ui) : saved.ui) : INITIAL_WORK_TRACE_UI_STATE);
+  const persist = (nextUi = untracked(uiState)) => writeWorkTraceSessionState(props.traceKey, { ui: nextUi, everActive, wasActive });
+  const foldSettle = () => { holdTraceScroll(); animateLayout("fold"); };
   const showing = setTimeout(() => {
     shown = true;
   });
@@ -619,7 +632,6 @@ export function WorkTraceDisclosure(props: {
     props.steps.filter((s) => s.kind === "card" && Boolean(s.cardMessageId)),
   );
   const hasCard = () => cardSteps().length > 0;
-  const onlyRow = () => !hasCard() && sections().length === 1 && !sections()[0]?.note;
   const singleQuietStep = () =>
     !hasCard() &&
     isSingleQuietStep({
@@ -632,29 +644,28 @@ export function WorkTraceDisclosure(props: {
       isRemembered: isRememberedStep,
       hasMark: (step) => Boolean(stepMark(step)),
     });
+  const inputs = () => ({ state: props.state, hasHeader: Boolean(props.header), hasLabel: Boolean(props.label), stepCount: props.steps.length, didWork: didWork(), singleQuietStep: singleQuietStep(), everActive });
+  const remountSettling = Boolean(saved?.wasActive && !initiallyActive && !reduceMotion() && shouldAnimateWorkTraceSettle(untracked(inputs), untracked(uiState)));
+  const settlingCollapse = signal(remountSettling);
+  if (remountSettling) {
+    wasActive = false;
+    persist();
+    const timer = setTimeout(() => { foldSettle(); settlingCollapse.set(false); }, 0);
+    cleanup(() => clearTimeout(timer));
+  }
   const disclosure = computed(() => {
     if (active()) everActive = true;
-    return deriveWorkTraceDisclosure(
-      {
-        state: props.state,
-        hasHeader: Boolean(props.header),
-        hasLabel: Boolean(props.label),
-        stepCount: props.steps.length,
-        didWork: didWork(),
-        singleQuietStep: singleQuietStep(),
-        everActive,
-      },
-      uiState(),
-    );
+    return deriveWorkTraceDisclosure(inputs(), uiState());
   });
   effect(() => {
     if (active()) {
       wasActive = true;
       everActive = true;
       const current = untracked(uiState);
+      persist(current);
       if (!current.userExpanded && (current.flat || current.userToggled)) {
         queueMicrotask(() => {
-          if (untracked(active)) uiState.update(reactivateWorkTrace);
+          if (untracked(active)) { const next = reactivateWorkTrace(untracked(uiState)); uiState.set(next); persist(next); }
         });
       }
       return;
@@ -662,12 +673,14 @@ export function WorkTraceDisclosure(props: {
     if (wasActive) {
       wasActive = false;
       const current = untracked(uiState);
-      if (!current.peeking && !untracked(onlyRow)) {
-        holdTraceScroll();
-        animateLayout("fold");
-      }
+      const settledUi = settleWorkTrace(current);
+      if (settledUi !== current) uiState.set(settledUi);
+      if (shouldAnimateWorkTraceSettle(untracked(inputs), settledUi)) foldSettle();
+      persist(settledUi);
     }
   });
+  const isRowOpen = (rowKey: string) => isWorkTraceRowOpen(untracked(uiState), rowKey);
+  const onToggleRow = (rowKey: string, open: boolean) => { const next = setWorkTraceRowOpen(untracked(uiState), rowKey, open); uiState.set(next); persist(next); };
   const title = () =>
     props.label ?? turnTitle(props.state === "failed", props.durationMs, traceLocale(), isStopped());
   return (
@@ -676,13 +689,16 @@ export function WorkTraceDisclosure(props: {
         <TraceDisclosure
           testID={props.triggerTestID ?? "trace-turn"}
           level="turn"
-          open={disclosure().open}
+          open={disclosure().open || settlingCollapse()}
           hideTrigger={disclosure().hideTrigger}
           reveal={disclosure().reveal}
           fadeTrigger={disclosure().fadeTrigger}
           fixed={sections().length === 0 && !props.header}
           toggle={() => {
-            uiState.set(toggleWorkTraceTurn(untracked(() => disclosure().open)));
+            settlingCollapse.set(false);
+            const next = toggleWorkTraceTurn(untracked(() => disclosure().open));
+            uiState.set(next);
+            persist(next);
           }}
           content={
             <View class={props.header ? "gap-2" : "gap-3"}>
@@ -706,7 +722,8 @@ export function WorkTraceDisclosure(props: {
                         <StepRow
                           step={only()}
                           active={active()}
-                          onToggle={(open) => uiState.update((cur) => setWorkTracePeeking(cur, open))}
+                          isRowOpen={isRowOpen}
+                          onToggle={onToggleRow}
                         />
                       )}
                     </If>
@@ -717,7 +734,8 @@ export function WorkTraceDisclosure(props: {
                         nestedGroups={!props.label && !props.header}
                         active={active()}
                         current={active() && section().key === sections().at(-1)?.key}
-                        onToggle={(open) => uiState.update((cur) => setWorkTracePeeking(cur, open))}
+                        isRowOpen={isRowOpen}
+                        onToggle={onToggleRow}
                         live={live}
                         dedupImageNames={props.dedupImageNames}
                         stopped={

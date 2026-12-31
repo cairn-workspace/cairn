@@ -234,6 +234,7 @@ export function CoordinatorWork(props: {
   const trace = () => projectWorkTrace({ kind: "placed", work: props.work });
   return (
     <WorkTraceDisclosure
+      traceKey={props.work.key}
       testID="coordinator-work"
       steps={trace().steps}
       state={trace().state}
@@ -510,6 +511,7 @@ export function OarRecordRow(props: {
           const trace = () => projectWorkTrace({ kind: "oar", item: it() });
           return (
             <WorkTraceDisclosure
+              traceKey={it().key}
               testID="oar-work-group"
               steps={trace().steps}
               durationMs={trace().durationMs}
