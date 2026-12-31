@@ -99,6 +99,7 @@ export function attachmentMime(fileName: string, bytes: Buffer): string {
     }
     return 'application/json';
   }
+  if (ext === 'html' || ext === 'htm') return 'text/html';
   return ext === 'xml' ? 'application/xml' : 'text/plain';
 }
 
