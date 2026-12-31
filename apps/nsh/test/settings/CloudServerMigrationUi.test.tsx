@@ -104,11 +104,11 @@ test("one-click cloud migration sheet forwards bootstrap/cleanup/litestream opti
   await app.press("move-to-server-btn");
   await app.waitFor("cloud-migration-options");
 
-  await app.press("migration-bootstrap-toggle");
+  await app.nativeEvent("migration-bootstrap-toggle", "change", { checked: true });
   await app.waitFor("migration-ssh-target-input");
   await app.type("migration-ssh-target-input", "cairn-vps");
   await app.type("migration-litestream-bucket-input", "cairn-backups");
-  await app.press("migration-delete-local-toggle");
+  await app.nativeEvent("migration-delete-local-toggle", "change", { checked: true });
 
   const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
   await app.wait(300);
