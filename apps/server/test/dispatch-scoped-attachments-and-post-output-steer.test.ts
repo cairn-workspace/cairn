@@ -14,10 +14,6 @@ import {
 } from '../src/runtime/coordinator/oar-coordinator-mcp-dispatch.js';
 import type { CoordinatorMcpDeps } from '../src/runtime/coordinator/oar-coordinator-mcp-validation.js';
 import { deliverPendingSteers } from '../src/runtime/coordinator/oar-coordinator-supervisor/steer.js';
-import type {
-  ManagedThreadSession,
-  SupervisorState,
-} from '../src/runtime/coordinator/oar-coordinator-supervisor/types.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 function createRig() {
@@ -196,6 +192,7 @@ describe('dispatch_task scoped attachment isolation & post-output steer reset (#
       steerDeliveries: Promise.resolve(),
       inFlight: {
         messageId: stepId,
+        abort: () => {},
         hasVisibleOutput: () => true,
         unansweredUserPrompts: () => [],
         unsuppressStream: () => {},
@@ -205,12 +202,12 @@ describe('dispatch_task scoped attachment isolation & post-output steer reset (#
       live: {
         deliver: async () => ({ landed: 'steered' as const }),
       },
-    } as unknown as ManagedThreadSession;
+    };
 
     const state = {
       deps: { db: s.db },
       threads: new Map([[threadId, managed]]),
-    } as unknown as SupervisorState;
+    };
 
     const { steered } = await deliverPendingSteers(state, threadId, stepId);
     expect(steered).toBe(true);
@@ -289,6 +286,7 @@ describe('dispatch_task scoped attachment isolation & post-output steer reset (#
       steerDeliveries: Promise.resolve(),
       inFlight: {
         messageId: stepId,
+        abort: () => {},
         hasVisibleOutput: () => false,
         unansweredUserPrompts: () => ['帮我修一下导出按钮'],
         unsuppressStream: () => {},
@@ -298,12 +296,12 @@ describe('dispatch_task scoped attachment isolation & post-output steer reset (#
       live: {
         deliver: async () => ({ landed: 'steered' as const }),
       },
-    } as unknown as ManagedThreadSession;
+    };
 
     const state = {
       deps: { db: s.db },
       threads: new Map([[threadId, managed]]),
-    } as unknown as SupervisorState;
+    };
 
     const { steered } = await deliverPendingSteers(state, threadId, stepId);
     expect(steered).toBe(true);

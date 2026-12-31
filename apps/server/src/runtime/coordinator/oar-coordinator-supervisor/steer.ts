@@ -204,7 +204,29 @@ export async function stopTurn(
   return { delegated: true };
 }
 
-function cutsIn(state: SupervisorState, ownerIds: readonly string[]): boolean {
+type SteerDeliveryThread = Pick<
+  ManagedThreadSession,
+  | 'teamId'
+  | 'threadId'
+  | 'turnPromptRef'
+  | 'turnOwnerMessageIdsRef'
+  | 'turnIdRef'
+  | 'inFlight'
+  | 'steerDeliveries'
+> & {
+  readonly live: {
+    readonly deliver: (
+      ...args: Parameters<ManagedThreadSession['live']['deliver']>
+    ) => Promise<{ readonly landed: 'prompted' | 'queued' | 'steered' | 'rejected' }>;
+  };
+};
+
+type SteerDeliveryState = {
+  readonly deps: Pick<SupervisorState['deps'], 'db' | 'hub' | 'convHub'>;
+  readonly threads: ReadonlyMap<string, SteerDeliveryThread>;
+};
+
+function cutsIn(state: Pick<SteerDeliveryState, 'deps'>, ownerIds: readonly string[]): boolean {
   if (ownerIds.length === 0) return false;
   return (
     state.deps.db
@@ -217,7 +239,7 @@ function cutsIn(state: SupervisorState, ownerIds: readonly string[]): boolean {
 }
 
 export async function deliverPendingSteers(
-  state: SupervisorState,
+  state: SteerDeliveryState,
   threadId: string,
   stepId: string,
 ): Promise<{ steered: boolean }> {
