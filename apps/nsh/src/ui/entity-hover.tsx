@@ -212,7 +212,9 @@ function taskCard(id: string, report?: ThreadReportItem, todos?: readonly CairnT
     }
   }
 
-  const detailLine = snapshot || todo.mergeConflict?.reason?.trim() || todo.ship?.error?.trim() || null;
+  const conflictReason = todo.mergeConflict?.state === "stuck" ? todo.mergeConflict.reason.trim() : "";
+  const shipDetail = todo.ship?.reason?.trim() || todo.ship?.detail?.trim() || "";
+  const detailLine = snapshot || conflictReason || shipDetail || null;
   return {
     state: { testID: "hover-todo-status", mark: <TaskSign todo={todo} />, text: taskStanding(todo), singleLine: true },
     tag: modelTag,

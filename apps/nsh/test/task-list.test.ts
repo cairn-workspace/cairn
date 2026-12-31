@@ -34,8 +34,8 @@ test("a row in the task list names its project and leaves out what its heading a
 test("waiting_merge renders git-merge sign, stuck conflict renders x-circle, and stopped is separated from resolved (#8959)", () => {
   expect(signOf(todo({ phase: "waiting_merge", section: "needs_input" }))).toEqual({ state: "git-merge", tone: "waiting" });
   expect(signOf(todo({ phase: "needs_input", section: "needs_input" }))).toEqual({ state: "help", tone: "waiting" });
-  expect(signOf(todo({ phase: "waiting_merge", section: "needs_input", ship: { state: "shipping" } }))).toEqual({ state: "turning", tone: "muted" });
-  expect(signOf(todo({ phase: "waiting_merge", section: "needs_input", mergeConflict: { state: "stuck", reason: "conflict" } }))).toEqual({ state: "x-circle", tone: "error" });
+  expect(signOf(todo({ phase: "waiting_merge", section: "needs_input", ship: { state: "shipping", at: 1 } }))).toEqual({ state: "turning", tone: "muted" });
+  expect(signOf(todo({ phase: "waiting_merge", section: "needs_input", mergeConflict: { state: "stuck", files: [], reason: "conflict" } }))).toEqual({ state: "x-circle", tone: "error" });
 
   const counts = tasksUnderWay([
     todo({ id: "w1", phase: "building", section: "working" }),

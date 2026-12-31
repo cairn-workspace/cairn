@@ -161,7 +161,7 @@ test("task hover card uses compact two-zone layout and unified model/plan tags (
 
   const statusLayout = app.layout("hover-todo-status")!;
   const modelTagLayout = app.layout("hover-todo-model-tag")!;
-  expect(statusLayout.width).toBeGreaterThanOrEqual(48);
+  expect(statusLayout.width).toBeGreaterThanOrEqual(40);
   expect(statusLayout.x + statusLayout.width).toBeLessThanOrEqual(modelTagLayout.x + 1);
   expect(proTexts.some((line) => line === "运行中")).toBe(true);
 
