@@ -2,6 +2,7 @@ import { cleanup, computed, type JSX, View, type ViewRef } from "nsh";
 import { liveQuickReplies } from "../../../../../packages/shared/src/protocol/quick-replies";
 import type { CairnArtifact, CairnTodo, OarStreamRecord } from "../../api/types";
 import { t } from "../../i18n";
+import { evalReadOnly } from "../../lib/eval-readonly";
 import { codeCardOf, connectorCardOf, isCardMessage, projectCreateCardOf } from "../../lib/code-card";
 import {
   extractAccountSwitchedNotice,
@@ -773,8 +774,8 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
             itemID="quick-reply"
             label={t("convPane.suggestedReplies")}
             replies={props.suggestedReplies()}
-            disabled={props.sendingReply() || sendingMessage()}
-            keyed={props.draft().trim().length === 0 && !modelPickerOpen()}
+            disabled={evalReadOnly() || props.sendingReply() || sendingMessage()}
+            keyed={!evalReadOnly() && props.draft().trim().length === 0 && !modelPickerOpen()}
             onPick={props.onPickSuggested}
           />
         </If>
