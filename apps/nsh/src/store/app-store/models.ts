@@ -20,7 +20,7 @@ import {
 } from "../../lib/model-settings";
 import { sortByProviderOrder } from "../../lib/provider-order";
 import { teamCoordinatorRoutingRulePath } from "../../../../../packages/shared/src/protocol/client-api/index";
-import { cairnFetch, batchImportCairnProviders, createCairnProvider, updateCairnProvider, deleteCairnProvider, patchProject, setOarModel, setThreadModel, fetchOarModel, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
+import { cairnFetch, batchImportCairnProviders, createCairnProvider, updateCairnProvider, deleteCairnProvider, patchProject, setOarModel, setThreadModel, fetchOarModel, fetchOarSession, fetchThreadStatus, testProvider, testSubscriptionModel, type CreateProviderInput } from "../../api/cairn-client";
 import { batch, computed, signal } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, OptionDetail, ProviderModelGroup } from "../../api/types";
 import { fastTierInCatalog, mergeCatalogItem, tierPayloadForCatalog } from "./service-tiers";
@@ -491,6 +491,10 @@ export const conversationContext = computed(() => {
   return boot?.coordinatorChief?.chief?.context ?? boot?.chief?.context ?? null;
 });
 
+export function taskContextOf(todoId: string): CairnContextUsage | null {
+  return viewFacts()[`w:${todoId}`]?.context ?? null;
+}
+
 function showModelChoice(choice: ModelChoiceView | null) {
   batch(() => {
     selectedModelChoice.set(choice);
@@ -613,9 +617,13 @@ export async function loadTaskModel(todoId: string): Promise<void> {
   const key = `w:${todoId}`;
   const prior = viewFacts()[key]?.model ?? null;
   try {
-    const conversationModel = await fetchOarModel(host, session);
+    const [conversationModel, oarSession] = await Promise.all([
+      fetchOarModel(host, session),
+      fetchOarSession(host, session).catch(() => null),
+    ]);
     const model = modelChoiceOf(data, conversationModel) ?? todoExecutionModelFallback(data, todo);
-    viewFacts.update((all) => ({ ...all, [key]: { model, context: all[key]?.context ?? null } }));
+    const context = oarSession?.context ?? viewFacts()[key]?.context ?? null;
+    viewFacts.update((all) => ({ ...all, [key]: { model, context } }));
     const cur = activeView();
     if (cur.kind === "worker" && cur.todoId === todoId && selectedModelChoice() === prior) {
       showModelChoice(model);
@@ -640,7 +648,10 @@ export async function loadConversationModel(host: HostConfig, v: ActiveView) {
   const pick = selectedModelChoice();
   try {
     const status = session
-      ? { conversationModel: await fetchOarModel(host, session), context: null }
+      ? {
+          conversationModel: await fetchOarModel(host, session),
+          context: (await fetchOarSession(host, session).catch(() => null))?.context ?? null,
+        }
       : threadId
         ? await fetchThreadStatus(host, data.teamId, threadId)
         : null;

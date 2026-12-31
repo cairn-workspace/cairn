@@ -14,6 +14,7 @@ import {
 } from "nsh";
 import { Button } from "nsh/base";
 import { openMacPermissionPane } from "../../api/auth-and-machines";
+import { fetchChiefContextBreakdown } from "../../api/cairn-client";
 import type { MessageArrival } from "../../api/types";
 import { t } from "../../i18n";
 import { animateLayout } from "../../lib/animate-layout";
@@ -1133,7 +1134,18 @@ export function StageCoordinatorPortal() {
                       triggerTestID="stage-model-picker-trigger"
                     />
                     <If when={conversationContext()}>
-                      {(context) => <ContextRing context={context()} zoom={appZoom()} />}
+                      {(context) => <ContextRing
+                          context={context()}
+                          zoom={appZoom()}
+                          cacheKey={bootstrapData()?.coordinatorChief?.threadId ?? ""}
+                          loadBreakdown={() => {
+                            const host = hostConfig();
+                            const boot = bootstrapData();
+                            const tid = boot?.coordinatorChief?.threadId;
+                            if (!host || !boot || !tid) return Promise.resolve(null);
+                            return fetchChiefContextBreakdown(host, boot.teamId, tid);
+                          }}
+                        />}
                     </If>
                   </>
                 }

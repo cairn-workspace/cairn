@@ -17,6 +17,7 @@ import {
   type ViewRef,
   untracked,
 } from "nsh";
+import { fetchChiefContextBreakdown, fetchOarContextBreakdown } from "../../api/cairn-client";
 import { t } from "../../i18n";
 import { type FindBlock } from "../../lib/conversation-find";
 import {
@@ -1155,7 +1156,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                     header={<><ComposerQuoteChip /><If when={scopedComposer.attachmentsCount() > 0}><PendingAttachments files={scopedComposer.attachments()} scope={scopedComposer.scope()} /></If></>}
                     leading={<ComposerPlusMenu quiet={false} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
                     collapsedControls={<ModelPickerPopover iconOnly notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} />}
-                    expandedControls={<><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If></>}
+                    expandedControls={<><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} cacheKey={activeView().kind === "worker" ? (currentTodo()?.oarSessionId ?? "") : (activeView().kind === "coordinator" ? (bootstrapData()?.coordinatorChief?.threadId ?? "") : (currentConversationId() ?? ""))} loadBreakdown={() => { const host = hostConfig(); const boot = bootstrapData(); if (!host || !boot) return Promise.resolve(null); if (activeView().kind === "worker") { const sid = currentTodo()?.oarSessionId; return sid ? fetchOarContextBreakdown(host, sid) : Promise.resolve(null); } const tid = activeView().kind === "coordinator" ? boot.coordinatorChief?.threadId : currentConversationId(); return tid ? fetchChiefContextBreakdown(host, boot.teamId, tid) : Promise.resolve(null); }} />}</If></>}
                   />
                 ) : (
                   <SharedComposerShell
@@ -1183,7 +1184,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                     onStop={() => void stopActiveRun()}
                     header={<><ComposerQuoteChip /><If when={scopedComposer.attachmentsCount() > 0}><PendingAttachments files={scopedComposer.attachments()} scope={scopedComposer.scope()} /></If></>}
                     leading={<ComposerPlusMenu quiet={false} popupWidth={composerWidth()} composer={() => composerBarRef} leave={leaveVoice()} />}
-                    controls={<><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} />}</If></>}
+                    controls={<><ModelPickerPopover notice={() => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null)} /><If when={conversationContext()}>{(context) => <ContextRing context={context()} zoom={appZoom()} cacheKey={activeView().kind === "worker" ? (currentTodo()?.oarSessionId ?? "") : (activeView().kind === "coordinator" ? (bootstrapData()?.coordinatorChief?.threadId ?? "") : (currentConversationId() ?? ""))} loadBreakdown={() => { const host = hostConfig(); const boot = bootstrapData(); if (!host || !boot) return Promise.resolve(null); if (activeView().kind === "worker") { const sid = currentTodo()?.oarSessionId; return sid ? fetchOarContextBreakdown(host, sid) : Promise.resolve(null); } const tid = activeView().kind === "coordinator" ? boot.coordinatorChief?.threadId : currentConversationId(); return tid ? fetchChiefContextBreakdown(host, boot.teamId, tid) : Promise.resolve(null); }} />}</If></>}
                   />
                 )
               }

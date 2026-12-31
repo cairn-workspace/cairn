@@ -1,4 +1,7 @@
+import { join } from 'node:path';
 import {
+  compactionThresholdsForRole,
+  contextBreakdownResponseSchema,
   conversationModelBodySchema,
   type HarnessRuntime,
   isFastModeServiceTier,
@@ -24,12 +27,20 @@ import {
   workerSessionModel,
 } from '../../runtime/conversations/conversation-model.js';
 import {
+  buildContextBreakdownResponse,
+  contextInjectionLedgerPath,
+  extractWorkerTurnInjections,
+  type RawRuntimeContextBreakdown,
+  readContextInjectionLedger,
+} from '../../runtime/coordinator/context-inspection.js';
+import {
   cascadeStopHelpersForParent,
   notifyHelperSlotChange,
   promoteNextQueuedHelper,
   recordHelperReport,
 } from '../../runtime/oar/hierarchical-workers.js';
 import { closeOarWorkerCardsForSession } from '../../runtime/oar/oar-control-plane-hooks.js';
+import { estimateLastTurnCacheUsage } from '../../runtime/oar/oar-handoff-facts.js';
 import {
   handoffOarSession,
   type OarHandoffRequest,
@@ -237,15 +248,94 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
       return c.json(res);
     })
 
+    .get('/api/oar/sessions/:id/context-breakdown', async (c) => {
+      const sessionId = c.req.param('id');
+      const row = sessionRow(ctx, sessionId);
+      if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
+      const store = oarStreamStoreOf(ctx);
+      const usageEst = estimateLastTurnCacheUsage(store, sessionId);
+      const modelId = usageEst.model ?? store.readSessionMetadata(sessionId)?.model ?? null;
+      const compactAt =
+        usageEst.contextWindow !== null && usageEst.contextWindow > 0
+          ? compactionThresholdsForRole('worker', usageEst.contextWindow, { modelId }).backgroundAt
+          : null;
+      let runtimeBreakdown: RawRuntimeContextBreakdown | null = null;
+      const liveStatuses = new Set(['running', 'active', 'warm_idle', 'opening']);
+      if (
+        row.machineId &&
+        ctx.machineHub.isConnected(row.machineId) &&
+        liveStatuses.has(row.status)
+      ) {
+        try {
+          const res = await dispatchOarWorkerControlWithResult(
+            ctx,
+            sessionId,
+            { action: 'contextBreakdown' },
+            10_000,
+          );
+          if (res.ok && res.result && typeof res.result === 'object') {
+            const candidate = res.result as Partial<RawRuntimeContextBreakdown>;
+            if (
+              typeof candidate.tokens === 'number' &&
+              typeof candidate.contextWindow === 'number' &&
+              Array.isArray(candidate.categories)
+            ) {
+              runtimeBreakdown = candidate as RawRuntimeContextBreakdown;
+            }
+          }
+        } catch {
+          runtimeBreakdown = null;
+        }
+      }
+      const streamsDir = join(ctx.homeDir, 'streams');
+      const ledger = readContextInjectionLedger(contextInjectionLedgerPath(streamsDir, sessionId));
+      if (ledger.turnInjections.length === 0) {
+        ledger.turnInjections = extractWorkerTurnInjections(store.readAll(sessionId));
+      }
+      return c.json(
+        contextBreakdownResponseSchema.parse(
+          buildContextBreakdownResponse({
+            runtimeBreakdown,
+            usage:
+              usageEst.contextTokens !== null && usageEst.contextWindow !== null
+                ? {
+                    tokens: usageEst.contextTokens,
+                    contextWindow: usageEst.contextWindow,
+                    compactAt,
+                  }
+                : null,
+            compactAt,
+            runtime: row.runtime,
+            model: modelId,
+            ledger,
+          }),
+        ),
+      );
+    })
+
     .get('/api/oar/sessions/:id', async (c) => {
       const sessionId = c.req.param('id');
       reconcileOpeningWorkerSessions(oarWorkerDispatchOf(ctx), { teamId: ctx.team.id });
       const row = sessionRow(ctx, sessionId);
       if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
+      const store = oarStreamStoreOf(ctx);
+      const usageEst = estimateLastTurnCacheUsage(store, sessionId);
+      const modelId = usageEst.model ?? store.readSessionMetadata(sessionId)?.model ?? null;
+      const context =
+        usageEst.contextTokens !== null && usageEst.contextWindow !== null
+          ? {
+              tokens: usageEst.contextTokens,
+              contextWindow: usageEst.contextWindow,
+              compactAt: compactionThresholdsForRole('worker', usageEst.contextWindow, {
+                modelId,
+              }).backgroundAt,
+            }
+          : null;
       return c.json(
         streamCreateSessionResponseSchema.parse({
           session: {
-            ...withOarSessionMetadata(oarStreamStoreOf(ctx), row),
+            ...withOarSessionMetadata(store, row),
+            ...(context !== null ? { context } : {}),
             queuedInputs: listFollowupsWaitingTheirTurn(ctx.db, sessionId).map((waiting) => ({
               clientMessageId: waiting.clientMessageId,
               text: waiting.text,
