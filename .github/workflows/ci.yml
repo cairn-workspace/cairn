@@ -164,7 +164,7 @@ jobs:
         if: needs.changes.outputs.docs-only != 'true'
         run: |
           node scripts/ops/ci/run-parallel-gates.mjs --concurrency 4 <<'EOF'
-          Release contract and Windows update smoke tests :: node --test scripts/release/nsh-release-contract.test.mjs scripts/release/verify-windows-update-smoke.test.mjs scripts/release/verify-windows-installer-acceptance.test.mjs
+          Release contract and update smoke tests :: node --test scripts/release/nsh-release-contract.test.mjs scripts/release/verify-macos-update-smoke.test.mjs scripts/release/verify-windows-update-smoke.test.mjs scripts/release/verify-windows-installer-acceptance.test.mjs
           TLA+ runtime inventory gate :: node --test scripts/gates/tla-inventory-gate.test.mjs scripts/gates/tla-tlc-check.test.mjs
           Workflow silent-skip lint gate :: node scripts/gates/workflow-silent-skip-gate.mjs
           EOF
@@ -630,7 +630,7 @@ jobs:
         if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
         run: |
           pnpm --filter @xiechimon/cairn-cli exec vitest run test/self-update-staged-slot.test.ts test/self-update-escape-guard.test.ts test/self-update-download-stream-cleanup.test.ts test/self-update-feed-fallback.test.ts test/self-update-drain-orchestration.test.ts test/daemon-updater-topology.test.ts
-          node --test scripts/release/verify-windows-update-smoke.test.mjs
+          node --test scripts/release/verify-windows-update-smoke.test.mjs scripts/release/verify-macos-update-smoke.test.mjs
       - name: Install Doubao CLI for Windows account login tests
         if: matrix.os == 'windows-latest' && needs.changes.outputs.windows-daemon == 'true'
         run: npm install -g @bytedance/doubao-cli
