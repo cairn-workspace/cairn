@@ -11,7 +11,6 @@ import {
 
 export const DEFAULT_NSH_CHANNEL = 'stable';
 const MAX_BACKTRACK_COMMITS = 50;
-const MAX_SOAK_BACKTRACK_COMMITS = 200;
 
 export const NSH_BUNDLE_PATHS = [
   'apps/nsh/',
@@ -35,6 +34,28 @@ export const NSH_BUNDLE_PATHS = [
 export function nshChannelReleaseTag(channel = DEFAULT_NSH_CHANNEL) {
   const clean = String(channel ?? '').trim() || DEFAULT_NSH_CHANNEL;
   return `nsh-${clean}`;
+}
+
+export function collectCandidateEntries({
+  tipSha,
+  minAgeHours = 0,
+  nowSec = Math.floor(Date.now() / 1000),
+  git,
+}) {
+  const hours = Number(minAgeHours);
+  const args = ['rev-list', '--first-parent'];
+  if (Number.isFinite(hours) && hours > 0) {
+    const cutoffSec = nowSec - Math.floor(hours * 3600);
+    args.push(`--before=${cutoffSec}`);
+  }
+  args.push('-n', String(MAX_BACKTRACK_COMMITS), '--format=%H:%ct', tipSha);
+  return git(args)
+    .split('\n')
+    .map((line) => {
+      const m = /^([0-9a-f]{40}):(\d+)$/i.exec(line.trim());
+      return m ? { sha: m[1].toLowerCase(), commitTimeSec: Number(m[2]) } : null;
+    })
+    .filter(Boolean);
 }
 
 export function filterCandidatesByAge({
@@ -194,24 +215,7 @@ function main() {
     return;
   }
 
-  const limit =
-    Number.isFinite(minAgeHours) && minAgeHours > 0
-      ? MAX_SOAK_BACKTRACK_COMMITS
-      : MAX_BACKTRACK_COMMITS;
-  const rawEntries = defaultGit([
-    'rev-list',
-    '--first-parent',
-    '-n',
-    String(limit),
-    '--format=%H:%ct',
-    tipSha,
-  ])
-    .split('\n')
-    .map((line) => {
-      const m = /^([0-9a-f]{40}):(\d+)$/i.exec(line.trim());
-      return m ? { sha: m[1].toLowerCase(), commitTimeSec: Number(m[2]) } : null;
-    })
-    .filter(Boolean);
+  const rawEntries = collectCandidateEntries({ tipSha, minAgeHours, git: defaultGit });
   const candidates = filterCandidatesByAge({ entries: rawEntries, minAgeHours });
 
   const { sha: chosenSha, verdict: chosenVerdict } = selectGreenCandidate({
