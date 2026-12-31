@@ -475,6 +475,9 @@ async function execute(
       const [rawQuestionId, ...answerArgs] = rest;
       const questionId = rawQuestionId?.trim();
       if (!questionId || answerArgs.length === 0) throw new CliError(usage, EXIT.usage);
+      if (answerArgs.every((arg) => arg.trim().length === 0)) {
+        throw new CliError('Answer cannot be empty.', EXIT.usage);
+      }
       const target = await connect();
       const pending = await requestLocalApi<LocalApiPendingResponse>(target, 'GET', '/v1/pending');
       const answers = buildAnswers(pending, questionId, answerArgs);

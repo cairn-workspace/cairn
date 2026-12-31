@@ -679,4 +679,30 @@ describe('runLocalApiCommand', () => {
     expect(seen[3]?.url).toBe('/v1/presence');
     expect(seen[3]?.body).toEqual({ state: 'away', idleSec: 2100 });
   });
+
+  test('rejects empty or whitespace-only answer text before connecting (#9071)', async () => {
+    const run = async (args: string[]) => {
+      let out = '';
+      let err = '';
+      const code = await runLocalApiCommand(args, {
+        command: 'cairn',
+        env: { CAIRN_HOME: '/tmp/nonexistent-cairn-home-9071' },
+        writeOut: (t) => {
+          out += t;
+        },
+        writeErr: (t) => {
+          err += t;
+        },
+      });
+      return { code, out, err };
+    };
+
+    const empty = await run(['answer', 'q-1', '']);
+    expect(empty.code).toBe(2);
+    expect(empty.err).toContain('Answer cannot be empty');
+
+    const spaces = await run(['answer', 'q-1', '   ', '	']);
+    expect(spaces.code).toBe(2);
+    expect(spaces.err).toContain('Answer cannot be empty');
+  });
 });
