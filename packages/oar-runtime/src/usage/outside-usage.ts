@@ -750,7 +750,7 @@ async function scanDevinDb(path: string, cache: OutsideUsageCache): Promise<void
   cache.begin();
   try {
     if (startCursor === 0) cache.deleteFileRecords('devin', path);
-    const db = new DatabaseSync(path, { readOnly: true });
+    const db = new DatabaseSync(path, { readOnly: true, readBigInts: true });
     try {
       if (!hasTables(db, ['message_nodes', 'sessions'])) {
         // Placeholder or uninitialized DB shell; skip cleanly.
