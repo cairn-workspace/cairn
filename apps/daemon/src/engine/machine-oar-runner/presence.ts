@@ -9,7 +9,7 @@ import {
   type VerifiedHarnessRecord,
 } from '../../backend/harness-reconcile.js';
 import { openAgentBrowserSessions } from '../../machine/browser/agent-browser-stream.js';
-import type { MachineClient } from '../../machine/client.js';
+import { MachineApiError, type MachineClient } from '../../machine/client.js';
 import type { DesktopController } from '../../machine/desktop/desktop-stream.js';
 import {
   type LanDirectServer,
@@ -491,6 +491,13 @@ export function createPresenceController(options: {
             return;
           }
           options.logger.machine(`skills/mcp sync failed: ${messageOf(error)}`);
+          const syncUnsupported =
+            presence.syncRevision === undefined ||
+            (error instanceof MachineApiError &&
+              (error.status === 404 || error.status === 405 || error.status === 501));
+          if (syncUnsupported && !startupReadiness.isReady()) {
+            startupReadiness.markReady();
+          }
         }
       } else if (lastLocalFingerprint === null) {
         lastLocalFingerprint = localFingerprint;

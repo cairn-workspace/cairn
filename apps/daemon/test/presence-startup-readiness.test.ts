@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPresenceController } from '../src/engine/machine-oar-runner/presence.js';
+import { MachineApiError } from '../src/machine/client.js';
 import { createDaemonLogger } from '../src/machine/log.js';
 import { statePaths } from '../src/machine/state.js';
 import type { StdioMcpChecker } from '../src/sync/mcp-checks.js';
@@ -172,6 +173,31 @@ describe('presence MCP/skills startup readiness gate (#8939)', () => {
       const elapsed = Date.now() - startedAt;
       expect(idleCalled).toBe(1);
       expect(elapsed).toBeGreaterThanOrEqual(30);
+      expect(bootedCalls).toBeGreaterThanOrEqual(1);
+      expect(controller.isReadyForDispatch()).toBe(true);
+    } finally {
+      ac.abort();
+      controller.stopPresenceTimer();
+      await controller.closeLanDirect();
+    }
+  });
+
+  it('marks booted and ready immediately when server returns 404 for skills/mcp sync', async () => {
+    const ac = new AbortController();
+    let bootedCalls = 0;
+    const { controller } = makeController({
+      signal: ac.signal,
+      onBooted: () => {
+        bootedCalls += 1;
+      },
+      onPresenceResult: () => {},
+      syncSkillsAndMcp: async () => {
+        throw new MachineApiError(404, 'not found');
+      },
+    });
+    try {
+      controller.handleHello('conn-1');
+      await controller.flushPresence();
       expect(bootedCalls).toBeGreaterThanOrEqual(1);
       expect(controller.isReadyForDispatch()).toBe(true);
     } finally {
