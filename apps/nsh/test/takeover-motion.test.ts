@@ -30,7 +30,10 @@ test("both labels stay readable on what is under them at rest, in light and dark
     expect(contrast(seatInk(0, "owner", palette), `rgb(${palette.pill.join()})`)).toBeGreaterThan(4.5);
     expect(contrast(seatInk(TAKEOVER_MS, "owner", palette), `rgb(${palette.paper.join()})`)).toBeGreaterThan(4.5);
     expect(contrast(seatInk(TAKEOVER_MS, "cairn", palette), `rgb(${palette.ink.join()})`)).toBeGreaterThan(4.5);
+    expect(contrast(seatInk(TAKEOVER_MS, "cairn", palette), `rgb(${palette.frame.join()})`)).toBeGreaterThan(4.0);
   }
+  expect(TAKEOVER_COLORS.light.frame).toEqual([0, 122, 255]);
+  expect(TAKEOVER_COLORS.dark.frame).toEqual([10, 132, 255]);
 });
 
 test("the pointer arrives while the act is still news, however far it flies", () => {
@@ -45,8 +48,10 @@ test("every action a computer reports has a drawing that ends", () => {
 
 function createRecordingContext() {
   const fills: string[] = [];
+  const strokes: string[] = [];
   const arcs: Array<{ x: number; y: number; r: number }> = [];
   let fillStyle = "";
+  let strokeStyle = "";
   const ctx = {
     get fillStyle() {
       return fillStyle;
@@ -54,7 +59,12 @@ function createRecordingContext() {
     set fillStyle(next: string) {
       fillStyle = next;
     },
-    strokeStyle: "",
+    get strokeStyle() {
+      return strokeStyle;
+    },
+    set strokeStyle(next: string) {
+      strokeStyle = next;
+    },
     lineWidth: 0,
     save() {},
     restore() {},
@@ -62,7 +72,9 @@ function createRecordingContext() {
     fill() {
       fills.push(fillStyle);
     },
-    stroke() {},
+    stroke() {
+      strokes.push(strokeStyle);
+    },
     setLineDash() {},
     beginPath() {},
     closePath() {},
@@ -70,7 +82,7 @@ function createRecordingContext() {
       arcs.push({ x, y, r });
     },
   };
-  return { ctx: ctx as unknown as Parameters<typeof paintTakeover>[0], fills, arcs };
+  return { ctx: ctx as unknown as Parameters<typeof paintTakeover>[0], fills, strokes, arcs };
 }
 
 test("single-capsule takeover paints a paper contrast backing at rest and stays clean while idle", () => {
@@ -80,14 +92,17 @@ test("single-capsule takeover paints a paper contrast backing at rest and stays 
   ];
 
   for (const palette of [TAKEOVER_COLORS.light, TAKEOVER_COLORS.dark]) {
+    const frameCss = css(palette.frame);
     for (const stage of stages) {
       const idle = createRecordingContext();
       paintTakeover(idle.ctx, stage, 0, palette, { singleCapsule: true });
       expect(idle.fills).toEqual([]);
+      expect(idle.strokes).toEqual([]);
 
       const taken = createRecordingContext();
       paintTakeover(taken.ctx, stage, TAKEOVER_MS, palette, { singleCapsule: true });
-      expect(taken.fills).toContain(css(palette.ink));
+      expect(taken.fills).toContain(frameCss);
+      expect(taken.strokes).toContain(frameCss);
       expect(taken.fills).toContain(css(palette.paper));
       const expectedRadius = stage.seat.h / 2 - 0.5;
       const expectedCenterY = stage.seat.y + stage.seat.h / 2;
@@ -98,5 +113,10 @@ test("single-capsule takeover paints a paper contrast backing at rest and stays 
     paintTakeover(dualIdle.ctx, stages[0]!, 0, palette);
     expect(dualIdle.fills).toContain(css(palette.pill));
     expect(dualIdle.arcs.length).toBe(2);
+
+    const dualTaken = createRecordingContext();
+    paintTakeover(dualTaken.ctx, stages[0]!, TAKEOVER_MS, palette);
+    expect(dualTaken.fills).toContain(frameCss);
+    expect(dualTaken.strokes).toContain(frameCss);
   }
 });

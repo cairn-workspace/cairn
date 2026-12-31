@@ -51,6 +51,7 @@ export function computeComputerStage(
 }
 type Rgb = readonly [number, number, number];
 export interface TakeoverPalette {
+  frame?: Rgb;
   ink: Rgb;
   paper: Rgb;
   pill: Rgb;
@@ -164,10 +165,11 @@ export function paintTakeover(
     cx.fill(pill);
   }
   if (t > 0) {
+    const frameColor = palette.frame ?? palette.ink;
     const chin = base(stage, gentle(span(t, 40, 150)), single);
     cx.save();
     cx.clip(poured(chin, t));
-    cx.fillStyle = css(palette.ink);
+    cx.fillStyle = css(frameColor);
     cx.fill(chin.path);
     if (single) {
       const inset = 0.5;
@@ -185,7 +187,7 @@ export function paintTakeover(
     cx.restore();
     const drawn = even(span(t, 50, TAKEOVER_MS));
     if (drawn > 0) {
-      cx.strokeStyle = css(palette.ink);
+      cx.strokeStyle = css(frameColor);
       cx.lineWidth = STROKE;
       for (const side of [-1, 1] as const) {
         const { path, length } = halfFrame(stage, side);
