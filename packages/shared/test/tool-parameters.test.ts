@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { sanitizeToolParameters } from '../src/index.js';
+import {
+  sanitizeToolParameters,
+  toolArraySchema,
+  toolObjectSchema,
+  toolStringSchema,
+} from '../src/index.js';
 
 describe('sanitizeToolParameters', () => {
   test('undefined and null inputSchema stay absent', () => {
@@ -181,5 +186,61 @@ describe('sanitizeToolParameters', () => {
       required: ['a'],
       properties: { a: { type: 'string' } },
     });
+  });
+});
+
+describe('tool-parameters mutation coverage', () => {
+  test('builders construct string, array, and object schemas', () => {
+    expect(toolStringSchema('name')).toEqual({ type: 'string', description: 'name' });
+    expect(toolArraySchema({ type: 'string' }, 'tags')).toEqual({
+      type: 'array',
+      items: { type: 'string' },
+      description: 'tags',
+    });
+    expect(toolObjectSchema({ a: { type: 'string' } })).toEqual({
+      type: 'object',
+      properties: { a: { type: 'string' } },
+    });
+    expect(toolObjectSchema({ a: { type: 'string' } }, ['a'])).toEqual({
+      type: 'object',
+      properties: { a: { type: 'string' } },
+      required: ['a'],
+    });
+  });
+
+  test('decodes ~0/~1 JSON pointers, resolves root # ref, preserves ref/composite description precedence, and infers integer enums', () => {
+    const out = sanitizeToolParameters({
+      $defs: { 'a/b~c': { type: 'integer', minimum: 1, description: 'inner' } },
+      type: 'object',
+      properties: {
+        escaped: { $ref: '#/$defs/a~1b~0c', description: 'outer' },
+        selfRoot: { $ref: '#' },
+        keepChildDesc: { description: 'parent', oneOf: [{ type: 'string', description: 'child' }] },
+        enumInt: { enum: [1, 2] },
+        badStrLen: { type: 'string', minLength: -1, maxLength: 1.5 },
+      },
+    });
+    expect(out?.properties).toMatchObject({
+      escaped: { type: 'integer', minimum: 1, description: 'outer' },
+      keepChildDesc: { type: 'string', description: 'child' },
+      enumInt: { type: 'integer', enum: [1, 2] },
+      badStrLen: { type: 'string' },
+    });
+    expect((out?.properties as Record<string, { type?: string }> | undefined)?.selfRoot?.type).toBe(
+      'object',
+    );
+  });
+
+  test('caps recursion depth at MAX_DEPTH', () => {
+    let deep: Record<string, unknown> = { type: 'integer' };
+    for (let i = 0; i < 40; i += 1) deep = { type: 'object', properties: { nested: deep } };
+    let cur: unknown = sanitizeToolParameters(deep);
+    let depth = 0;
+    while (typeof cur === 'object' && cur !== null && 'properties' in cur) {
+      cur = (cur as { properties: { nested: unknown } }).properties.nested;
+      depth += 1;
+    }
+    expect(depth).toBe(33);
+    expect(cur).toEqual({ type: 'string' });
   });
 });
