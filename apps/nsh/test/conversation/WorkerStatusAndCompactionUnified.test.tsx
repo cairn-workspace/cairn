@@ -219,7 +219,17 @@ test("Worker transcript unifies multi-edit FilesChangedCard, account_switch, com
     expect(collapsedText).toContain("Antigravity 的额度用完了");
     expect(collapsedText).not.toContain("⚠ Individual quota reached");
     expect(collapsedText).not.toContain("35 分 29 秒");
+    expect(collapsedText).not.toContain("处理失败");
+    expect((collapsedText.match(/用时\s+4\s*秒/g) ?? []).length).toBe(2);
     expect(collapsedText.split(shipPrompt).length - 1).toBe(1);
+
+    const bubbleRect = app.layout("assistant-bubble");
+    const triggerRect = app.layout("files-changed-trigger");
+    expect(bubbleRect).not.toBeNull();
+    expect(triggerRect).not.toBeNull();
+    if (bubbleRect && triggerRect) {
+      expect(triggerRect.y + triggerRect.height).toBeLessThanOrEqual(bubbleRect.y + bubbleRect.height + 2);
+    }
 
     restingSnap = captureLayoutSnapshot(app, layoutOpts);
     await app.hover("id:compaction-toggle-oar-unified-1-1-7");
@@ -240,6 +250,18 @@ test("Worker transcript unifies multi-edit FilesChangedCard, account_switch, com
     await app.waitFor("summary-card-oar-unified-1-1-9");
     await app.press("oar-error-detail-oar-unified-1-2-14");
     await app.waitFor("oar-error-detail-card-oar-unified-1-2-14");
+    await app.hover("files-changed-row-work-trace.ts");
+    await app.wait(150);
+    const cardRect = app.layout("files-changed-card");
+    const rowRect = app.layout("files-changed-row-work-trace.ts");
+    expect(cardRect).not.toBeNull();
+    expect(rowRect).not.toBeNull();
+    if (cardRect && rowRect) {
+      expect(rowRect.x).toBeLessThanOrEqual(cardRect.x - 6);
+    }
+  } else if (app.shows("files-changed-row-work-trace.ts")) {
+    await app.hover("files-changed-row-work-trace.ts");
+    await app.wait(150);
   }
 
   await captureStep(app, "02-unified-expanded");
@@ -258,5 +280,8 @@ test("Worker transcript unifies multi-edit FilesChangedCard, account_switch, com
     const roundtripSnap = captureLayoutSnapshot(app, layoutOpts);
     assertZeroLayoutShift(restingSnap, roundtripSnap, 1);
     expect(app.texts().join(" ").split(shipPrompt).length - 1).toBe(1);
+  } else {
+    await app.press("files-changed-trigger");
+    await app.wait(250);
   }
 });

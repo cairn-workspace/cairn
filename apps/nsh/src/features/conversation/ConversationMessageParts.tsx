@@ -31,6 +31,7 @@ import { TranscriptQuoteContext } from "../../lib/transcript-quote";
 import { activeView } from "../../store/app-store";
 import { type TaskOrigin } from "../../lib/task-origin";
 import { readableReply } from "../../lib/reply-ui/readable";
+import { type ChangedFileEntry } from "../../lib/turn-summary";
 import { type PlacedWork, type StepTokenUsage, type TraceItem, usageText } from "../../lib/work-trace";
 import { projectWorkTrace } from "../../lib/work-trace";
 import { approvalCard } from "../../lib/approval";
@@ -62,6 +63,7 @@ import { AccountSwitchedDivider, CompactionSummaryDivider } from "./QuotaRecapDi
 import { Appear } from "../../ui/appear";
 import { ReplyWaiting, UiPart } from "./ReplyUi";
 import { coordinatorOriginProps } from "../tasks/TaskOriginLink";
+import { FilesChangedCard } from "./TurnSummaryCards";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING, TEXT_SELECTION_CLASS } from "../../ui/surface-tokens";
 
@@ -267,6 +269,8 @@ export function AssistantReply(props: {
   drawnPages?: ReadonlySet<string>;
   reports?: readonly ThreadReportItem[];
   todos?: readonly CairnTodo[];
+  changedFiles?: ChangedFileEntry[];
+  freshFiles?: boolean;
 }) {
   return (
     <View
@@ -274,6 +278,11 @@ export function AssistantReply(props: {
       class={`group w-full pr-6 gap-3 ${props.interrupted ? "border-l-2 border-foreground/[0.1] pl-3" : ""}`}
     >
       <ReplyBody text={props.text} msgId={props.msgId} streaming={props.streaming} awaited={props.awaited} drawnPages={props.drawnPages} reports={props.reports} todos={props.todos} />
+      <If when={(props.changedFiles?.length ?? 0) > 0}>
+        <View class="-mt-1">
+          <FilesChangedCard files={props.changedFiles!} fresh={props.freshFiles} />
+        </View>
+      </If>
       <If when={!props.leadsOn && !props.streaming && !props.interrupted}>
         <MessageActions
           testID="copy-reply"
@@ -333,6 +342,8 @@ export function OarRecordRow(props: {
   groupState?: OarEntryGroupState;
   runtime?: string | null;
   machineId?: string | null;
+  changedFiles?: ChangedFileEntry[];
+  freshFiles?: boolean;
 }) {
   const detailOpen = signal(false);
   const it = () => props.item;
@@ -391,7 +402,7 @@ export function OarRecordRow(props: {
       </If>
 
       <If when={it().kind === "assistant"}>
-        <AssistantReply text={it().text} msgId={it().key} at={it().at} streaming={it().streaming} interrupted={it().state === "stopped"} tokenUsage={props.tokenUsage} drawnPages={props.drawnPages} />
+        <AssistantReply text={it().text} msgId={it().key} at={it().at} streaming={it().streaming} interrupted={it().state === "stopped"} tokenUsage={props.tokenUsage} drawnPages={props.drawnPages} changedFiles={props.changedFiles} freshFiles={props.freshFiles} />
       </If>
 
       <If when={switchNotice()}>
