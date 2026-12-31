@@ -4,23 +4,14 @@ export {
   paginateOctokit,
   parseMaybeJson,
 } from './github/client.js';
-export type {
-  OAuthExchangeInput,
-  OAuthRefreshInput,
-  OAuthTokenExchange,
-} from './github/oauth.js';
+export type { OAuthTokenExchange } from './github/oauth.js';
 export {
   exchangeOAuthCode,
   refreshOAuthAccessToken,
 } from './github/oauth.js';
 export type {
   GithubCheckRun,
-  GithubCheckRunsPage,
-  GithubPull,
-  GithubPullPage,
   GithubPullPanel,
-  GithubPullPanelPage,
-  GithubPullState,
 } from './github/pulls.js';
 export {
   githubCommitCheckRuns,
@@ -28,7 +19,6 @@ export {
   githubPullState,
 } from './github/pulls.js';
 export type {
-  GithubAppRepoList,
   GithubRepoProbe,
   GithubUserRepo,
 } from './github/repos-and-lists.js';
