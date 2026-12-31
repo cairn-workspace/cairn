@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { AccountUsageReadOptions, AvailableInstallation } from '@botiverse/oar';
 import {
   accountDirFor,
@@ -147,11 +147,18 @@ function makeDoubaoRuntime(net: MockNet): RunnerAccountRuntime {
     ...defaultRunnerAccountRuntime('doubao'),
     installation: (...args: Parameters<NonNullable<RunnerAccountRuntime['installation']>>) =>
       Reflect.apply(net.doubaoInstallationSpy, undefined, args),
-    authStatus: async () => ({
-      kind: 'logged_in',
-      source: 'test-doubao',
-      account: { email: 'doubao@example.com' },
-    }),
+    authStatus: async (_inst, options) => {
+      const sessionFile = options?.env?.DOUBAO_WEB_SESSION_FILE;
+      const tag =
+        typeof sessionFile === 'string' && sessionFile !== ''
+          ? basename(dirname(sessionFile))
+          : 'doubao';
+      return {
+        kind: 'logged_in',
+        source: 'test-doubao',
+        account: { email: `${tag}@example.com` },
+      };
+    },
     listModels: async () => ({
       kind: 'ok',
       models: [{ id: 'doubao-seed', label: 'Doubao Seed' }],
@@ -778,5 +785,42 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
       },
       { timeout: 4_000, interval: 20 },
     );
+  });
+
+  it('routine snapshot skips Doubao web quota probe and manualRefresh forwards doubaoUsageDeps', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'cairn-doubao-manual-mode-'));
+    tempDirs.push(home);
+    const usageDepsSeen: boolean[] = [];
+    const net = makeMockNet();
+    const manager = new RunnerAccountsManager({
+      home,
+      probeTimeoutMs: 3_000,
+      doubaoWebPollIntervalMs: 1,
+      doubaoUsageDeps: { fetchImpl: net.fetchImpl },
+      runtimes: {
+        doubao: {
+          ...makeDoubaoRuntime(net),
+          accountUsage: async (inst, options, deps) => {
+            usageDepsSeen.push(deps !== undefined);
+            return readDoubaoAccountUsage(inst, options, deps ?? { fetchImpl: net.fetchImpl });
+          },
+        },
+      },
+    });
+    managers.push(manager);
+    const acct = manager.ensureAccount('doubao', 'acct_manual', 'Doubao Manual');
+    writeDoubaoWebSession(
+      { cookie: 'sessionid=manual-check', updatedAt: new Date().toISOString() },
+      join(accountDirFor(home, 'doubao', acct.id), 'web-session.json'),
+    );
+
+    const routineSnap = await manager.snapshot({ forceRefresh: true });
+    expect(routineSnap.doubao?.accounts[0]?.state).toBe('signed-in');
+    expect(usageDepsSeen).toEqual([]);
+    expect(net.summaryCookies).toEqual([]);
+
+    const manualSnap = await manager.snapshot({ forceRefresh: true, manualRefresh: true });
+    expect(usageDepsSeen).toEqual([true]);
+    expect(manualSnap.doubao?.accounts[0]?.usage?.windows.length).toBeGreaterThanOrEqual(2);
   });
 });
