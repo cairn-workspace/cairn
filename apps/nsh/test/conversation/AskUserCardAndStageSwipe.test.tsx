@@ -249,7 +249,6 @@ test("Ask User collapsed state persists across app restart, keeps deferQuestions
     return typeof raw === "string" && raw.includes("ask-persist-1");
   });
   const persistedRaw = firstApp.storage()[STORAGE_KEYS.COLLAPSED_QUESTIONS]!;
-  await firstApp.close();
 
   resetCollapsedQuestions({ keepStorage: true });
 
@@ -283,7 +282,6 @@ test("Ask User collapsed state persists across app restart, keeps deferQuestions
   await relaunchedApp.press("question-answer");
   await relaunchedApp.waitUntil(() => answeredPayloads.length === 1);
   await relaunchedApp.waitUntil(() => !relaunchedApp.storage()[STORAGE_KEYS.COLLAPSED_QUESTIONS]);
-  await relaunchedApp.close();
 
   resetCollapsedQuestions({ keepStorage: true });
   const remoteSettledApp = await open("../../App.tsx", {
@@ -299,7 +297,6 @@ test("Ask User collapsed state persists across app restart, keeps deferQuestions
   });
   await remoteSettledApp.waitFor("composer-input");
   await remoteSettledApp.waitUntil(() => !remoteSettledApp.storage()[STORAGE_KEYS.COLLAPSED_QUESTIONS]);
-  await remoteSettledApp.close();
 
   resetCollapsedQuestions({ keepStorage: true });
   const corruptStorageApp = await open("../../App.tsx", {
@@ -314,5 +311,4 @@ test("Ask User collapsed state persists across app restart, keeps deferQuestions
     network,
   });
   await corruptStorageApp.waitFor("composer-input");
-  await corruptStorageApp.close();
 });
