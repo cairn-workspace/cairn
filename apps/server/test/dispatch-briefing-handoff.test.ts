@@ -74,10 +74,8 @@ describe('Coordinator dispatch/briefing & steer boundary', () => {
     }
   });
 
-  test('COORDINATOR_PROTOCOL_PROMPT carries briefing paths and steer-vs-dispatch boundary', () => {
+  test('COORDINATOR_PROTOCOL_PROMPT carries steer-vs-dispatch boundary', () => {
     expect(() => assertCoordinatorStablePrefix(COORDINATOR_PROTOCOL_PROMPT)).not.toThrow();
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('`briefing`');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('file paths');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('`message_task`');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('in-flight edits');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('unarchived');

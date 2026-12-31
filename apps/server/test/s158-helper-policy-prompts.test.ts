@@ -69,7 +69,7 @@ describe('s158 P5 helperPolicy and Worker/Coordinator prompts', () => {
     const t2Line = enabledLines.find((line) => line.startsWith('- **T2'));
 
     expect(t0Line).toBe(
-      '- **T0 (Trivial / Localized)**: single-spot or `< ~40`-line straightforward change with zero schema/protocol/UI-layout risk -> DO NOT invoke `call_helper`; implement and verify directly.',
+      '- **T0 (Trivial / Localized)**: straightforward localized change with zero schema/protocol/UI-layout risk -> implement and verify directly without `call_helper`.',
     );
     expect(t2Line).toBe(
       '- **T2 (Cross-Cutting / Multi-Module)**: spans 2+ independent areas -> split cleanly into parallel isolated helpers using `workspaceMode: "worktree"` (for each helper\'s own git worktree), wait with `wait_helpers`, integrate via `merge_helper`, run combined verification, then do a final check.',
