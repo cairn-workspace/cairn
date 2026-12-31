@@ -883,7 +883,9 @@ function credentialScope(url: string): CredentialScope | null {
   const protocols = m[1] === 'http' ? ['http', 'https'] : [m[1]];
   const keys = protocols.flatMap((protocol) => {
     const base = `${protocol}://${host}${path}`;
-    return (path === '' ? [base] : [base, `${base}.git`]).map((context) => `credential.${context}.helper`);
+    return (path === '' ? [base] : [base, `${base}.git`]).map(
+      (context) => `credential.${context}.helper`,
+    );
   });
   return { protocol: m[1], host, keys };
 }
