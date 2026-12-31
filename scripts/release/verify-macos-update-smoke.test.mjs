@@ -44,9 +44,9 @@ test('parseSmokeArgs validates required flags and previous version floor', () =>
     '--previous-archive',
     '/tmp/p.tar.gz',
     '--previous-version',
-    '0.1.10592',
+    '0.1.10605',
     '--require-previous-floor',
-    '0.1.10592',
+    '0.1.10605',
     '--ephemeral-key',
     '--work-dir',
     '/tmp/w',
@@ -59,9 +59,9 @@ test('parseSmokeArgs validates required flags and previous version floor', () =>
       '--previous-archive',
       '/tmp/p.tar.gz',
       '--previous-version',
-      '0.1.10591',
+      '0.1.10604',
       '--require-previous-floor',
-      '0.1.10592',
+      '0.1.10605',
       '--ephemeral-key',
       '--work-dir',
       '/tmp/w',
@@ -76,8 +76,8 @@ test('parseSmokeArgs validates required flags and previous version floor', () =>
       '/tmp/w',
     ]),
   );
-  assert.equal(compareSemver('0.1.10592', '0.1.10591'), 1);
-  assert.equal(compareSemver('0.1.10591', '0.1.10591'), 0);
+  assert.equal(compareSemver('0.1.10605', '0.1.10604'), 1);
+  assert.equal(compareSemver('0.1.10604', '0.1.10604'), 0);
 });
 
 test('locateMacosAppBundle, findMacosUpdaterConfigPath, and buildIsolatedMacosEnv work on temp tree', () => {
@@ -144,4 +144,32 @@ test('compareHashMaps detects missing and mismatched files', () => {
   assert.equal(cmp.ok, false);
   assert.deepEqual(cmp.missing, ['b']);
   assert.deepEqual(cmp.mismatched, ['a']);
+});
+
+test('workflows set MACOS_SELF_UPDATE_FLOOR to at least 0.1.10605 (first build with scheduleQuitHandoff)', () => {
+  const minFloor = '0.1.10605';
+  for (const file of ['nsh-canary.yml', 'nsh-build.yml']) {
+    const workflowPath = path.resolve(
+      import.meta.dirname,
+      '..',
+      '..',
+      '.github',
+      'workflows',
+      file,
+    );
+    const content = fs.readFileSync(workflowPath, 'utf8');
+    const matches = [...content.matchAll(/MACOS_SELF_UPDATE_FLOOR:\s*'([^']+)'/g)];
+    assert.equal(
+      matches.length,
+      2,
+      `${file} should define MACOS_SELF_UPDATE_FLOOR exactly twice (found ${matches.length})`,
+    );
+    for (const match of matches) {
+      const floor = match[1];
+      assert.ok(
+        compareSemver(floor, minFloor) >= 0,
+        `${file} has MACOS_SELF_UPDATE_FLOOR=${floor}, must be >= ${minFloor}`,
+      );
+    }
+  }
 });
