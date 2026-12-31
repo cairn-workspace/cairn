@@ -34,6 +34,8 @@ export function placedWorkEqual(a: PlacedWork, b: PlacedWork): boolean {
       const other = b.steps[i];
       return (
         step.key === other.key &&
+        step.kind === other.kind &&
+        step.cardMessageId === other.cardMessageId &&
         step.status === other.status &&
         step.underway === other.underway &&
         step.durationMs === other.durationMs &&

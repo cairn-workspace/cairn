@@ -12,7 +12,7 @@ export interface ChangedFileEntry {
 
 export interface TurnSummaryStepInput {
   key: string;
-  kind: "thinking" | "tool" | "note";
+  kind: "thinking" | "tool" | "note" | "card";
   title: string;
   tool?: string;
   command?: string;

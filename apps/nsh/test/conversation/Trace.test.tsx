@@ -453,6 +453,82 @@ test("a question shown as a card is not repeated among the steps", () => {
   expect(placeCoordinatorWork([user] as never, records, true).trailing?.steps.length).toBe(2);
 });
 
+test("merges pre- and post-ask_user steps into one turn block with the card in chronological middle and excludes ask_user wait time", () => {
+  const at = (globalSeq: number, seconds: number, kind: string, payload: Record<string, unknown>) =>
+    ({ sessionId: "c", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: seconds * 1000, kind, payload }) as never;
+  const call = (n: number, startSec: number, endSec: number, callId: string, tool: string, input: Record<string, unknown> = {}) => [
+    at(n, startSec, "tool", { callId, stage: "started", tool, input }),
+    at(n + 1, endSec, "tool", { callId, stage: "ended", result: "ok" }),
+  ];
+  const card = {
+    kind: "ask_user_question",
+    requestId: "q-g02",
+    status: "answered",
+    questions: [{ header: "离线", question: "等它上线还是改派？", options: [{ label: "等它上线" }] }],
+    answers: [{ header: "离线", choices: ["等它上线"] }],
+  };
+  const records = [
+    at(1, 0.8, "user", { text: "帮我派到 macmini" }),
+    ...call(2, 2.0, 8.0, "pre", "bash", { command: "ls" }),
+    ...call(4, 8.0, 11.0, "ask", "AskUserQuestion"),
+    ...call(6, 13.0, 52.0, "post", "bash", { command: "pwd" }),
+    at(8, 56.0, "lifecycle", { event: "turn_ended" }),
+  ];
+  const messages = [
+    { id: "u", role: "user", content: "帮我派到 macmini", createdAt: 800 },
+    { id: "q", role: "assistant", content: JSON.stringify(card), createdAt: 8900 },
+    { id: "a", role: "assistant", content: "已挂起等待上线。", createdAt: 56_000 },
+  ] as never;
+  const placed = placeCoordinatorWork(messages, records, false);
+  expect(placed.folded.has("q")).toBe(true);
+  expect([...placed.before.keys()]).toEqual(["a"]);
+  const group = placed.before.get("a")!;
+  expect(group.steps.map((s) => (s.kind === "card" ? `card:${s.cardMessageId}` : s.command))).toEqual([
+    "ls",
+    "card:q",
+    "pwd",
+  ]);
+  // Total wall time = 56000 - 800 = 55200ms; minus ask_user wait (11000 - 8000 = 3000ms) = 52200ms
+  expect(group.durationMs).toBe(52_200);
+});
+
+test("excludes long ask_user park wait from elapsed duration when no post-card tools run", () => {
+  const at = (globalSeq: number, seconds: number, kind: string, payload: Record<string, unknown>) =>
+    ({ sessionId: "c", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: seconds * 1000, kind, payload }) as never;
+  const call = (n: number, startSec: number, endSec: number, callId: string, tool: string, input: Record<string, unknown> = {}) => [
+    at(n, startSec, "tool", { callId, stage: "started", tool, input }),
+    at(n + 1, endSec, "tool", { callId, stage: "ended", result: "ok" }),
+  ];
+  const card = {
+    kind: "ask_user_question",
+    requestId: "q-g04",
+    status: "answered",
+    questions: [{ header: "频率", question: "多久查一次？", options: [{ label: "10 分钟" }] }],
+    answers: [{ header: "频率", choices: ["10 分钟"] }],
+  };
+  const records = [
+    at(1, 6.0, "user", { text: "盯着注册接口" }),
+    ...call(2, 12.0, 22.0, "pre", "bash", { command: "ls" }),
+    ...call(4, 22.0, 92.0, "ask", "AskUserQuestion"),
+    at(6, 95.0, "lifecycle", { event: "turn_ended" }),
+  ];
+  const messages = [
+    { id: "u", role: "user", content: "盯着注册接口", createdAt: 6000 },
+    { id: "q", role: "assistant", content: JSON.stringify(card), createdAt: 22_500 },
+    { id: "a", role: "assistant", content: "已按选项设好。", createdAt: 95_000 },
+  ] as never;
+  const placed = placeCoordinatorWork(messages, records, false);
+  expect(placed.folded.has("q")).toBe(true);
+  expect([...placed.before.keys()]).toEqual(["a"]);
+  const group = placed.before.get("a")!;
+  expect(group.steps.map((s) => (s.kind === "card" ? `card:${s.cardMessageId}` : s.command))).toEqual([
+    "ls",
+    "card:q",
+  ]);
+  // Wall time = 95000 - 6000 = 89000ms; minus 70000ms ask_user park wait = 19000ms
+  expect(group.durationMs).toBe(19_000);
+});
+
 test("a message's time names the day once it is no longer today", () => {
   const now = new Date(2026, 11, 22, 20, 0).getTime();
   const shown = [

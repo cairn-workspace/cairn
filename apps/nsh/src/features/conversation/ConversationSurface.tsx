@@ -419,6 +419,7 @@ function OarTranscript(props: OarTranscriptProps) {
 export interface ConversationChiefTranscriptProps {
   switchMarksAfter: (visibleId: string | null) => ReturnType<typeof modelSwitchMarks>;
   visibleMessages: () => ReturnType<typeof messages>;
+  allMessages?: () => ReturnType<typeof messages>;
   queuedChiefIds: () => Set<string>;
   coordinatorWorkBefore: () => Map<string, PlacedWork>;
   coordinatorWorkTrailing: () => PlacedWork | undefined;
@@ -467,6 +468,27 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
     }
     return out;
   });
+  const messageById = computed(() => {
+    const map = new Map<string, ReturnType<typeof messages>[number]>();
+    for (const m of props.allMessages?.() ?? props.visibleMessages()) {
+      map.set(m.id, m);
+    }
+    return map;
+  });
+  const renderEmbeddedCard = (cardMsgId: string): JSX.Element | null => {
+    const m = messageById().get(cardMsgId);
+    if (!m) return null;
+    const raw = questionCardOf(m.content);
+    const card = raw && settledCard(raw, settledQuestions().get(raw.requestId));
+    if (!card) return null;
+    return (
+      <QuestionInConversation
+        card={card}
+        session={props.asked()?.session.card.requestId === card.requestId ? (props.asked()?.session ?? null) : null}
+        typing={props.draft().trim().length > 0}
+      />
+    );
+  };
   return (
     <>
       <If when={messagesLoading()}>
@@ -573,7 +595,7 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
                   <TimeDivider at={msg().createdAt} />
                 </If>
                 <If when={props.coordinatorWorkBefore().get(msg().id)}>
-                  {(work) => <CoordinatorWork work={work()} />}
+                  {(work) => <CoordinatorWork work={work()} renderCard={renderEmbeddedCard} />}
                 </If>
                 <If when={props.startedTasks().before.get(msg().id)}>
                   {(tasks) => <TaskGroup tasks={tasks()} />}
@@ -711,7 +733,7 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
           />
         </If>
         <OfflineOutboxList items={props.offlineConversationMessages} onRetry={(id) => void retryOfflineMessage(id)} onWithdraw={withdrawOfflineMessage} />
-        <If when={props.coordinatorWorkTrailing()}>{(work) => <CoordinatorWork work={work()} />}</If>
+        <If when={props.coordinatorWorkTrailing()}>{(work) => <CoordinatorWork work={work()} renderCard={renderEmbeddedCard} />}</If>
         <If when={props.startedTasks().trailing.length > 0}>
           <TaskGroup tasks={props.startedTasks().trailing} />
         </If>
