@@ -59,7 +59,6 @@ import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 import { readCachedOarSessionMetaExecution } from '../../runtime/oar/oar-session-meta-cache.js';
 import {
   type OarStreamTailSummary,
-  type OarWaitSignal,
   oarFailureReasonOf,
   readCachedOarStreamTailSummary,
 } from '../../runtime/oar/oar-stream-tail-cache.js';
@@ -77,7 +76,7 @@ import {
   todoRetryStateOf,
 } from './retry-policy.js';
 
-export { type OarWaitSignal, oarFailureReasonOf };
+export { oarFailureReasonOf };
 
 export type TodoRow = typeof todo.$inferSelect;
 

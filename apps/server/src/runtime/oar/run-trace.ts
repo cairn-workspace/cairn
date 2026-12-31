@@ -38,7 +38,7 @@ import {
   systemItem,
   withPreviewBudget,
 } from './run-trace-items.js';
-import { buildStatus, listRuns, type RunListQuery } from './run-trace-list.js';
+import { buildStatus, listRuns } from './run-trace-list.js';
 import {
   isQuotaFailure,
   type RunTraceEnvironment,
@@ -49,7 +49,7 @@ import {
 } from './run-trace-stream.js';
 import { extractVerificationEvidence } from './verification-evidence.js';
 
-export { listRuns, type RunListQuery, type RunTraceEnvironment };
+export { listRuns, type RunTraceEnvironment };
 
 function sessionsTrace(
   db: Db,

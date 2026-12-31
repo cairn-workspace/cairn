@@ -48,18 +48,6 @@ type QueuedSend =
   | { kind: 'stranded'; scopeId: string; messageId: string }
   | { kind: 'cancelled' };
 
-// Shape callers still carry after the legacy queue table was retired.
-export type QueuedMessageRow = {
-  id: string;
-  conversationId: string;
-  content: string;
-  deliverAfterStop: boolean;
-  error: string | null;
-  sentByAgent: boolean | null;
-  clientMessageId: string | null;
-  createdAt: number;
-};
-
 export function buildsOf(db: Db, todoId: string): string[] {
   return db
     .select({ id: build.id })

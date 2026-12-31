@@ -90,7 +90,6 @@ export {
   type OarSessionListener,
   type OarSessionStreamMetadata,
   type OarStreamAppendResult,
-  type OpeningSessionFailureReason,
   oarStreamPath,
   type ReconciledOpeningSession,
   type ReconcileOpeningSessionsInput,

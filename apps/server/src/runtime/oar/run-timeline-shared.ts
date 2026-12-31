@@ -22,20 +22,6 @@ import {
 
 export const FIRST_LINE_MAX = 120;
 
-export interface ToolSummaryRow {
-  name: string;
-  calls: number;
-  errors: number;
-  durationMs: number;
-  repeated: number;
-}
-
-export interface ToolRepeat {
-  name: string;
-  count: number;
-  id: string;
-}
-
 /** Redact secrets recursively across any value and preserve its TypeScript type. */
 export function redactValue<T>(value: T): T {
   return redactSecrets(value).value as T;
