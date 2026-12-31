@@ -50,10 +50,7 @@ import {
   correctionFromGithubLabels,
   todoGithubLabelIds,
 } from '../../integrations/github-labels.js';
-import {
-  notifyTodo,
-  retireEntityNotifications,
-} from '../../integrations/notifications/notifications.js';
+import { retireEntityNotifications } from '../../integrations/notifications/notifications.js';
 import { retireTodoPushState } from '../../integrations/notifications/push.js';
 import { conflict, HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
@@ -113,9 +110,6 @@ function notifyPhaseEntry(
   } = {},
 ): void {
   if (from === to) return;
-  if (to === 'done' && options.silentNotification !== true) {
-    notifyTodo(deps, record, 'todo_done');
-  }
   const reconcileOpts = {
     ...(options.adoptedWakeStepId !== undefined
       ? { adoptedWakeStepId: options.adoptedWakeStepId }

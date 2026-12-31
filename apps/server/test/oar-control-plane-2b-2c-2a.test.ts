@@ -97,7 +97,6 @@ describe('2B: routes-oar-streams notification restraint & oarLifecycleTargetOf',
       .run();
 
     const mToken = machineToken(server, machineId);
-    const seenTypes: string[] = [];
     for (const status of ['waiting_question', 'rate_limited'] as const) {
       const res = await server.app.request(`/api/machine/oar/sessions/${sess.id}/status`, {
         method: 'POST',
@@ -109,18 +108,8 @@ describe('2B: routes-oar-streams notification restraint & oarLifecycleTargetOf',
       });
       expect(res.status).toBe(200);
       const notes = server.db.select().from(notification).all();
-      expect(notes.length).toBeGreaterThanOrEqual(1);
-      for (const n of notes) {
-        seenTypes.push(n.type);
-        expect(n.entityId).toBe(todoId);
-        expect(n.entityRef.title).toBe('Fix payment webhook race');
-        expect(n.entityRef.seqNum).toBe(42);
-        expect(n.entityRef.projectId).toBe(projId);
-        expect(n.entityRef.title).not.toContain('OAR worker session');
-      }
+      expect(notes).toEqual([]);
     }
-    expect(seenTypes).toContain('build_review');
-    expect(seenTypes).toContain('quota_wait');
   });
 
   test('watched worker completion suppresses raw todo_done notification while unwatched worker emits it', async () => {

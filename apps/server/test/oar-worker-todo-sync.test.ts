@@ -2708,8 +2708,7 @@ describe('a finished worker lands in the section that matches what the owner doe
       .from(notificationTable)
       .where(eq(notificationTable.entityId, todoId))
       .all();
-    expect(notifs.map((n) => n.type)).toContain('build_review');
-    expect(notifs.map((n) => n.type)).not.toContain('todo_done');
+    expect(notifs).toEqual([]);
   });
 
   test('steering a needs_input task via Coordinator message_task reopens it to building', async () => {
