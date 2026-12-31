@@ -33,7 +33,10 @@ import {
   releasePendingInitialInputs,
   steerQueuedCoordinatorTurns,
 } from './coordinator-inputs.js';
-import { pendingQuestionInThread } from './coordinator-question-store.js';
+import {
+  hasPendingTaskCardInThread,
+  pendingQuestionInThread,
+} from './coordinator-question-store.js';
 import { postProcessCoordinatorReply } from './coordinator-quick-replies.js';
 import { coordinatorRouteVerdict } from './coordinator-route.js';
 import { CHIEF_MSG_ID_PREFIX, chiefTurnTokenUsageByStep } from './coordinator-rows.js';
@@ -367,13 +370,19 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
                 .filter(Boolean),
             ),
           ];
+          const needsInputSessionIds =
+            referencedTodoIds.length > 0
+              ? txDeps.db
+                  .select({ latestBuildId: todo.latestBuildId })
+                  .from(todo)
+                  .where(and(inArray(todo.id, referencedTodoIds), eq(todo.phase, 'needs_input')))
+                  .all()
+                  .map((item) => item.latestBuildId)
+                  .filter((id): id is string => typeof id === 'string' && id.length > 0)
+              : [];
           const relaysNeedsInputDecision =
-            referencedTodoIds.length > 0 &&
-            txDeps.db
-              .select({ id: todo.id })
-              .from(todo)
-              .where(and(inArray(todo.id, referencedTodoIds), eq(todo.phase, 'needs_input')))
-              .get() !== undefined;
+            needsInputSessionIds.length > 0 &&
+            hasPendingTaskCardInThread(txDeps.db, row.buildId, needsInputSessionIds);
           processedReply.persistQuickReplies(
             replyCreatedAt,
             !explicitNotifyOnly &&
