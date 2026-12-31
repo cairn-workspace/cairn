@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import process from 'node:process';
 import {
-  createOarHarnessRegistry,
   defaultRuntimeProbeTimeoutMs,
   probeAllManagedRuntimes,
   probeManagedRuntime,
@@ -31,6 +30,7 @@ import type {
   OarRunnerRelease,
   OarRunnerSelfUpdateControls,
 } from '../engine/machine-oar-runner.js';
+import { createHelperRuntimeRegistry } from '../engine/oar/helper-crew/readonly-runtime.js';
 import { HelperCrewManager, type HelperOptionItem } from '../engine/oar/helper-crew.js';
 import {
   backfillHelperSpools,
@@ -282,7 +282,7 @@ export function foregroundRunnerOptions(
         let helperCrew: HelperCrewManager | undefined;
         let workerTools: readonly import('../engine/oar/mcp.js').HostToolDefinition[] = [];
         if (helpersEnabled) {
-          const runtimesRegistry = createOarHarnessRegistry();
+          const runtimesRegistry = createHelperRuntimeRegistry(acpRuntime);
           const reportHelperError = (error: unknown) =>
             input.logger.machine(
               `helper of ${worker.sessionId}: ${error instanceof Error ? error.message : String(error)}`,
