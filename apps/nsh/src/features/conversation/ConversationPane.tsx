@@ -865,6 +865,8 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     question,
     chatEditor: () => composer,
     chatHasDraft: () => draft().trim().length > 0 || scopedComposer.attachmentsCount() > 0 || Boolean(quotedSnippet()),
+    composerWidth,
+    composerRef: () => composerBarRef,
     canBindTab: () => !overlayOpen() && suggestions.activeKey() === null,
     shortcutTargetKind: "conversation",
   });
@@ -1244,7 +1246,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                           placeholder={questionBridge.placeholder()}
                           onPasteFiles={questionBridge.onPasteFiles}
                           canSend={false}
-                          busy={activeQuestion()!.busy()}
+                          busy={questionBridge.busy()}
                           running={false}
                           attachmentsCount={questionBridge.attachments().length}
                           hasQuote={false}
@@ -1252,25 +1254,9 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                           hideSend={true}
                           onSend={questionBridge.submitQuestion}
                           header={<QuestionComposerAttachments bridge={questionBridge} />}
-                          leading={
-                            <QuestionComposerLeading
-                              bridge={questionBridge}
-                              popupWidth={composerWidth()}
-                              composerRef={() => composerBarRef}
-                            />
-                          }
-                          collapsedControls={
-                            <QuestionComposerControls
-                              question={activeQuestion()!}
-                              onAnswer={questionBridge.submitQuestion}
-                            />
-                          }
-                          expandedControls={
-                            <QuestionComposerControls
-                              question={activeQuestion()!}
-                              onAnswer={questionBridge.submitQuestion}
-                            />
-                          }
+                          leading={<QuestionComposerLeading bridge={questionBridge} />}
+                          collapsedControls={<QuestionComposerControls bridge={questionBridge} />}
+                          expandedControls={<QuestionComposerControls bridge={questionBridge} />}
                         />
                       ) : (
                         <PhoneComposer
@@ -1306,34 +1292,15 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                       slot() === "question" && activeQuestion() ? (
                         <SharedComposerShell
                           testID="composer-bar"
-                          inputTestID="question-input"
                           sendTestID="composer-send-btn"
                           surfaceRef={(r) => { composerBarRef = r; }}
-                          session={questionBridge.editor}
+                          {...questionBridge.shellProps}
                           placeholder={questionBridge.placeholder()}
-                          onPasteFiles={questionBridge.onPasteFiles}
-                          onFocusIn={questionBridge.onFocusIn}
-                          onFocusOut={questionBridge.onFocusOut}
-                          canSend={false}
-                          busy={activeQuestion()!.busy()}
-                          running={false}
-                          singleRow={questionBridge.singleRow(composerWidth())}
-                          hideSend={true}
-                          onSend={questionBridge.submitQuestion}
+                          busy={questionBridge.busy()}
+                          singleRow={questionBridge.singleRow()}
                           header={<QuestionComposerAttachments bridge={questionBridge} />}
-                          leading={
-                            <QuestionComposerLeading
-                              bridge={questionBridge}
-                              popupWidth={composerWidth()}
-                              composerRef={() => composerBarRef}
-                            />
-                          }
-                          controls={
-                            <QuestionComposerControls
-                              question={activeQuestion()!}
-                              onAnswer={questionBridge.submitQuestion}
-                            />
-                          }
+                          leading={<QuestionComposerLeading bridge={questionBridge} />}
+                          controls={<QuestionComposerControls bridge={questionBridge} />}
                         />
                       ) : (
                         <SharedComposerShell

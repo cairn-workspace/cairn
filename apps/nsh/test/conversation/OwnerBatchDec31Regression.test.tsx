@@ -15,6 +15,7 @@ import {
   reactivateWorkTrace,
   toggleWorkTraceTurn,
 } from "../../src/lib/work-trace-disclosure";
+import { assertStableAcrossTransition } from "../assert-layout-stability";
 import { open } from "../open-app";
 
 const NOW = 1_790_000_000_000;
@@ -306,6 +307,14 @@ test("skills section removes blank gap between global instructions and Cairn ski
         },
       },
       "GET *api/teams/team-demo/archived-skills": { status: 200, body: [] },
+      "GET *api/teams/team-demo/skills/sk-1/file": {
+        status: 200,
+        body: { content: "# cua-driver\nNative GUI driver" },
+      },
+      "DELETE *api/teams/team-demo/skills/sk-1": {
+        status: 500,
+        body: { error: "archive failed" },
+      },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
     },
@@ -327,6 +336,18 @@ test("skills section removes blank gap between global instructions and Cairn ski
   await app.waitFor("skill-detail-back");
   expect(app.shows("skill-detail-toggle-sk-1")).toBe(true);
   expect(app.shows("skill-reader")).toBe(true);
+  await app.waitFor("skill-copy-all-sk-1");
+  await assertStableAcrossTransition(
+    app,
+    {
+      siblingTestIds: ["skill-copy-name-sk-1", "skill-detail-toggle-sk-1"],
+      actionButtonTestIds: ["skill-archive-sk-1"],
+    },
+    async () => {
+      await app.press("skill-archive-sk-1");
+      await app.waitFor("skills-action-error");
+    },
+  );
   await app.press("skill-detail-back");
   await app.waitFor("skill-row-sk-1");
 });

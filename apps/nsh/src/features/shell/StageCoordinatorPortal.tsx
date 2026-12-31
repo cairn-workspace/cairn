@@ -358,6 +358,8 @@ export function StageCoordinatorPortal() {
     chatEditor: () => composer,
     chatHasDraft: () =>
       draft().trim().length > 0 || pendingAttachments().length > 0 || Boolean(quotedSnippet()),
+    composerWidth,
+    composerRef: () => composerBarRef,
     canBindTab: () => Boolean(surface()) && !blockingModalOpen() && suggestions.activeKey() === null,
     shortcutTargetKind: "conversation",
   });
@@ -1149,37 +1151,18 @@ export function StageCoordinatorPortal() {
                   slot() === "question" && activeQuestion() ? (
                     <SharedComposerShell
                       testID="stage-portal-composer"
-                      inputTestID="question-input"
                       sendTestID="stage-portal-send-btn"
                       surfaceRef={(r) => {
                         composerBarRef = r;
                       }}
-                      session={questionBridge.editor}
+                      {...questionBridge.shellProps}
                       placeholder={questionBridge.placeholder()}
-                      onPasteFiles={questionBridge.onPasteFiles}
-                      onFocusIn={questionBridge.onFocusIn}
-                      onFocusOut={questionBridge.onFocusOut}
-                      canSend={false}
-                      busy={activeQuestion()!.busy()}
-                      running={false}
-                      singleRow={questionBridge.singleRow(composerWidth())}
-                      hideSend={true}
+                      busy={questionBridge.busy()}
+                      singleRow={questionBridge.singleRow()}
                       overPage={activeOrWarmSurface().kind !== "media"}
-                      onSend={questionBridge.submitQuestion}
                       header={<QuestionComposerAttachments bridge={questionBridge} />}
-                      leading={
-                        <QuestionComposerLeading
-                          bridge={questionBridge}
-                          popupWidth={composerWidth()}
-                          composerRef={() => composerBarRef}
-                        />
-                      }
-                      controls={
-                        <QuestionComposerControls
-                          question={activeQuestion()!}
-                          onAnswer={questionBridge.submitQuestion}
-                        />
-                      }
+                      leading={<QuestionComposerLeading bridge={questionBridge} />}
+                      controls={<QuestionComposerControls bridge={questionBridge} />}
                     />
                   ) : (
                     <SharedComposerShell

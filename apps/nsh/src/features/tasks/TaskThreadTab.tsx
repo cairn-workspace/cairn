@@ -340,6 +340,8 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     chatEditor: () => composer,
     chatHasDraft: () =>
       composer.text().trim().length > 0 || scopedComposer.attachmentsCount() > 0 || Boolean(quoted()),
+    composerWidth,
+    composerRef: () => composerBarRef,
     canBindTab: () =>
       props.active !== false &&
       !archived() &&
@@ -919,36 +921,17 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                           slot() === "question" && activeTaskQuestion() ? (
                             <SharedComposerShell
                               testID="task-thread-composer-bar"
-                              inputTestID="question-input"
                               sendTestID="task-thread-send-btn"
                               surfaceRef={(r) => {
                                 composerBarRef = r;
                               }}
-                              session={questionBridge.editor}
+                              {...questionBridge.shellProps}
                               placeholder={questionBridge.placeholder()}
-                              onPasteFiles={questionBridge.onPasteFiles}
-                              onFocusIn={questionBridge.onFocusIn}
-                              onFocusOut={questionBridge.onFocusOut}
-                              canSend={false}
-                              busy={activeTaskQuestion()!.busy()}
-                              running={false}
-                              singleRow={questionBridge.singleRow(composerWidth())}
-                              hideSend={true}
-                              onSend={questionBridge.submitQuestion}
+                              busy={questionBridge.busy()}
+                              singleRow={questionBridge.singleRow()}
                               header={<QuestionComposerAttachments bridge={questionBridge} />}
-                              leading={
-                                <QuestionComposerLeading
-                                  bridge={questionBridge}
-                                  popupWidth={composerWidth()}
-                                  composerRef={() => composerBarRef}
-                                />
-                              }
-                              controls={
-                                <QuestionComposerControls
-                                  question={activeTaskQuestion()!}
-                                  onAnswer={questionBridge.submitQuestion}
-                                />
-                              }
+                              leading={<QuestionComposerLeading bridge={questionBridge} />}
+                              controls={<QuestionComposerControls bridge={questionBridge} />}
                             />
                           ) : (
                             <SharedComposerShell

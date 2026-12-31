@@ -1,4 +1,4 @@
-import { cleanup, effect, keymap, signal, untracked, View } from "nsh";
+import { cleanup, effect, keymap, signal, untracked, View, type ViewRef } from "nsh";
 import { t } from "../../i18n";
 import { composerNeedsTwoRows } from "../../lib/composer-layout";
 import { composerBottomControlsWidth } from "../../lib/composer-shared-behavior";
@@ -20,9 +20,13 @@ export type QuestionPastePayload = Parameters<typeof uploadPastedFiles>[0];
 
 export interface QuestionComposerBridge {
   editor: ComposerEditorSession;
+  activeQuestion: () => QuestionSession | null;
   effectiveTarget: () => ComposerInputTarget;
   editingQuestion: () => boolean;
+  busy: () => boolean;
   editorFocused: () => boolean;
+  composerWidth: () => number;
+  composerRef: () => ViewRef | undefined;
   onFocusIn: () => void;
   onFocusOut: () => void;
   blurEditor: () => void;
@@ -34,16 +38,29 @@ export interface QuestionComposerBridge {
   hasQuestionDraft: () => boolean;
   chatHasDraft: () => boolean;
   placeholder: () => string;
-  singleRow: (composerWidth: number) => boolean;
+  singleRow: () => boolean;
   submitQuestion: () => void;
   onPasteFiles: (paste: QuestionPastePayload) => void;
   focusActiveEditor: () => void;
+  shellProps: {
+    inputTestID: string;
+    session: ComposerEditorSession;
+    onPasteFiles: (paste: QuestionPastePayload) => void;
+    onFocusIn: () => void;
+    onFocusOut: () => void;
+    canSend: false;
+    running: false;
+    hideSend: true;
+    onSend: () => void;
+  };
 }
 
 export function createQuestionComposerBridge(input: {
   question: () => QuestionSession | null;
   chatEditor: () => ComposerEditorSession;
   chatHasDraft: () => boolean;
+  composerWidth: () => number;
+  composerRef: () => ViewRef | undefined;
   canBindTab: () => boolean;
   shortcutTargetKind?: WindowShortcutTarget["kind"];
 }): QuestionComposerBridge {
@@ -169,11 +186,11 @@ export function createQuestionComposerBridge(input: {
     return p.options.length > 0 ? t("convPane.placeholderQuestionOptions") : t("convPane.placeholderQuestion");
   };
 
-  const singleRow = (composerWidth: number) =>
+  const singleRow = () =>
     !composerNeedsTwoRows({
       draft: questionEditor.text(),
       placeholder: placeholder(),
-      composerWidth,
+      composerWidth: input.composerWidth(),
       controlsWidth: composerBottomControlsWidth({
         hasContextRing: false,
         hasVoiceButton: false,
@@ -186,6 +203,11 @@ export function createQuestionComposerBridge(input: {
       voiceActive: false,
     });
 
+  const busy = () => Boolean(activeQuestion()?.busy());
+
+  const onFocusIn = () => editorFocused.set(true);
+  const onFocusOut = () => editorFocused.set(false);
+
   const submitQuestion = () => {
     const q = untracked(activeQuestion);
     if (!q) return;
@@ -197,13 +219,29 @@ export function createQuestionComposerBridge(input: {
     if (scope && untracked(canAttach)) void uploadPastedFiles(paste, scope);
   };
 
+  const shellProps = {
+    inputTestID: "question-input",
+    session: questionEditor,
+    onPasteFiles,
+    onFocusIn,
+    onFocusOut,
+    canSend: false as const,
+    running: false as const,
+    hideSend: true as const,
+    onSend: submitQuestion,
+  };
+
   return {
     editor: questionEditor,
+    activeQuestion,
     effectiveTarget,
     editingQuestion,
+    busy,
     editorFocused,
-    onFocusIn: () => editorFocused.set(true),
-    onFocusOut: () => editorFocused.set(false),
+    composerWidth: input.composerWidth,
+    composerRef: input.composerRef,
+    onFocusIn,
+    onFocusOut,
     blurEditor,
     toggleMode,
     activateQuestionMode,
@@ -217,6 +255,7 @@ export function createQuestionComposerBridge(input: {
     submitQuestion,
     onPasteFiles,
     focusActiveEditor,
+    shellProps,
   };
 }
 
@@ -234,8 +273,6 @@ export function QuestionComposerAttachments(props: { bridge: QuestionComposerBri
 
 export function QuestionComposerLeading(props: {
   bridge: QuestionComposerBridge;
-  popupWidth: number;
-  composerRef: () => Parameters<typeof ComposerPlusMenu>[0]["composer"] extends () => infer R ? R : never;
   triggerTestID?: string;
   popoverTestID?: string;
 }) {
@@ -243,8 +280,8 @@ export function QuestionComposerLeading(props: {
     <If when={props.bridge.canAttach()}>
       <ComposerPlusMenu
         quiet={false}
-        popupWidth={props.popupWidth}
-        composer={props.composerRef}
+        popupWidth={props.bridge.composerWidth()}
+        composer={props.bridge.composerRef}
         triggerTestID={props.triggerTestID ?? "question-attach-btn"}
         popoverTestID={props.popoverTestID ?? "question-plus-popover"}
         onPickFiles={() => {
@@ -260,13 +297,14 @@ export function QuestionComposerLeading(props: {
   );
 }
 
-export function QuestionComposerControls(props: {
-  question: QuestionSession;
-  onAnswer: () => void;
-}) {
+export function QuestionComposerControls(props: { bridge: QuestionComposerBridge }) {
   return (
-    <View class="shrink-0 flex-row items-center">
-      <QuestionActions session={props.question} onAnswer={props.onAnswer} />
-    </View>
+    <If when={props.bridge.activeQuestion()}>
+      {(q) => (
+        <View class="shrink-0 flex-row items-center">
+          <QuestionActions session={q()} onAnswer={props.bridge.submitQuestion} />
+        </View>
+      )}
+    </If>
   );
 }
