@@ -68,14 +68,13 @@ export function localCredentialPathsForVendor(
       }
     case 'antigravity':
       return antigravityLocalCredentialPaths(probeEnv);
-    case 'opencode':
-      return existingPaths([
-        join(
-          probeEnv.XDG_DATA_HOME?.trim() || join(home, '.local', 'share'),
-          'opencode',
-          'auth.json',
-        ),
-      ]);
+    case 'opencode': {
+      const dataDir = join(
+        probeEnv.XDG_DATA_HOME?.trim() || join(home, '.local', 'share'),
+        'opencode',
+      );
+      return existingPaths([join(dataDir, 'auth.json'), join(dataDir, 'opencode.db')]);
+    }
     default:
       return [];
   }

@@ -41,6 +41,8 @@ import {
   type OarStreamRecordPart,
   OarStreamRecordPump,
   type OarWorkerLifecycle,
+  OPENCODE_COORDINATOR_DENIED_PERMISSIONS,
+  OPENCODE_READ_ONLY_DENIED_PERMISSIONS,
   oarSessionOptions,
   openOarRuntimeSession,
   planContextCompaction,
@@ -53,6 +55,7 @@ import {
   type UserQuestionAnswer,
   type WorkerPersistedState,
   withAcpToolPermissionPolicy,
+  withOpencodeToolPermissionPolicy,
 } from '@cairn/oar-runtime';
 import {
   asRecord,
@@ -709,7 +712,15 @@ async function prepareCoordinatorNativeOpen(opts: CoordinatorNativeOpenOptions):
           kind: 'mcp-server-allowlist',
           allowedServerNames: (effectiveMcpServers ?? []).map((server) => server.name),
         })
-      : base;
+      : opts.runtime === 'opencode' && roleProfile.toolTier !== 'workspace'
+        ? withOpencodeToolPermissionPolicy(
+            base,
+            roleProfile.toolTier === 'read_only'
+              ? OPENCODE_READ_ONLY_DENIED_PERMISSIONS
+              : OPENCODE_COORDINATOR_DENIED_PERMISSIONS,
+            probeEnv,
+          )
+        : base;
   return { runtimeImpl, client, installation: installationSnapshot, baseOptions };
 }
 
