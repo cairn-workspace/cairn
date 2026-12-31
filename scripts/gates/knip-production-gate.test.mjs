@@ -44,11 +44,20 @@ test('production dead-code and zero-stale gates are wired into scripts and pull 
   assert.match(ci, /pnpm check:dead-code/);
   assert.match(ci, /pnpm check:oar-zero-stale/);
 
-  const stepBlock = (name) => ci.split(`- name: ${name}`)[1]?.split('\n      - name:')[0] ?? '';
-  const deadCodeStep = stepBlock('Dead production files (knip)');
-  const zeroStaleStep = stepBlock('OAR zero-stale scan (strict)');
-  assert.match(deadCodeStep, /run: pnpm check:dead-code/);
-  assert.match(zeroStaleStep, /run: pnpm check:oar-zero-stale/);
+  const escapeRe = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const hasWiredGate = (name, cmd) => {
+    const stepBlock = ci.split(`- name: ${name}`)[1]?.split('\n      - name:')[0] ?? '';
+    if (new RegExp(`run:\\s+${escapeRe(cmd)}`).test(stepBlock)) return true;
+    return new RegExp(`^\\s*${escapeRe(name)}\\s+::\\s+${escapeRe(cmd)}$`, 'm').test(ci);
+  };
+  assert.ok(
+    hasWiredGate('Dead production files (knip)', 'pnpm check:dead-code'),
+    'Dead production files (knip) must be wired into .github/workflows/ci.yml',
+  );
+  assert.ok(
+    hasWiredGate('OAR zero-stale scan (strict)', 'pnpm check:oar-zero-stale'),
+    'OAR zero-stale scan (strict) must be wired into .github/workflows/ci.yml',
+  );
 });
 
 test('knip ignoreIssues ratchet is locked at zero and retired legacy daemon modules stay absent', () => {
