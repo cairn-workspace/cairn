@@ -47,6 +47,8 @@ const INFERRED_ROUTES = [
   'GET /api/todos/{id}/recap',
   'GET /api/oar/sessions',
   'GET /api/oar/sessions/{id}',
+  'GET /api/oar/sessions/{id}/context-breakdown',
+  'GET /api/teams/{id}/chief/threads/{tid}/context-breakdown',
   'GET /api/oar/sessions/{id}/events',
   'GET /api/oar/sessions/{id}/records',
   'GET /api/oar/sessions/{id}/records/{globalSeq}',
@@ -130,6 +132,7 @@ const INFERRED_ROUTES = [
   'DELETE /api/teams/{id}/secrets/{sid}',
   'POST /api/teams/{id}/secret-requests',
   'POST /api/teams/{id}/code-requests',
+  'POST /api/teams/{id}/connector-requests',
   'POST /api/teams/{id}/project-create-requests',
   'GET /api/teams/{id}/web-search',
   'PUT /api/teams/{id}/web-search',
@@ -143,6 +146,7 @@ const INFERRED_ROUTES = [
   'POST /api/remote/tailnet/jobs',
   'GET /api/remote/routes',
   'POST /api/feedback',
+  'GET /api/feedback/logs',
   'GET /api/feedback/{reportId}',
   'GET /api/auth/session',
   'POST /api/auth/password',
@@ -315,6 +319,7 @@ const M2C_ROUTES = [
   'DELETE /api/teams/{id}/secrets/{sid}',
   'POST /api/teams/{id}/secret-requests',
   'POST /api/teams/{id}/code-requests',
+  'POST /api/teams/{id}/connector-requests',
   'POST /api/teams/{id}/project-create-requests',
 ];
 

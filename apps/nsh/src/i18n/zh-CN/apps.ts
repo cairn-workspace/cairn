@@ -12,6 +12,8 @@ export const zhCNApps = {
   "apps.remove": "移除",
   "apps.actionsFor": "{title} 的操作",
   "apps.relogin": "重新登录",
+  "apps.updateGithubPermissions": "接受新权限",
+  "apps.missingGithubPermissions": "缺少权限：{permissions}",
   "apps.waitingAuth": "等待授权…",
   "apps.reopenAuth": "重新打开",
   "apps.detailStatus": "状态",

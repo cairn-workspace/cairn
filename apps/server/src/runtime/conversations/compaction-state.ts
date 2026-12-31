@@ -5,6 +5,8 @@ import {
   COMPACTION_ROW_KIND,
   codeCardOf,
   compactionRowContentSchema,
+  compactionSummarySchema,
+  connectorCardOf,
   NON_RUNNING_COMPACTION_PHASES,
   projectCreateCardOf,
   secretCardOf,
@@ -55,7 +57,11 @@ function pendingQuestionOf(content: unknown) {
 }
 
 export function cardAskOf(content: unknown) {
-  const card = secretCardOf(content) ?? codeCardOf(content) ?? projectCreateCardOf(content);
+  const card =
+    secretCardOf(content) ??
+    codeCardOf(content) ??
+    projectCreateCardOf(content) ??
+    connectorCardOf(content);
   if (card === null) return null;
   const header =
     'proposedName' in card ? card.proposedName : 'name' in card ? card.name : card.projectName;
@@ -218,17 +224,38 @@ export function compactionMarkerOf(content: unknown): {
       return null;
     }
   }
-  if (parsed === null || typeof parsed !== 'object') return null;
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
   const row = compactionRowContentSchema.safeParse(parsed);
-  return row.success
-    ? {
-        firstKept: row.data.firstKept,
-        entries: row.data.entries,
-        boundaryAt: row.data.boundaryAt,
-        ...(row.data.reason !== undefined ? { reason: row.data.reason } : {}),
-        ...(row.data.summary !== undefined ? { summary: row.data.summary } : {}),
-      }
-    : null;
+  if (row.success) {
+    return {
+      firstKept: row.data.firstKept,
+      entries: row.data.entries,
+      boundaryAt: row.data.boundaryAt,
+      ...(row.data.reason !== undefined ? { reason: row.data.reason } : {}),
+      ...(row.data.summary !== undefined ? { summary: row.data.summary } : {}),
+    };
+  }
+  const obj = parsed as Record<string, unknown>;
+  if (obj.kind !== COMPACTION_ROW_KIND) return null;
+  const firstKept = typeof obj.firstKept === 'string' ? obj.firstKept.slice(0, 200) : '';
+  const entries =
+    typeof obj.entries === 'number' && Number.isFinite(obj.entries)
+      ? Math.max(0, Math.trunc(obj.entries))
+      : 0;
+  const boundaryAt =
+    typeof obj.boundaryAt === 'number' && Number.isFinite(obj.boundaryAt)
+      ? Math.trunc(obj.boundaryAt)
+      : null;
+  const rawReason = typeof obj.reason === 'string' ? obj.reason.trim().slice(0, 64) : '';
+  const parsedSummary =
+    obj.summary !== undefined ? compactionSummarySchema.safeParse(obj.summary) : null;
+  return {
+    firstKept,
+    entries,
+    boundaryAt,
+    ...(rawReason !== '' ? { reason: rawReason } : {}),
+    ...(parsedSummary?.success ? { summary: parsedSummary.data } : {}),
+  };
 }
 
 export function saveCompactionSummary(

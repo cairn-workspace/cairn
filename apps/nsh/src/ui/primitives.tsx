@@ -1,9 +1,24 @@
 import type { AnimatedValue, ContextMenuEvent, JSX, ViewRef, ViewStyle } from "nsh";
 import { usesMacWindowChrome } from "../lib/platform/index";
-import { Canvas, type CanvasRenderingContext2D, Image, signal, Text, token, View } from "nsh";
+import { Canvas, type CanvasRenderingContext2D, effect, Image, signal, Text, token, View } from "nsh";
 import { Button } from "nsh/base";
-import type { CairnContextUsage, CairnTodo } from "../api/types";
-import { t } from "../i18n";
+import type {
+  CairnContextUsage,
+  CairnTodo,
+  ContextBreakdownCategory,
+  ContextBreakdownItem,
+  ContextBreakdownResponse,
+  ContextTurnInjection,
+} from "../api/types";
+import { getLocale, t } from "../i18n";
+import {
+  categorySwatchClass,
+  formatContextPct,
+  formatContextTokens,
+  localizeCategoryName,
+  localizeInjectionPartLabel,
+  partitionBreakdown,
+} from "../lib/context-breakdown";
 import { formatCompactTokens } from "../lib/format";
 import { isPhone } from "../lib/phone";
 import type { PopupItems } from "../lib/popup-menu";
@@ -13,7 +28,9 @@ import {
 } from "./floating-primitives";
 import { NativePopover } from "./anchored-popover";
 import { NativeTooltip, type TooltipPlacement } from "./native-tooltip";
+import { AppScroll } from "./app-scroll";
 import { FIELD_SHELL } from "./fields";
+import { FoldChevron } from "./fold-chevron";
 import { dimmedBehind } from "./app-focus";
 import { EngineMark, hasEngineMark, Icon, Mark, SourceMark } from "./icons";
 import { Spinner } from "./loading";
@@ -148,15 +165,29 @@ export function LocalBadge() {
   );
 }
 
-export function Tag(props: { label: string; testID?: string }) {
+export function Tag(props: { label: string; icon?: JSX.Element; testID?: string; class?: string }) {
+  if (!props.icon) {
+    return (
+      <Text
+        testID={props.testID}
+        class={`shrink-0 rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] text-[11px] leading-[16px] text-muted-foreground ${props.class ?? ""}`}
+        style={{ borderCurve: "continuous", numberOfLines: 1 }}
+      >
+        {props.label}
+      </Text>
+    );
+  }
   return (
-    <Text
+    <View
       testID={props.testID}
-      class="shrink-0 rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] text-[11px] leading-[16px] text-muted-foreground"
-      style={{ borderCurve: "continuous", numberOfLines: 1 }}
+      class={`min-w-0 shrink flex-row items-center gap-1 rounded-[5px] bg-foreground/[0.08] px-1.5 py-[1px] ${props.class ?? ""}`}
+      style={{ borderCurve: "continuous" }}
     >
-      {props.label}
-    </Text>
+      <View class="h-[16px] shrink-0 items-center justify-center">{props.icon}</View>
+      <Text class="min-w-0 shrink text-[11px] leading-[16px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+        {props.label}
+      </Text>
+    </View>
   );
 }
 
@@ -561,14 +592,34 @@ export function BranchLineRow(props: {
   );
 }
 
-export function ContextRing(props: { context?: CairnContextUsage | null; zoom: number }) {
+export function ContextRing(props: {
+  context?: CairnContextUsage | null;
+  zoom: number;
+  breakdown?: ContextBreakdownResponse | null;
+  loadBreakdown?: () => Promise<ContextBreakdownResponse | null>;
+  cacheKey?: string;
+  defaultOpen?: boolean;
+  defaultExpandedGroups?: readonly string[];
+  defaultExpandedTurns?: readonly number[];
+  defaultExpandedItems?: readonly string[];
+}) {
+  const open = signal(props.defaultOpen ?? false);
+  const fetched = signal<ContextBreakdownResponse | null>(null);
+  const loading = signal(false);
+  const loadError = signal(false);
+  const expandedGroups = signal<ReadonlySet<string>>(new Set(props.defaultExpandedGroups ?? []));
+  const expandedTurns = signal<ReadonlySet<number>>(new Set(props.defaultExpandedTurns ?? []));
+  const expandedItems = signal<ReadonlySet<string>>(new Set(props.defaultExpandedItems ?? []));
+  let lastFetchKey = "";
+  let inflight = false;
 
-  const tokens = () => props.context?.tokens ?? props.context?.used ?? 0;
-  const maxWin = () => props.context?.contextWindow ?? props.context?.limit ?? 0;
-  const compactAt = () => props.context?.compactAt ?? 0;
+  const activeBreakdown = () => props.breakdown ?? fetched();
+  const tokens = () => activeBreakdown()?.tokens ?? props.context?.tokens ?? props.context?.used ?? 0;
+  const maxWin = () => activeBreakdown()?.contextWindow ?? props.context?.contextWindow ?? props.context?.limit ?? 0;
+  const compactAt = () => activeBreakdown()?.compactAt ?? props.context?.compactAt ?? 0;
 
   const pct = () => {
-    if (typeof props.context?.ratio === "number" && props.context.ratio >= 0) {
+    if (activeBreakdown() === null && typeof props.context?.ratio === "number" && props.context.ratio >= 0) {
       return Math.min(
         100,
         Math.round(props.context.ratio > 1 ? props.context.ratio : props.context.ratio * 100),
@@ -581,6 +632,60 @@ export function ContextRing(props: { context?: CairnContextUsage | null; zoom: n
   };
 
   const nearCompaction = () => pct() >= 75 || (compactAt() > 0 && tokens() >= compactAt() * 0.9);
+  const known = () => maxWin() > 0;
+  const compactPct = () => (known() && compactAt() > 0 && compactAt() < maxWin() ? (compactAt() / maxWin()) * 100 : null);
+  const locale = () => getLocale();
+  const fmt = (n: number) => formatContextTokens(n, locale());
+
+  const runLoad = async (force: boolean) => {
+    if (props.breakdown !== undefined || !props.loadBreakdown || inflight) return;
+    const key = `${props.cacheKey ?? ""}:${props.context?.tokens ?? props.context?.used ?? 0}`;
+    if (!force && key === lastFetchKey && fetched() !== null) return;
+    inflight = true;
+    queueMicrotask(() => loading.set(true));
+    loadError.set(false);
+    try {
+      const next = await props.loadBreakdown();
+      lastFetchKey = key;
+      if (next !== null) fetched.set(next);
+    } catch {
+      loadError.set(true);
+    } finally {
+      inflight = false;
+      loading.set(false);
+    }
+  };
+
+  effect(() => {
+    const isOpen = open();
+    const key = `${props.cacheKey ?? ""}:${props.context?.tokens ?? props.context?.used ?? 0}`;
+    if (!isOpen || props.breakdown !== undefined || !props.loadBreakdown) return;
+    if (key === lastFetchKey && fetched() !== null) return;
+    queueMicrotask(() => {
+      if (open()) void runLoad(true);
+    });
+  });
+
+  const toggleGroup = (id: string) => {
+    const next = new Set(expandedGroups());
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    expandedGroups.set(next);
+  };
+
+  const toggleTurn = (turnIndex: number) => {
+    const next = new Set(expandedTurns());
+    if (next.has(turnIndex)) next.delete(turnIndex);
+    else next.add(turnIndex);
+    expandedTurns.set(next);
+  };
+
+  const toggleItem = (itemKey: string) => {
+    const next = new Set(expandedItems());
+    if (next.has(itemKey)) next.delete(itemKey);
+    else next.add(itemKey);
+    expandedItems.set(next);
+  };
 
   const drawRing = (cx: CanvasRenderingContext2D, size: { width: number; height: number }) => {
     const track = token("muted-foreground");
@@ -607,18 +712,134 @@ export function ContextRing(props: { context?: CairnContextUsage | null; zoom: n
     cx.restore();
   };
 
-  const open = signal(false);
-  const known = () => maxWin() > 0;
-  const compactPct = () => (known() && compactAt() > 0 && compactAt() < maxWin() ? (compactAt() / maxWin()) * 100 : null);
+  const partitioned = () => {
+    const data = activeBreakdown();
+    return data ? partitionBreakdown(data, (k) => t(k)) : null;
+  };
+
+  const renderCategoryRow = (cat: ContextBreakdownCategory, isDeferred: boolean) => {
+    const swatch = categorySwatchClass(cat.key, cat.kind);
+    const label = localizeCategoryName(cat.key, cat.name, (k) => t(k));
+    const pctText = isDeferred ? "—" : formatContextPct(cat.tokens, maxWin());
+    return (
+      <View class="flex-row items-center gap-2 px-1 py-[2px]">
+        <View class="h-[16px] w-[16px] shrink-0 items-center justify-center">
+          <View class={`h-[8px] w-[8px] rounded-[2px] ${swatch}`} />
+        </View>
+        <Text class="flex-1 truncate text-[12px] text-foreground">{label}</Text>
+        <Text class="w-[54px] text-right font-mono text-[12px] text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+          {fmt(cat.tokens)}
+        </Text>
+        <Text class="w-[44px] text-right font-mono text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+          {pctText}
+        </Text>
+      </View>
+    );
+  };
+
+  const renderItemRow = (groupId: string, item: ContextBreakdownItem, idx: number) => {
+    const itemKey = `${groupId}:${idx}:${item.name}`;
+    const hasPreview = Boolean(item.preview && item.preview.trim() !== "");
+    const isExpanded = () => expandedItems().has(itemKey);
+    return (
+      <View class="gap-1">
+        <Button
+          testID={`context-item-${groupId}-${idx}`}
+          disabled={!hasPreview}
+          onPress={() => hasPreview && toggleItem(itemKey)}
+          class={`flex-row items-center gap-2 rounded-[6px] px-1.5 py-[4px] ${hasPreview ? FILL.idle : ""}`}
+        >
+          <Text class="flex-1 truncate text-[11px] text-foreground">{item.name}</Text>
+          <If when={Boolean(item.tag)}>
+            <Text class="rounded-[4px] bg-foreground/[0.06] px-1.5 py-[1px] text-[10px] text-muted-foreground">
+              {item.tag}
+            </Text>
+          </If>
+          <If when={item.tokens > 0}>
+            <Text class="font-mono text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+              {fmt(item.tokens)}
+            </Text>
+          </If>
+        </Button>
+        <If when={hasPreview && isExpanded()}>
+          <View class="mx-1.5 mb-1 rounded-[6px] border border-foreground/[0.06] bg-foreground/[0.04] px-2.5 py-1.5">
+            <Text class="font-mono text-[10px] leading-[15px] text-foreground">{item.preview}</Text>
+          </View>
+        </If>
+      </View>
+    );
+  };
+
+  const renderTurnRow = (turn: ContextTurnInjection) => {
+    const isExpanded = () => expandedTurns().has(turn.turnIndex);
+    return (
+      <View class="gap-1">
+        <Button
+          testID={`context-turn-${turn.turnIndex}`}
+          onPress={() => toggleTurn(turn.turnIndex)}
+          class={`flex-row items-center gap-1.5 rounded-[6px] px-1.5 py-[4px] ${FILL.idle}`}
+        >
+          <View class="h-[14px] w-[14px] shrink-0 items-center justify-center">
+            <FoldChevron open={isExpanded()} icon="forward" size={12} />
+          </View>
+          <Text class="text-[11px] font-medium text-foreground">
+            {t("ui.context.turnLabel", { n: turn.turnIndex })}
+          </Text>
+          <Text class="flex-1 truncate text-[10px] text-muted-foreground">
+            {turn.trigger}
+          </Text>
+          <If when={turn.injectedTokens > 0}>
+            <Text class="font-mono text-[10px] text-brand-stripe" style={{ fontVariant: ["tabular-nums"] }}>
+              {t("ui.context.injectedTokens", { tokens: fmt(turn.injectedTokens) })}
+            </Text>
+          </If>
+          <Text class="font-mono text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+            {fmt(turn.totalTokens)}
+          </Text>
+        </Button>
+        <If when={isExpanded()}>
+          <View class="ml-3 gap-1.5 border-l border-foreground/[0.08] pl-2.5 pb-1">
+            {turn.parts.map((part) => {
+              const partLabel = localizeInjectionPartLabel(part.kind, part.label, (k) => t(k));
+              const isUser = part.kind === "user_input";
+              return (
+                <View class="gap-1">
+                  <View class="flex-row items-center gap-1.5">
+                    <View class={`h-[6px] w-[6px] rounded-[2px] ${isUser ? "bg-brand-mcp" : "bg-brand-stripe"}`} />
+                    <Text class="flex-1 truncate text-[11px] font-medium text-foreground">
+                      {partLabel}
+                    </Text>
+                    <Text class="font-mono text-[10px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                      {fmt(part.tokens)}
+                    </Text>
+                  </View>
+                  <If when={part.preview.trim() !== ""}>
+                    <View class="rounded-[6px] border border-foreground/[0.06] bg-foreground/[0.04] px-2.5 py-1.5">
+                      <Text class="font-mono text-[10px] leading-[15px] text-foreground">
+                        {part.preview}
+                      </Text>
+                    </View>
+                  </If>
+                </View>
+              );
+            })}
+          </View>
+        </If>
+      </View>
+    );
+  };
 
   return (
     <NativePopover
       testID="context-usage"
       open={open()}
-      onOpenChange={(next) => open.set(next)}
+      onOpenChange={(next) => {
+        open.set(next);
+        if (next) void runLoad(false);
+      }}
       zoom={props.zoom}
-      width={264}
-      estimatedHeight={compactPct() === null ? 62 : 88}
+      width={344}
+      estimatedHeight={activeBreakdown() ? 470 : compactPct() === null ? 92 : 128}
       placement="top"
       align="end"
       offset={10}
@@ -637,25 +858,114 @@ export function ContextRing(props: { context?: CairnContextUsage | null; zoom: n
       )}
     >
       <View class="gap-2.5 px-4 py-3.5">
+        <View class="flex-row items-center gap-2">
+          <Text class="flex-1 text-[13px] font-semibold text-foreground">{t("ui.primitives.contextTitle")}</Text>
+        </View>
+
         <View class="flex-row items-baseline gap-2">
-          <Text class="flex-1 text-[13px] font-medium text-foreground">{known() ? t("ui.primitives.contextUsed", { pct: pct() }) : t("ui.primitives.contextTitle")}</Text>
+          <Text class="flex-1 text-[12px] font-medium text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+            {known() ? t("ui.context.usedPct", { pct: pct() }) : t("ui.primitives.contextTitle")}
+          </Text>
           <Text class={`text-[12px] text-muted-foreground ${known() ? "font-mono" : ""}`} style={known() ? { fontVariant: ["tabular-nums"] } : undefined}>
-            {known() ? `${formatCompactTokens(tokens())} / ${formatCompactTokens(maxWin())}` : t("ui.primitives.contextAfterSend")}
+            {known() ? `${fmt(tokens())} / ${fmt(maxWin())}` : t("ui.primitives.contextAfterSend")}
           </Text>
         </View>
-        <View class="relative h-1.5 rounded-full bg-foreground/[0.1]">
-          <View
-            class={`h-1.5 rounded-full ${nearCompaction() ? "bg-status-waiting" : "bg-foreground"}`}
-            style={{ width: `${pct()}%`, minWidth: pct() > 0 ? 6 : 0 }}
-          />
+
+        <View class="relative h-[6px] w-full rounded-full bg-foreground/[0.08]">
+          <View class="h-[6px] w-full flex-row overflow-hidden rounded-full">
+            <If when={partitioned() && partitioned()!.barSegments.length > 0}>
+              {partitioned()!.barSegments.map((seg) => (
+                <View
+                  class={`h-[6px] ${seg.swatchClass}`}
+                  style={{ width: `${seg.pct}%`, minWidth: seg.pct > 0 ? 2 : 0 }}
+                />
+              ))}
+            </If>
+            <If when={!partitioned() || partitioned()!.barSegments.length === 0}>
+              <View
+                class={`h-[6px] rounded-full ${nearCompaction() ? "bg-status-waiting" : "bg-foreground"}`}
+                style={{ width: `${pct()}%`, minWidth: pct() > 0 ? 6 : 0 }}
+              />
+            </If>
+          </View>
           <If when={compactPct() !== null}>
             <View class="w-[2px] rounded-full bg-muted-foreground" style={{ position: "absolute", top: -3, bottom: -3, left: `${compactPct() ?? 0}%` }} />
           </If>
         </View>
+
         <If when={compactPct() !== null}>
-          <Text class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-            {tokens() < compactAt() ? t("ui.primitives.contextCompactIn", { remaining: formatCompactTokens(compactAt() - tokens()) }) : t("ui.primitives.contextCompactNext")}
-          </Text>
+          <View class="gap-1">
+            <View class="flex-row items-center gap-2">
+              <Text class="flex-1 text-[12px] text-foreground">{t("ui.context.autoCompactThreshold")}</Text>
+              <Text class="rounded-[6px] bg-foreground/[0.06] px-2 py-[2px] font-mono text-[11px] text-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                {fmt(compactAt())}
+              </Text>
+            </View>
+            <Text class="text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+              {tokens() < compactAt() ? t("ui.primitives.contextCompactIn", { remaining: fmt(compactAt() - tokens()) }) : t("ui.primitives.contextCompactNext")}
+            </Text>
+          </View>
+        </If>
+
+        <If when={loading() && !activeBreakdown()}>
+          <Text class="py-1 text-[11px] text-muted-foreground">{t("ui.context.loading")}</Text>
+        </If>
+        <If when={loadError() && !activeBreakdown()}>
+          <Text class="py-1 text-[11px] text-status-error">{t("ui.context.loadFailed")}</Text>
+        </If>
+
+        <If when={partitioned()}>
+          {(part) => (
+            <View class="border-t border-foreground/[0.08] pt-2">
+              <AppScroll style={{ maxHeight: 460 }}>
+                <View class="gap-1.5 pr-4">
+                  <View class="gap-0.5">
+                    {part().primaryRows.map((cat) => renderCategoryRow(cat, false))}
+                  </View>
+
+                  <If when={part().deferredRows.length > 0}>
+                    <View class="mt-1 gap-0.5 border-t border-foreground/[0.06] pt-1.5">
+                      {part().deferredRows.map((cat) => renderCategoryRow(cat, true))}
+                    </View>
+                  </If>
+
+                  <If when={part().disclosureGroups.length > 0}>
+                    <View class="mt-1 gap-0.5 border-t border-foreground/[0.08] pt-1.5">
+                      {part().disclosureGroups.map((group) => {
+                        const groupOpen = () => expandedGroups().has(group.id);
+                        return (
+                          <View class="gap-0.5">
+                            <Button
+                              testID={`context-group-${group.id}`}
+                              onPress={() => toggleGroup(group.id)}
+                              class={`flex-row items-center gap-2 rounded-[6px] px-1 py-[4px] ${FILL.idle}`}
+                            >
+                              <View class="h-[16px] w-[16px] shrink-0 items-center justify-center">
+                                <FoldChevron open={groupOpen()} icon="forward" size={15} />
+                              </View>
+                              <Text class="flex-1 truncate text-[12px] text-foreground">
+                                {group.label}
+                              </Text>
+                              <Text class="font-mono text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                                {group.count}
+                              </Text>
+                            </Button>
+                            <If when={groupOpen()}>
+                              <View class="ml-2 gap-0.5 pb-1">
+                                {group.kind === "turns"
+                                  ? group.turns.map((turn) => renderTurnRow(turn))
+                                  : group.items.map((item, idx) => renderItemRow(group.id, item, idx))}
+                              </View>
+                            </If>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  </If>
+                </View>
+              </AppScroll>
+            </View>
+          )}
         </If>
       </View>
     </NativePopover>

@@ -1,5 +1,5 @@
 import { type AgentRole, assertRoleCapability, assertRoleTrustTier } from '@cairn/oar-runtime';
-import { serverText, TODO_MODES, type TodoMode } from '@cairn/shared';
+import { containsAttachmentToken, serverText, TODO_MODES, type TodoMode } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { oarSessionFollowup, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
@@ -18,7 +18,10 @@ import { linkedTaskRefForSession, resolveTaskSessionId } from './coordinator-tas
 import { describeSteerOutcome, describeStopOutcome } from './coordinator-tool-summary.js';
 import { mergeAuthority, quotedOwnerMessage, recordMergeRequest } from './merge-authority.js';
 import { handleAskUser } from './oar-coordinator-mcp-query.js';
-import { updateRecordedTodoWithoutStarting } from './oar-coordinator-mcp-todo-link.js';
+import {
+  resolvePrerequisiteDeferredStart,
+  updateRecordedTodoWithoutStarting,
+} from './oar-coordinator-mcp-todo-link.js';
 import {
   buildCoordinatorDispatchDeps,
   type CoordinatorMcpDeps,
@@ -28,6 +31,7 @@ import {
   resolveSteerOwnerAttachments,
   sessionOrTodo,
   str,
+  validateTargetPaths,
 } from './oar-coordinator-mcp-validation.js';
 import { restoreChiefWatchForWorkerSession } from './wakes.js';
 
@@ -35,6 +39,8 @@ export interface CoordinatorDispatchRuntime {
   readonly dispatchDeps: OarWorkerDispatchDeps;
   machineNameOf(id: string | null | undefined): string | null;
   dispatchOncePerTurn(args: Readonly<Record<string, unknown>>, run: () => unknown): unknown;
+  getUnscopedTurnDispatch(turnId: string | null): { todoId: string; title: string } | undefined;
+  recordUnscopedTurnDispatch(turnId: string | null, info: { todoId: string; title: string }): void;
   reopenSteeredTodo(sessionId: string): void;
   addChiefWatchForResumedTodo(sessionRow: typeof session.$inferSelect): void;
 }
@@ -47,6 +53,18 @@ export function createCoordinatorDispatchRuntime(
   const turnDispatches: { turnId: string | null; calls: Map<string, Promise<unknown>> } = {
     turnId: null,
     calls: new Map(),
+  };
+  const unscopedByTurn = new Map<string, { todoId: string; title: string }>();
+  const getUnscopedTurnDispatch = (
+    turnId: string | null,
+  ): { todoId: string; title: string } | undefined =>
+    turnId === null ? undefined : unscopedByTurn.get(turnId);
+  const recordUnscopedTurnDispatch = (
+    turnId: string | null,
+    info: { todoId: string; title: string },
+  ): void => {
+    if (turnId === null) return;
+    unscopedByTurn.set(turnId, info);
   };
   const dispatchOncePerTurn = (
     args: Readonly<Record<string, unknown>>,
@@ -61,16 +79,21 @@ export function createCoordinatorDispatchRuntime(
     const ownerMessageIdsKey = Array.isArray(args.ownerMessageIds)
       ? args.ownerMessageIds.map((id) => (typeof id === 'string' ? id.trim() : String(id)))
       : null;
+    const scopeQuotesKey = Array.isArray(args.scopeQuotes)
+      ? args.scopeQuotes.map((q) => (typeof q === 'string' ? q.trim() : String(q)))
+      : null;
+    const targetPathsKey = Array.isArray(args.targetPaths)
+      ? args.targetPaths.map((p) => (typeof p === 'string' ? p.trim() : String(p)))
+      : null;
     const key = JSON.stringify([
       ...[
         'title',
         'prompt',
-        'briefing',
-        'scopeQuote',
         'projectId',
         'taskId',
         'sourceTaskId',
         'supersedesTaskId',
+        'autoStartAfterTaskId',
         'mode',
         'model',
         'effort',
@@ -79,6 +102,8 @@ export function createCoordinatorDispatchRuntime(
         'accountId',
         'clientMessageId',
       ].map((name) => str(args, name) ?? null),
+      targetPathsKey,
+      scopeQuotesKey,
       ownerMessageIdsKey,
       ...(args.start === false ? ['record'] : []),
     ]);
@@ -129,6 +154,8 @@ export function createCoordinatorDispatchRuntime(
     dispatchDeps,
     machineNameOf,
     dispatchOncePerTurn,
+    getUnscopedTurnDispatch,
+    recordUnscopedTurnDispatch,
     reopenSteeredTodo,
     addChiefWatchForResumedTodo,
   };
@@ -143,8 +170,15 @@ export async function handleMessageTask(
   assertRoleCapability(role, 'mutate_durable_state');
   assertRoleTrustTier(role, 'state_mutation');
   const { dispatchDeps, machineNameOf, reopenSteeredTodo, addChiefWatchForResumedTodo } = runtime;
-  const text = str(args, 'text');
-  if (!text) throw new HttpError(400, 'message_task requires text');
+  const rawText = str(args, 'text');
+  if (rawText !== undefined && containsAttachmentToken(rawText)) {
+    throw new HttpError(
+      400,
+      'message_task text must not contain attachment tokens; attachments bind automatically from owner messages',
+    );
+  }
+  const targetPaths = validateTargetPaths(args.targetPaths);
+  const text = rawText ?? '';
   const rawMode = args.mode;
   let explicitMode: TodoMode | undefined;
   if (rawMode !== undefined) {
@@ -175,8 +209,15 @@ export async function handleMessageTask(
             ? targetTodoRow.mode
             : null;
         const effectiveTaskMode: TodoMode | undefined = explicitMode ?? targetTodoRow.mode;
+        const deferredStart = resolvePrerequisiteDeferredStart(
+          deps,
+          str(args, 'autoStartAfterTaskId'),
+          targetTodoRow.id,
+        );
         const updated = updateRecordedTodoWithoutStarting(deps, targetTodoRow, {
-          rawBriefing: text,
+          ...(text !== '' ? { rawBriefing: text } : {}),
+          ...(targetPaths !== undefined ? { targetPaths } : {}),
+          ...(deferredStart !== undefined ? { deferredStart } : {}),
           ...(explicitOwnerMessageIds !== undefined ? { explicitOwnerMessageIds } : {}),
           ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
         });
@@ -215,6 +256,9 @@ export async function handleMessageTask(
       );
     }
   }
+  if (str(args, 'autoStartAfterTaskId') !== undefined) {
+    throw new HttpError(400, 'autoStartAfterTaskId is only supported on unstarted Up next tasks');
+  }
   const targetSessionId = resolveTaskSessionId(deps.db, deps.teamId, target, 'message_task');
   const row = deps.db
     .select()
@@ -249,10 +293,27 @@ export async function handleMessageTask(
   const clientMessageId = str(args, 'clientMessageId');
   const mergeRequest = quotedOwnerMessage(deps, args, 'mergeRequestQuote');
 
+  const explicitOwnerMessageIds = parseOwnerMessageIds(args);
+  const steerForward = resolveSteerOwnerAttachments(
+    deps,
+    text,
+    targetSessionId,
+    explicitOwnerMessageIds,
+  );
+  const pathsBlock =
+    targetPaths !== undefined && targetPaths.length > 0
+      ? `[Known paths]\n${targetPaths.map((p) => `- ${p}`).join('\n')}`
+      : '';
+  const bodyParts = [steerForward.text.trim(), pathsBlock].filter((p) => p !== '');
+  if (bodyParts.length === 0) {
+    throw new HttpError(
+      400,
+      'message_task requires text, targetPaths, or an owner message in this turn to forward',
+    );
+  }
   if (row.status === 'stopping') {
     throw new HttpError(409, 'Worker is stopping');
   }
-  const explicitOwnerMessageIds = parseOwnerMessageIds(args);
   const targetTodoForMode = deps.db
     .select()
     .from(todo)
@@ -299,16 +360,11 @@ export async function handleMessageTask(
     }
     effectiveTaskMode = explicitMode;
   }
-  const steerForward = resolveSteerOwnerAttachments(
-    deps,
-    text,
-    targetSessionId,
-    explicitOwnerMessageIds,
-  );
+  const combinedBody = bodyParts.join('\n\n');
   const forwardedText =
     promotedFrom !== null && explicitMode !== undefined
-      ? `[mode promoted: ${promotedFrom} -> ${explicitMode}]\n\n${steerForward.text}`
-      : steerForward.text;
+      ? `[mode promoted: ${promotedFrom} -> ${explicitMode}]\n\n${combinedBody}`
+      : combinedBody;
   const inputClientMessageId = clientMessageId ?? `steer-followup-${row.id}-${newRecordId()}`;
   const liveBefore = isLiveOarInputStatus(row.status);
   await relayOarWorkerInput(

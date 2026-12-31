@@ -105,6 +105,8 @@ export const oarSessionHandoffPath = (sessionId: string) =>
   `/api/oar/sessions/${enc(sessionId, 'sessionId')}/handoff`;
 export const oarSessionModelPath = (sessionId: string) =>
   `/api/oar/sessions/${enc(sessionId, 'sessionId')}/model`;
+export const oarSessionContextBreakdownPath = (sessionId: string) =>
+  `/api/oar/sessions/${enc(sessionId, 'sessionId')}/context-breakdown`;
 export const oarSessionAccountPath = (sessionId: string) =>
   `/api/oar/sessions/${enc(sessionId, 'sessionId')}/account`;
 export const streamConversationsPath = (connectionId: string) =>
@@ -113,6 +115,8 @@ export const chiefThreadPath = (teamId: string, threadId: string) =>
   appendQuery(`/api/teams/${enc(teamId, 'teamId')}/chief`, [['threadId', threadId]]);
 export const chiefThreadModelPath = (teamId: string, threadId: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/chief/threads/${enc(threadId, 'threadId')}/model`;
+export const chiefThreadContextBreakdownPath = (teamId: string, threadId: string) =>
+  `/api/teams/${enc(teamId, 'teamId')}/chief/threads/${enc(threadId, 'threadId')}/context-breakdown`;
 export const schedulesPath = (teamId?: string) => appendQuery('/api/schedules', [['team', teamId]]);
 export const schedulePath = (id: string) => `/api/schedules/${enc(id, 'id')}`;
 export const scheduleRunPath = (id: string) => `/api/schedules/${enc(id, 'id')}/run`;
@@ -128,6 +132,8 @@ export const schedulesActivityPath = (opts?: {
   ]);
 export const projectTriggersSyncPath = (projectId: string) =>
   `/api/projects/${enc(projectId, 'projectId')}/triggers/sync`;
+export const teamGithubConnectionPath = (teamId: string) =>
+  `/api/teams/${enc(teamId, 'teamId')}/github/connection`;
 export const teamMcpConnectorsPath = (teamId: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/mcp-connectors`;
 export const teamMcpConnectorPath = (teamId: string, connectorId: string) =>

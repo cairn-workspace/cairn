@@ -17,7 +17,7 @@ const BACKOFF_JITTER_RATIO = 0.2;
 export type VendorQuotaRefreshMode = 'auto' | 'manual';
 
 export function vendorQuotaRefreshMode(vendor: RunnerAccountVendor): VendorQuotaRefreshMode {
-  return vendor === 'antigravity' ? 'manual' : 'auto';
+  return vendor === 'antigravity' || vendor === 'doubao' ? 'manual' : 'auto';
 }
 
 function vendorUsageProbeTtlMs(vendor: RunnerAccountVendor): number {
@@ -282,7 +282,7 @@ export function withAutoProbeSyncOptions(
   now: () => number,
   options?: AccountSnapshotOptions,
 ): AccountSnapshotOptions | undefined {
-  if (vendor === 'antigravity' || vendor === 'doubao') return options;
+  if (vendorQuotaRefreshMode(vendor) === 'manual') return options;
   const key = `${vendor}:${accountId}`;
   const upstream = options?.onUsageOutcome;
   return {
@@ -302,7 +302,7 @@ export function attachVendorQuotaSync(
   rateLimitTracker: QuotaRateLimitTracker,
   nowMs: number,
 ): MachineAccountEntry[] {
-  if (vendor === 'antigravity' || vendor === 'doubao') {
+  if (vendorQuotaRefreshMode(vendor) === 'manual') {
     return accounts.map((entry) => ({
       ...entry,
       quotaSync: eventSyncOf(vendor, entry.id),

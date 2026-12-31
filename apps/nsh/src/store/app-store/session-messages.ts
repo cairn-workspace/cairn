@@ -8,7 +8,7 @@ import { batch } from "nsh";
 import { ensureProjectChannel, fetchMessages, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, withdrawChiefMessage } from "../../api/cairn-client";
 import type { ActiveView, CairnChiefThread, CairnMessage, MessageArrival } from "../../api/types";
 import { appendOptimisticMessage, LOCAL_PARTIAL_PREFIX, reconcileFetchedSnapshot, reconcileServerAck } from "../../lib/thread-ledger";
-import { hostConfig, bootstrapData, activeView, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, liveActivity, pendingInputs, oarRecords, oarLoading, liveStreamText, liveStreamThinking, streamConnected, MAIN_ATTACHMENT_SCOPE, pendingAttachments, prepareScopedAttachmentsForSend, settingsOpen, activeTodos, conversationIdForView, currentConversationId, sameView, retryingTurn, errorText, coordinatorDraft, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, activeView, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, liveActivity, pendingInputs, oarRecords, oarLoading, liveStreamText, liveStreamThinking, streamConnected, MAIN_ATTACHMENT_SCOPE, pendingAttachments, prepareScopedAttachmentsForSend, settingsOpen, activeTodos, conversationIdForView, currentConversationId, sameView, retryingTurn, errorText, coordinatorDraft, settledQuestions, sessionBridge } from "./state";
 import { notePresenceActivity } from "./local-host";
 import { refreshCurrentOarSession, loadWorkerRecords, loadCoordinatorRecords, patchCurrentOarQueued } from "./oar-streams";
 import { loadConversationModel } from "./models";
@@ -16,6 +16,7 @@ import { loadArtifactsForActiveView } from "./settings";
 import { notesLeft } from "./artifact-notes";
 import { MESSAGE_REFRESH_RETRY_SLOW_MS, MESSAGE_REFRESH_RETRY_FAST_MS, activeFetchBuffers, lastLiveWriteByConv, sessionSyncState, noteLiveWrite, tombstonesFor, addTombstone, removeTombstone } from "./session-sync-state";
 import { refreshBootstrapQuiet, scheduleBootstrapRefresh, selectView, syncFollowedConversation } from "./sessions";
+import { pruneCollapsedQuestionsForSnapshot } from "./ui-state";
 
 const MESSAGE_PAGE = 40;
 
@@ -111,6 +112,7 @@ export async function loadCurrentMessages() {
         tombstones: tombstonesFor(convId),
       }),
     );
+    pruneCollapsedQuestionsForSnapshot(messages(), settledQuestions(), bootstrapData());
     sessionSyncState.shownConversation = convId;
     activeRun.set(res.activeRun ?? null);
     holdingUpdates.set(res.holdingUpdates ?? null);

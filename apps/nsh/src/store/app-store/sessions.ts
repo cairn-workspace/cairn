@@ -18,7 +18,7 @@ import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { extractMessageText } from "../../lib/format";
 import { applyIncomingStreamMessage, shouldClearActiveRunOnSettledMessage } from "../../lib/thread-ledger";
 import { resolveDefaultMachineId } from "./machines";
-import { hostConfig, bootstrapData, selectedMachineId, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, activeTodos, allTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, selectedMachineId, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, allTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
 import { currentPresenceClientId } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
@@ -177,7 +177,7 @@ function openNotification(id: string) {
   const target = notificationTarget(id);
   if (!target) return;
   if (target.kind === "todo") {
-    const todo = activeTodos().find((t) => t.id === target.id);
+    const todo = allTodos().find((t) => t.id === target.id);
     if (todo) openTaskTab(todo);
     return;
   }

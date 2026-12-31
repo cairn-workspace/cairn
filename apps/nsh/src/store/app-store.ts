@@ -177,6 +177,7 @@ export {
   type PhoneRootTab,
   applyAppearance,
   applyColorScheme,
+  loadCollapsedQuestions,
   loadLook,
   refreshMacPerms,
   openOnboarding,
@@ -245,6 +246,7 @@ export {
   modelCatalog,
   coordinatorModelChoice,
   conversationContext,
+  taskContextOf,
   modelMetaOf,
   currentModelMeta,
   pickableModelGroups,
@@ -338,6 +340,7 @@ export {
   appNeedsLogin,
   appTrouble,
   connectedApps,
+  githubConnectionStatus,
 } from "./app-store/connected-apps";
 export type { ConnectedApp } from "./app-store/connected-apps";
 export {
@@ -556,7 +559,9 @@ export {
 export {
   answerQuestion,
   approveCreateProject,
+  confirmConnectorRequest,
   declineCode,
+  declineConnectorRequest,
   declineCreateProject,
   declineSecret,
   dismissQuestion,

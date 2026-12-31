@@ -205,6 +205,12 @@ export const feedbackStatusResponseSchema = z.object({
 });
 export type FeedbackStatusResponse = z.infer<typeof feedbackStatusResponseSchema>;
 
+export const feedbackLogsResponseSchema = z.object({
+  logs: z.string(),
+  sanitized: z.literal(true),
+});
+export type FeedbackLogsResponse = z.infer<typeof feedbackLogsResponseSchema>;
+
 export const remoteRoutesResponseSchema = z.object({
   environmentId: z.string().min(1),
   routes: z.array(remoteRouteSchema),

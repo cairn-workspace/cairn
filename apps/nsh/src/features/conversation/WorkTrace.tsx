@@ -578,6 +578,7 @@ export function WorkTraceDisclosure(props: {
   triggerTestID?: string;
   label?: string;
   header?: JSX.Element;
+  renderCard?: (messageId: string) => JSX.Element | null;
   state?: TraceItem["state"];
 }) {
   const uiState = signal(INITIAL_WORK_TRACE_UI_STATE);
@@ -598,20 +599,29 @@ export function WorkTraceDisclosure(props: {
     (settled() && didWork() && isRememberedStep(step)) ||
     (didWork() && step.kind === "thinking" && !step.underway && step.detail.trim() === "");
   const sections = computed(() => {
-    const blocks: { key: string; note?: string; steps: WorkStep[] }[] = [];
+    const blocks: { key: string; note?: string; cardMessageId?: string; steps: WorkStep[] }[] = [];
     for (const step of props.steps) {
       if (step.kind === "note") {
         const trimmed = step.detail.trim();
         if (trimmed) blocks.push({ key: step.key, note: trimmed, steps: [] });
+      } else if (step.kind === "card" && step.cardMessageId) {
+        blocks.push({ key: step.key, cardMessageId: step.cardMessageId, steps: [] });
       } else {
-        if (!blocks.length) blocks.push({ key: step.key, steps: [] });
-        if (!hidden(step)) blocks[blocks.length - 1].steps.push(step);
+        if (!blocks.length || blocks[blocks.length - 1]!.cardMessageId) {
+          blocks.push({ key: step.key, steps: [] });
+        }
+        if (!hidden(step)) blocks[blocks.length - 1]!.steps.push(step);
       }
     }
-    return blocks.filter((block) => block.note || block.steps.length > 0);
+    return blocks.filter((block) => block.note || block.cardMessageId || block.steps.length > 0);
   });
-  const onlyRow = () => sections().length === 1 && !sections()[0]?.note;
+  const cardSteps = computed(() =>
+    props.steps.filter((s) => s.kind === "card" && Boolean(s.cardMessageId)),
+  );
+  const hasCard = () => cardSteps().length > 0;
+  const onlyRow = () => !hasCard() && sections().length === 1 && !sections()[0]?.note;
   const singleQuietStep = () =>
+    !hasCard() &&
     isSingleQuietStep({
       settled: settled(),
       hasHeader: Boolean(props.header),
@@ -688,6 +698,9 @@ export function WorkTraceDisclosure(props: {
                         class={`${READING} text-foreground/85`}
                       />
                     </If>
+                    <If when={section().cardMessageId && props.renderCard ? section().cardMessageId : null}>
+                      {(id) => props.renderCard!(id())}
+                    </If>
                     <If when={section().steps.length === 1 ? section().steps[0] : null}>
                       {(only) => (
                         <StepRow
@@ -729,6 +742,13 @@ export function WorkTraceDisclosure(props: {
         >
           <Text class={`${ROW_LABEL} ${isStopped() ? "opacity-60 group-hover:opacity-100" : ""}`}>{title()}</Text>
         </TraceDisclosure>
+        <If when={!disclosure().open && cardSteps().length > 0 && Boolean(props.renderCard)}>
+          <View testID="work-trace-pinned-cards" class="gap-3 pt-3">
+            <Each of={cardSteps()} key={(s) => s.key}>
+              {(s) => props.renderCard!(s().cardMessageId!)}
+            </Each>
+          </View>
+        </If>
         <If when={remembered().length > 0}>
           <View class="pt-2">
             <Each of={remembered()} key={(s) => s.key}>

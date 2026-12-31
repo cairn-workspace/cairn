@@ -183,7 +183,7 @@ export function runPlatformParityGate({
       error(`  - [${v.bucket}] ${v.file}: ${v.baseline} -> ${v.current} (+${v.delta})`);
     }
     error(
-      'Move OS branching into apps/nsh/src/lib/platform/ or apps/nsh/native/src/platform/ instead of adding direct OS checks (see apps/nsh/AGENTS.md).',
+      'Move OS branching into apps/nsh/src/lib/platform/ or apps/nsh/native/src/platform/ instead of adding direct OS checks (see AGENTS.md).',
     );
     return { code: 1, ok: false, result };
   }

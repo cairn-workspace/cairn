@@ -236,6 +236,7 @@ export async function* streamSpokenSummaryTts(
       : (systemEngine ?? 'system');
   let activeMachineId = cloud ? undefined : localSel?.runner.machineId;
   let fallbackUsed = !cloud && !request.useSystem && (localSel !== null || canUseSystem);
+  let forwardRequestVoiceToSystem = !cloud;
 
   const synthesizeLocal = async (sentence: string): Promise<SynthesizedAudioChunk> => {
     if (!localSel || !deps.localSynthesize) {
@@ -300,9 +301,9 @@ export async function* streamSpokenSummaryTts(
             activeProvider = systemEngine ?? 'system';
             activeMachineId = undefined;
             fallbackUsed = true;
+            forwardRequestVoiceToSystem = false;
             synthesized = await systemSynthesize({
               text: sentence,
-              ...(request.voice !== undefined ? { voice: request.voice } : {}),
               ...(request.speed !== undefined ? { speed: request.speed } : {}),
               ...(signal !== undefined ? { signal } : {}),
             });
@@ -322,7 +323,9 @@ export async function* streamSpokenSummaryTts(
         }
         synthesized = await systemSynthesize({
           text: sentence,
-          ...(request.voice !== undefined ? { voice: request.voice } : {}),
+          ...(forwardRequestVoiceToSystem && request.voice !== undefined
+            ? { voice: request.voice }
+            : {}),
           ...(request.speed !== undefined ? { speed: request.speed } : {}),
           ...(signal !== undefined ? { signal } : {}),
         });

@@ -33,6 +33,14 @@ export function quoteIssueLines(text: string): string {
     .join('\n');
 }
 
+export function containsAttachmentToken(text: string): boolean {
+  const re = new RegExp(
+    ATTACHMENT_SCHEME_THROUGH_FORMAT_CHARS.source,
+    ATTACHMENT_SCHEME_THROUGH_FORMAT_CHARS.flags.replace('g', ''),
+  );
+  return re.test(text);
+}
+
 export function neutralizeIssueAttachmentTokens(text: string): string {
   return text.replace(ATTACHMENT_SCHEME_THROUGH_FORMAT_CHARS, 'attachment-disabled:');
 }

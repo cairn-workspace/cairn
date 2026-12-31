@@ -12,7 +12,7 @@ export interface ChangedFileEntry {
 
 export interface TurnSummaryStepInput {
   key: string;
-  kind: "thinking" | "tool" | "note";
+  kind: "thinking" | "tool" | "note" | "card";
   title: string;
   tool?: string;
   command?: string;
@@ -91,9 +91,6 @@ export function extractChangedFiles(steps: readonly TurnSummaryStepInput[]): Cha
         } else if (line.trim()) {
           diffLines.push(line);
         }
-      }
-      if (additions === 0 && deletions === 0 && bodyLines.some((l) => l.trim().length > 0)) {
-        additions = 1;
       }
     } else {
       for (const line of bodyLines) {

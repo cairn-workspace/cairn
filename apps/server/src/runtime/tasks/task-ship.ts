@@ -20,6 +20,7 @@ import type { Db } from '../../db/client.js';
 import { oarSessionFollowup, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import { renderDefaultShipPrompt } from '../../prompts/ship.js';
 import type { OarStreamStore } from '../../runtime/oar/oar-stream-store.js';
 import {
   type OarWorkerDispatchDeps,
@@ -123,22 +124,7 @@ export function buildDefaultShipPrompt(input: {
   taskBranch: string;
   baseBranch: string;
 }): string {
-  if (input.repoKind === 'local') {
-    return [
-      `Ship the changes on branch \`${input.taskBranch}\` into the local repository's base branch \`${input.baseBranch}\`:`,
-      `1. Commit any uncommitted task changes in your current worktree. Each commit subject must say what the change does (for example \`fix(web): stop ghost hover cards\`), never a copied brief header such as \`[Forwarded verbatim from the owner]\`, and keeps the commit identity already configured in your environment.`,
-      `2. Run \`git fetch origin\`. If \`origin/${input.baseBranch}\` has new commits (\`git rev-list --count HEAD..origin/${input.baseBranch}\` > 0), rebase onto \`origin/${input.baseBranch}\`, resolving any conflicts while keeping both sides' intent, and rerun the tests your change touched.`,
-      `3. Leave your worktree clean at the final commit on \`${input.taskBranch}\` and summarize the merge readiness. Never cd into or modify the owner's checkout outside your worktree, and never force-push; Cairn's local merge landing will atomically merge your commit into \`${input.baseBranch}\` when the owner's checkout is clean (or refuse without changing anything when dirty).`,
-    ].join('\n');
-  }
-  return [
-    `Land the owner-approved changes on branch \`${input.taskBranch}\` into base branch \`${input.baseBranch}\` using the repository's own landing mechanism:`,
-    `1. Commit any uncommitted task changes in your current worktree. Each commit subject must say what the change does (for example \`fix(web): stop ghost hover cards\`), never a copied brief header such as \`[Forwarded verbatim from the owner]\`, and keeps the commit identity already configured in your environment.`,
-    `2. Run \`git fetch origin\`. If \`origin/${input.baseBranch}\` has commits ahead of HEAD (\`git rev-list --count HEAD..origin/${input.baseBranch}\` > 0), rebase onto \`origin/${input.baseBranch}\`, resolve any conflicts keeping both sides' intent, and rerun the tests your change touched.`,
-    `3. Detect and delegate to the repository's landing source of truth rather than pushing directly to \`${input.baseBranch}\`: if the repository provides a landing script (such as \`scripts/ops/landing/land.mjs\` or instructions in \`docs/ops/landing.md\`), run it; otherwise push \`${input.taskBranch}\` without force (\`git push --no-force origin HEAD:refs/heads/${input.taskBranch}\`), open or update a pull request targeting \`${input.baseBranch}\` (printing its URL), and merge via the forge's own merge queue or PR merge (\`gh pr merge --auto --squash\` when auto-merge / GitHub Merge Queue is enabled, or standard forge PR merge).`,
-    `4. If base branch drift, merge conflict, or required CI check failure prevents landing, report the exact failure and leave the task ready for follow-up.`,
-    `5. Never force-push.`,
-  ].join('\n');
+  return renderDefaultShipPrompt(input);
 }
 
 export function buildShipTurnPrompt(input: {
@@ -742,6 +728,47 @@ export function endMergeOfStoppedSession(deps: OarWorkerDispatchDeps, sessionId:
   if (settleStoppedMerge(deps, sessionId)) {
     advanceMergeQueueOfSession(deps, sessionId);
   }
+}
+
+export function isPendingShipAlreadyLandedInEpoch(input: {
+  db: Db;
+  store: OarStreamStore;
+  sessionId: string;
+  runEpoch: number;
+}): boolean {
+  const row = input.db.select().from(session).where(eq(session.id, input.sessionId)).get();
+  if (row?.ship?.state !== 'shipping') return false;
+  const metadata = input.store.readSessionMetadata(input.sessionId);
+  const pendingShip = metadata?.pendingShip ?? null;
+  if (pendingShip === null) return false;
+  const shipFollowup = input.db
+    .select({ state: oarSessionFollowup.state, targetEpoch: oarSessionFollowup.targetEpoch })
+    .from(oarSessionFollowup)
+    .where(
+      and(
+        eq(oarSessionFollowup.sessionId, input.sessionId),
+        eq(oarSessionFollowup.clientMessageId, shipClientMessageId(pendingShip.shipId)),
+      ),
+    )
+    .get();
+  const shipRunEpoch =
+    (shipFollowup?.state === 'resuming' || shipFollowup?.state === 'delivered') &&
+    shipFollowup.targetEpoch !== null
+      ? shipFollowup.targetEpoch
+      : null;
+  if (shipRunEpoch === null || input.runEpoch !== shipRunEpoch) return false;
+  const receipt = latestEpochReceipt(input.store.readAll(input.sessionId), input.runEpoch);
+  if (receipt === null) return false;
+  const changedExtras = (receipt.additionalReceipts ?? []).filter(
+    (extra) => extra.reason !== 'no_changes' && (extra.ahead > 0 || extra.ship !== undefined),
+  );
+  if (changedExtras.length > 0) {
+    const primaryChanged =
+      receipt.reason !== 'no_changes' && (receipt.ahead > 0 || receipt.ship !== undefined);
+    if (primaryChanged && receipt.ship?.state !== 'shipped') return false;
+    return changedExtras.every((extra) => extra.ship?.state === 'shipped');
+  }
+  return receipt.ship?.state === 'shipped';
 }
 
 export function settleOarSessionShipIfPending(input: {

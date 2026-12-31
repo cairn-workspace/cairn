@@ -145,12 +145,15 @@ const GLASS: ViewStyle = hasGlass
 export const glassOverPage = (): ViewStyle =>
   hasGlass ? { glassEffect: "clear interactive", borderCurve: "continuous" } : {};
 
-export const GLASS_PANE: { system: boolean; edge: string; frosted: ViewStyle; lens: Record<"light" | "dark", Record<string, number | string>> } = {
+export const GLASS_PANE: { system: boolean; edge: string; frosted: ViewStyle; scrim: ViewStyle; lens: Record<"light" | "dark", Record<string, number | string>> } = {
   system: hasGlass,
   edge: GLASS_EDGE,
   frosted: {
     backdropFilter: "blur(9px) saturate(1.8)",
     boxShadow: "inset 0 0.75px 0 #ffffff52, inset 0 -0.5px 0 #ffffff29, inset 0 0 0 0.5px #ffffff17",
+  },
+  scrim: {
+    backdropFilter: "blur(11px)",
   },
   lens: {
     light: { tint: "#fafafa80", frost: 6, bend: 26, band: 16, rich: 1.7, gleam: 0.85 },

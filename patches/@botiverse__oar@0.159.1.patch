@@ -187,10 +187,42 @@ diff --git a/dist/runtimes/antigravity/quota.js b/dist/runtimes/antigravity/quot
  // [rec] agy 1.5.12/1.5.13 Gemini individual-quota notice and countdown
  // (experiments/antigravity-prompt-usage/README.md). Prompt errors may wrap it.
 -const QUOTA = /Individual quota reached\. Please upgrade your subscription to increase your limits\. Resets in (?=\d)(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?\./u;
-+const QUOTA = /(?:Individual quota reached\. Please|Third-party quota reached\. Please switch to Gemini models or) upgrade your subscription to increase your limits\. Resets in (?=\d)(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?\./u;
++const QUOTA = /(?:(?:Individual quota reached\. Please|Third-party quota reached\. Please switch to Gemini models or) upgrade your subscription to increase your limits\.|5-hour third-party usage limit reached\.[^.]*\.) Resets in (?=\d)(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?\./u;
  const METADATA_FRAMES = new Set([
      "session_info_update",
      "config_option_update",
+@@ -14,10 +14,11 @@ function quotaOutcome(reason, receivedAt, standalone) {
+     if (match === null) {
+         return null;
+     }
+-    if (standalone && reason !== `\n⚠ ${match[0]}\n`) {
++    const cleaned = reason.trim().replace(/^(?:⚠\ufe0f?|⚠)\s*/u, "");
++    if (standalone && cleaned !== match[0]) {
+         return null;
+     }
+-    const seconds = Number(match[1] ?? 0) * 3600 + Number(match[2] ?? 0) * 60 + Number(match[3] ?? 0);
++    const seconds = Number(match[1] ?? 0) * 86400 + Number(match[2] ?? 0) * 3600 + Number(match[3] ?? 0) * 60 + Number(match[4] ?? 0);
+     const resetsAt = utcInstantFromDate(new Date(receivedAt + seconds * 1000));
+     return resetsAt === null ? null : { kind: "failed", failure: "quota", reason, resetsAt };
+ }
+@@ -62,9 +63,6 @@ export function antigravityQuotaNotice(response, turnRecords) {
+             continue;
+         }
+         if (type === "usage_update") {
+-            if (state.text.length > 0) {
+-                state.blocked = true;
+-            }
+             continue;
+         }
+         if (type !== "agent_message_chunk") {
+@@ -79,6 +77,6 @@ export function antigravityQuotaNotice(response, turnRecords) {
+         state.text += chunk.text;
+         state.receivedAt = record.receivedAt;
+     }
+-    return state.blocked || (!state.priorTool && "usage" in response) ? null : quotaOutcome(state.text, state.receivedAt, true);
++    return state.blocked ? null : quotaOutcome(state.text, state.receivedAt, true);
+ }
+ //# sourceMappingURL=quota.js.map
 diff --git a/dist/mcp/serve-tools.d.ts b/dist/mcp/serve-tools.d.ts
 --- a/dist/mcp/serve-tools.d.ts
 +++ b/dist/mcp/serve-tools.d.ts

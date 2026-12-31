@@ -25,7 +25,7 @@ import {
 } from "../../lib/pending-question";
 import { takeQuestionAttachmentsForScope } from "../../lib/question-answer-attachments";
 import {
-  activeTodos,
+  allTodos,
   answerQuestion,
   dismissQuestion,
   mediaViewer,
@@ -44,15 +44,15 @@ import { FloatingSurface } from "../../ui/floating-primitives";
 import { Icon } from "../../ui/icons";
 import { KeyCaps } from "../../ui/key-cap";
 import { NativeTooltip } from "../../ui/native-tooltip";
-import { Tag } from "../../ui/primitives";
 import { openTask } from "../../ui/task-menu";
 import { FindableText, type TrailingQuestionAttachments } from "./ConversationFind";
 import { QuestionReceiptCard } from "./QuestionReceipt";
 import { CardActionPill } from "../../ui/action-card";
 import { SheetButton } from "../../ui/settings-parts";
+import { SentMention } from "../../ui/mention-chip";
 import { ReplyChips } from "../../ui/reply-chips";
 import { Reveal, SmoothDockSwitch } from "../../ui/reveal";
-import { FILL, glassOverPage, HOVER_FADE, OPTION_ROW } from "../../ui/surface-tokens";
+import { FILL, glassOverPage, OPTION_ROW } from "../../ui/surface-tokens";
 import { withLatinSpaces } from "../../lib/task-standing";
 import {
   isOptionVisuallyHighlighted,
@@ -624,7 +624,7 @@ export function QuestionPanel(props: {
     else props.session.submit();
   };
   const approval = () => asksApproval(prompt());
-  const linkedTodo = () => linkedTodoOfCard(card(), activeTodos());
+  const linkedTodo = () => linkedTodoOfCard(card(), allTodos());
   const originWorker = () => {
     const origin = card().origin;
     if (origin?.kind === "worker") return { todoId: origin.todoId, title: origin.title, todo: linkedTodo() };
@@ -632,8 +632,7 @@ export function QuestionPanel(props: {
     const task = linkedTodo();
     return task ? { todoId: task.id, title: task.title, todo: task } : null;
   };
-  const clickableTask = () => (!props.inTaskView && props.onOpenTask ? linkedTodo() : null);
-  const fusedTaskHeading = () => open() && Boolean(clickableTask()) && Boolean(originWorker());
+  const showWorkerChip = () => (!props.inTaskView ? originWorker() : null);
   const headingTemplate = () =>
     approval() ? t("approval.fromTask") : card().merge ? t("question.mergeFromTask") : t("question.fromTask");
   const headingParts = () => splitTaskHeading(headingTemplate());
@@ -748,105 +747,39 @@ export function QuestionPanel(props: {
       </If>
       <View class="h-8 flex-row items-center gap-2 px-2">
         <Icon name={approval() ? "shield" : card().merge ? "git-merge" : "help"} size={16} tone="fg" />
-        <If when={!fusedTaskHeading()}>
-          <If
-            when={originWorker()}
-            else={<Tag testID="question-origin-badge" label={t("question.originCoordinator")} />}
-          >
-            {(worker) => (
-              <If
-                when={!props.inTaskView && props.onOpenTask ? worker().todo : null}
-                else={<Tag testID="question-origin-badge" label={t("question.originWorker", { task: withLatinSpaces(worker().title) })} />}
-              >
-                {(todoItem) => (
-                  <Button
-                    testID="question-origin-badge"
-                    accessibilityLabel={t("question.openTaskNamed", { task: withLatinSpaces(worker().title) })}
-                    onPress={() => props.onOpenTask?.(todoItem())}
-                    class={`shrink-0 rounded-full bg-foreground/[0.06] px-2 py-0.5 ${FILL.idle} active:bg-foreground/[0.14]`}
-                  >
-                    <Text class="max-w-[160px] text-[11px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-                      {t("question.originWorker", { task: withLatinSpaces(worker().title) })}
-                    </Text>
-                  </Button>
-                )}
-              </If>
-            )}
-          </If>
-        </If>
         <If
-          when={open() ? clickableTask() : null}
+          when={showWorkerChip()}
           else={
             <Text
               testID="question-heading"
-              class={`min-w-0 flex-1 text-[13px] ${open() ? "text-muted-foreground" : "text-foreground"}`}
+              class="min-w-0 flex-1 text-[13px] text-muted-foreground"
               style={{ numberOfLines: 1 }}
             >
-              {open() ? plainHeading() : withLatinSpaces(mentionsAsText(prompt().question))}
+              {plainHeading()}
             </Text>
           }
         >
-          {(task) => (
-            <View testID="question-heading" class="min-w-0 flex-1 flex-row items-center">
+          {(worker) => (
+            <View testID="question-heading" class="min-w-0 flex-1 flex-row items-center gap-1">
               <If when={headingParts().prefix.length > 0}>
-                <If
-                  when={originWorker()}
-                  else={
-                    <Text
-                      class={`shrink-0 text-[13px] text-muted-foreground ${headingParts().prefixSpace ? "mr-1" : ""}`}
-                      style={{ numberOfLines: 1 }}
-                    >
-                      {headingParts().prefix}
-                    </Text>
-                  }
-                >
-                  <Button
-                    testID="question-origin-badge"
-                    accessibilityLabel={t("question.openTaskNamed", { task: withLatinSpaces(task().title) })}
-                    onPress={() => props.onOpenTask?.(task())}
-                    style={{ cursor: "default" }}
-                    class="shrink-0 active:opacity-70"
-                  >
-                    <Text
-                      class={`shrink-0 text-[13px] text-muted-foreground ${headingParts().prefixSpace ? "mr-1" : ""}`}
-                      style={{ numberOfLines: 1, cursor: "default" }}
-                    >
-                      {headingParts().prefix}
-                    </Text>
-                  </Button>
-                </If>
-              </If>
-              <If when={headingParts().prefix.length === 0 && Boolean(originWorker())}>
-                <Button
-                  testID="question-origin-badge"
-                  accessibilityLabel={t("question.openTaskNamed", { task: withLatinSpaces(task().title) })}
-                  onPress={() => props.onOpenTask?.(task())}
-                  style={{ cursor: "default" }}
-                  class="mr-1.5 shrink-0 rounded-full bg-foreground/[0.06] px-2 py-0.5 active:opacity-70"
-                >
-                  <Text class="text-[11px] font-medium text-foreground" style={{ numberOfLines: 1, cursor: "default" }}>
-                    {t("question.originWorker", { task: "" }).replace(/[：:\s]+$/, "")}
-                  </Text>
-                </Button>
-              </If>
-              <Button
-                testID="question-open-task"
-                accessibilityLabel={t("question.openTaskNamed", { task: withLatinSpaces(task().title) })}
-                onPress={() => props.onOpenTask?.(task())}
-                style={{ cursor: "default" }}
-                class="group min-w-0 shrink flex-row items-center active:opacity-70"
-              >
                 <Text
-                  testID="question-open-task-title"
-                  class={`min-w-0 shrink text-[13px] text-muted-foreground ${HOVER_FADE} group-hover:text-foreground`}
-                  style={{ numberOfLines: 1, cursor: "default" }}
+                  class="shrink-0 text-[13px] text-muted-foreground"
+                  style={{ numberOfLines: 1 }}
                 >
-                  {withLatinSpaces(task().title)}
+                  {headingParts().prefix}
                 </Text>
-              </Button>
+              </If>
+              <View class="min-w-0 shrink">
+                <SentMention
+                  testID="question-open-task"
+                  maxWidth={280}
+                  mention={{ kind: "todo", id: worker().todoId, label: worker().title }}
+                  todos={allTodos()}
+                />
+              </View>
               <If when={headingParts().suffix.length > 0}>
                 <Text
-                  class={`shrink-0 text-[13px] text-muted-foreground ${headingParts().suffixSpace ? "ml-1" : ""}`}
+                  class="shrink-0 text-[13px] text-muted-foreground"
                   style={{ numberOfLines: 1 }}
                 >
                   {headingParts().suffix}
@@ -854,14 +787,6 @@ export function QuestionPanel(props: {
               </If>
             </View>
           )}
-        </If>
-        <If when={!open() && card().attachments.length > 0}>
-          <View testID="question-attachment-count" class="shrink-0 flex-row items-center gap-1">
-            <Icon name="paperclip" size={12} tone="muted" />
-            <Text class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-              {String(card().attachments.length)}
-            </Text>
-          </View>
         </If>
         <If when={queuedCount() > 0}>
           <NativeTooltip text={queuedLabel()} testID="tooltip-question-queue">
@@ -1080,20 +1005,20 @@ function receiptStatusLabel(card: QuestionCard): string {
 }
 
 function receiptOriginInfo(card: QuestionCard) {
-  const todo = linkedTodoOfCard(card, activeTodos());
+  const todo = linkedTodoOfCard(card, allTodos());
   if (card.origin?.kind === "worker") {
     return {
-      label: t("question.originWorker", { task: withLatinSpaces(card.origin.title) }),
+      label: t("question.fromTask", { task: withLatinSpaces(card.origin.title) }),
       todo,
     };
   }
   if (todo) {
     return {
-      label: t("question.originWorker", { task: withLatinSpaces(todo.title) }),
+      label: t("question.fromTask", { task: withLatinSpaces(todo.title) }),
       todo,
     };
   }
-  return { label: t("question.originCoordinator"), todo: null };
+  return { label: t("question.receiptTitle"), todo: null };
 }
 
 export function QuestionInConversation(props: { card: QuestionCard; session: QuestionSession | null; typing: boolean }) {

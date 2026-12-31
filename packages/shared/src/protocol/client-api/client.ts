@@ -1,6 +1,7 @@
 import type {
   FeedbackAttachment,
   FeedbackClientContext,
+  FeedbackLogsResponse,
   FeedbackStatusResponse,
   FeedbackSubmitResponse,
 } from '../../tools/remote-access.js';
@@ -73,6 +74,8 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
         call<T>('chief.answer-secret', { teamId, answer }),
       answerCode: <T = unknown>(teamId: string, answer: unknown) =>
         call<T>('chief.answer-code', { teamId, answer }),
+      answerConnector: <T = unknown>(teamId: string, answer: unknown) =>
+        call<T>('chief.answer-connector', { teamId, answer }),
       answerProjectCreate: <T = unknown>(teamId: string, answer: unknown) =>
         call<T>('chief.answer-project-create', { teamId, answer }),
       design: <T = unknown>(threadId: string) => call<T>('chief.design', { threadId }),
@@ -120,6 +123,7 @@ export function createCairnApiClient(transport: CairnApiTransport, ctx?: CairnRe
         clientLogs?: string;
         attachments?: readonly FeedbackAttachment[];
       }) => call<FeedbackSubmitResponse>('feedback.submit', { ...input }),
+      logs: () => call<FeedbackLogsResponse>('feedback.logs', {}),
       status: (reportId: string) => call<FeedbackStatusResponse>('feedback.status', { reportId }),
     },
     projects: {

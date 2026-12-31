@@ -582,6 +582,142 @@ jobs:
           name: cairn-screenshots-${{ inputs.channel || 'stable' }}-windows-x86_64
           path: apps/nsh/dist/nsh-screenshots/*.png
 
+  verify-macos-upgrade:
+    needs: [decide, build-macos]
+    if: needs.decide.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == false)
+    environment: desktop-release
+    runs-on: macos-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_release == false) && github.sha || needs.decide.outputs.sha || github.sha }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Checkout workflow release tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          path: .ci-release-tools
+          sparse-checkout: |
+            apps/nsh/nsh.json
+            scripts/release/verify-macos-update-smoke.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Install nsh (sha256-verified)
+        shell: bash
+        run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+
+      - name: Download candidate macOS artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cairn-nsh-${{ inputs.channel || 'stable' }}-darwin-arm64
+          path: dist/candidate-macos
+
+      - name: Fetch published previous macOS archive (or record explicit skip reason)
+        id: previous
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.decide.outputs.tag || 'nsh-stable' }}
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
+          MACOS_SELF_UPDATE_FLOOR: '0.1.10605'
+        run: |
+          set -euo pipefail
+          mkdir -p dist/previous-macos "$RUNNER_TEMP/previous-meta"
+          ASSETS="$(gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" --json assets --jq '.assets[].name' || true)"
+          SKIP_REASON=""
+          PREVIOUS_ARCHIVE=""
+          PREVIOUS_VERSION=""
+          if grep -qx 'latest.json' <<< "$ASSETS"; then
+            gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" --dir "$RUNNER_TEMP/previous-meta" --pattern latest.json
+            PUBLISHED="$(node -e 'const fs=require("fs"); const d=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); process.stdout.write(String(d.version||""));' "$RUNNER_TEMP/previous-meta/latest.json")"
+            test -n "$PUBLISHED"
+            BELOW_FLOOR="$(node -e 'const [a,b]=process.argv.slice(1).map(s=>s.replace(/^v/i,"").split("-")[0].split(".").map(n=>parseInt(n,10)||0)); let c=0; for(let i=0;i<Math.max(a.length,b.length);i++){if((a[i]||0)!==(b[i]||0)){c=(a[i]||0)<(b[i]||0)?-1:1;break;}} process.stdout.write(c<0?"1":"0");' "$PUBLISHED" "$MACOS_SELF_UPDATE_FLOOR")"
+            PUBLISHED_GE_BUILD="$(node -e 'const [a,b]=process.argv.slice(1).map(s=>s.replace(/^v/i,"").split("-")[0].split(".").map(n=>parseInt(n,10)||0)); let c=0; for(let i=0;i<Math.max(a.length,b.length);i++){if((a[i]||0)!==(b[i]||0)){c=(a[i]||0)>(b[i]||0)?1:-1;break;}} process.stdout.write(c>=0?"1":"0");' "$PUBLISHED" "$BUILD_VERSION")"
+            if [ "$PUBLISHED_GE_BUILD" = "1" ]; then
+              SKIP_REASON="Published version $PUBLISHED >= candidate build version $BUILD_VERSION; running synthetic macOS N-1 -> N smoke"
+            elif [ "$BELOW_FLOOR" = "1" ]; then
+              SKIP_REASON="Published version $PUBLISHED is below macOS quit-handoff floor $MACOS_SELF_UPDATE_FLOOR; running synthetic macOS N-1 -> N smoke"
+            else
+              gh release download "$RELEASE_TAG" --repo "${{ github.repository }}" --dir dist/previous-macos \
+                --pattern "Cairn-$PUBLISHED-macos-*.tar.gz"
+              shopt -s nullglob
+              ARCHIVES=(dist/previous-macos/Cairn-"$PUBLISHED"-macos-*.tar.gz)
+              test "${#ARCHIVES[@]}" -ge 1
+              PREVIOUS_ARCHIVE="${ARCHIVES[0]}"
+              PREVIOUS_VERSION="$PUBLISHED"
+            fi
+          else
+            SKIP_REASON="Release tag $RELEASE_TAG has no published latest.json; running synthetic macOS N-1 -> N smoke"
+          fi
+          if [ -z "$PREVIOUS_ARCHIVE" ]; then
+            echo "::notice::$SKIP_REASON"
+          fi
+          printf 'previous_archive=%s\nskip_reason=%s\nprevious_version=%s\n' "$PREVIOUS_ARCHIVE" "$SKIP_REASON" "$PREVIOUS_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Run real macOS N-1 to N upgrade smoke
+        shell: bash
+        env:
+          BUILD_VERSION: ${{ needs.decide.outputs.version || '0.1.1' }}
+          CAIRN_NSH_UPDATE_PRIVATE_KEY: ${{ secrets.CAIRN_NSH_UPDATE_PRIVATE_KEY }}
+          PREVIOUS_ARCHIVE: ${{ steps.previous.outputs.previous_archive }}
+          SKIP_REASON: ${{ steps.previous.outputs.skip_reason }}
+          PREVIOUS_VERSION: ${{ steps.previous.outputs.previous_version }}
+          MACOS_SELF_UPDATE_FLOOR: '0.1.10605'
+        run: |
+          set -euo pipefail
+          export PATH="$RUNNER_TEMP/nsh:$PATH"
+          test -n "$CAIRN_NSH_UPDATE_PRIVATE_KEY" || { echo "::error::missing secret CAIRN_NSH_UPDATE_PRIVATE_KEY"; exit 1; }
+          KEY_FILE="$RUNNER_TEMP/nsh-update-secret.key"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          printf '%s\n' "$CAIRN_NSH_UPDATE_PRIVATE_KEY" > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+          shopt -s nullglob
+          CANDIDATES=(dist/candidate-macos/Cairn-"$BUILD_VERSION"-macos-*.tar.gz)
+          test "${#CANDIDATES[@]}" -ge 1 || { echo "::error::candidate macOS tar.gz not found"; exit 1; }
+          CANDIDATE_ARCHIVE="${CANDIDATES[0]}"
+          WORK_DIR="$RUNNER_TEMP/mac-upgrade-smoke"
+          if [ -n "$PREVIOUS_ARCHIVE" ]; then
+            node .ci-release-tools/scripts/release/verify-macos-update-smoke.mjs \
+              --candidate-archive "$CANDIDATE_ARCHIVE" \
+              --previous-archive "$PREVIOUS_ARCHIVE" \
+              --previous-version "$PREVIOUS_VERSION" \
+              --require-previous-floor "$MACOS_SELF_UPDATE_FLOOR" \
+              --key-file "$KEY_FILE" \
+              --entry apps/nsh \
+              --work-dir "$WORK_DIR" \
+              --mode both
+          else
+            test -n "$SKIP_REASON"
+            node .ci-release-tools/scripts/release/verify-macos-update-smoke.mjs \
+              --candidate-archive "$CANDIDATE_ARCHIVE" \
+              --key-file "$KEY_FILE" \
+              --entry apps/nsh \
+              --work-dir "$WORK_DIR" \
+              --mode both \
+              --synthetic-previous \
+              --skip-reason "$SKIP_REASON"
+          fi
+
+      - name: Upload macOS upgrade smoke diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-upgrade-smoke-diagnostics-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/mac-upgrade-smoke/summary.json
+            ${{ runner.temp }}/mac-upgrade-smoke/**/*.log
+          if-no-files-found: ignore
+
   verify-windows-upgrade:
     needs: [decide, build-windows]
     if: needs.decide.outputs.release == 'true' || (github.event_name == 'workflow_dispatch' && inputs.publish_release == false)
@@ -764,7 +900,7 @@ jobs:
           if-no-files-found: ignore
 
   release:
-    needs: [decide, build-macos, build-windows, build-linux, verify-windows-upgrade, screenshots-windows]
+    needs: [decide, build-macos, build-windows, build-linux, verify-macos-upgrade, verify-windows-upgrade, screenshots-windows]
     environment: desktop-release
     runs-on: ubuntu-latest
     timeout-minutes: 20

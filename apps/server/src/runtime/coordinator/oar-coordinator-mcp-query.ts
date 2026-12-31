@@ -10,6 +10,7 @@ import {
   askUserAttachmentIdsSchema,
   askUserQuestionSchema,
   CODE_REQUEST_POSTED,
+  CONNECTOR_REQUEST_POSTED,
   CREATE_PROJECT_TOOL,
   isChiefConversationId,
   latestGitReceipt,
@@ -18,6 +19,7 @@ import {
   projectArchiveAction,
   projectUnarchiveAction,
   REQUEST_CODE_TOOL,
+  REQUEST_CONNECTOR_TOOL,
   REQUEST_SECRET_TOOL,
   SECRET_REQUEST_POSTED,
   SLICE1_ACTIONS,
@@ -50,6 +52,7 @@ import { TeamStreamHub } from '../../system/events.js';
 import { resolveCoordinatorRuntimeInfo } from './agent-settings-control-plane.js';
 import { searchCairnDocs } from './cairn-docs-search.js';
 import { postCodeCard } from './code-cards.js';
+import { postConnectorCard } from './connector-cards.js';
 import { ASK_PARKED_REASON, openWorkerCard } from './coordinator-question-store.js';
 import {
   ASK_PARK_MS,
@@ -268,26 +271,9 @@ const COORDINATOR_ACTION_COPY: Record<string, string> = {
     'Archive a project. It stays readable. With `restore: true`, bring an archived project back so it can be changed again.',
   delete_project:
     'Ask the owner to approve deleting a project. This call deletes nothing: the server parks an approval card and deletes only when the owner approves it there, and the delete cannot be undone. Tell the owner you are waiting for that approval and end the turn.',
-  delete_tasks:
-    'Ask the owner to approve deleting todos permanently. This call deletes nothing: the server parks an approval card and deletes only when the owner approves it there. Tell the owner you are waiting for that approval and end the turn.',
 };
 
 function coordinatorActionInputSchema(name: string): HostToolDefinition['inputSchema'] {
-  if (name === 'delete_tasks') {
-    return {
-      type: 'object',
-      properties: {
-        taskIds: {
-          type: 'array',
-          items: { type: 'string' },
-          minItems: 1,
-          maxItems: 50,
-        },
-      },
-      required: ['taskIds'],
-      additionalProperties: false,
-    };
-  }
   return {
     type: 'object',
     properties: {
@@ -355,12 +341,7 @@ export function coordinatorActionTools(deps: CoordinatorMcpDeps): HostToolDefini
             },
             {
               id: action.id,
-              input:
-                name === 'delete_tasks'
-                  ? {
-                      todoIds: input.taskIds,
-                    }
-                  : withProjectId(deps, input),
+              input: withProjectId(deps, input),
               actor: 'coordinator',
               surface: 'coordinator',
               teamId: deps.teamId,
@@ -931,6 +912,11 @@ export function handleRequestSecret(deps: CoordinatorMcpDeps, args: Record<strin
 export function handleRequestCode(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
   const card = postCodeCard(...cardPlace(deps, REQUEST_CODE_TOOL, args));
   return { requestId: card.requestId, status: card.status, note: CODE_REQUEST_POSTED };
+}
+
+export function handleRequestConnector(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {
+  const card = postConnectorCard(...cardPlace(deps, REQUEST_CONNECTOR_TOOL, args));
+  return { requestId: card.requestId, status: card.status, note: CONNECTOR_REQUEST_POSTED };
 }
 
 export async function handleGetRuntimeInfo(

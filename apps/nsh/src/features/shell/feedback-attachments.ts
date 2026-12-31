@@ -28,6 +28,8 @@ export interface FeedbackAttachmentDraft {
   kind: FeedbackAttachmentKind;
   uploading: boolean;
   previewUri?: string;
+  error?: string;
+  file?: File;
 }
 
 export interface ClipboardImageReader {
@@ -93,7 +95,7 @@ export function toFeedbackAttachmentPayload(
   items: readonly FeedbackAttachmentDraft[],
 ): FeedbackAttachment[] {
   return items
-    .filter((item) => !item.uploading && Boolean(item.attachmentId))
+    .filter((item) => !item.uploading && !item.error && Boolean(item.attachmentId))
     .map((item) => ({
       ...(item.attachmentId ? { attachmentId: item.attachmentId } : {}),
       fileName: item.fileName,

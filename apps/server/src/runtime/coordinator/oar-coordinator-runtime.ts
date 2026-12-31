@@ -13,6 +13,7 @@ import {
   classifyOarSessionError,
   createAcpOarRuntime,
   createHomeAcpRuntime,
+  createNativeOarQuotaTurnNormalizer,
   createOarHarnessRegistry,
   createOarRuntimeClientFor,
   createOarSessionLifecycle,
@@ -58,6 +59,7 @@ import {
   type HarnessRuntime,
   type OarManagedHarnessRuntime,
   type OarSessionStatus,
+  type QuotaGroup,
 } from '@cairn/shared';
 import { chmodPosixSync } from '@cairn/shared/posix-fs';
 import { eq } from 'drizzle-orm';
@@ -240,6 +242,7 @@ export interface ExtractedProviderFailure {
   readonly reason?: string | null;
   readonly resetsAt?: string | number | null;
   readonly rateLimitType?: string | null;
+  readonly quotaGroup?: QuotaGroup | null;
   readonly appealUrl?: string | null;
   readonly verificationUrl?: string | null;
 }
@@ -273,6 +276,11 @@ export function extractProviderFailureFromRawEvent(
           typeof resetsAtRaw === 'string' || typeof resetsAtRaw === 'number'
             ? resetsAtRaw
             : undefined;
+        const quotaGroupRaw = stringField(outcome, 'quotaGroup');
+        const quotaGroup =
+          quotaGroupRaw === '3p' || quotaGroupRaw === 'gemini' || quotaGroupRaw === 'free'
+            ? quotaGroupRaw
+            : undefined;
         return {
           failure: stringField(outcome, 'failure') ?? 'provider',
           ...(credential !== undefined ? { credential } : {}),
@@ -286,6 +294,7 @@ export function extractProviderFailureFromRawEvent(
           ...(stringField(outcome, 'rateLimitType') !== undefined
             ? { rateLimitType: stringField(outcome, 'rateLimitType') }
             : {}),
+          ...(quotaGroup !== undefined ? { quotaGroup } : {}),
           ...(stringField(outcome, 'appealUrl') !== undefined
             ? { appealUrl: stringField(outcome, 'appealUrl') }
             : {}),
@@ -383,6 +392,12 @@ function extractReadinessProbe(
     return {
       resetOpenReadiness: bridge.resetOpenReadiness.bind(bridge),
       lastToolsListCompletedAt: bridge.lastToolsListCompletedAt.bind(bridge),
+      ...(typeof bridge.waitForToolsListReady === 'function'
+        ? { waitForToolsListReady: bridge.waitForToolsListReady.bind(bridge) }
+        : {}),
+      ...(typeof bridge.lastReadinessFailure === 'function'
+        ? { lastReadinessFailure: bridge.lastReadinessFailure.bind(bridge) }
+        : {}),
     };
   }
   return undefined;
@@ -752,11 +767,13 @@ export async function openCoordinatorOarSession(
   const openWithReadinessGate = (
     openAttempt: () => Promise<OarRuntimeSession>,
     reopenAttempt: (previous: OarRuntimeSession) => Promise<OarRuntimeSession> = openAttempt,
+    maxReopenRetries = 1,
   ): Promise<OarRuntimeSession> =>
     ensureHostToolsReadyAfterOpen({
       readiness: readinessProbe,
       openAttempt,
       reopenAttempt,
+      maxReopenRetries,
       disposeSession: (sessionToDispose) => sessionToDispose.dispose().catch(() => {}),
       onLifecyclePart: (part) => {
         openDropParts.push(part);
@@ -767,16 +784,16 @@ export async function openCoordinatorOarSession(
   let resumedSession: OarRuntimeSession | undefined;
   let recoveredFreshNative = false;
   if (!opts.forceFreshNativeSession && persistedState?.nativeSessionId) {
-    // Re-entering a persisted session: resume into runEpoch + 1 using the persisted nativeSessionId.
-    // If the native session file is missing (for example after migrating cwd to an isolated workspace),
-    // open a fresh native session cleanly and let the supervisor inject a bounded handoff summary.
     const targetNativeSessionId = persistedState.nativeSessionId;
     try {
-      openedSession = await openWithReadinessGate(() =>
-        reopenWithTimeout(
-          () => reopenFn(targetNativeSessionId),
-          opts.resumeTimeoutMs ?? COORDINATOR_RESUME_TIMEOUT_MS,
-        ),
+      openedSession = await openWithReadinessGate(
+        () =>
+          reopenWithTimeout(
+            () => reopenFn(targetNativeSessionId),
+            opts.resumeTimeoutMs ?? COORDINATOR_RESUME_TIMEOUT_MS,
+          ),
+        undefined,
+        0,
       );
       resumedSession = openedSession;
     } catch (error) {
@@ -788,14 +805,17 @@ export async function openCoordinatorOarSession(
         throw error;
       }
       recoveredFreshNative = true;
-      openedSession = await openWithReadinessGate(() =>
-        openWithAppendFallback(
-          client,
-          installation,
-          baseOptions,
-          (parts) => openDropParts.push(...parts),
-          opts.allowRefusedDisallowedTools ? { allowRefusedDisallowedTools: true } : undefined,
-        ),
+      openedSession = await openWithReadinessGate(
+        () =>
+          openWithAppendFallback(
+            client,
+            installation,
+            baseOptions,
+            (parts) => openDropParts.push(...parts),
+            opts.allowRefusedDisallowedTools ? { allowRefusedDisallowedTools: true } : undefined,
+          ),
+        undefined,
+        error instanceof HostToolsUnavailableError ? 0 : 1,
       );
     }
   } else {
@@ -930,6 +950,11 @@ export async function openCoordinatorOarSession(
   });
 
   let latestForkAnchor: string | null = null;
+  let activeModel = opts.model;
+  const quotaNormalizer = createNativeOarQuotaTurnNormalizer({
+    vendor: opts.runtime,
+    getModel: () => activeModel,
+  });
   const unsubscribe = activeSession.rawEvents(
     (record) => {
       try {
@@ -944,12 +969,14 @@ export async function openCoordinatorOarSession(
             }
           }
         }
-        enqueueParts(mapOarRawEvent(record));
-        const providerFailure = extractProviderFailureFromRawEvent(record);
+        const normalized = quotaNormalizer.processRawEvent(record);
+        if (normalized === null) return;
+        enqueueParts(mapOarRawEvent(normalized));
+        const providerFailure = extractProviderFailureFromRawEvent(normalized);
         if (providerFailure) {
           opts.onProviderFailure?.(providerFailure);
         }
-        opts.onRawEvent?.(record);
+        opts.onRawEvent?.(normalized);
       } catch (error) {
         pump.fail(error);
       }
@@ -1028,9 +1055,22 @@ export async function openCoordinatorOarSession(
     },
     ...(configureFn !== undefined ? { configure: configureFn } : {}),
     ...(activeSession.setModel !== undefined
-      ? { setModel: activeSession.setModel.bind(activeSession) }
+      ? (() => {
+          const boundSetModel = activeSession.setModel.bind(activeSession);
+          return {
+            setModel: (model: string) => {
+              activeModel = model;
+              return boundSetModel(model);
+            },
+          };
+        })()
       : configureFn !== undefined
-        ? { setModel: (model: string) => configureFn({ model }) }
+        ? {
+            setModel: (model: string) => {
+              activeModel = model;
+              return configureFn({ model });
+            },
+          }
         : {}),
     ...(activeSession.setEffort !== undefined
       ? { setEffort: activeSession.setEffort.bind(activeSession) }

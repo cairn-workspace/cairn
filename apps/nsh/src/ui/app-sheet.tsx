@@ -77,6 +77,7 @@ export function AppSheet(props: {
   width?: number;
   glass?: boolean;
   keepOnBackdropPress?: boolean;
+  onEscape?: () => void;
   onClose: () => void;
   children?: JSX.Element;
 }) {
@@ -105,7 +106,12 @@ export function AppSheet(props: {
         class="my-auto self-center p-0"
       >
         <FloatingSurface preset="sheet" width={width()} class="p-5">
-          <OwnPopoverWindows>{props.children}</OwnPopoverWindows>
+          <OwnPopoverWindows>
+        <If when={props.open && Boolean(props.onEscape)}>
+          <SheetEscapeKey onClose={() => props.onEscape?.()} />
+        </If>
+        {props.children}
+      </OwnPopoverWindows>
         </FloatingSurface>
       </Dialog>
     );
@@ -129,7 +135,7 @@ export function AppSheet(props: {
             if (!e.open) props.onClose();
           }}
         >
-          <SheetEscapeKey onClose={props.onClose} />
+          <SheetEscapeKey onClose={props.onEscape ?? props.onClose} />
           <SheetBody testID={props.testID} label={props.label} width={width()}>
             {props.children}
           </SheetBody>
@@ -151,7 +157,12 @@ export function AppSheet(props: {
       style={{ ...DRAWN_FRAME, width: width() }}
       class="my-auto self-center border-[0.5px] border-foreground/[0.08] bg-background p-5 dark:border-foreground/[0.16] dark:bg-popover"
     >
-      <OwnPopoverWindows>{props.children}</OwnPopoverWindows>
+      <OwnPopoverWindows>
+        <If when={props.open && Boolean(props.onEscape)}>
+          <SheetEscapeKey onClose={() => props.onEscape?.()} />
+        </If>
+        {props.children}
+      </OwnPopoverWindows>
     </Dialog>
   );
 }

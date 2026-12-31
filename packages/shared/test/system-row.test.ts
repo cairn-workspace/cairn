@@ -140,7 +140,7 @@ describe('structured system rows', () => {
 
   test('automatic retry rows round-trip, redact before clipping, and parse legacy formats', () => {
     const skKey = `sk-${'k'.repeat(28)}`;
-    const prefix = 'x'.repeat(390);
+    const prefix = `${'x'.repeat(389)} `;
     const content = automaticRetryRowContent({
       attempt: 2,
       maxAttempts: null,

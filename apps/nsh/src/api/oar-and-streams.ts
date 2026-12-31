@@ -3,11 +3,13 @@ import { connect as wsConnect, type WebSocketConnection } from "websocket";
 type StreamConnection = Pick<WebSocketConnection, "read" | "write" | "close">;
 import {
   authStreamTicketPath,
+  chiefThreadContextBreakdownPath,
   chiefThreadModelPath,
   chiefThreadPath,
   oarApprovalPath,
   oarRecordPath,
   oarSessionAccountPath,
+  oarSessionContextBreakdownPath,
   oarSessionHandoffPath,
   oarSessionHandoffTargetsPath,
   oarSessionInputPath,
@@ -21,6 +23,7 @@ import type {
   CairnContextUsage,
   CairnConversationModel,
   CairnOarSession,
+  ContextBreakdownResponse,
   HostConfig,
   MessageArrival,
   OarHandoffResponse,
@@ -465,6 +468,27 @@ export function answerApproval(
     method: "POST",
     body: answer,
   });
+}
+
+export function fetchChiefContextBreakdown(
+  host: HostConfig,
+  teamId: string,
+  threadId: string,
+): Promise<ContextBreakdownResponse> {
+  return cairnFetch<ContextBreakdownResponse>(
+    host,
+    chiefThreadContextBreakdownPath(teamId, threadId),
+  );
+}
+
+export function fetchOarContextBreakdown(
+  host: HostConfig,
+  sessionId: string,
+): Promise<ContextBreakdownResponse> {
+  return cairnFetch<ContextBreakdownResponse>(
+    host,
+    oarSessionContextBreakdownPath(sessionId),
+  );
 }
 
 

@@ -6,9 +6,7 @@
   },
   "unused": [
     "DELETE /api/server/host-migration/local-data",
-    "DELETE /api/teams/:id/github/connection",
     "DELETE /api/teams/:id/github/connection/device/:attempt",
-    "GET /api/teams/:id/github/connection",
     "GET /api/teams/:id/memories/autodream/snapshots",
     "GET /api/teams/:id/memory-edits/current",
     "POST /api/oar/sessions/:id/side-question",

@@ -774,7 +774,17 @@ export interface CairnOarSession {
   account?: CairnOarSessionAccount | null;
   runEpoch?: number;
   queuedInputs?: OarQueuedInput[];
+  context?: CairnContextUsage | null;
 }
+
+export type {
+  ContextBreakdownCategory,
+  ContextBreakdownItem,
+  ContextBreakdownResponse,
+  ContextCategoryKind,
+  ContextTurnInjection,
+  ContextTurnInjectionPart,
+} from "../../../../packages/shared/src/protocol/context-breakdown";
 
 export interface AccountLoginStatus {
   state: "starting" | "open-url" | "enter-code" | "scan" | "completed" | "failed" | "cancelled";

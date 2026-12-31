@@ -53,6 +53,7 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
     <If when={props.files.length > 0}>
       <Appear fresh={props.fresh ?? false}>
         <View testID="files-changed-card" class={`w-full ${MEASURE.workTrace}`}>
+          <View class="-mx-2">
           <Collapsible
             class="w-full"
             open={open()}
@@ -119,7 +120,7 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
                                   holdTraceScroll();
                                   openDiffPath.set(diffOpen() ? null : file().path);
                                 }}
-                                class="min-w-0 flex-1 flex-row items-center gap-2 pl-3 pr-1 py-2 active:bg-foreground/[0.14]"
+                                class="min-w-0 flex-1 flex-row items-center gap-2 pl-2 pr-1 py-2 active:bg-foreground/[0.14]"
                               >
                                 <Text
                                   class="shrink-0 font-mono text-[12px] font-medium text-foreground/90"
@@ -169,7 +170,7 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
                         <If when={!hasDiff()}>
                           <View
                             testID={`files-changed-row-${file().name}`}
-                            class="w-full flex-row items-center gap-2 px-3 py-2"
+                            class="w-full flex-row items-center gap-2 px-2 py-2"
                           >
                             <Text
                               class="shrink-0 font-mono text-[12px] font-medium text-foreground/90"
@@ -206,7 +207,7 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
                 open.update((v) => !v);
               }}
               style={{ borderCurve: "continuous" }}
-              class="group self-start max-w-full flex-row items-center gap-2 rounded-[8px] px-2 py-1.5 -mx-2 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+              class="group self-start max-w-full flex-row items-center gap-2 rounded-[8px] px-2 py-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
             >
               <Text class={ROW_LABEL}>{traceText().filesChanged(props.files.length)}</Text>
               <View class="flex-row items-center gap-1.5 shrink-0">
@@ -233,6 +234,7 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
               </View>
             </Button>
           </Collapsible>
+          </View>
         </View>
       </Appear>
     </If>

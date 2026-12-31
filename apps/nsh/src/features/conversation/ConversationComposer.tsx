@@ -2,6 +2,7 @@ import {
   type Bounds,
   cleanup,
   Clipboard,
+  computed,
   effect,
   keymap,
   signal,
@@ -77,18 +78,43 @@ export interface StageComposerControl {
 
 let composerSession: ComposerEditorSession | undefined;
 let stageComposerControl: StageComposerControl | null = null;
+let sharedDraftManager: ComposerDraftManager | null = null;
+let sharedDraftRefCount = 0;
 
-type DraftSyncListener = {
-  id: symbol;
-  onSync: (scope: string, content: string) => void;
-};
-
-const draftSyncListeners = new Set<DraftSyncListener>();
-
-function broadcastDraftSync(senderId: symbol, scope: string, content: string): void {
-  for (const listener of draftSyncListeners) {
-    if (listener.id !== senderId) listener.onSync(scope, content);
+export function acquireSharedDraftManager(): {
+  manager: ComposerDraftManager;
+  release: () => void;
+} {
+  if (!sharedDraftManager) {
+    sharedDraftManager = new ComposerDraftManager({
+      storage: Storage,
+      transport: () => {
+        const host = hostConfig();
+        const teamId = bootstrapData()?.teamId;
+        if (!host || !teamId) return null;
+        return {
+          load: (scope) => fetchComposerDraft(host, teamId, scope),
+          save: (scope, content) => saveComposerDraft(host, teamId, scope, content),
+        };
+      },
+      onDraft: () => {},
+    });
   }
+  const manager = sharedDraftManager;
+  sharedDraftRefCount += 1;
+  let released = false;
+  return {
+    manager,
+    release: () => {
+      if (released) return;
+      released = true;
+      sharedDraftRefCount = Math.max(0, sharedDraftRefCount - 1);
+      if (sharedDraftRefCount === 0 && sharedDraftManager === manager) {
+        manager.dispose();
+        sharedDraftManager = null;
+      }
+    },
+  };
 }
 
 export function toWindowQuestionControls(
@@ -202,39 +228,19 @@ export function createManagedComposer(
   onSubmit: () => void,
   onQueue?: () => void,
   lastSentMessage?: () => string | null,
-  opts?: { scope?: () => string; registerMain?: boolean },
+  opts?: { scope?: () => string; registerMain?: boolean; isActive?: () => boolean },
 ) {
   const currentDraftScope = () => (opts?.scope ? opts.scope() : draftScopeForView(activeView()));
   const registerMain = opts?.registerMain !== false;
+  const isActive = opts?.isActive ?? (() => true);
   const listenerId = Symbol("managed-composer");
-  let sending: { scope: string; words: string } | null = null;
-  const isSending = (scope: string) => sending?.scope === scope;
-  const draftManager = new ComposerDraftManager({
-    storage: Storage,
-    transport: () => {
-      const host = hostConfig();
-      const teamId = bootstrapData()?.teamId;
-      if (!host || !teamId) return null;
-      return {
-        load: (scope) => fetchComposerDraft(host, teamId, scope),
-        save: (scope, content) => saveComposerDraft(host, teamId, scope, content),
-      };
-    },
-    onDraft: (scope, content) => {
-      if (untracked(currentDraftScope) !== scope) return;
-      const shown = isSending(scope) && content === sending?.words ? "" : content;
-      if (untracked(composer.text) === shown) return;
-      composer.setText(shown);
-    },
-  });
-  cleanup(() => draftManager.dispose());
+  const { manager: draftManager, release } = acquireSharedDraftManager();
+  cleanup(release);
   const composer = createComposerEditor(
     onSubmit,
     (next) => {
       const scope = untracked(currentDraftScope);
-      if (next === "" && isSending(scope)) return;
-      draftManager.edit(scope, next);
-      broadcastDraftSync(listenerId, scope, next);
+      draftManager.edit(scope, next, listenerId);
     },
     onQueue,
     () => {
@@ -242,32 +248,25 @@ export function createManagedComposer(
       if (!last) return;
       const scope = untracked(currentDraftScope);
       composer.setText(last);
-      draftManager.edit(scope, last);
-      broadcastDraftSync(listenerId, scope, last);
+      draftManager.edit(scope, last, listenerId);
     },
   );
-  const syncListener: DraftSyncListener = {
-    id: listenerId,
-    onSync: (scope, content) => {
-      if (untracked(currentDraftScope) !== scope) return;
-      if (isSending(scope)) return;
-      if (untracked(composer.text) === content) return;
-      composer.setText(content);
-      draftManager.edit(scope, content);
-    },
-  };
-  draftSyncListeners.add(syncListener);
-  cleanup(() => {
-    draftSyncListeners.delete(syncListener);
+  const unsubscribe = draftManager.subscribe(listenerId, currentDraftScope, (_scope, content) => {
+    if (untracked(composer.text) === content) return;
+    composer.setText(content);
   });
+  cleanup(unsubscribe);
   if (registerMain) composerSession = composer;
-  effect(() => {
-    const scope = currentDraftScope();
+  const transportKey = computed(() => {
     const host = hostConfig();
-    const teamId = bootstrapData()?.teamId;
-    void host;
-    void teamId;
-    void draftManager.activate(scope);
+    const teamId = bootstrapData()?.teamId ?? "";
+    return host && teamId ? `${host.url}|${teamId}` : "";
+  });
+  effect(() => {
+    if (!isActive()) return;
+    const scope = currentDraftScope();
+    void transportKey();
+    untracked(() => void draftManager.activate(scope));
   });
   effect(() => {
     if (!registerMain) return;
@@ -278,33 +277,30 @@ export function createManagedComposer(
       coordinatorDraft.set(null);
       const text = [untracked(composer.text).trim(), seed].filter(Boolean).join("\n\n");
       composer.setText(text);
-      draftManager.edit("chief", text);
-      broadcastDraftSync(listenerId, "chief", text);
+      draftManager.edit("chief", text, listenerId);
       focusComposer();
     });
   });
   const sendAndEmpty = async (submit: () => Promise<boolean>): Promise<boolean> => {
     const scope = untracked(currentDraftScope);
     const words = untracked(composer.text);
-    const nothingNewTyped = () => untracked(currentDraftScope) === scope && !untracked(composer.text);
-    sending = { scope, words };
+    const token = draftManager.beginSend(scope, words, listenerId);
     composer.setText("");
-    broadcastDraftSync(listenerId, scope, "");
     const sent = await submit();
-    sending = null;
-    if (sent && (nothingNewTyped() || untracked(currentDraftScope) !== scope)) void draftManager.clear(scope);
-    if (!sent && nothingNewTyped()) {
-      composer.setText(words);
-      draftManager.edit(scope, words);
-      broadcastDraftSync(listenerId, scope, words);
+    if (sent) {
+      void draftManager.commitSend(scope, token);
+    } else {
+      draftManager.abortSend(scope, token, words, listenerId);
+      if (untracked(currentDraftScope) === scope && !untracked(composer.text)) {
+        composer.setText(words);
+      }
     }
     return sent;
   };
   const clearCurrentDraft = () => {
     const scope = untracked(currentDraftScope);
     composer.setText("");
-    void draftManager.clear(scope);
-    broadcastDraftSync(listenerId, scope, "");
+    void draftManager.clear(scope, listenerId);
   };
   return { composer, draftManager, currentDraftScope, sendAndEmpty, clearCurrentDraft };
 }

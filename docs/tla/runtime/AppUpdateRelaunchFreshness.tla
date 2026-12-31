@@ -3,16 +3,19 @@
 \*   apps/nsh/src/lib/app-update.ts
 \*   apps/nsh/src/lib/onboarding-update-policy.ts
 \*   apps/nsh/src/store/app-store/ui-state.ts
+\*   apps/nsh/native/src/version_updater.rs (macOS & Windows quit-to-install handoff)
 \*
 \* Models the interaction between background update checks, stale mirrors,
-\* abortable JS latest.json peeks during relaunch, and nsh-core's process-wide
-\* Found operation mutex (which cannot be aborted once checkForUpdate starts).
+\* abortable JS latest.json peeks during relaunch, nsh-core's process-wide
+\* operation mutex, and voluntary quit-to-install handoff vs explicit relaunch.
 \*
 \* Mut selects the implementation ("none") or a negative control:
-\*   "relaunchSkipsRecheck"          relaunch installs stale ready archive even when online with newer remote
+\*   "relaunchSkipsRecheck"            relaunch installs stale ready archive even when online with newer remote
 \*   "relaunchTimeoutAcquiresRustLock" timed-out relaunch check collides with an in-flight nsh-core lock
-\*   "staleMirrorDowngrades"         check while ready accepts an older version from a stale mirror
-\*   "installWithoutArchive"         relaunch calls installAndRestart when no verified archive exists
+\*   "staleMirrorDowngrades"           check while ready accepts an older version from a stale mirror
+\*   "installWithoutArchive"           relaunch calls installAndRestart when no verified archive exists
+\*   "quitOverridesRelaunch"           late quit handoff overwrites a claimed relaunch and double-installs
+\*   "quitHandoffStaleVersion"         background upgrade to v2 leaves quit handoff pinned to stale v1
 
 EXTENDS Naturals
 
@@ -29,11 +32,18 @@ VARIABLES
   relaunchInstalledStale,
   concurrentRustOp,
   downgradedReady,
-  installedWithoutArchive
+  installedWithoutArchive,
+  quitHandoffScheduled,
+  quitHandoffVersion,
+  relaunchClaimed,
+  doubleInstallConflict,
+  quitInstalledStale
 
 vars == <<phase, readyVersion, remoteVersion, nshArchiveVersion, nshLockHeld,
           recheckOnline, installedVersion, relaunchInstalledStale,
-          concurrentRustOp, downgradedReady, installedWithoutArchive>>
+          concurrentRustOp, downgradedReady, installedWithoutArchive,
+          quitHandoffScheduled, quitHandoffVersion, relaunchClaimed,
+          doubleInstallConflict, quitInstalledStale>>
 
 MaxVer == 2
 
@@ -49,6 +59,11 @@ Init ==
   /\ concurrentRustOp = FALSE
   /\ downgradedReady = FALSE
   /\ installedWithoutArchive = FALSE
+  /\ quitHandoffScheduled = FALSE
+  /\ quitHandoffVersion = 0
+  /\ relaunchClaimed = FALSE
+  /\ doubleInstallConflict = FALSE
+  /\ quitInstalledStale = FALSE
 
 \* Remote publishes a newer version on the release channel.
 PublishNewer ==
@@ -56,16 +71,21 @@ PublishNewer ==
   /\ remoteVersion' = remoteVersion + 1
   /\ UNCHANGED <<phase, readyVersion, nshArchiveVersion, nshLockHeld,
                  recheckOnline, installedVersion, relaunchInstalledStale,
-                 concurrentRustOp, downgradedReady, installedWithoutArchive>>
+                 concurrentRustOp, downgradedReady, installedWithoutArchive,
+                 quitHandoffScheduled, quitHandoffVersion, relaunchClaimed,
+                 doubleInstallConflict, quitInstalledStale>>
 
 \* Network flips between reachable and offline/timeout.
 ToggleOnline ==
   /\ recheckOnline' = ~recheckOnline
   /\ UNCHANGED <<phase, readyVersion, remoteVersion, nshArchiveVersion,
                  nshLockHeld, installedVersion, relaunchInstalledStale,
-                 concurrentRustOp, downgradedReady, installedWithoutArchive>>
+                 concurrentRustOp, downgradedReady, installedWithoutArchive,
+                 quitHandoffScheduled, quitHandoffVersion, relaunchClaimed,
+                 doubleInstallConflict, quitInstalledStale>>
 
 \* Background check downloads and stages the latest version when idle or newer than ready.
+\* If a quit handoff watcher is already scheduled, refresh its target intent atomically.
 BgCheckFresh ==
   /\ phase \in {"idle", "ready"}
   /\ ~nshLockHeld
@@ -74,9 +94,13 @@ BgCheckFresh ==
   /\ phase' = "ready"
   /\ readyVersion' = remoteVersion
   /\ nshArchiveVersion' = remoteVersion
+  /\ IF quitHandoffScheduled /\ Mut # "quitHandoffStaleVersion"
+       THEN quitHandoffVersion' = remoteVersion
+       ELSE UNCHANGED quitHandoffVersion
   /\ UNCHANGED <<remoteVersion, nshLockHeld, recheckOnline, installedVersion,
                  relaunchInstalledStale, concurrentRustOp, downgradedReady,
-                 installedWithoutArchive>>
+                 installedWithoutArchive, quitHandoffScheduled, relaunchClaimed,
+                 doubleInstallConflict, quitInstalledStale>>
 
 \* Background check hits a stale mirror returning an older version (1 < readyVersion).
 BgCheckStaleMirror ==
@@ -90,13 +114,51 @@ BgCheckStaleMirror ==
        ELSE /\ UNCHANGED <<readyVersion, nshArchiveVersion, downgradedReady>>
   /\ UNCHANGED <<phase, remoteVersion, nshLockHeld, recheckOnline,
                  installedVersion, relaunchInstalledStale, concurrentRustOp,
-                 installedWithoutArchive>>
+                 installedWithoutArchive, quitHandoffScheduled, quitHandoffVersion,
+                 relaunchClaimed, doubleInstallConflict, quitInstalledStale>>
+
+\* Async quit-to-install handoff registration after staging completes.
+\* Monotonic rule: once explicit relaunch is claimed, late quit handoff must be ignored.
+ScheduleQuitHandoff ==
+  /\ phase \in {"ready", "peeking", "upgrading", "installing"}
+  /\ readyVersion > 0
+  /\ IF relaunchClaimed
+       THEN IF Mut = "quitOverridesRelaunch"
+              THEN /\ quitHandoffScheduled' = TRUE
+                   /\ quitHandoffVersion' = readyVersion
+                   /\ doubleInstallConflict' = TRUE
+              ELSE UNCHANGED <<quitHandoffScheduled, quitHandoffVersion, doubleInstallConflict>>
+       ELSE /\ quitHandoffScheduled' = TRUE
+            /\ quitHandoffVersion' = readyVersion
+            /\ UNCHANGED doubleInstallConflict
+  /\ UNCHANGED <<phase, readyVersion, remoteVersion, nshArchiveVersion, nshLockHeld,
+                 recheckOnline, installedVersion, relaunchInstalledStale,
+                 concurrentRustOp, downgradedReady, installedWithoutArchive,
+                 relaunchClaimed, quitInstalledStale>>
+
+\* User voluntarily quits (Cmd+Q / window close) while app is running.
+\* Watcher runs only after PID exit and swaps the latest recorded ready archive without relaunching.
+VoluntaryQuit ==
+  /\ phase = "ready"
+  /\ quitHandoffScheduled
+  /\ ~relaunchClaimed
+  /\ phase' = "installing"
+  /\ installedVersion' = quitHandoffVersion
+  /\ quitInstalledStale' = (quitInstalledStale \/ (quitHandoffVersion < readyVersion))
+  /\ quitHandoffScheduled' = FALSE
+  /\ UNCHANGED <<readyVersion, remoteVersion, nshArchiveVersion, nshLockHeld,
+                 recheckOnline, relaunchInstalledStale, concurrentRustOp,
+                 downgradedReady, installedWithoutArchive, quitHandoffVersion,
+                 relaunchClaimed, doubleInstallConflict>>
 
 \* User presses Restart & update.
+\* Claims relaunch monotonically (canceling any pending quit handoff).
 \* Peeking uses abortable JS fetch so it never holds nshLockHeld.
 RelaunchClick ==
   /\ phase = "ready"
   /\ readyVersion > 0
+  /\ relaunchClaimed' = TRUE
+  /\ quitHandoffScheduled' = FALSE
   /\ IF Mut = "relaunchSkipsRecheck"
        THEN /\ phase' = "installing"
             /\ installedVersion' = readyVersion
@@ -117,7 +179,8 @@ RelaunchClick ==
                      ELSE /\ phase' = "peeking"
                           /\ UNCHANGED <<nshLockHeld, installedVersion, relaunchInstalledStale,
                                          concurrentRustOp, installedWithoutArchive>>
-  /\ UNCHANGED <<readyVersion, remoteVersion, recheckOnline, downgradedReady>>
+  /\ UNCHANGED <<readyVersion, remoteVersion, recheckOnline, downgradedReady,
+                 quitHandoffVersion, doubleInstallConflict, quitInstalledStale>>
   /\ IF Mut = "installWithoutArchive" THEN TRUE ELSE UNCHANGED nshArchiveVersion
 
 \* Peek completed: if online with a newer remote, acquire nsh lock to download & stage it.
@@ -130,7 +193,9 @@ PeekFindsNewer ==
   /\ nshLockHeld' = TRUE
   /\ UNCHANGED <<readyVersion, remoteVersion, nshArchiveVersion, recheckOnline,
                  installedVersion, relaunchInstalledStale, concurrentRustOp,
-                 downgradedReady, installedWithoutArchive>>
+                 downgradedReady, installedWithoutArchive, quitHandoffScheduled,
+                 quitHandoffVersion, relaunchClaimed, doubleInstallConflict,
+                 quitInstalledStale>>
 
 \* Signed download+stage finishes and hands off directly to installAndRestart.
 UpgradeAndInstall ==
@@ -142,7 +207,9 @@ UpgradeAndInstall ==
   /\ nshLockHeld' = FALSE
   /\ installedVersion' = remoteVersion
   /\ UNCHANGED <<remoteVersion, recheckOnline, relaunchInstalledStale,
-                 concurrentRustOp, downgradedReady, installedWithoutArchive>>
+                 concurrentRustOp, downgradedReady, installedWithoutArchive,
+                 quitHandoffScheduled, quitHandoffVersion, relaunchClaimed,
+                 doubleInstallConflict, quitInstalledStale>>
 
 \* Peek timed out, failed, or matched/lagged readyVersion: install the verified local archive.
 PeekFallsBackToReady ==
@@ -154,13 +221,17 @@ PeekFallsBackToReady ==
   /\ installedVersion' = nshArchiveVersion
   /\ UNCHANGED <<readyVersion, remoteVersion, nshArchiveVersion, nshLockHeld,
                  recheckOnline, relaunchInstalledStale, concurrentRustOp,
-                 downgradedReady, installedWithoutArchive>>
+                 downgradedReady, installedWithoutArchive, quitHandoffScheduled,
+                 quitHandoffVersion, relaunchClaimed, doubleInstallConflict,
+                 quitInstalledStale>>
 
 Next ==
   \/ PublishNewer
   \/ ToggleOnline
   \/ BgCheckFresh
   \/ BgCheckStaleMirror
+  \/ ScheduleQuitHandoff
+  \/ VoluntaryQuit
   \/ RelaunchClick
   \/ PeekFindsNewer
   \/ UpgradeAndInstall
@@ -180,9 +251,16 @@ TypeOK ==
   /\ concurrentRustOp \in BOOLEAN
   /\ downgradedReady \in BOOLEAN
   /\ installedWithoutArchive \in BOOLEAN
+  /\ quitHandoffScheduled \in BOOLEAN
+  /\ quitHandoffVersion \in 0..MaxVer
+  /\ relaunchClaimed \in BOOLEAN
+  /\ doubleInstallConflict \in BOOLEAN
+  /\ quitInstalledStale \in BOOLEAN
 
 InvRelaunchUpgradesToLatest == ~relaunchInstalledStale
 InvNoConcurrentRustOp == ~concurrentRustOp
 InvNeverDowngradesReady == ~downgradedReady
 InvNoInstallWithoutArchive == ~installedWithoutArchive
+InvNoDoubleInstallConflict == ~doubleInstallConflict
+InvQuitHandoffInstallsLatestReady == ~quitInstalledStale
 ====

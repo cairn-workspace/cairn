@@ -93,7 +93,7 @@ describe('Coordinator protocol prompt, plain words, and tool rules', () => {
   test('repo work goes to dispatch_task and the reply follows the user language without preamble', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('Repo/CI: `dispatch_task` in 1 turn');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('0 repo reads');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('User language, 1–3 lines, zero preamble');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('User language, concise, zero preamble');
     expect(COORDINATOR_REMINDER_SILENCE).toContain('in the language they wrote in');
   });
 

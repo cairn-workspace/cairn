@@ -223,10 +223,8 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
     seedThread(s, threadId);
 
     const ownerAttKey = seedImageAttachment(s, 'orig-owner-att', 'orig.png');
-    const spoofAttKey = seedImageAttachment(s, 'spoof-brief-att', 'spoof.png');
+    seedImageAttachment(s, 'spoof-brief-att', 'spoof.png');
     const originalText = `请在导出页增加 CSV 过滤条件并保持旧链接兼容 ![orig](attachment:${ownerAttKey})`;
-    const priorBriefing = 'apps/web/src/export/filter.tsx:18';
-    const nextBriefing = `改用 Mac mini 上已成功跑过任务的账号重派；从最新 main 续做，不在原任务上跑 attachment:${spoofAttKey}`;
     const decisions: TaskDecision[] = [
       {
         requestId: 'req-dec-1',
@@ -244,7 +242,7 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
     })({
       title: '导出页增加 CSV 过滤',
       projectId,
-      briefing: priorBriefing,
+      targetPaths: ['apps/web/src/export/csv.ts'],
       machineId: runnerId,
     });
     const todoAId = String(first.todoId);
@@ -260,7 +258,7 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
       turnOwnerMessageIds: () => ['msg-turn-q'],
     })({
       supersedesTaskId: todoAId,
-      briefing: nextBriefing,
+      targetPaths: ['apps/server/src/routes/export.ts'],
       machineId: runnerId,
     });
     const todoBId = String(second.todoId);
@@ -270,8 +268,8 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
 
     expect(promptB).toContain(originalText);
     expect(promptB).not.toContain('> ？');
-    expect(promptB).toContain(priorBriefing);
-    expect(promptB).toContain('改用 Mac mini 上已成功跑过任务的账号重派');
+    expect(promptB).toContain('apps/web/src/export/csv.ts');
+    expect(promptB).toContain('apps/server/src/routes/export.ts');
     expect(promptB).toContain('[cairn task decisions:');
     expect(promptB).toContain('保留旧查询参数并映射到新过滤条件。');
     expect((await readWorkerAttachment(s, runnerToken, sessionBId, 'orig-owner-att')).status).toBe(
@@ -292,13 +290,13 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
     expect(rowB?.decisions).toEqual(decisions);
 
     s.db.update(todoTable).set({ phase: 'failed' }).where(eq(todoTable.id, todoBId)).run();
-    const thirdBriefing = '第三次重派补一条新线索：检查导出路由超时设置';
+    const thirdPath = 'apps/server/src/routes/export-timeout.ts';
     const third = await dispatchTool(s, {
       threadId,
       turnOwnerMessageIds: () => ['msg-turn-q'],
     })({
       supersedesTaskId: todoBId,
-      briefing: thirdBriefing,
+      targetPaths: [thirdPath],
       machineId: runnerId,
     });
     const todoCId = String(third.todoId);
@@ -306,9 +304,9 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
       events.find((event) => event.sessionId === String(third.workerSessionId))?.prompt ?? '',
     );
     expect(countOccurrences(promptC, originalText)).toBe(1);
-    expect(countOccurrences(promptC, priorBriefing)).toBe(1);
-    expect(countOccurrences(promptC, '改用 Mac mini 上已成功跑过任务的账号重派')).toBe(1);
-    expect(countOccurrences(promptC, thirdBriefing)).toBe(1);
+    expect(countOccurrences(promptC, 'apps/web/src/export/csv.ts')).toBe(1);
+    expect(countOccurrences(promptC, 'apps/server/src/routes/export.ts')).toBe(1);
+    expect(countOccurrences(promptC, thirdPath)).toBe(1);
     expect(countOccurrences(promptC, '保留旧查询参数并映射到新过滤条件。')).toBe(1);
     expect(s.db.select().from(todoTable).where(eq(todoTable.id, todoBId)).get()?.supersededBy).toBe(
       todoCId,
@@ -336,7 +334,7 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
     })({
       title: '通知偏好设置页重构',
       projectId,
-      briefing: parentBriefing,
+      targetPaths: [parentBriefing],
       start: false,
     });
     const parentId = String(parent.todoId);
@@ -406,10 +404,10 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
       turnId: 'turn-parallel-handoff',
       turnOwnerMessageIds: () => ['msg-pq'],
     });
-    const sharedBriefing = '从最新 main 续做，改走 Mac mini。';
+    const sharedPaths = ['apps/server/src/runtime/tasks/todo-read.ts'];
     const [handoffA, handoffB] = await Promise.all([
-      handoff({ sourceTaskId: a.todoId, briefing: sharedBriefing, machineId: runnerId }),
-      handoff({ sourceTaskId: b.todoId, briefing: sharedBriefing, machineId: runnerId }),
+      handoff({ sourceTaskId: a.todoId, targetPaths: sharedPaths, machineId: runnerId }),
+      handoff({ sourceTaskId: b.todoId, targetPaths: sharedPaths, machineId: runnerId }),
     ]);
 
     expect(handoffA.todoId).not.toBe(handoffB.todoId);
@@ -522,7 +520,7 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
         turnOwnerMessageIds: () => ['msg-just-q'],
       })({
         title: '空触发续做',
-        briefing: '改用 Mac mini 重派',
+        targetPaths: ['apps/server/src/index.ts'],
         machineId: runnerId,
       }),
     ).rejects.toMatchObject({ status: 400 });
@@ -533,7 +531,7 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
         turnOwnerMessageIds: () => [],
       })({
         title: '唤醒轮无需求',
-        briefing: '改用 Mac mini 重派',
+        targetPaths: ['apps/server/src/index.ts'],
         machineId: runnerId,
       }),
     ).rejects.toMatchObject({ status: 400 });
@@ -642,7 +640,7 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
     const retry = await dispatchTool(s, {
       threadId,
       turnOwnerMessageIds: () => ['msg-wx-q'],
-    })({ supersedesTaskId: first.todoId, briefing: '重派执行', machineId: runnerId });
+    })({ supersedesTaskId: first.todoId, machineId: runnerId });
 
     expect(imChatOfTodo(s.db, String(retry.todoId))).toEqual({
       connId: 'conn-wx-lineage',
@@ -698,7 +696,7 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
 
     const handed = await dispatchTool(s)({
       sourceTaskId: priorTodoId,
-      briefing: '改用 Mac mini 复核并修掉',
+      targetPaths: ['apps/server/src/services/scheduler-retry.ts'],
       machineId: runnerId,
     });
     const prompt = String(
@@ -706,7 +704,7 @@ describe('dispatch_task and handoffOarSession preserve original requirements acr
     );
     expect(prompt).toContain('原需求：修复任务调度超时。');
     expect(prompt).toContain('apps/server/src/services/scheduler.ts:120');
-    expect(prompt).toContain('改用 Mac mini 复核并修掉');
+    expect(prompt).toContain('apps/server/src/services/scheduler-retry.ts');
   });
 
   test('in-place handoffOarSession preserves a 1500-char requirement, decisions, redacts secrets, and keeps brief with queued non-ship follow-up', async () => {

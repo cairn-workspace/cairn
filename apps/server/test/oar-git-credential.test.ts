@@ -74,6 +74,7 @@ describe('control-plane OAR git credential and close-teardown parity', () => {
     });
     disposables.push(() => s.dispose());
 
+    const oauthExpiresAt = Date.now() + 3600_000;
     upsertGithubConnection(
       { db: s.db, box: s.secretBox },
       {
@@ -83,7 +84,7 @@ describe('control-plane OAR git credential and close-teardown parity', () => {
         githubName: 'Octo',
         accessToken: 'ghu_initial_session_token_secret',
         refreshToken: 'ghr_refresh_token_secret',
-        accessTokenExpiresAt: Date.now() + 3600_000,
+        accessTokenExpiresAt: oauthExpiresAt,
         scope: 'read:user,repo,workflow',
       },
     );
@@ -183,6 +184,7 @@ describe('control-plane OAR git credential and close-teardown parity', () => {
       password: 'ghu_initial_session_token_secret',
       url: 'https://github.com/xiechimon/cairn.git',
       kind: 'unattributed',
+      expiresAt: oauthExpiresAt,
     });
     expect(logs.join('')).not.toContain('ghu_initial_session_token_secret');
 
@@ -221,6 +223,7 @@ describe('control-plane OAR git credential and close-teardown parity', () => {
       password: 'ghu_initial_session_token_secret',
       url: 'https://github.com/xiechimon/offer.git',
       kind: 'unattributed',
+      expiresAt: oauthExpiresAt,
     });
 
     const refreshRes1 = await postCredential(s, 'mach-tok-1', {
@@ -229,9 +232,14 @@ describe('control-plane OAR git credential and close-teardown parity', () => {
       forceGitRefresh: true,
     });
     expect(refreshRes1.status).toBe(200);
-    const refreshBody1 = (await refreshRes1.json()) as { git?: { password: string } };
+    const refreshedAt = Date.now();
+    const refreshBody1 = (await refreshRes1.json()) as {
+      git?: { password: string; expiresAt?: number };
+    };
     expect(refreshBody1.git?.password).not.toBe('ghu_initial_session_token_secret');
     expect(refreshBody1.git?.password).toMatch(/^ghu_/);
+    expect(refreshBody1.git?.expiresAt).toBeGreaterThanOrEqual(refreshedAt + 28_000_000);
+    expect(refreshBody1.git?.expiresAt).toBeLessThanOrEqual(Date.now() + 28_800_000);
 
     const refreshCallsAfterFirst = gh.calls.filter((c) =>
       c.url.endsWith('/login/oauth/access_token'),

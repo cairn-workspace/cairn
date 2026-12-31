@@ -1,4 +1,9 @@
-import { isContextOverflowError, outputLimitStop, type RawEvent } from '@cairn/oar-runtime';
+import {
+  isContextOverflowError,
+  isStandaloneQuotaNoticeText,
+  outputLimitStop,
+  type RawEvent,
+} from '@cairn/oar-runtime';
 import {
   classifyQuietNoop,
   createRepliesTailReader,
@@ -23,6 +28,7 @@ import {
   emitCoordinatorTurnSpans,
   emitLangfuseScore,
 } from '../../../system/runtime-otel.js';
+import { recordTurnInjection } from '../context-inspection.js';
 import { settleCoordinatorQuotaFailure } from '../coordinator-account-switch.js';
 import {
   consumeCoordinatorInput,
@@ -576,6 +582,9 @@ export async function executeTurn(
           } else if (event.outcome.kind === 'aborted') {
             terminalStatus ??= 'aborted';
           } else {
+            if (assistantText.trim() !== '' && isStandaloneQuotaNoticeText(assistantText)) {
+              assistantText = '';
+            }
             terminalStatus ??= 'failed';
             terminalError ??= `${event.outcome.failure}: ${event.outcome.reason}`;
           }
@@ -762,6 +771,12 @@ export async function executeTurn(
       handoff,
       includeMemoryTail: true,
     });
+    recordTurnInjection(state.deps.streamsDir, managed.sessionId, {
+      rawUserPrompt: input.prompt,
+      composedPrompt: initial.text,
+      trigger: input.kind,
+      turnId: input.messageId,
+    });
     let nextPrompt = initial.text;
     const poolAtStart =
       managed.runtime === 'pi'
@@ -868,6 +883,7 @@ export async function executeTurn(
               coordinatorHarnessKey(managed.runtime, managed.model),
             ),
             model: managed.model,
+            quotaGroup: quotaFailure.quotaGroup,
             resetsAt: quotaResetsAtOf(quotaFailure),
           },
         );

@@ -92,7 +92,7 @@ describe('oar-coordinator-mcp-task-control', () => {
       expect(reopened?.phase).toBe('building');
 
       await expect(handleMessageTask(deps, runtime, {})).rejects.toThrow(
-        'message_task requires text',
+        'message_task requires sessionId or taskId',
       );
       await expect(handleShipTask(deps, runtime, {})).rejects.toThrow(
         'ship_task requires sessionId',

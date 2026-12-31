@@ -8,7 +8,7 @@ export interface TurnTitleLabels {
 
 export interface MinimalWorkStep {
   key: string;
-  kind: "thinking" | "tool" | "note";
+  kind: "thinking" | "tool" | "note" | "card";
   tool?: string;
 }
 

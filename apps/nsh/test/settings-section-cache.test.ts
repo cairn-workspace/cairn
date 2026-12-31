@@ -48,6 +48,9 @@ test("loadSettingsSection caches within 60s TTL, never flips loading with cached
     if (url.includes("/data/composio/toolkits.json")) {
       return new Response(JSON.stringify({ toolkits: [] }), { status: 200 });
     }
+    if (url.includes("/github/connection")) {
+      return new Response(null, { status: 404 });
+    }
     if (init?.method === "DELETE") {
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     }

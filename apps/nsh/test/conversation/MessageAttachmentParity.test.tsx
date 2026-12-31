@@ -239,6 +239,7 @@ test("after parity screenshots and full behavioral assertions for owner vs coord
   await s3c.waitUntil(() => s3c.menu() !== null);
   await s3c.chooseMenuItem("复制图片");
   await s3c.waitUntil(() => s3c.menu() === null);
+  await s3c.waitFor("toast-banner");
   await s3c.press("open-mention-team-demo/a-img-1.png");
   await s3c.waitFor("media-viewer");
   await s3c.waitFor("1 / 2");

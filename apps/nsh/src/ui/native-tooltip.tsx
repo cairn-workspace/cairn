@@ -240,6 +240,7 @@ export function NativeTooltip(props: {
           if (e.pressedButton) hideNow(false);
         }}
         onMouseUp={() => hideNow(false)}
+        onContextMenu={() => hideNow(false)}
         class={props.class}
         style={props.style}
       >

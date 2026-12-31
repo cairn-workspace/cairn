@@ -659,7 +659,7 @@ test("Round 2: AskUser keeps prev/next replies & shared HTML attachment, hides W
 
   // Open Worker thread and confirm system prompt envelope is hidden behind WorkerQuestionAnswerReceipt,
   // which defaults collapsed with an answer summary and expands cleanly on click.
-  await app.press("question-origin-badge");
+  await app.press("question-open-task");
   await app.waitFor("worker-question-receipt");
   expect(app.count("coordinator-briefing-indicator")).toBe(0);
   const workerCollapsedBox = app.layout("worker-question-receipt")!;

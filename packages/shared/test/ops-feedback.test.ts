@@ -187,5 +187,11 @@ describe('feedback.submit ops-feedback params and buildBody', () => {
     expect(statusOp?.agentPolicy?.readOnly).toBe(true);
     expect(statusOp?.params?.reportId?.required).toBe(true);
     expect(statusOp?.buildPath({ reportId: 'rpt/1' })).toBe('/api/feedback/rpt%2F1');
+
+    const logsOp = FEEDBACK_API_OPS.find((entry) => entry.id === 'feedback.logs');
+    expect(logsOp?.method).toBe('GET');
+    expect(logsOp?.routeTemplate).toBe('/api/feedback/logs');
+    expect(logsOp?.agentPolicy?.readOnly).toBe(true);
+    expect(logsOp?.buildPath({})).toBe('/api/feedback/logs');
   });
 });

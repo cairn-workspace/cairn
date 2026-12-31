@@ -146,9 +146,10 @@ describe('s176-merge-is-a-prompt', () => {
       baseBranch: 'main',
     });
     expect(prompt).not.toMatch(/git push\s+--no-force\s+origin\s+HEAD:refs\/heads\/main/);
-    expect(prompt).toMatch(/land\.mjs/);
-    expect(prompt).toMatch(/pull request/);
-    expect(prompt).toMatch(/gh pr merge --auto --squash/);
+    expect(prompt).toMatch(/landing script/i);
+    expect(prompt).not.toMatch(/docs\/ops\/landing\.md/);
+    expect(prompt).toMatch(/PR targeting/);
+    expect(prompt).toMatch(/merge queue/i);
     expect(prompt).toMatch(/Never force-push/);
   });
 
@@ -159,9 +160,8 @@ describe('s176-merge-is-a-prompt', () => {
         .buildDefaultShipPrompt({ repoKind, taskBranch: 'cairn/task-1', baseBranch: 'main' })
         .split('\n')
         .find((step) => step.startsWith('1. Commit'));
-      expect(commitStep).toMatch(/subject must say what the change does/);
-      expect(commitStep).toMatch(/\[Forwarded verbatim from the owner\]/);
-      expect(commitStep).toMatch(/identity already configured/);
+      expect(commitStep).toMatch(/descriptive subject/);
+      expect(commitStep).toMatch(/configured git identity/);
     },
   );
 });

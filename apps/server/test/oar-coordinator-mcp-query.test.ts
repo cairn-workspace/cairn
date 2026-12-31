@@ -10,18 +10,19 @@ afterEach(() => {
 });
 
 describe('oar-coordinator-mcp-query renamed task tools', () => {
-  test('exposes delete_tasks with taskIds schema and not delete_todos', () => {
+  test('omits delete_tasks and delete_todos while keeping archive_tasks, archive_project, and delete_project', () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     const tools = testCoordinatorMcpTools(s);
-    const deleteTasks = tools.find((tool) => tool.name === 'delete_tasks');
+    const archiveTasks = tools.find((tool) => tool.name === 'archive_tasks');
+    const archiveProject = tools.find((tool) => tool.name === 'archive_project');
     const deleteProject = tools.find((tool) => tool.name === 'delete_project');
 
+    expect(tools.find((tool) => tool.name === 'delete_tasks')).toBeUndefined();
     expect(tools.find((tool) => tool.name === 'delete_todos')).toBeUndefined();
-    expect(deleteTasks).toBeDefined();
-    expect(deleteTasks?.description).toContain('deleting todos permanently');
-    expect(deleteTasks?.inputSchema.required).toEqual(['taskIds']);
-    expect(Object.keys(deleteTasks?.inputSchema.properties ?? {})).toEqual(['taskIds']);
+    expect(archiveTasks).toBeDefined();
+    expect(archiveProject).toBeDefined();
+    expect(deleteProject).toBeDefined();
     expect(deleteProject?.inputSchema.required).toEqual(['projectId']);
   });
 

@@ -222,7 +222,7 @@ describe('workspace hook primitive (#1149)', () => {
     } finally {
       vi.unstubAllEnvs();
     }
-    expect(withCreds!.output).toContain('cred=2');
+    expect(withCreds!.output).toContain('cred=4');
     expect(without!.output).toContain('cred=unset');
   });
 
@@ -249,7 +249,7 @@ describe('workspace hook primitive (#1149)', () => {
     } finally {
       vi.unstubAllEnvs();
     }
-    expect(note!.output).toContain('cred=2');
+    expect(note!.output).toContain('cred=4');
     expect(note!.output).toContain('probe=\n');
     expect(note!.output).not.toContain('probe=kept');
   });

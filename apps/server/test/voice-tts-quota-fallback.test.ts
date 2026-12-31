@@ -156,4 +156,48 @@ describe('cloud TTS batching and auto-mode system fallback (#8864)', () => {
       code: 'cloud_quota_used',
     });
   });
+
+  it('strips cloud voice IDs (e.g. Gemini Kore) when falling back to system TTS across fallback and subsequent chunks (#8896)', async () => {
+    const { db, team, machineHub, secretBox } = setupGeminiFixture();
+    const seenVoices: Array<string | undefined> = [];
+
+    const events: Array<{ type: string; backend?: string; fallbackUsed?: boolean }> = [];
+    for await (const ev of streamSpokenSummaryTts(
+      {
+        db,
+        teamId: team.id,
+        machineHub,
+        secretBox,
+        env: {},
+        systemTtsEngine: 'macos-say',
+        systemSynthesize: async (input) => {
+          seenVoices.push(input.voice);
+          return {
+            audio: Buffer.from(`RIFF:${input.text}`),
+            mimeType: 'audio/wav',
+            modelId: 'macos-say',
+          };
+        },
+        fetchFn: async () =>
+          new Response(JSON.stringify({ error: { message: 'RESOURCE_EXHAUSTED' } }), {
+            status: 429,
+          }),
+      },
+      {
+        text: `${'第一段足够长触发分批，'.repeat(30)}。第二段继续走系统语音兜底。`,
+        voice: 'Kore',
+        mode: 'spoken-summary',
+        allowLocalFallback: true,
+      },
+    )) {
+      events.push(ev);
+    }
+
+    expect(seenVoices).toEqual([undefined, undefined]);
+    expect(events.at(-1)).toMatchObject({
+      type: 'done',
+      backend: 'system',
+      fallbackUsed: true,
+    });
+  });
 });
