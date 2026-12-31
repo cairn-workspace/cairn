@@ -127,7 +127,8 @@ test("Ask User keeps own input, shows coordinator vs worker origin badges, and p
   });
 
   await app.waitFor("question-panel");
-  await app.waitFor("question-origin-badge");
+  expect(app.shows("question-origin-badge")).toBe(false);
+  expect(app.texts().join(" ")).toContain("需要你回答");
   await app.waitFor("question-input");
   expect(app.shows("composer-send-btn") || app.shows("composer-talk-btn")).toBe(true);
   await settle();

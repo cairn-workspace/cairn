@@ -36,7 +36,6 @@ import {
 import { AppScroll } from "../../ui/app-scroll";
 import { SHEET_INPUT } from "../../ui/fields";
 import { FloatingSurface } from "../../ui/floating-primitives";
-import { Tag } from "../../ui/primitives";
 import { Icon } from "../../ui/icons";
 import { NativeTooltip } from "../../ui/native-tooltip";
 import { FindableText, type TrailingQuestionAttachments } from "./ConversationFind";
@@ -433,9 +432,6 @@ export function QuestionPanel(props: {
       </If>
       <View class="h-8 flex-row items-center gap-2 px-2">
         <Icon name={approval() ? "shield" : card().merge ? "git-merge" : "help"} size={16} tone="fg" />
-        <If when={originWorker() === null}>
-          <Tag testID="question-origin-badge" label={t("question.originCoordinator")} />
-        </If>
         <If
           when={showWorkerChip()}
           else={
