@@ -327,7 +327,6 @@ jobs:
             --sha "$RELEASE_SHA"
 
       - name: Publish runner bundles to rolling runner-artifacts prerelease
-        working-directory: apps/daemon/release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -338,13 +337,12 @@ jobs:
               --notes "Rolling CI-built Cairn Runner bundles for standalone self-update and installation." \
               --target main
           fi
-          gh release upload runner-artifacts \
+          node scripts/ops/release/release-upload.mjs --cwd apps/daemon/release runner-artifacts \
             "cairn-runner-$VERSION-linux-x64.tar.gz" \
             "cairn-runner-$VERSION-darwin-arm64.tar.gz" \
             "cairn-runner-$VERSION-darwin-x64.tar.gz" \
-            "cairn-runner-$VERSION-win-x64.zip" \
-            --clobber
-          gh release upload runner-artifacts runner-latest.json --clobber
+            "cairn-runner-$VERSION-win-x64.zip"
+          node scripts/ops/release/release-upload.mjs --cwd apps/daemon/release runner-artifacts runner-latest.json
 
       - name: Prune older cairn-runner assets inside runner-artifacts keeping last 2 versions
         env:

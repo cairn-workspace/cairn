@@ -98,6 +98,22 @@ describe('sanitizeQuickReplies', () => {
       ok: true,
       replies: ['批准合并 PR #9007', '关闭这个 issue'],
     });
+    expect(
+      sanitizeQuickReplies(['等 CI 绿了再合并 PR', '开启自动合并', '确认没问题后再关闭这个 issue']),
+    ).toEqual({
+      ok: true,
+      replies: ['等 CI 绿了再合并 PR', '开启自动合并', '确认没问题后再关闭这个 issue'],
+    });
+    expect(
+      sanitizeQuickReplies([
+        'Merge once CI is green',
+        'Close the issue once verified',
+        'Delete this project',
+      ]),
+    ).toEqual({
+      ok: true,
+      replies: ['Merge once CI is green', 'Close the issue once verified'],
+    });
     expect(sanitizeQuickReplies(['合并到 main', '把这两个任务先合并', '关闭旧 PR'])).toEqual({
       ok: true,
       replies: ['合并到 main', '把这两个任务先合并', '关闭旧 PR'],
@@ -115,6 +131,20 @@ describe('sanitizeQuickReplies', () => {
         '注销账号',
       ]).ok,
     ).toBe(false);
+  });
+
+  it('keeps real entity and tag brackets while still dropping genuine placeholder slots', () => {
+    expect(
+      sanitizeQuickReplies([
+        '继续推进 [P0] 任务',
+        '先看 【Cairn】 的测试结果',
+        '查看 [PR #9021] 的状态',
+      ]),
+    ).toEqual({
+      ok: true,
+      replies: ['继续推进 [P0] 任务', '先看 【Cairn】 的测试结果', '查看 [PR #9021] 的状态'],
+    });
+    expect(sanitizeQuickReplies(['更新到 [your-branch]', '填一下 [填写路径]']).ok).toBe(false);
   });
 
   it('caps valid replies to three instead of dropping the whole batch', () => {
@@ -145,9 +175,28 @@ describe('sanitizeQuickReplies', () => {
     expect(sanitizeQuickReplies(['  ', 'Yes', '**'])).toEqual({ ok: true, replies: ['Yes'] });
   });
 
+  it('filters per-item instead of dropping whole batches on overlong, non-string, or >3 entries', () => {
+    expect(sanitizeQuickReplies(['a', 'b', 'c', 'd'])).toEqual({
+      ok: true,
+      replies: ['a', 'b', 'c'],
+    });
+    expect(sanitizeQuickReplies(['字'.repeat(81), '继续推进', '看看日志'])).toEqual({
+      ok: true,
+      replies: ['继续推进', '看看日志'],
+    });
+    expect(sanitizeQuickReplies(['ok', 3, 'next'])).toEqual({
+      ok: true,
+      replies: ['ok', 'next'],
+    });
+    expect(sanitizeQuickReplies(['删除这个项目', 'a', 'b', 'c'])).toEqual({
+      ok: true,
+      replies: ['a', 'b', 'c'],
+    });
+    expect(sanitizeQuickReplies([3]).ok).toBe(false);
+  });
   it('rejects non-arrays, non-strings and an all-empty set', () => {
     expect(sanitizeQuickReplies('yes').ok).toBe(false);
-    expect(sanitizeQuickReplies(['ok', 3]).ok).toBe(false);
+    expect(sanitizeQuickReplies([3, null]).ok).toBe(false);
     expect(sanitizeQuickReplies(['', ' \n ']).ok).toBe(false);
     expect(sanitizeQuickReplies([]).ok).toBe(false);
   });

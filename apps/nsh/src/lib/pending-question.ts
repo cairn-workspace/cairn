@@ -46,6 +46,7 @@ export interface QuestionAnswer {
   header: string;
   choices?: string[];
   text?: string;
+  skipped?: true;
   attachments?: string[];
 }
 
@@ -355,7 +356,7 @@ function sameQuestionPrompt(a: QuestionPrompt, b: QuestionPrompt): boolean {
 }
 
 function sameQuestionAnswer(a: QuestionAnswer, b: QuestionAnswer): boolean {
-  if (a.header !== b.header || a.text !== b.text) return false;
+  if (a.header !== b.header || a.text !== b.text || Boolean(a.skipped) !== Boolean(b.skipped)) return false;
   const ac = a.choices ?? [], bc = b.choices ?? [], aa = a.attachments ?? [], ba = b.attachments ?? [];
   return ac.length === bc.length && ac.every((c, i) => c === bc[i]) && aa.length === ba.length && aa.every((x, i) => x === ba[i]);
 }

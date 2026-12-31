@@ -3,7 +3,8 @@ import { resolveTraceLocale } from "../../lib/trace-text";
 import { t } from "../../i18n";
 import type { SettledQuestion } from "../../lib/pending-question";
 import { showToast } from "../../lib/toast";
-import type { HostContent } from "../../api/auth-and-machines";
+import type { HostContent, MoveHostOptions } from "../../api/auth-and-machines";
+import type { MigrationSummary } from "../../features/settings/cloud-migration-form";
 import type { ViewerSocket } from "../../lib/computer-viewer-html";
 import type { ChildSession } from "../../lib/work-trace";
 import type { ColorSchemeId } from "../../lib/color-schemes";
@@ -41,7 +42,9 @@ export const occupiedServer = signal<{
   to: HostConfig;
   content: Partial<HostContent>;
   release: () => Promise<void>;
+  options?: MoveHostOptions;
 } | null>(null);
+export const lastMigrationSummary = signal<MigrationSummary | null>(null);
 
 export const bootstrapData = signal<CairnBootstrap | null>(null);
 
@@ -242,6 +245,8 @@ export const conversationUsage = signal<ConversationUsageResponse | null>(null);
 export const composioToolkits = signal<readonly RawComposioToolkit[] | null>(null);
 
 export const selectedMachineId = signal<string | null>(null);
+
+export const selectedBrowserMachineId = signal<string | null>(null);
 
 export const selectedModelLabel = signal<string>("");
 

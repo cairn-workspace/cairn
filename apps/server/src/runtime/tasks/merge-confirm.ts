@@ -73,6 +73,7 @@ export function mergeCardOf(
     ...(deliverablesSince !== undefined
       ? { deliverablesSince }
       : { includeSessionDeliverables: true }),
+    dedupeAutoHtml: input.attachmentIds === undefined || input.attachmentIds.length === 0,
     stripUnsafe: false,
   });
   return {

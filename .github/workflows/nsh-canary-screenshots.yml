@@ -1,0 +1,180 @@
+name: nsh-canary-screenshots
+
+on:
+  workflow_run:
+    workflows:
+      - nsh-canary
+    types:
+      - completed
+    branches:
+      - main
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: nsh-canary-screenshots
+  cancel-in-progress: true
+
+jobs:
+  decide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decision.outputs.run }}
+    steps:
+      - name: Decide whether to capture canary screenshots
+        id: decision
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GATE_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$RUN_HEAD_REPO" != "$GATE_REPO" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$RUN_CONCLUSION" != "success" ] || [ -z "$RUN_ID" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          released=$(gh api "repos/$GATE_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '[.jobs[] | select(.name == "release" and .conclusion == "success")] | length')
+          if [ "${released:-0}" -ge 1 ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  screenshots-macos:
+    needs: [decide]
+    if: needs.decide.outputs.run == 'true'
+    continue-on-error: true
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install nsh (sha256-verified)
+        run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+
+      - id: rust-toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Restore nsh Rust screenshot build artifacts
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            apps/nsh/target
+            ~/.cargo/cairn-nsh-build
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
+          restore-keys: |
+            nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-
+            nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-
+            nsh-release-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-
+            nsh-release-${{ runner.os }}-${{ runner.arch }}-
+            nsh-cross-os-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Capture macOS native screenshots
+        run: |
+          set -euo pipefail
+          TMP_TEST="apps/nsh/scripts/_release-screenshots.test.tsx"
+          trap 'rm -f "$TMP_TEST"' EXIT
+          cp apps/nsh/scripts/release-screenshots.capture.tsx "$TMP_TEST"
+          rm -rf apps/nsh/dist/nsh-screenshots
+          mkdir -p apps/nsh/dist/nsh-screenshots
+          (cd apps/nsh && nsh test scripts/_release-screenshots.test.tsx --target macos)
+          test "$(ls -1 apps/nsh/dist/nsh-screenshots/*.png | wc -l)" -ge 5
+
+      - name: Upload macOS screenshots artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cairn-screenshots-canary-darwin-arm64
+          path: apps/nsh/dist/nsh-screenshots/*.png
+
+  screenshots-windows:
+    needs: [decide]
+    if: needs.decide.outputs.run == 'true'
+    continue-on-error: true
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Install nsh (sha256-verified)
+        shell: pwsh
+        run: node scripts/testing/install-nsh.mjs --dest "$env:RUNNER_TEMP\nsh" >> $env:GITHUB_PATH
+
+      - id: rust-toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Restore nsh Rust screenshot build artifacts
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            apps/nsh/target
+            ~/.cargo/cairn-nsh-build
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-${{ hashFiles('apps/nsh/native/Cargo.toml', 'apps/nsh/native/Cargo.lock', 'apps/nsh/.cargo/config.toml', 'apps/nsh/nsh.json', 'scripts/testing/install-nsh.mjs') }}
+          restore-keys: |
+            nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-
+            nsh-screenshots-${{ runner.os }}-${{ runner.arch }}-
+            nsh-release-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust-toolchain.outputs.cachekey }}-
+            nsh-release-${{ runner.os }}-${{ runner.arch }}-
+            nsh-cross-os-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Capture Windows native screenshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP_TEST="apps/nsh/scripts/_release-screenshots.test.tsx"
+          trap 'rm -f "$TMP_TEST"' EXIT
+          cp apps/nsh/scripts/release-screenshots.capture.tsx "$TMP_TEST"
+          rm -rf apps/nsh/dist/nsh-screenshots
+          mkdir -p apps/nsh/dist/nsh-screenshots
+          (cd apps/nsh && nsh test scripts/_release-screenshots.test.tsx --target windows)
+          test "$(ls -1 apps/nsh/dist/nsh-screenshots/*.png | wc -l)" -ge 5
+
+      - name: Upload Windows screenshots artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cairn-screenshots-canary-windows-x86_64
+          path: apps/nsh/dist/nsh-screenshots/*.png

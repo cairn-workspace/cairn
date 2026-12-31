@@ -1,4 +1,6 @@
 import { effect, signal, Text, untracked, View } from "nsh";
+import { Input } from "nsh/base";
+import type { MoveHostBootstrapTransport } from "../../api/auth-and-machines";
 import { fetchLanHosts, type HostContent } from "../../api/auth-and-machines";
 import { discoverLanHosts } from "../../api/this-computer";
 import { t } from "../../i18n";
@@ -17,8 +19,11 @@ import {
 } from "../../store/app-store";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
-import { MacButton } from "../../ui/primitives";
-import { FormSheet, SheetButton, SheetCard, SheetChoice, SheetFooter } from "../../ui/settings-parts";
+import { LITERAL_TEXT } from "../../ui/literal-text";
+import { SHEET_INPUT } from "../../ui/fields";
+import { MacButton, SegmentedControl } from "../../ui/primitives";
+import { FormSheet, SheetButton, SheetCard, SheetChoice, SheetFooter, SheetRow, ToggleSwitch } from "../../ui/settings-parts";
+import { buildMoveHostOptions, type CloudMigrationFormError, type CloudMigrationFormState, defaultCloudMigrationFormState } from "./cloud-migration-form";
 import { SignInForm } from "../shell/SignInForm";
 
 export type ServerConnectionMode = "move" | "switch";
@@ -39,6 +44,12 @@ export function openServerConnectionSheet(mode: ServerConnectionMode): void {
 
 function normalizeUrl(url: string): string {
   return url.trim().replace(/\/+$/, "");
+}
+
+function migrationErrorMessage(key: CloudMigrationFormError): string {
+  if (key === "missingTarget") return t("settings.server.errMissingTarget");
+  if (key === "invalidPort") return t("settings.server.errInvalidPort");
+  return t("settings.server.errInvalidEndpoint");
 }
 
 function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => void; onCancel: () => void }) {
@@ -95,7 +106,13 @@ export function ServerConnectionSheet() {
   const pickedUrl = signal("");
   const lanTargets = signal<TargetServerCandidate[]>([]);
   const discovering = signal(false);
+  const cloudForm = signal<CloudMigrationFormState>(defaultCloudMigrationFormState());
+  const cloudFormError = signal<string | null>(null);
   const moving = () => serverConnectionMode() === "move";
+  const patchCloudForm = (patch: Partial<CloudMigrationFormState>) => {
+    cloudFormError.set(null);
+    cloudForm.update((prev) => ({ ...prev, ...patch }));
+  };
 
   const scanTargets = async () => {
     discovering.set(true);
@@ -127,6 +144,8 @@ export function ServerConnectionSheet() {
     if (!mode) return;
     untracked(() => {
       pickedUrl.set("");
+      cloudForm.set(defaultCloudMigrationFormState());
+      cloudFormError.set(null);
       void scanTargets();
     });
   });
@@ -157,10 +176,26 @@ export function ServerConnectionSheet() {
   };
 
   const submit = async (signIn: SignIn) => {
-    const connected = await (moving() ? moveToServer(signIn) : signInTo(signIn));
+    if (moving()) {
+      const built = buildMoveHostOptions(cloudForm());
+      if (!built.ok) {
+        cloudFormError.set(migrationErrorMessage(built.errorKey));
+        return false;
+      }
+      cloudFormError.set(null);
+      const connected = await moveToServer(signIn, built.options);
+      if (connected) serverConnectionMode.set(null);
+      return connected;
+    }
+    const connected = await signInTo(signIn);
     if (connected) serverConnectionMode.set(null);
     return connected;
   };
+
+  const transportOptions = () => [
+    { id: "tailscale", label: t("settings.server.transportTailscale") },
+    { id: "ssh", label: t("settings.server.transportSsh") },
+  ];
 
   return (
     <FormSheet
@@ -220,6 +255,51 @@ export function ServerConnectionSheet() {
             </Each>
           </SheetCard>
         </View>
+        <If when={moving()}>
+          <View testID="cloud-migration-options" class="pb-3 gap-1.5">
+            <Text class="px-1 text-[12px] font-medium text-muted-foreground">{t("settings.server.cloudOptionsTitle")}</Text>
+            <SheetCard>
+              <SheetRow label={t("settings.server.autoBootstrapLabel")} hint={t("settings.server.autoBootstrapHint")}>
+                <ToggleSwitch testID="migration-bootstrap-toggle" accessibilityLabel={t("settings.server.autoBootstrapLabel")} checked={cloudForm().autoBootstrap} onChange={(on) => patchCloudForm({ autoBootstrap: on })} />
+              </SheetRow>
+              <If when={cloudForm().autoBootstrap}>
+                <SheetRow label={t("settings.server.transportLabel")}>
+                  <SegmentedControl testIDPrefix="migration-transport" value={cloudForm().transport} options={transportOptions()} onChange={(id) => patchCloudForm({ transport: id as MoveHostBootstrapTransport })} />
+                </SheetRow>
+                <SheetRow label={t("settings.server.sshTargetLabel")}>
+                  <Input {...LITERAL_TEXT} testID="migration-ssh-target-input" value={cloudForm().sshTarget} onChange={(e) => patchCloudForm({ sshTarget: e.value })} placeholder={t("settings.server.sshTargetPlaceholder")} class={SHEET_INPUT} style={{ width: 260 }} />
+                </SheetRow>
+                <SheetRow label={t("settings.server.sshUserLabel")}>
+                  <Input {...LITERAL_TEXT} testID="migration-ssh-user-input" value={cloudForm().loginUser} onChange={(e) => patchCloudForm({ loginUser: e.value })} placeholder={t("settings.server.sshUserPlaceholder")} class={SHEET_INPUT} style={{ width: 260 }} />
+                </SheetRow>
+                <SheetRow label={t("settings.server.sshPortLabel")}>
+                  <Input {...LITERAL_TEXT} testID="migration-ssh-port-input" value={cloudForm().port} onChange={(e) => patchCloudForm({ port: e.value })} placeholder={t("settings.server.sshPortPlaceholder")} class={SHEET_INPUT} style={{ width: 260 }} />
+                </SheetRow>
+                <SheetRow label={t("settings.server.litestreamBucketLabel")}>
+                  <Input {...LITERAL_TEXT} testID="migration-litestream-bucket-input" value={cloudForm().litestreamBucket} onChange={(e) => patchCloudForm({ litestreamBucket: e.value })} placeholder={t("settings.server.litestreamBucketPlaceholder")} class={SHEET_INPUT} style={{ width: 260 }} />
+                </SheetRow>
+                <If when={cloudForm().litestreamBucket.trim().length > 0}>
+                  <SheetRow label={t("settings.server.litestreamPathLabel")}>
+                    <Input {...LITERAL_TEXT} testID="migration-litestream-path-input" value={cloudForm().litestreamPath} onChange={(e) => patchCloudForm({ litestreamPath: e.value })} placeholder={t("settings.server.litestreamPathPlaceholder")} class={SHEET_INPUT} style={{ width: 260 }} />
+                  </SheetRow>
+                  <SheetRow label={t("settings.server.litestreamEndpointLabel")}>
+                    <Input {...LITERAL_TEXT} testID="migration-litestream-endpoint-input" value={cloudForm().litestreamEndpoint} onChange={(e) => patchCloudForm({ litestreamEndpoint: e.value })} placeholder={t("settings.server.litestreamEndpointPlaceholder")} class={SHEET_INPUT} style={{ width: 260 }} />
+                  </SheetRow>
+                  <SheetRow label={t("settings.server.litestreamRegionLabel")}>
+                    <Input {...LITERAL_TEXT} testID="migration-litestream-region-input" value={cloudForm().litestreamRegion} onChange={(e) => patchCloudForm({ litestreamRegion: e.value })} placeholder={t("settings.server.litestreamRegionPlaceholder")} class={SHEET_INPUT} style={{ width: 260 }} />
+                  </SheetRow>
+                </If>
+              </If>
+              <SheetRow label={t("settings.server.compactBackupLabel")} hint={t("settings.server.compactBackupHint")}>
+                <ToggleSwitch testID="migration-compact-backup-toggle" accessibilityLabel={t("settings.server.compactBackupLabel")} checked={cloudForm().compactLocalBackup || cloudForm().deleteLocalAfterVerified} disabled={cloudForm().deleteLocalAfterVerified} onChange={(on) => patchCloudForm({ compactLocalBackup: on })} />
+              </SheetRow>
+              <SheetRow label={t("settings.server.deleteLocalLabel")} hint={t("settings.server.deleteLocalHint")}>
+                <ToggleSwitch testID="migration-delete-local-toggle" accessibilityLabel={t("settings.server.deleteLocalLabel")} checked={cloudForm().deleteLocalAfterVerified} onChange={(on) => patchCloudForm({ deleteLocalAfterVerified: on, ...(on ? { compactLocalBackup: true } : {}) })} />
+              </SheetRow>
+            </SheetCard>
+            <InlineErrorSlot testID="migration-options-error" compact message={cloudFormError()} />
+          </View>
+        </If>
         <SignInForm
           url={pickedUrl()}
           onUrlChange={(next) => pickedUrl.set(next)}

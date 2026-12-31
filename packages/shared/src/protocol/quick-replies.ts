@@ -44,7 +44,7 @@ export function quickRepliesRowId(stepId: string): string {
 const SLOT_PAIRS =
   /(?:(?<![\p{L}\p{N}_])(?:\[[^[\]\n]{1,40}\]|<[^/<>\n][^<>\n]{0,39}>|\{\{?[^{}\n]{1,40}\}?\})|\u3010[^\u3010\u3011\n]{1,40}\u3011)/gu;
 const BRACKET_PLACEHOLDER_RE =
-  /^(?:待填|填入|填写|输入|请填写|替换|链接|网址|地址|名字|名称|姓名|收件人|路径|文件|文件名|内容|正文|文本|日期|时间|城市|账号|邮箱|手机号|电话|分支|原因|数字|数量|项目名|任务名|参数|密钥|令牌|link|url|name|path|file|filename|text|content|date|time|city|account|email|phone|branch|reason|number|count|project|task|param|key|token|value|id|placeholder|your\s+[\p{L}\p{N}_ -]+|你的[\p{L}\p{N}_ -]+|xx+|[\p{L}])$/iu;
+  /^(?:x{2,}|\.{2,}|…+|tbd|todo|待填|待定|占位|填入|填写|输入|请填写|替换|链接|网址|地址|名字|名称|姓名|收件人|路径|文件|文件名|内容|正文|文本|日期|时间|城市|账号|邮箱|手机号|电话|分支|原因|数字|数量|金额|项目名|任务名|参数|密钥|令牌|link|url|name|title|path|file|filename|text|content|date|time|city|account|user|repo|email|phone|branch|reason|number|amount|count|project|task|param|key|token|value|id|placeholder|(?:your|insert|enter|fill|my)[\s_-]+[\p{L}\p{N}_-]+|(?:填写|输入|这里填|你的|某个|具体)[\p{L}\p{N}_\s-]+|[\p{L}])$/iu;
 const BARE_X_SLOT = /(?<![\p{L}\p{N}_])x{3,}(?![\p{L}\p{N}_])/iu;
 
 const INLINE_CODE_SPAN = /`[^`\n]+`/g;
@@ -85,10 +85,9 @@ export function sanitizeQuickReplies(raw: unknown): QuickRepliesSanitized {
   const replies: string[] = [];
   const seen = new Set<string>();
   let droppedLong = 0;
-  for (const [index, item] of raw.entries()) {
-    if (typeof item !== 'string') {
-      return { ok: false, problem: `replies[${index}] is not a string` };
-    }
+  for (const item of raw) {
+    if (replies.length >= QUICK_REPLIES_MAX) break;
+    if (typeof item !== 'string') continue;
     const preCode = item
       .replace(/\p{Cc}+/gu, ' ')
       .replace(/^\s*(?:[-*+]|\d+[.)]|#{1,6}|>)\s+/, '')
@@ -101,8 +100,7 @@ export function sanitizeQuickReplies(raw: unknown): QuickRepliesSanitized {
       .replace(/\s+/g, ' ')
       .trim();
     if (!/[\p{L}\p{N}]/u.test(text)) continue;
-    const length = [...text].length;
-    if (length > QUICK_REPLY_MAX_CHARS) {
+    if ([...text].length > QUICK_REPLY_MAX_CHARS) {
       droppedLong += 1;
       continue;
     }
@@ -110,7 +108,6 @@ export function sanitizeQuickReplies(raw: unknown): QuickRepliesSanitized {
     if (seen.has(key) || isIrreversibleReply(text)) continue;
     seen.add(key);
     replies.push(text);
-    if (replies.length >= QUICK_REPLIES_MAX) break;
   }
   if (replies.length === 0) {
     return {

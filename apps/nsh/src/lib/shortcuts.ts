@@ -38,6 +38,7 @@ export const SHORTCUTS = {
   openRunners: { id: "openRunners", binding: "mod+shift+e", keys: ["⇧", "⌘", "E"], labelKey: "shortcuts.panels.runners", group: "panels" },
   openWorktrees: { id: "openWorktrees", binding: "alt+shift+mod+w", keys: ["⌥", "⇧", "⌘", "W"], labelKey: "shortcuts.panels.worktrees", group: "panels" },
   newRightTab: { id: "newRightTab", binding: "mod+t", keys: ["⌘", "T"], labelKey: "shortcuts.panels.newTab", group: "panels" },
+  newBrowserTab: { id: "newBrowserTab", binding: "mod+alt+t", keys: ["⌥", "⌘", "T"], labelKey: "shortcuts.panels.newBrowserTab", group: "panels" },
   reopenRightTab: { id: "reopenRightTab", binding: "mod+shift+t", keys: ["⇧", "⌘", "T"], labelKey: "shortcuts.panels.reopenTab", group: "panels" },
   searchTabs: { id: "searchTabs", binding: "mod+shift+a", keys: ["⇧", "⌘", "A"], labelKey: "shortcuts.panels.searchTabs", group: "panels" },
   closeTab: { id: "closeTab", binding: "mod+w", keys: ["⌘", "W"], labelKey: "shortcuts.panels.close", group: "panels" },

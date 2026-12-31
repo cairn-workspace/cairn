@@ -28985,6 +28985,18 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     ],
                     "type": "string",
                   },
+                  "availableVersion": {
+                    "anyOf": [
+                      {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                      {
+                        "type": "null",
+                      },
+                    ],
+                  },
                   "binSha256": {
                     "pattern": "^[a-fA-F0-9]{64}$",
                     "type": "string",

@@ -1,10 +1,5 @@
 import { join } from 'node:path';
-import {
-  formatAttachmentToken,
-  isChiefSideThreadId,
-  OAR_QUESTION_SESSION_PREFIX,
-  redactSecrets,
-} from '@cairn/shared';
+import { formatAttachmentToken, isChiefSideThreadId, redactSecrets } from '@cairn/shared';
 import {
   type PromptCacheAuditEntry,
   type PromptCacheAuditSummary,
@@ -48,7 +43,7 @@ import {
 } from './coordinator-inputs.js';
 import {
   askQuestionContentOf,
-  openWorkerCard,
+  hasPendingTaskCardInThread,
   pendingQuestionInThread,
 } from './coordinator-question-store.js';
 import { postProcessCoordinatorReply } from './coordinator-quick-replies.js';
@@ -451,19 +446,15 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
                   .where(and(inArray(todo.id, referencedTodoIds), eq(todo.phase, 'needs_input')))
                   .all()
               : [];
+          const needsInputSessionIds = needsInputTodos
+            .map((item) => item.latestBuildId)
+            .filter((id): id is string => typeof id === 'string' && id.length > 0);
           const relaysNeedsInputDecision =
             needsInputTodos.length > 0 &&
             (() => {
               if (
-                needsInputTodos.some(
-                  (t) =>
-                    t.latestBuildId !== null &&
-                    openWorkerCard(txDeps.db, {
-                      threadId: row.buildId,
-                      sessionId: t.latestBuildId,
-                      markerPrefix: OAR_QUESTION_SESSION_PREFIX,
-                    }) !== null,
-                )
+                needsInputSessionIds.length > 0 &&
+                hasPendingTaskCardInThread(txDeps.db, row.buildId, needsInputSessionIds)
               ) {
                 return true;
               }

@@ -44,6 +44,7 @@ import { FloatingSurface } from "../../ui/floating-primitives";
 import { Icon } from "../../ui/icons";
 import { KeyCaps } from "../../ui/key-cap";
 import { NativeTooltip } from "../../ui/native-tooltip";
+import { Tag } from "../../ui/primitives";
 import { openTask } from "../../ui/task-menu";
 import { FindableText, type TrailingQuestionAttachments } from "./ConversationFind";
 import { QuestionReceiptCard } from "./QuestionReceipt";
@@ -94,6 +95,7 @@ export interface QuestionSession {
   clearDraft: () => void;
   highlighted: () => number;
   checked: () => readonly string[];
+  skippedSteps: () => ReadonlySet<number>;
   pickedOption: () => number | null;
   answeredStep: (index: number) => boolean;
   reviseLabel: () => string | null;
@@ -181,12 +183,22 @@ export function createQuestionSession(
   const draft = signal(state.drafts[state.step] ?? "");
   const highlighted = signal(state.highlightedByStep[state.step] ?? 0);
   const checked = signal<readonly string[]>(state.checkedByStep[state.step] ?? []);
+  const skippedSteps = signal<ReadonlySet<number>>(
+    new Set(state.answers.flatMap((ans, i) => (ans?.skipped ? [i] : []))),
+  );
   const pickedOption = signal<number | null>(state.pickedOptionByStep[state.step] ?? null);
   const answersTick = signal(0);
   const reviseLabel = signal<string | null>(state.reviseLabel);
 
   const currentIdx = () => Math.min(step(), Math.max(0, readCard().questions.length - 1));
   const prompt = () => readCard().questions[currentIdx()]!;
+  const nextMissingIndex = (fromStep: number, total: number): number => {
+    for (let offset = 1; offset <= total; offset += 1) {
+      const idx = (fromStep + offset) % total;
+      if (state.answers[idx] === undefined) return idx;
+    }
+    return -1;
+  };
   const canDismiss = () => !needsListedChoice(prompt());
 
   const saveCurrentStep = () => {
@@ -301,6 +313,13 @@ export function createQuestionSession(
       return false;
     }
     state.answers[idx] = answer;
+    if (skippedSteps().has(idx)) {
+      skippedSteps.update((prev) => {
+        const next = new Set(prev);
+        next.delete(idx);
+        return next;
+      });
+    }
     state.drafts[idx] = text;
     draft.set(text);
     if (currentPrompt.multiSelect) {
@@ -322,7 +341,7 @@ export function createQuestionSession(
     }
     answersTick.update((v) => v + 1);
     persistState();
-    const missing = state.answers.findIndex((a) => a === undefined);
+    const missing = nextMissingIndex(idx, total);
     if (missing >= 0) {
       goTo(missing, { skipSave: true });
       return true;
@@ -331,7 +350,7 @@ export function createQuestionSession(
       const allSteps = collectAllStepAttachments(total);
       if (!allSteps.ok) return false;
       const finalAnswers = state.answers.map((ans, stepIndex) => {
-        if (!ans) return ans;
+        if (!ans || ans.skipped) return ans;
         const stepAtts = allSteps.tokensByStep[stepIndex] ?? [];
         if (stepAtts.length === 0) return ans;
         const built = answerFor(readCard().questions[stepIndex]!, {
@@ -375,10 +394,11 @@ export function createQuestionSession(
     },
     highlighted,
     checked,
+    skippedSteps,
     pickedOption,
     answeredStep: (index: number) => {
       void answersTick();
-      return state.answers[index] !== undefined;
+      return state.answers[index] !== undefined && state.answers[index]?.skipped !== true;
     },
     reviseLabel,
     goTo,
@@ -442,6 +462,53 @@ export function createQuestionSession(
         return;
       }
       if (!canDismiss()) return;
+      const total = readCard().questions.length;
+      if (total > 1) {
+        ensureCapacity(total);
+        const idx = Math.min(step(), Math.max(0, total - 1));
+        state.answers[idx] = { header: prompt().header, skipped: true };
+        state.drafts[idx] = "";
+        state.checkedByStep[idx] = [];
+        state.pickedOptionByStep[idx] = null;
+        draft.set("");
+        checked.set([]);
+        pickedOption.set(null);
+        skippedSteps.update((prev) => {
+          const next = new Set(prev);
+          next.add(idx);
+          return next;
+        });
+        answersTick.update((v) => v + 1);
+        persistState();
+        const missing = nextMissingIndex(idx, total);
+        if (missing >= 0) {
+          goTo(missing, { skipSave: true });
+          return;
+        }
+        const resolved = state.answers as QuestionAnswer[];
+        if (resolved.some((item) => item.skipped !== true)) {
+          if (!hooks?.takeAttachments) {
+            const allSteps = collectAllStepAttachments(total);
+            if (!allSteps.ok) return;
+            const finalAnswers = state.answers.map((ans, stepIndex) => {
+              if (!ans || ans.skipped) return ans;
+              const stepAtts = allSteps.tokensByStep[stepIndex] ?? [];
+              if (stepAtts.length === 0) return ans;
+              const built = answerFor(readCard().questions[stepIndex]!, {
+                typed: state.drafts[stepIndex] ?? "",
+                checked: state.checkedByStep[stepIndex] ?? [],
+                highlighted: state.highlightedByStep[stepIndex] ?? 0,
+                attachments: stepAtts,
+              });
+              return built ?? ans;
+            });
+            deliverAnswers(finalAnswers as QuestionAnswer[]);
+            return;
+          }
+          deliverAnswers(resolved);
+          return;
+        }
+      }
       busy.set(true);
       void sendCancel().finally(() => {
         busy.set(false);
@@ -805,6 +872,9 @@ export function QuestionPanel(props: {
           </NativeTooltip>
         </If>
         <If when={total() > 1}>
+          <If when={props.session.skippedSteps().has(props.session.step())}>
+            <Tag testID="question-step-skipped" label={t("question.skippedBadge")} />
+          </If>
           <PagerButton testID="question-prev" icon="chevron-left" label={t("question.prev")} disabled={props.session.step() === 0} onPress={() => props.session.goTo(props.session.step() - 1)} />
           <Text testID="question-step" class="text-[12px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
             {`${props.session.step() + 1} / ${total()}`}
@@ -1098,7 +1168,8 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
         pending={props.card.status === "pending"}
         items={props.card.questions.map((question, index) => {
           const ans = props.card.answers[index];
-          const answered = props.card.status === "answered";
+          const skipped = ans?.skipped === true;
+          const answered = props.card.status === "answered" && !skipped;
           return {
             key: `${props.card.requestId}-${index}`,
             header: question.header,
@@ -1107,7 +1178,7 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
             attachments: poolFor(question.attachments),
             trailingAttachments: trailingFor(index),
             choices: answered ? ans?.choices : undefined,
-            answerText: answered ? (ans?.text ?? "") : props.card.status === "pending" ? "" : outcomeOf(props.card, index),
+            answerText: answered ? (ans?.text ?? "") : skipped ? t("question.skippedBadge") : props.card.status === "pending" ? "" : outcomeOf(props.card, index),
             answerAttachments: answered ? ans?.attachments : undefined,
           };
         })}
@@ -1118,7 +1189,10 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
 
 function outcomeOf(card: QuestionCard, index: number): string {
   if (card.status === "pending") return asksApproval(card.questions[index]!) ? t("approval.waiting") : t("question.pending");
-  if (card.status === "answered") return answerText(card.answers[index]);
+  if (card.status === "answered") {
+    const ans = card.answers[index];
+    return ans?.skipped ? t("question.unanswered") : answerText(ans);
+  }
   if (isSupersededByDiscussion(card)) return t("question.supersededByDiscussion");
   return card.replaced ? t("question.replaced") : t("question.unanswered");
 }

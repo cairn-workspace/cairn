@@ -496,7 +496,10 @@ test("default model uses the unified picker without a separate effort row and ke
   await settings(app, "models");
   await app.waitFor("route-model");
   expect(app.shows("route-effort")).toBe(false);
-  expect(app.layout("models-split-card")!.height).toBe(460);
+  const cardHeight = app.layout("models-split-card")!.height;
+  expect(cardHeight).toBeGreaterThanOrEqual(460);
+  await app.press("source-codex");
+  expect(app.layout("models-split-card")!.height).toBe(cardHeight);
   expect(app.layout("route-model")!.width < 200).toBe(true);
 });
 

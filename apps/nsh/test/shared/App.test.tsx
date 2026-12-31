@@ -1207,6 +1207,20 @@ test("native tooltip computes zoom-aware, clamped, and flipped screen coordinate
     margin: 6,
   });
   expect(clamped.x).toBe(6);
+
+  const rightAligned = computeTooltipBounds({
+    contentBounds: { origin: { x: 100, y: 40 }, size: { width: 1280, height: 820 } },
+    displayBounds: { origin: { x: 0, y: 25 }, size: { width: 1920, height: 1055 } },
+    trigger: { x: 1234, y: 56, width: 36, height: 36 },
+    tooltipSize: { width: 180, height: 32 },
+    zoom: 1,
+    placement: "bottom",
+    align: "end",
+    offset: 6,
+    margin: 6,
+  });
+  expect(rightAligned.placement).toBe("bottom");
+  expect(rightAligned.x).toBe(100 + 1234 + 36 - 180);
 });
 
 test("presentDesktopDevices cleans technical names and isolates browser sessions", () => {
@@ -1732,6 +1746,8 @@ test("tray deduplicates subscription vendors, hides empty queue label, copy butt
   await app.press("add-machine-sheet-confirm");
   await app.waitFor("inspect-m1");
   await app.press("inspect-m1");
+  await app.waitFor("runtime-detail-update-trigger");
+  await app.press("runtime-detail-update-trigger");
   await app.waitFor("machine-update-all-m1");
   await app.press("machine-update-all-m1");
   await app.waitUntil(() => updates.includes("claude") && updates.includes("codex"));
