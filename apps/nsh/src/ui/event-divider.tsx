@@ -9,7 +9,7 @@ export function EventDivider(props: { testID: string; children?: JSX.Element }) 
   return (
     <View testID={props.testID} class="w-full flex-row items-center justify-center gap-2.5 py-0.5">
       <View class="h-px min-w-6 max-w-[150px] flex-1 bg-foreground/20" style={{ maskImage: SWITCH_RULE_LEFT }} />
-      <View class="shrink flex-row flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5">{props.children}</View>
+      <View class="shrink flex-row flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5" style={{ userSelect: "none" }}>{props.children}</View>
       <View class="h-px min-w-6 max-w-[150px] flex-1 bg-foreground/20" style={{ maskImage: SWITCH_RULE_RIGHT }} />
     </View>
   );

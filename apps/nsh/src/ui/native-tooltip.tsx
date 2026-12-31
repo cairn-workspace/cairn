@@ -87,6 +87,7 @@ export function NativeTooltip(props: {
   offset?: number;
   delay?: number;
   disabled?: boolean;
+  maxWidth?: number;
   zoom?: number;
   class?: string;
   style?: StyleProp<ViewStyle>;
@@ -239,6 +240,7 @@ export function NativeTooltip(props: {
           if (e.pressedButton) hideNow(false);
         }}
         onMouseUp={() => hideNow(false)}
+        onContextMenu={() => hideNow(false)}
         class={props.class}
         style={props.style}
       >
@@ -265,7 +267,7 @@ export function NativeTooltip(props: {
         <FloatingSurface
             preset="tooltip"
             testID={props.testID}
-            maxWidth={300}
+            maxWidth={props.maxWidth ?? 300}
             zoom={z()}
             onLayout={(e) => {
               const nextW = Math.ceil(e.bounds.size.width);

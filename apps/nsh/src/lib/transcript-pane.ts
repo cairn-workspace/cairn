@@ -1,6 +1,5 @@
 import { effect, type ScrollEvent, type ScrollRef, signal, untracked, type ViewRef, type WheelEvent } from "nsh";
 import { t } from "../i18n";
-import { screensFromEnd } from "./conversation-find";
 import { panelResizing } from "./panel-resize";
 import { computeReplyTopScrollTarget, type TranscriptScrollController } from "./transcript-follow";
 import { selectionQuote } from "../store/app-store";
@@ -151,6 +150,20 @@ export function createTranscriptUserScrollHandlers(opts: {
   };
 }
 
+const FAR_FROM_LATEST_MIN_PX = 200;
+const FAR_FROM_LATEST_SCREENS = 0.35;
+
+export function isFarFromLatestScroll(scroll: {
+  offset: number;
+  viewport: number;
+  content: number;
+}): boolean {
+  if (scroll.viewport <= 0 || scroll.content <= scroll.viewport) return false;
+  const distanceFromEnd = Math.max(0, scroll.content - scroll.viewport - scroll.offset);
+  const threshold = Math.min(FAR_FROM_LATEST_MIN_PX, scroll.viewport * FAR_FROM_LATEST_SCREENS);
+  return distanceFromEnd > threshold;
+}
+
 export function createTranscriptScroller(opts: {
   ctrl: TranscriptScrollController;
   farFromLatest: { set: (v: boolean) => void };
@@ -260,7 +273,11 @@ export function createTranscriptScroller(opts: {
 
   const onScroll = (e: ScrollEvent) => {
     opts.onBeforeScrollEvent?.(e);
-    const far = screensFromEnd({ offset: e.offset.y, viewport: e.size.height, content: e.contentSize.height }) > 1;
+    const far = isFarFromLatestScroll({
+      offset: e.offset.y,
+      viewport: e.size.height,
+      content: e.contentSize.height,
+    });
     opts.farFromLatest.set(far);
     const meta = opts.scrollMeta();
     const res = opts.ctrl.onScroll({
@@ -299,6 +316,16 @@ export function createTranscriptScroller(opts: {
       approxContentHeight > prevMeasured
     ) {
       followBottom(false);
+      return;
+    }
+    if (!snap.pinned || snap.held || snap.userDragging) {
+      const viewport = snap.viewportHeight || opts.getViewportHeight?.() || 0;
+      const far = isFarFromLatestScroll({
+        offset: snap.lastOffsetY,
+        viewport,
+        content: approxContentHeight,
+      });
+      opts.farFromLatest.set(far);
     }
   };
 

@@ -254,8 +254,11 @@ test("the header search starts as an icon, opens on press and closes on Escape",
   await app.keyboard.press("escape");
   expect(app.shows("skills-search-input")).toBe(false);
   expect(app.shows("skill-row-sk1")).toBe(true);
-  await app.press("skill-more-sk1");
-  expect(app.texts().join(" ")).toContain("收起");
+  await app.press("skill-row-sk1");
+  await app.waitFor("skill-detail-back");
+  expect(app.shows("skill-reader")).toBe(true);
+  await app.press("skill-detail-back");
+  await app.waitFor("skill-row-sk1");
 });
 
 test("secrets are added and changed without the value ever being shown", async () => {

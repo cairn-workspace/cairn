@@ -1,6 +1,7 @@
 import { InstallProgressLine } from "../shell/InstallProgressLine";
 import { openCairnDocs } from "../../lib/docs-links";
 import { fieldWidth } from "../../lib/phone";
+import { isPhone } from "../../lib/phone";
 import { t } from "../../i18n";
 import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Input } from "nsh/base";
@@ -544,9 +545,11 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
           const spec = () => machineSpecLine(machine());
           return (
             <View testID={`machine-detail-${machine().id}`} class="gap-4">
-              <View class="flex-row items-center gap-2.5">
-                <BackButton testID="machine-detail-back" label={t("machinesSec.backLabel")} onPress={() => settingsMachineId.set("")} />
-              </View>
+              <If when={isPhone}>
+                <View class="flex-row items-center gap-2.5">
+                  <BackButton testID="machine-detail-back" label={t("machinesSec.backLabel")} onPress={() => settingsMachineId.set("")} />
+                </View>
+              </If>
 
               <SettingsGroup>
                 <View class="py-3 flex-row items-center gap-3">

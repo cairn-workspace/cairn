@@ -93,6 +93,10 @@ export const TOOLS = {
   deleteSecrets: { en: "Delete Keys", zh: "删除密钥", icon: "file", changesSomething: true },
   callHelper: { en: "Call Helper", zh: "调用助手", icon: "git-branch" },
   waitHelpers: { en: "Wait for Helpers", zh: "等待助手", icon: "git-branch" },
+  planMode: { en: "Update Plan", zh: "更新计划", icon: "sparkles" },
+  updateSteps: { en: "Update Steps", zh: "更新进度", icon: "sparkles" },
+  manageTask: { en: "Check Background Task", zh: "检查后台任务", icon: "terminal" },
+  scheduleTask: { en: "Set Schedule", zh: "设置定时", icon: "sparkles" },
   webFetch: { en: "Read Web Page", zh: "读取网页", icon: "globe" },
   messageCoordinator: { en: "Message Coordinator", zh: "联系总管", icon: "message" },
   unnamed: { en: "Tool", zh: "工具", icon: "plug", changesSomething: true },
@@ -245,6 +249,15 @@ const ENGINE_TOOLS: Record<string, ToolId> = {
   call_helper: "callHelper",
   wait_helpers: "waitHelpers",
   steer_task: "steerTask",
+  enter_plan_mode: "planMode",
+  exit_plan_mode: "planMode",
+  update_steps: "updateSteps",
+  manage_task: "manageTask",
+  schedule: "scheduleTask",
+  invoke_subagent: "callHelper",
+  define_subagent: "callHelper",
+  manage_subagents: "waitHelpers",
+  send_message: "messageTask",
 };
 
 const TOOL_OF = new Map<string, ToolId>([...Object.entries(ENGINE_TOOLS), ...Object.entries(CAIRN_TOOLS)]);
