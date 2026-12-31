@@ -141,6 +141,7 @@ export const zhCNUsageVoice = {
   "voiceControls.talkStandIn": "选的声音没有读出来，先用本地声音读",
   "voiceControls.talkNoVoice": "没有可用的朗读声音，先以文字回复",
   "voiceControls.talkFailed": "朗读失败，先以文字回复",
+  "voiceControls.talkQuotaUsed": "云端朗读额度暂时用完，先以文字回复",
   "voicePrefs.talkMode.open": "说完自动发送",
   "voicePrefs.talkMode.hold": "按住说话",
 

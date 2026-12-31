@@ -133,6 +133,26 @@ export function getVoiceStatus(deps: VoiceTtsServiceDeps): VoiceStatusResponse {
   };
 }
 
+const CLOUD_BATCH_MAX_CHARS = 280;
+
+export function batchShortCloudChunks(
+  chunks: readonly string[],
+  maxChars = CLOUD_BATCH_MAX_CHARS,
+): string[] {
+  const batched: string[] = [];
+  for (const raw of chunks) {
+    const piece = raw.trim();
+    if (!piece) continue;
+    const prev = batched.at(-1);
+    if (prev !== undefined && prev.length + 1 + piece.length <= maxChars) {
+      batched[batched.length - 1] = `${prev} ${piece}`;
+    } else {
+      batched.push(piece);
+    }
+  }
+  return batched;
+}
+
 export async function* streamSpokenSummaryTts(
   deps: VoiceTtsServiceDeps,
   request: VoiceSynthesisRequest,
@@ -235,8 +255,13 @@ export async function* streamSpokenSummaryTts(
     });
   };
 
-  for (let i = 0; i < summary.chunks.length; i += 1) {
-    const sentence = summary.chunks[i];
+  const chunks =
+    activeBackend === 'cloud' && !request.provider
+      ? batchShortCloudChunks(summary.chunks)
+      : summary.chunks;
+
+  for (let i = 0; i < chunks.length; i += 1) {
+    const sentence = chunks[i];
     if (!sentence) continue;
     if (signal?.aborted) {
       yield {
@@ -263,12 +288,27 @@ export async function* streamSpokenSummaryTts(
             ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
           });
         } catch (cloudError) {
-          if (signal?.aborted || !localSel || !deps.localSynthesize) throw cloudError;
-          activeBackend = 'local';
-          activeProvider = localSel.modelId;
-          activeMachineId = localSel.runner.machineId;
-          fallbackUsed = true;
-          synthesized = await synthesizeLocal(sentence);
+          if (signal?.aborted) throw cloudError;
+          if (localSel && deps.localSynthesize) {
+            activeBackend = 'local';
+            activeProvider = localSel.modelId;
+            activeMachineId = localSel.runner.machineId;
+            fallbackUsed = true;
+            synthesized = await synthesizeLocal(sentence);
+          } else if (!request.provider && canUseSystem && systemSynthesize) {
+            activeBackend = 'system';
+            activeProvider = systemEngine ?? 'system';
+            activeMachineId = undefined;
+            fallbackUsed = true;
+            synthesized = await systemSynthesize({
+              text: sentence,
+              ...(request.voice !== undefined ? { voice: request.voice } : {}),
+              ...(request.speed !== undefined ? { speed: request.speed } : {}),
+              ...(signal !== undefined ? { signal } : {}),
+            });
+          } else {
+            throw cloudError;
+          }
         }
       } else if (activeBackend === 'local') {
         synthesized = await synthesizeLocal(sentence);
@@ -291,7 +331,7 @@ export async function* streamSpokenSummaryTts(
       yield {
         type: 'audio',
         chunkIndex: i,
-        totalChunks: summary.chunks.length,
+        totalChunks: chunks.length,
         sentence,
         mimeType: synthesized.mimeType,
         audioBase64: synthesized.audio.toString('base64'),
@@ -321,7 +361,7 @@ export async function* streamSpokenSummaryTts(
 
   yield {
     type: 'done',
-    totalChunks: summary.chunks.length,
+    totalChunks: chunks.length,
     backend: activeBackend,
     provider: activeProvider,
     fallbackUsed,
