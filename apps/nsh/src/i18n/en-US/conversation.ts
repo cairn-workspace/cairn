@@ -57,6 +57,8 @@ export const enUSConversation: Record<keyof typeof zhCNConversation, string> = {
   "backendUpdateNotice.pending": "New backend ready — switches automatically when current tasks finish",
   "backendUpdateNotice.switchNow": "Switch now",
   "backendUpdateNotice.switching": "Switching…",
+  "backendUpdateNotice.blockedLong": "Backend update waiting on active tasks for over 30 min",
+  "backendUpdateNotice.retry": "Retry",
   "backendUpdateNotice.switchFailed": "Failed to switch backend: {message}",
 
   "btw.title": "Side Chat",

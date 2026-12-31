@@ -17,7 +17,7 @@ import {
   type TodoMode,
   thinkingLevelSchema,
 } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import {
   listLiveModelCatalog,
   readTopModels,
@@ -324,11 +324,37 @@ async function dispatchTask(
         'start: false records a task without starting it; use sourceTaskId instead of supersedesTaskId.',
       );
     }
-    const deferredStart = resolvePrerequisiteDeferredStart(
+    const prerequisiteDeferredStart = resolvePrerequisiteDeferredStart(
       deps,
       rawAutoStartAfterTaskId,
       targetTodoRow?.id,
     );
+    const offlineTargetMachine =
+      explicitMachineId !== undefined
+        ? deps.db
+            .select({ id: machine.id, name: machine.name, online: machine.online })
+            .from(machine)
+            .where(
+              and(
+                eq(machine.id, explicitMachineId),
+                eq(machine.teamId, deps.teamId),
+                isNull(machine.retiredAt),
+              ),
+            )
+            .get()
+        : undefined;
+    const offlineDeferredStart: RouteOverride['deferredStart'] =
+      offlineTargetMachine !== undefined &&
+      (!offlineTargetMachine.online || !deps.machineHub.isConnected(offlineTargetMachine.id))
+        ? {
+            reason: 'runner_offline',
+            message: `Waiting for ${offlineTargetMachine.name} to reconnect`,
+            requestedAt: nowMs(),
+            ...(deps.threadId ? { threadId: deps.threadId } : {}),
+            ...(str(args, 'accountId') !== undefined ? { accountId: str(args, 'accountId') } : {}),
+          }
+        : undefined;
+    const deferredStart = prerequisiteDeferredStart ?? offlineDeferredStart;
     const recordedModel =
       ownerModelWithThinking ??
       (modelArg !== undefined

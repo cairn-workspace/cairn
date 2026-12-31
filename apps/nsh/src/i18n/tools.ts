@@ -113,7 +113,7 @@ const CAIRN_TOOLS: Record<ToolName, ToolId> = {
   [TOOL_NAMES.listTasks]: "listTasks",
   [TOOL_NAMES.listModels]: "listModels",
   [TOOL_NAMES.listMachines]: "listMachines",
-  [TOOL_NAMES.getRuntimeInfo]: "runtimeInfo",
+  [TOOL_NAMES.getRuntimeAndQuota]: "runtimeInfo",
   [TOOL_NAMES.memorySearch]: "searchMemory",
   [TOOL_NAMES.memoryWrite]: "remember",
   [TOOL_NAMES.automations]: "automations",

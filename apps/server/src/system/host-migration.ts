@@ -35,6 +35,11 @@ import { newRecordId } from '../lib/ids.js';
 import { newMachineToken } from '../lib/keys.js';
 import { createAesGcmEnvelopeCodec, type KeySecretBox } from '../lib/secret-box.js';
 import { clearOarStreamTailCache } from '../runtime/oar/oar-stream-tail-cache.js';
+import {
+  bootstrapCloudServerTarget,
+  type CloudMigrationRuntimeDeps,
+  runCloudPostMoveVerificationAndCleanup,
+} from './cloud-server-migration.js';
 
 type SqliteDb = {
   prepare: (sql: string) => {
@@ -747,13 +752,18 @@ export function remoteRunnerCredentialPath(homeDir: string): string {
 export async function moveHostMigration(
   ctx: HostMigrationCtx,
   body: HostMigrationMoveBody,
+  deps?: CloudMigrationRuntimeDeps,
 ): Promise<HostMigrationMoveResult> {
-  const target = trimTrailingSlash(body.targetOrigin);
+  const fetchFn = deps?.fetchImpl ?? fetch;
+  const bootstrapOutcome = body.bootstrapTarget
+    ? await bootstrapCloudServerTarget(body.bootstrapTarget, body.targetOrigin, deps)
+    : null;
+  const target = trimTrailingSlash(bootstrapOutcome?.origin ?? body.targetOrigin);
   const headers: Record<string, string> = {};
   if (body.targetAuthToken) headers.authorization = `Bearer ${body.targetAuthToken}`;
   if (body.targetCookie) headers.cookie = body.targetCookie;
 
-  const statusRes = await fetch(`${target}/api/server/host-migration/status`, { headers });
+  const statusRes = await fetchFn(`${target}/api/server/host-migration/status`, { headers });
   if (!statusRes.ok) {
     const detail = await readJsonOrText(statusRes);
     throw new HttpError(
@@ -781,7 +791,7 @@ export async function moveHostMigration(
     if (enrollRunner) url.searchParams.set('enrollRunnerName', enrollRunner.name);
     if (body.replaceTargetData) url.searchParams.set('replaceExisting', '1');
 
-    const importRes = await fetch(url.toString(), {
+    const importRes = await fetchFn(url.toString(), {
       method: 'POST',
       headers: importHeaders,
       body: bundle,
@@ -841,7 +851,30 @@ export async function moveHostMigration(
       }
     }
 
-    return { moved: true, counts, ...(runner ? { runner } : {}) };
+    const postMove = await runCloudPostMoveVerificationAndCleanup({
+      targetOrigin: target,
+      headers,
+      expectedCounts: counts,
+      bundlePath,
+      homeDir: ctx.homeDir,
+      verifyHealth: Boolean(bootstrapOutcome),
+      compactLocalBackup: Boolean(body.compactLocalBackup),
+      deleteLocalAfterVerified: Boolean(body.deleteLocalAfterVerified),
+      deleteLocalData: () => {
+        deleteLocalHostMigrationData(ctx, true);
+      },
+      deps,
+    });
+
+    return {
+      moved: true,
+      counts,
+      ...(runner ? { runner } : {}),
+      ...(bootstrapOutcome
+        ? { bootstrapped: true, targetOrigin: target, litestream: bootstrapOutcome.litestream }
+        : {}),
+      ...postMove,
+    };
   } finally {
     cleanup();
   }

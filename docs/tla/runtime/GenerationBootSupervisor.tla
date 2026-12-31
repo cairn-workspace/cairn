@@ -12,6 +12,8 @@
 \*   "commitKeepsPending"        bridge writes ok outcome without clearing pending-boot.json
 \*   "restageOverwritesRollbackTarget" restaging a newer candidate while pending overwrites rollback target with unbooted candidate
 \*   "switchBeforePending"       switch current.json before writing pending-boot.json and fail/crash in between (#8754)
+\*   "gcDeletesLastGood"         GC deletes lastGood generation after commit (#8940)
+\*   "gcDeletesLeased"           GC deletes a leased generation after commit (#8940)
 
 EXTENDS Naturals
 
@@ -28,6 +30,7 @@ VARIABLES
   previous,
   lastGood,
   running,
+  leased,
   pendingFile,
   pendingRollback,
   watch,
@@ -35,7 +38,7 @@ VARIABLES
   archiveKept,
   outcome
 
-vars == <<present, current, previous, lastGood, running, pendingFile,
+vars == <<present, current, previous, lastGood, running, leased, pendingFile,
           pendingRollback, watch, ticks, archiveKept, outcome>>
 
 Init ==
@@ -44,6 +47,7 @@ Init ==
   /\ previous = NoGen
   /\ lastGood = "g0"
   /\ running = "g0"
+  /\ leased = {}
   /\ pendingFile = FALSE
   /\ pendingRollback = "g0"
   /\ watch = FALSE
@@ -51,11 +55,35 @@ Init ==
   /\ archiveKept = TRUE
   /\ outcome = "none"
 
+AcquireLease(g) ==
+  /\ g \in present
+  /\ g \notin leased
+  /\ leased' = leased \cup {g}
+  /\ UNCHANGED <<present, current, previous, lastGood, running, pendingFile,
+                 pendingRollback, watch, ticks, archiveKept, outcome>>
+
+ReleaseLease(g) ==
+  /\ g \in leased
+  /\ leased' = leased \ {g}
+  /\ UNCHANGED <<present, current, previous, lastGood, running, pendingFile,
+                 pendingRollback, watch, ticks, archiveKept, outcome>>
+
+RetireOldGenerations(g) ==
+  /\ ~pendingFile
+  /\ g \in present
+  /\ g # current
+  /\ g # running
+  /\ (Mut = "gcDeletesLastGood" \/ (g # lastGood /\ g # previous /\ g # pendingRollback))
+  /\ (Mut = "gcDeletesLeased" \/ g \notin leased)
+  /\ present' = present \ {g}
+  /\ UNCHANGED <<current, previous, lastGood, running, leased, pendingFile,
+                 pendingRollback, watch, ticks, archiveKept, outcome>>
+
 MaterializeCandidate ==
   \E g \in {"g1", "g2"} :
     /\ g \notin present
     /\ present' = present \cup {g}
-    /\ UNCHANGED <<current, previous, lastGood, running, pendingFile,
+    /\ UNCHANGED <<current, previous, lastGood, running, leased, pendingFile,
                    pendingRollback, watch, ticks, archiveKept, outcome>>
 
 \* C2/C3 staging materializes candidate before switching pointer. Old inner keeps
@@ -78,14 +106,14 @@ StageAndSwitch(g) ==
   /\ pendingFile' = TRUE
   /\ outcome' = "activated"
   /\ archiveKept' = TRUE
-  /\ UNCHANGED <<present, lastGood, running, watch, ticks>>
+  /\ UNCHANGED <<present, lastGood, running, leased, watch, ticks>>
 
 SpawnCurrentInner ==
   /\ running = NoGen
   /\ running' = current
   /\ watch' = pendingFile
   /\ ticks' = 0
-  /\ UNCHANGED <<present, current, previous, lastGood, pendingFile,
+  /\ UNCHANGED <<present, current, previous, lastGood, leased, pendingFile,
                  pendingRollback, archiveKept, outcome>>
 
 EffectiveWatch == IF Mut = "ignorePendingCleared"
@@ -96,7 +124,7 @@ EffectiveWatch == IF Mut = "ignorePendingCleared"
 ObserveRunningPoll ==
   /\ running # NoGen
   /\ watch' = EffectiveWatch
-  /\ UNCHANGED <<present, current, previous, lastGood, running, pendingFile,
+  /\ UNCHANGED <<present, current, previous, lastGood, running, leased, pendingFile,
                  pendingRollback, ticks, archiveKept, outcome>>
 
 \* Bridge mark_boot_healthy_core: checks current.json candidate, writes pointer with
@@ -109,7 +137,7 @@ CommitHealthy ==
   /\ previous' = pendingRollback
   /\ outcome' = "ok"
   /\ archiveKept' = TRUE
-  /\ UNCHANGED <<present, current, running, pendingRollback, watch, ticks>>
+  /\ UNCHANGED <<present, current, running, leased, pendingRollback, watch, ticks>>
 
 ObserveInnerExit ==
   /\ running # NoGen
@@ -122,11 +150,11 @@ ObserveInnerExit ==
        /\ archiveKept' = (Mut # "deleteArchiveOnRollback")
        /\ running' = NoGen
        /\ watch' = FALSE
-       /\ UNCHANGED <<present, lastGood, pendingRollback, ticks>>
+       /\ UNCHANGED <<present, lastGood, leased, pendingRollback, ticks>>
      ELSE
        /\ running' = NoGen
        /\ watch' = FALSE
-       /\ UNCHANGED <<present, current, previous, lastGood, pendingFile,
+       /\ UNCHANGED <<present, current, previous, lastGood, leased, pendingFile,
                       pendingRollback, ticks, archiveKept, outcome>>
 
 ObserveBootTimeout ==
@@ -141,12 +169,12 @@ ObserveBootTimeout ==
   /\ archiveKept' = (Mut # "deleteArchiveOnRollback")
   /\ running' = NoGen
   /\ watch' = FALSE
-  /\ UNCHANGED <<present, lastGood, pendingRollback, ticks>>
+  /\ UNCHANGED <<present, lastGood, leased, pendingRollback, ticks>>
 
 TickClock ==
   /\ ticks < MaxTicks
   /\ ticks' = ticks + 1
-  /\ UNCHANGED <<present, current, previous, lastGood, running, pendingFile,
+  /\ UNCHANGED <<present, current, previous, lastGood, running, leased, pendingFile,
                  pendingRollback, watch, archiveKept, outcome>>
 
 BadGcDeletesRunning ==
@@ -157,7 +185,7 @@ BadGcDeletesRunning ==
   /\ running # pendingRollback
   /\ running \in present
   /\ present' = present \ {running}
-  /\ UNCHANGED <<current, previous, lastGood, running, pendingFile,
+  /\ UNCHANGED <<current, previous, lastGood, running, leased, pendingFile,
                  pendingRollback, watch, ticks, archiveKept, outcome>>
 
 BadSwitchBeforePending(g) ==
@@ -171,10 +199,13 @@ BadSwitchBeforePending(g) ==
   /\ pendingFile' = FALSE
   /\ outcome' = "activated"
   /\ archiveKept' = TRUE
-  /\ UNCHANGED <<present, lastGood, running, pendingRollback, watch, ticks>>
+  /\ UNCHANGED <<present, lastGood, running, leased, pendingRollback, watch, ticks>>
 
 Next ==
   \/ MaterializeCandidate
+  \/ \E g \in GenNames : AcquireLease(g)
+  \/ \E g \in GenNames : ReleaseLease(g)
+  \/ \E g \in GenNames : RetireOldGenerations(g)
   \/ \E g \in GenNames : StageAndSwitch(g)
   \/ SpawnCurrentInner
   \/ ObserveRunningPoll
@@ -193,6 +224,7 @@ TypeOK ==
   /\ previous \in GenNames \cup {NoGen}
   /\ lastGood \in GenNames
   /\ running \in GenNames \cup {NoGen}
+  /\ leased \subseteq GenNames
   /\ pendingFile \in BOOLEAN
   /\ pendingRollback \in GenNames
   /\ watch \in BOOLEAN
@@ -207,6 +239,9 @@ PointerAlwaysMaterialized ==
 
 RunningInnerDirKept ==
   (running # NoGen) => (running \in present)
+
+LeasedGenerationsKept ==
+  leased \subseteq present
 
 PendingRollbackMatchesLastGood ==
   pendingFile => (pendingRollback = lastGood /\ lastGood # current)
