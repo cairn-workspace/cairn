@@ -73,6 +73,19 @@ describe('resolveMultiAccountPolicyState', () => {
       expect(state.mode).toBe('manual');
     }
   });
+  it('enables policy selection when 2 accounts are spread across separate hosts', () => {
+    const state = resolveMultiAccountPolicyState({
+      vendor: 'claude',
+      slots: [{ accounts: [{ id: 'a' }] }, { accounts: [{ id: 'b' }] }],
+      automaticSwitching: true,
+    });
+    expect(state).toEqual({
+      mode: 'balanced',
+      disabled: false,
+      disabledReason: null,
+      accountCount: 2,
+    });
+  });
 });
 
 describe('unified summary markdown formatters', () => {
@@ -133,5 +146,116 @@ describe('unified summary markdown formatters', () => {
     );
     expect(fromRecap).toContain('Refactor UI');
     expect(fromRecap).toContain('67%');
+  });
+
+  it('renders localized headings for compaction and account-switch summaries, handles empty/absent recap, and formats exact token boundaries', () => {
+    const summaryInput = {
+      lead: 'Lead line.',
+      decisions: ['Keep SSOT'],
+      tasks: [{ todoId: 't1', title: 'Ship PR', phase: 'done', note: 'Ready' }],
+      pending: ['Verify CI'],
+      narrative: [{ label: 'Note', text: 'Clean diff.' }],
+      clues: [],
+      source: 'model' as const,
+      generatedAt: 1700000000000,
+    };
+    const enCompaction = formatCompactionSummaryMarkdown(summaryInput, 'en-US');
+    expect(enCompaction).toContain('### Decisions');
+    expect(enCompaction).toContain('### Tasks');
+    expect(enCompaction).toContain('### Pending');
+
+    const zhCompaction = formatCompactionSummaryMarkdown(summaryInput, 'zh-CN');
+    expect(zhCompaction).toContain('### 关键结论');
+    expect(zhCompaction).toContain('### 相关任务');
+    expect(zhCompaction).toContain('### 待办与未决');
+
+    const noRecapEn = formatAccountSwitchSummaryMarkdown(
+      { limitedModel: 'claude-sonnet-4-6', limitReason: '5h cap' },
+      'en-US',
+    );
+    expect(noRecapEn).toContain('**Limited model**: `claude-sonnet-4-6`');
+    expect(noRecapEn).toContain('**Reason**: 5h cap');
+    expect(noRecapEn).not.toContain('### Top usage');
+
+    const emptyRecapZh = formatAccountSwitchSummaryMarkdown(
+      {
+        limitedModel: 'claude-sonnet-4-6',
+        limitReason: '5h cap',
+        recap: {
+          windowHours: 5,
+          totalTokens: 0,
+          consumerCount: 0,
+          accounts: [],
+          topConsumers: [],
+        },
+      },
+      'zh-CN',
+    );
+    expect(emptyRecapZh).toContain('**触发模型**：`claude-sonnet-4-6`');
+    expect(emptyRecapZh).toContain('**切换原因**：5h cap');
+    expect(emptyRecapZh).not.toContain('### 本轮主要消耗');
+
+    const boundaries = formatAccountSwitchSummaryMarkdown(
+      {
+        recap: {
+          windowHours: 5,
+          totalTokens: 1_001_000,
+          consumerCount: 4,
+          accounts: [],
+          topConsumers: [
+            {
+              kind: 'task',
+              id: 'm1',
+              title: 'ExactM',
+              input: 1_000_000,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 1_000_000,
+              sharePercent: 50,
+            },
+            {
+              kind: 'task',
+              id: 'k1',
+              title: 'ExactK',
+              input: 1_000,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 1_000,
+              sharePercent: 25,
+            },
+            {
+              kind: 'task',
+              id: 'neg',
+              title: 'Negative',
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: -50,
+              sharePercent: 0,
+            },
+            {
+              kind: 'task',
+              id: 'inf',
+              title: 'NonFinite',
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: Number.POSITIVE_INFINITY,
+              sharePercent: 0,
+            },
+          ],
+        },
+      },
+      'en-US',
+    );
+    expect(boundaries).toContain('### Top usage');
+    expect(boundaries).toContain('- ExactM: 1M (50%)');
+    expect(boundaries).toContain('- ExactK: 1k (25%)');
+    expect(boundaries).toContain('- Negative: 0 (0%)');
+    expect(boundaries).toContain('- NonFinite: 0 (0%)');
   });
 });
