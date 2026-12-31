@@ -141,8 +141,9 @@ export function inheritTodoRequestState(
   opts: {
     rawPrompt?: string | undefined;
     rawBriefing?: string | undefined;
+    targetPaths?: readonly string[] | undefined;
     turnOrigin: DispatchOrigin;
-    scopedTurnSegment?: TaskSegment | undefined;
+    scopedTurnSegments?: readonly TaskSegment[] | undefined;
     includePriorWorkerHandoff?: boolean | undefined;
   },
 ): ResolvedDispatchRequest {
@@ -202,12 +203,15 @@ export function inheritTodoRequestState(
     originTodo.request?.briefing?.trim() ||
     (priorSessionPrompt !== undefined ? extractCoordinatorBriefing(priorSessionPrompt) : undefined);
   const mergedBriefing = mergeCoordinatorBriefings(priorBriefing, opts.rawBriefing);
+  const mergedTargetPaths = [
+    ...new Set([...(originTodo.request?.targetPaths ?? []), ...(opts.targetPaths ?? [])]),
+  ];
 
   const seenKeys = new Set(baseSegments.map((seg) => segmentKey(seg.source)));
   const seenTexts = new Set(baseSegments.map((seg) => seg.text.normalize('NFC').trim()));
   const extraTurnSegments =
-    opts.scopedTurnSegment !== undefined
-      ? [opts.scopedTurnSegment].filter((seg) => {
+    opts.scopedTurnSegments !== undefined && opts.scopedTurnSegments.length > 0
+      ? opts.scopedTurnSegments.filter((seg) => {
           const norm = seg.text.normalize('NFC').trim();
           if (seenTexts.has(norm)) return false;
           seenTexts.add(norm);
@@ -238,6 +242,7 @@ export function inheritTodoRequestState(
     titleSource: originTodo.request?.titleSource ?? (issueTask ? 'third-party' : 'coordinator'),
     titleSourceRef:
       originTodo.request?.titleSourceRef ?? (issueTask ? (originTodo.sourceRef ?? null) : null),
+    ...(mergedTargetPaths.length > 0 ? { targetPaths: mergedTargetPaths } : {}),
     ...(mergedBriefing !== undefined ? { briefing: mergedBriefing } : {}),
   };
 

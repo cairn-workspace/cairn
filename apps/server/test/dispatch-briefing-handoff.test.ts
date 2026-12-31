@@ -46,13 +46,18 @@ describe('Coordinator dispatch/briefing & steer boundary', () => {
           properties?: Record<string, { description?: string }>;
         }
       )?.properties;
-      const briefingDesc = props?.briefing?.description ?? '';
-      expect(briefingDesc).toContain('known target file paths or confirmed coordinates');
-      expect(briefingDesc).toContain('skip blind repo search');
-      expect(briefingDesc).toContain('1–3 short lines max');
-      expect(briefingDesc).toContain('never pre-diagnose code');
-      expect(briefingDesc).toContain('never write a step-by-step plan');
-      expect(briefingDesc).toContain('never repeat generic coding rules');
+      expect(props?.briefing).toBeUndefined();
+      const targetPathsDesc = props?.targetPaths?.description ?? '';
+      expect(targetPathsDesc).toContain('repo-relative file paths');
+      expect(targetPathsDesc).toContain('skips blind search');
+      expect(props?.scopeQuotes?.description ?? '').toContain('preserves original message order');
+
+      const steerProps = steerTool?.inputSchema as {
+        properties?: Record<string, { description?: string }>;
+        required?: string[];
+      };
+      expect(steerProps?.required ?? []).not.toContain('text');
+      expect(steerProps?.properties?.targetPaths).toBeDefined();
 
       expect(steerTool?.description).toContain('in-flight OAR Worker');
       expect(steerTool?.description).toContain('mid-run adjustments or added constraints');

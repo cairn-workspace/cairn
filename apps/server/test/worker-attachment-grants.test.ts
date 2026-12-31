@@ -223,9 +223,15 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
       .run();
 
     const steer = coordinatorTool(s, 'message_task', { threadId });
+    await expect(
+      steer({
+        taskId: todoId,
+        text: `用户转发了截图 ![wrong-card.png](attachment:${ownerKey})，也顺带看下 attachment:${spoofKey}`,
+      }),
+    ).rejects.toThrow(/attachment tokens/i);
     await steer({
       taskId: todoId,
-      text: `用户转发了截图 ![wrong-card.png](attachment:${ownerKey})，也顺带看下 attachment:${spoofKey}`,
+      ownerMessageIds: ['msg-owner-1'],
     });
 
     expect((await readWorkerAttachment(s, runner.token, sessionId, 'owner-shot-001')).status).toBe(
@@ -425,7 +431,6 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     const dispatch = coordinatorTool(s, 'dispatch_task', { threadId });
     const res = (await dispatch({
       title: '合并待确认的任务',
-      briefing: '按答复合并 3 条任务',
       machineId: runner.id,
     })) as { workerSessionId: string };
 
@@ -487,9 +492,17 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
       .run();
 
     const dispatch = coordinatorTool(s, 'dispatch_task', { threadId });
+    await expect(
+      dispatch({
+        title: '修复截图问题',
+        briefing: `参考主对话截图 ![earlier.png](attachment:${earlierKey})，不要泄露 attachment:${spoofKey}`,
+        machineId: runner.id,
+      }),
+    ).rejects.toThrow(/briefing is retired/i);
+
     const res = (await dispatch({
       title: '修复截图问题',
-      briefing: `参考主对话截图 ![earlier.png](attachment:${earlierKey})，不要泄露 attachment:${spoofKey}`,
+      ownerMessageIds: ['msg-turn-1'],
       machineId: runner.id,
     })) as { workerSessionId: string };
 
@@ -774,9 +787,15 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
       .run();
 
     const steer = coordinatorTool(s, 'message_task', { threadId });
+    await expect(
+      steer({
+        taskId: todoId,
+        text: `请补充测试 attachment:${legacyPromptKey}`,
+      }),
+    ).rejects.toThrow(/attachment tokens/i);
     await steer({
       taskId: todoId,
-      text: `请补充测试 attachment:${legacyPromptKey}`,
+      text: '请补充测试',
     });
 
     expect(
@@ -1179,7 +1198,7 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     const dispatch = coordinatorTool(s, 'dispatch_task', { threadId });
     const dispatched = (await dispatch({
       title: 'Follow up with answer image',
-      briefing: 'Review the screenshot from the owner answer.',
+      targetPaths: ['apps/nsh/src/features/settings/SettingsView.tsx'],
       machineId: runner.id,
     })) as { workerSessionId: string };
 

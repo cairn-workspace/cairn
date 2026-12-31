@@ -421,6 +421,7 @@ export function updateRecordedTodoWithoutStarting(
   args: {
     rawPrompt?: string | undefined;
     rawBriefing?: string | undefined;
+    targetPaths?: readonly string[] | undefined;
     title?: string | undefined;
     projectId?: string | undefined;
     machineId?: string | undefined;
@@ -505,6 +506,7 @@ export function updateRecordedTodoWithoutStarting(
     {
       rawPrompt: args.rawPrompt,
       rawBriefing: mergedRawBriefing,
+      ...(args.targetPaths !== undefined ? { targetPaths: args.targetPaths } : {}),
       turnOrigin: effectiveTurnOrigin,
     },
   );
