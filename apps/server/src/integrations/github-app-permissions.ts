@@ -1,8 +1,13 @@
-import { createHash } from 'node:crypto';
 import { GITHUB_HTTP_TIMEOUT_MS } from '@cairn/shared';
 import { HttpError } from '../lib/errors.js';
 import { type FetchLike, isGithubAppUserToken } from '../lib/github.js';
 import { githubApiBaseUrl } from '../lib/github-api-base.js';
+import {
+  clearGithubAppPermissionsCache,
+  type GithubPermissionCheckResult,
+  getCachedGithubAppPermissions,
+  setCachedGithubAppPermissions,
+} from './github-app-permissions-cache.js';
 import { findMissingAppPermissions, githubAppUpdatePermissionsUrl } from './github-app-token.js';
 import {
   type GithubTokenDeps,
@@ -10,33 +15,9 @@ import {
   teamGithubToken,
 } from './github-connection.js';
 
-export interface GithubPermissionCheckResult {
-  readonly missingPermissions: string[];
-  readonly updatePermissionsUrl?: string;
-}
-
-interface CacheEntry {
-  readonly expiresAt: number;
-  readonly result: GithubPermissionCheckResult;
-}
+export { clearGithubAppPermissionsCache, type GithubPermissionCheckResult };
 
 const PERMISSIONS_CACHE_TTL_MS = 60_000;
-const permissionsCache = new Map<string, CacheEntry>();
-
-export function clearGithubAppPermissionsCache(teamId?: string): void {
-  if (teamId === undefined) {
-    permissionsCache.clear();
-    return;
-  }
-  const prefix = `${teamId}\0`;
-  for (const key of permissionsCache.keys()) {
-    if (key.startsWith(prefix)) permissionsCache.delete(key);
-  }
-}
-
-function tokenFingerprint(token: string): string {
-  return createHash('sha256').update(token).digest('hex').slice(0, 16);
-}
 
 interface RawInstallation {
   id?: unknown;
@@ -109,11 +90,10 @@ export async function checkGithubInstallationPermissions(
     return { missingPermissions: [] };
   }
   const now = deps.now ?? Date.now;
-  const cacheKey = `${teamId}\0${tokenFingerprint(access.token)}`;
   if (!options?.force) {
-    const cached = permissionsCache.get(cacheKey);
-    if (cached !== undefined && cached.expiresAt > now()) {
-      return cached.result;
+    const cached = getCachedGithubAppPermissions(deps.db, teamId, access.token, now());
+    if (cached !== undefined) {
+      return cached;
     }
   }
 
@@ -136,7 +116,13 @@ export async function checkGithubInstallationPermissions(
       ? (payload.installations as RawInstallation[])
       : [];
     const result = evaluateInstallations(installations, deps.app ?? null);
-    permissionsCache.set(cacheKey, { expiresAt: now() + PERMISSIONS_CACHE_TTL_MS, result });
+    setCachedGithubAppPermissions(
+      deps.db,
+      teamId,
+      access.token,
+      now() + PERMISSIONS_CACHE_TTL_MS,
+      result,
+    );
     return result;
   } catch {
     return { missingPermissions: [] };

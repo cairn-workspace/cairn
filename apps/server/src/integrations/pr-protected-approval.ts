@@ -5,8 +5,7 @@ import { HttpError } from '../lib/errors.js';
 import type { FetchLike } from '../lib/fetch-type.js';
 import { FETCH_TIMEOUT_MS, USER_AGENT } from '../lib/github/client.js';
 import { githubAppRegistration } from './github-app-registration.js';
-import { githubAppUpdatePermissionsUrl } from './github-app-token.js';
-import { githubAppOnlyToken } from './github-autonomous-token.js';
+import { githubAppOnlyToken, githubAppUpdatePermissionsUrl } from './github-autonomous-token.js';
 
 export const PROTECTED_APPROVAL_LABEL = 'approved';
 

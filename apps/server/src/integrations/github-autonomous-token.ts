@@ -2,6 +2,9 @@ import type { FetchLike } from '../lib/fetch-type.js';
 import type { AppToken, AppTokenReason, AutonomousToken, UserToken } from '../lib/github-token.js';
 import { unattributed } from '../lib/github-token.js';
 import { type AppTokenPolicy, appTokenOrNull } from './github-app-token.js';
+
+export { githubAppUpdatePermissionsUrl } from './github-app-token.js';
+
 import {
   type GithubTokenDeps,
   type GithubTokenReason,
