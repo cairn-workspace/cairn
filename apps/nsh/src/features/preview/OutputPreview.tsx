@@ -12,11 +12,8 @@ import { t } from "../../i18n";
 import { animateLayout, PANEL_SLIDE_MS } from "../../lib/animate-layout";
 import {
   buildPrintableHtml,
-  computeMobilePreviewFrame,
   isHtmlPreviewTab,
-  nextPreviewModeOnCompare,
   pickDefaultCompareVersion,
-  type PreviewViewportMode,
   reconcileCompareVersionId,
   resolveExportHtmlFileName,
   resolvePreviewBarDensity,
@@ -25,7 +22,6 @@ import {
 import { isPhone } from "../../lib/phone";
 import { defaultAppOpenCommand } from "../../lib/platform-guards";
 import type { PopupItems } from "../../lib/popup-menu";
-import { stagePortalActive } from "../../lib/stage-portal";
 import { showToast } from "../../lib/toast";
 import {
   activeRightTabObj,
@@ -46,13 +42,12 @@ import { type FallibleOutcome, useFallibleAction } from "../../ui/fallible-actio
 import { Icon } from "../../ui/icons";
 import { Spinner } from "../../ui/loading";
 import { MacButton, PopUpButton } from "../../ui/primitives";
-import { FILL, PREVIEW_PHONE_SHADOW } from "../../ui/surface-tokens";
+import { FILL } from "../../ui/surface-tokens";
 import { AnnotatedPage } from "./AnnotatedPage";
 import { PageView } from "../conversation/LiveBlocks";
 import { MarkdownPreviewPane } from "./MarkdownPreviewPane";
 
 const previewPages = signal<Record<string, WebViewRef>>({});
-const tabViewports = signal<Record<string, PreviewViewportMode>>({});
 const tabVersions = signal<Record<string, readonly DesignVersionRecord[]>>({});
 const tabVersionsLoading = signal<Record<string, boolean>>({});
 const tabCompareId = signal<Record<string, string | null>>({});
@@ -83,7 +78,6 @@ function disposeTabState(tabId: string) {
   switchGen.delete(tabId);
   batch(() => {
     previewPages.update((prev) => recordKey(prev, tabId));
-    tabViewports.update((prev) => recordKey(prev, tabId));
     tabVersions.update((prev) => recordKey(prev, tabId));
     tabVersionsLoading.update((prev) => recordKey(prev, tabId));
     tabCompareId.update((prev) => recordKey(prev, tabId));
@@ -93,24 +87,6 @@ function disposeTabState(tabId: string) {
 
 function registerPreviewPage(tabId: string, ref: WebViewRef) {
   previewPages.update((prev) => (prev[tabId] === ref ? prev : { ...prev, [tabId]: ref }));
-}
-
-export function tabViewportOf(tabId: string): PreviewViewportMode {
-  return tabViewports()[tabId] ?? "desktop";
-}
-
-export function setTabViewport(tabId: string, mode: PreviewViewportMode) {
-  if (tabViewportOf(tabId) !== mode) animateLayout("fold", 220);
-  batch(() => {
-    if (mode === "mobile" && tabCompareId()[tabId]) {
-      tabCompareId.update((prev) => ({ ...prev, [tabId]: null }));
-    }
-    tabViewports.update((prev) => (prev[tabId] === mode ? prev : { ...prev, [tabId]: mode }));
-  });
-}
-
-export function toggleTabViewport(tabId: string) {
-  setTabViewport(tabId, tabViewportOf(tabId) === "mobile" ? "desktop" : "mobile");
 }
 
 export function activeHtmlPreviewTab(): (RightPanelTab & { outputItem: OutputPreviewItem }) | null {
@@ -314,13 +290,7 @@ function toggleTabCompare(tab: RightPanelTab) {
   const picked = pickDefaultCompareVersion(versions, active?.id ?? null);
   if (!picked) return;
   animateLayout("fold", 220);
-  batch(() => {
-    tabViewports.update((prev) => ({
-      ...prev,
-      [tab.id]: nextPreviewModeOnCompare(true, prev[tab.id] ?? "desktop"),
-    }));
-    tabCompareId.update((prev) => ({ ...prev, [tab.id]: picked.id }));
-  });
+  tabCompareId.update((prev) => ({ ...prev, [tab.id]: picked.id }));
 }
 
 async function restoreTabVersion(
@@ -384,7 +354,6 @@ async function restoreTabVersion(
 export function outputPreviewMenu(tab: RightPanelTab): PopupItems {
   const item = tab.outputItem;
   if (!item) return [];
-  const viewport = tabViewportOf(tab.id);
   const versions = tabVersions()[tab.id] ?? [];
   const latest = versions[0] ?? null;
   const active = activeVersionOf(tab, versions);
@@ -404,19 +373,6 @@ export function outputPreviewMenu(tab: RightPanelTab): PopupItems {
     { label: t("outputPreview.openInBrowser"), symbol: "safari", onSelect: () => void openPreviewInBrowser(item) },
     { label: t("outputPreview.exportHtml"), symbol: "square.and.arrow.down", onSelect: () => void exportPreviewHtml(item) },
     { label: t("outputPreview.printPdf"), symbol: "printer", onSelect: () => void printPreviewHtml(item) },
-    { type: "separator" },
-    {
-      label: t("outputPreview.viewportDesktop"),
-      symbol: "desktopcomputer",
-      checked: viewport === "desktop",
-      onSelect: () => setTabViewport(tab.id, "desktop"),
-    },
-    {
-      label: t("outputPreview.viewportMobile"),
-      symbol: "iphone",
-      checked: viewport === "mobile",
-      onSelect: () => setTabViewport(tab.id, "mobile"),
-    },
     ...(versions.length > 0 && target
       ? [
           { type: "separator" as const },
@@ -459,7 +415,6 @@ export function outputPreviewMenu(tab: RightPanelTab): PopupItems {
 export function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }) {
   const loaded = signal(false);
   const containerWidth = signal(0);
-  const stageSize = signal({ width: 800, height: 680 });
   const compareHtml = signal<string | null>(null);
   const compareLoading = signal(false);
   const versionAction = useFallibleAction({
@@ -467,7 +422,7 @@ export function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }
   });
   let compareReqSeq = 0;
 
-  const density = () => resolvePreviewBarDensity(containerWidth() || stageSize().width);
+  const density = () => resolvePreviewBarDensity(containerWidth());
 
   const item = () => props.tab.outputItem;
   const attachmentId = () => item()?.artifact.attachmentId ?? "";
@@ -478,8 +433,6 @@ export function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }
   const viewingSeq = () => activeVersion()?.seq ?? target()?.seq ?? item()?.artifact.seq ?? 0;
   const latestSeq = () => Math.max(latestVersion()?.seq ?? 0, target()?.latest ?? 0, viewingSeq());
   const isOlder = () => versions().length > 1 && viewingSeq() > 0 && viewingSeq() < latestSeq();
-  const viewport = () => tabViewportOf(props.tab.id);
-  const isMobile = () => viewport() === "mobile";
   const compareId = () => tabCompareId()[props.tab.id] ?? null;
   const compareVersion = () => versions().find((v) => v.id === compareId()) ?? null;
   const comparing = () => Boolean(compareVersion());
@@ -489,11 +442,7 @@ export function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }
     const bumped = latestVersionBump()[versionBumpKey(found.scopeKey, found.fileName)] ?? 0;
     return bumped > (latestVersion()?.seq ?? 0);
   };
-  const showBar = () => versions().length > 1 || isMobile() || comparing() || hasNewer();
-  const mobileBottomInset = () => (stagePortalActive() ? 124 : 0);
-  const phoneFrame = computed(() =>
-    computeMobilePreviewFrame(stageSize().width, stageSize().height, { bottomInset: mobileBottomInset() }),
-  );
+  const showBar = () => versions().length > 1 || comparing() || hasNewer();
 
   const versionDocKey = computed(() => {
     const found = target();
@@ -658,37 +607,6 @@ export function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }
                       </Button>
                     </If>
                   </View>
-
-                  <If when={density() !== "tight"}>
-                    <View class="shrink-0 flex-row items-center gap-0.5 rounded-full bg-foreground/[0.06] p-0.5">
-                      <Button
-                        testID="preview-viewport-desktop"
-                        accessibilityLabel={t("outputPreview.viewportDesktop")}
-                        onPress={() => setTabViewport(props.tab.id, "desktop")}
-                        class={`h-6 flex-row items-center gap-1 rounded-full ${density() === "wide" ? "px-2" : "px-1.5"} ${!isMobile() ? FILL.selected : FILL.idle}`}
-                      >
-                        <Icon name="monitor" size={12} tone={!isMobile() ? "fg" : "muted"} />
-                        <If when={density() === "wide"}>
-                          <Text class={`text-[12px] font-medium ${!isMobile() ? "text-foreground" : "text-muted-foreground"}`}>
-                            {t("outputPreview.desktopShort")}
-                          </Text>
-                        </If>
-                      </Button>
-                      <Button
-                        testID="preview-viewport-mobile"
-                        accessibilityLabel={t("outputPreview.viewportMobile")}
-                        onPress={() => setTabViewport(props.tab.id, "mobile")}
-                        class={`h-6 flex-row items-center gap-1 rounded-full ${density() === "wide" ? "px-2" : "px-1.5"} ${isMobile() ? FILL.selected : FILL.idle}`}
-                      >
-                        <Icon name="smartphone" size={12} tone={isMobile() ? "fg" : "muted"} />
-                        <If when={density() === "wide"}>
-                          <Text class={`text-[12px] font-medium ${isMobile() ? "text-foreground" : "text-muted-foreground"}`} style={{ fontVariant: ["tabular-nums"] }}>
-                            {isMobile() ? `${t("outputPreview.mobileShort")} · ${phoneFrame().screenW}px` : t("outputPreview.mobileShort")}
-                          </Text>
-                        </If>
-                      </Button>
-                    </View>
-                  </If>
                 </View>
               </If>
 
@@ -745,71 +663,20 @@ export function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }
                     </View>
                   </If>
 
-                  <View
-                    testID={isMobile() ? "output-preview-mobile-stage" : "output-preview-desktop-stage"}
-                    onLayout={(e) => {
-                      const width = Math.round(e.bounds.size.width);
-                      const height = Math.round(e.bounds.size.height);
-                      if (width <= 0 || height <= 0) return;
-                      const prev = untracked(stageSize);
-                      if (Math.abs(prev.width - width) >= 1 || Math.abs(prev.height - height) >= 1) {
-                        stageSize.set({ width, height });
-                      }
-                    }}
-                    class={isMobile() ? "min-h-0 flex-1 items-center bg-foreground/[0.04]" : "min-h-0 flex-1"}
-                    style={
-                      isMobile()
-                        ? { justifyContent: stagePortalActive() ? "flex-start" : "center", paddingTop: 14, paddingBottom: mobileBottomInset() + 14, paddingHorizontal: 14 }
-                        : undefined
-                    }
-                  >
-                    <View
-                      testID={isMobile() ? "output-preview-mobile-frame" : undefined}
-                      class={isMobile() ? "border-[0.5px] border-foreground/[0.14] bg-card" : "flex-1"}
-                      style={
-                        isMobile()
-                          ? {
-                              width: phoneFrame().outerW,
-                              height: phoneFrame().outerH,
-                              borderRadius: 28,
-                              borderCurve: "continuous",
-                              paddingHorizontal: phoneFrame().bezel,
-                              paddingTop: 16,
-                              paddingBottom: 12,
-                              boxShadow: PREVIEW_PHONE_SHADOW,
-                            }
-                          : undefined
-                      }
-                    >
-                      <If when={isMobile()}>
-                        <View class="mb-2 h-2 items-center justify-center">
-                          <View class="h-1 w-14 rounded-full bg-foreground/[0.16]" />
-                        </View>
-                      </If>
-                      <View
-                        class="min-h-0 flex-1 bg-background"
-                        style={isMobile() ? { borderRadius: 18, borderCurve: "continuous", overflow: "hidden" } : undefined}
-                      >
-                        <AnnotatedPage
-                          testID="sandbox-webview"
-                          attachmentId={art().artifact.attachmentId}
-                          html={art().html}
-                          active={props.active}
-                          onPage={(ref) => registerPreviewPage(props.tab.id, ref)}
-                          onLoad={() => loaded.set(true)}
-                        />
-                        <If when={!loaded()}>
-                          <View class="items-center justify-center bg-panel" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
-                            <Spinner size={18} />
-                          </View>
-                        </If>
+                  <View testID="output-preview-stage" class="min-h-0 flex-1 bg-background">
+                    <AnnotatedPage
+                      testID="sandbox-webview"
+                      attachmentId={art().artifact.attachmentId}
+                      html={art().html}
+                      active={props.active}
+                      onPage={(ref) => registerPreviewPage(props.tab.id, ref)}
+                      onLoad={() => loaded.set(true)}
+                    />
+                    <If when={!loaded()}>
+                      <View class="items-center justify-center bg-panel" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}>
+                        <Spinner size={18} />
                       </View>
-                      <If when={isMobile()}>
-                        <View class="mt-2 items-center">
-                          <View class="h-1 w-24 rounded-full bg-foreground/[0.2]" />
-                        </View>
-                      </If>
-                    </View>
+                    </If>
                   </View>
                 </View>
               </View>

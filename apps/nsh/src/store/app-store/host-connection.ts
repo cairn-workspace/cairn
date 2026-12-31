@@ -14,7 +14,7 @@ import { resolveBootstrapTargetOrigin, toMigrationSummary } from "../../features
 import { setLocalHostReattachHandler } from "../../api/http";
 import type { HostConfig } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
-import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, oarRecords, foldedProjects, clearAllPendingAttachments, computerScreenSessions, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, currentConversationId, serverAccounts, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, errorText, occupiedServer, lastMigrationSummary, providerOrderOverride, settledQuestions, sessionBridge, type SignIn } from "./state";
+import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, oarRecords, foldedProjects, clearAllPendingAttachments, computerScreenSessions, selectedMachineId, selectedBrowserMachineId, settingsOpen, onboardingOpen, settingsCache, currentConversationId, serverAccounts, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, errorText, occupiedServer, lastMigrationSummary, providerOrderOverride, settledQuestions, sessionBridge, type SignIn } from "./state";
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { runLocalReattachWithBackoff } from "./local-reattach-backoff";
 import { closeWorkerStream, closeHelper, refreshCurrentOarSession, closeCoordinatorStream } from "./oar-streams";
@@ -337,6 +337,7 @@ export async function signOutHost() {
     dismissedEnrollmentIds.set({});
     enrollmentError.set(null);
     computerScreenSessions.set({});
+    selectedBrowserMachineId.set(null);
     connectionState.set("idle");
     connectionError.set(null);
     needsPairing.set(true);

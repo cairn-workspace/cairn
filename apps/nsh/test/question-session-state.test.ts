@@ -213,6 +213,92 @@ test("questionCardOf parses per-question attachments and questionAttachmentsForP
   expect(sameQuestionCard(card, updated)).toBe(false);
 });
 
+test("multi-question dismiss skips only the current question and cancels only when all are skipped", async () => {
+  resetQuestionSessionStore();
+  const delivered: unknown[] = [];
+  let cancelled = 0;
+  const card = makeCard({ requestId: "ask-partial" });
+  const session = createQuestionSession(
+    card,
+    async (answers) => {
+      delivered.push(answers);
+    },
+    async () => {
+      cancelled += 1;
+    },
+  );
+
+  // Answer Q1 -> moves to Q2
+  session.pick(0);
+  expect(session.step()).toBe(1);
+  expect(delivered.length).toBe(0);
+  expect(cancelled).toBe(0);
+
+  // Skip Q2 -> must NOT cancel; must advance to Q3
+  session.dismiss();
+  expect(cancelled).toBe(0);
+  expect(delivered.length).toBe(0);
+  expect(session.step()).toBe(2);
+  expect(session.skippedSteps().has(1)).toBe(true);
+
+  // Go back to Q2 and confirm skipped state persists until answered
+  session.goTo(1);
+  expect(session.skippedSteps().has(1)).toBe(true);
+  expect(session.answeredStep(1)).toBe(false);
+
+  // Move to Q3 and answer -> submits Q1 + skipped Q2 + Q3 without calling cancel
+  session.goTo(2);
+  session.pick(0);
+  await Promise.resolve();
+  expect(cancelled).toBe(0);
+  expect(delivered).toEqual([
+    [
+      { header: "UI", choices: ["通过"] },
+      { header: "拆分", skipped: true },
+      { header: "补全", choices: ["是"] },
+    ],
+  ]);
+
+  // Skipping every single question in a multi-question card falls back to cancel()
+  const deliveredAll: unknown[] = [];
+  let cancelledAll = 0;
+  const skipAllSession = createQuestionSession(
+    makeCard({ requestId: "ask-skip-all" }),
+    async (answers) => {
+      deliveredAll.push(answers);
+    },
+    async () => {
+      cancelledAll += 1;
+    },
+  );
+  skipAllSession.dismiss();
+  expect(skipAllSession.step()).toBe(1);
+  expect(cancelledAll).toBe(0);
+  skipAllSession.dismiss();
+  expect(skipAllSession.step()).toBe(2);
+  expect(cancelledAll).toBe(0);
+  skipAllSession.dismiss();
+  await Promise.resolve();
+  expect(deliveredAll).toEqual([]);
+  expect(cancelledAll).toBe(1);
+  resetQuestionSessionStore();
+});
+
+test("sameQuestionCard detects skipped flag differences", () => {
+  const a = makeCard({
+    status: "answered",
+    answers: [{ header: "UI", skipped: true }],
+  });
+  const b = makeCard({
+    status: "answered",
+    answers: [{ header: "UI", choices: ["通过"] }],
+  });
+  expect(sameQuestionCard(a, b)).toBe(false);
+  expect(
+    sameQuestionCard(a, makeCard({ status: "answered", answers: [{ header: "UI", skipped: true }] })),
+  ).toBe(true);
+});
+
 test("prev/next preserves typed drafts, picked option badges, and parseWorkerQuestionAnswer parses multi-line replies and attachments", () => {
   resetQuestionSessionStore();
   const card = makeCard({ requestId: "ask-persist-round2" });

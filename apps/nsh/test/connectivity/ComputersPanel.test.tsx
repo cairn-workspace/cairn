@@ -1,5 +1,6 @@
 import { expect, test } from "nsh/test";
 import { browserToShow } from "../../src/lib/machine-surfaces";
+import { assertZeroLayoutShift, captureLayoutSnapshot } from "../assert-layout-stability";
 import { open } from "../open-app";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 
@@ -60,12 +61,13 @@ async function openPanel(opts: {
   width?: number;
   height?: number;
   withBrowser?: boolean;
-  screen?: () => { status: number; body: unknown } | null;
+  screen?: (req?: { body?: unknown }) => { status: number; body: unknown } | null;
   ensureBrowser?: () => { status: number; body: unknown };
 } = {}) {
   let ensureCalls = 0;
   let acquired = 0;
   let released = 0;
+  const browserActions: Array<Record<string, unknown>> = [];
   const computers: Record<string, unknown>[] = [
     {
       id: "d-self",
@@ -160,8 +162,8 @@ async function openPanel(opts: {
           },
         };
       },
-      "POST *api/teams/team-demo/computers/*/screen": () =>
-        opts.screen?.() ?? { status: 200, body: { path: "/ws/screen/mock", wsProtocols: [] } },
+      "POST *api/teams/team-demo/computers/*/screen": (req) =>
+        opts.screen?.(req) ?? { status: 200, body: { path: "/ws/screen/mock", wsProtocols: [] } },
       "POST *api/teams/team-demo/computers/*/control": () => {
         acquired += 1;
         return { status: 200, body: { leaseId: `lease-${acquired}` } };
@@ -170,10 +172,14 @@ async function openPanel(opts: {
         released += 1;
         return { status: 200, body: { ok: true } };
       },
+      "POST *api/teams/team-demo/computers/*/browser-action": (req) => {
+        browserActions.push(JSON.parse(String(req.body ?? "{}")) as Record<string, unknown>);
+        return { status: 200, body: { ok: true } };
+      },
     },
   });
   await app.waitFor("project-open-p1");
-  return { app, stats: () => ({ acquired, released }), ensureCalls: () => ensureCalls };
+  return { app, stats: () => ({ acquired, released }), ensureCalls: () => ensureCalls, browserActions: () => browserActions };
 }
 
 test("ComputersTab shows one clean row per machine with self and headless desktop gated", async () => {
@@ -234,7 +240,8 @@ test("browser is a first-class right tab that auto-launches with retry and reuse
   await live.app.keyboard.press("alt+shift+mod+b");
   await live.app.waitFor("computer-live-switch");
   expect(live.ensureCalls()).toBe(0);
-  expect(live.app.texts().join(" ")).toContain("要自己操作，点「你」或直接点画面");
+  expect(live.app.shows("computer-live-takeover-overlay")).toBe(true);
+  expect(live.app.shows("computer-live-say")).toBe(false);
 });
 
 test("ComputerLiveTab transitions observe -> click-in takeover -> narrow/wide -> click-out release", async () => {
@@ -245,28 +252,32 @@ test("ComputerLiveTab transitions observe -> click-in takeover -> narrow/wide ->
   await app.waitFor("computer-live-frame-narrow");
 
   await app.press("computer-live-takeover-overlay");
-  await app.waitFor("Cairn 已暂停。点画面外或「Cairn」交还");
+  await app.waitFor("computer-live-backdrop");
+  expect(app.shows("computer-live-say")).toBe(false);
   await app.waitUntil(() => stats().acquired === 1);
 
   await app.press("right-expand-btn");
   await app.waitFor("computer-live-frame-wide");
 
   await app.press("computer-live-backdrop", { position: { x: 8, y: 8 } });
-  await app.waitFor("要自己操作，点「你」或直接点画面");
+  await app.waitFor("computer-live-takeover-overlay");
+  expect(app.shows("computer-live-say")).toBe(false);
   await app.waitUntil(() => stats().released === 1);
 });
 
-test("the switch under the screen hands it over and back, and choosing the same side again does nothing", async () => {
+test("the single machine capsule under the screen hands it over via overlay/backdrop/escape and removes Cairn|你 seats", async () => {
   const { app, stats } = await openPanel();
   await app.keyboard.press("alt+shift+mod+b");
   await app.waitFor("computer-live-switch");
-  await app.press("computer-live-seat-cairn");
-  await app.press("computer-live-seat-owner");
-  await app.waitFor("Cairn 已暂停。点画面外或「Cairn」交还");
+  expect(app.shows("computer-live-seat-cairn")).toBe(false);
+  expect(app.shows("computer-live-seat-owner")).toBe(false);
+  await app.press("computer-live-takeover-overlay");
+  await app.waitFor("computer-live-backdrop");
+  expect(app.shows("computer-live-say")).toBe(false);
   await app.waitUntil(() => stats().acquired === 1);
-  await app.press("computer-live-seat-owner");
-  await app.press("computer-live-seat-cairn");
-  await app.waitFor("要自己操作，点「你」或直接点画面");
+  await app.keyboard.press("escape");
+  await app.waitFor("computer-live-takeover-overlay");
+  expect(app.shows("computer-live-say")).toBe(false);
   await app.waitUntil(() => stats().released === 1);
   expect(stats()).toEqual({ acquired: 1, released: 1 });
 });
@@ -297,7 +308,8 @@ test("leaving the screen while controlling hands control back", async () => {
   await app.keyboard.press("alt+shift+mod+b");
   await app.waitFor("computer-live-switch");
   await app.press("computer-live-takeover-overlay");
-  await app.waitFor("Cairn 已暂停。点画面外或「Cairn」交还");
+  await app.waitFor("computer-live-backdrop");
+  expect(app.shows("computer-live-say")).toBe(false);
   await app.keyboard.press("alt+shift+mod+c");
   await app.waitFor("computers-machines-section");
   expect(stats().released).toBe(1);
@@ -312,4 +324,126 @@ test("a terminal that cannot connect says so in the middle with a way to try aga
   expect(app.texts().join(" ")).toContain("连不上 Build Box");
   expect(app.shows("重新连接")).toBe(true);
   expect(app.shows("terminal-ended")).toBe(false);
+});
+
+test("browser toolbar shows blank-page hint on fresh browser, validates URLs, and dispatches browser actions", async () => {
+  const auto = await openPanel({
+    withBrowser: false,
+    ensureBrowser: () => ({
+      status: 201,
+      body: {
+        created: true,
+        computer: {
+          id: "b-blank",
+          kind: "browser",
+          scopeKey: "browser:machine-m-self",
+          state: "running",
+          machine: { id: "m-self", name: "Mac mini", online: true },
+          activity: null,
+        },
+      },
+    }),
+  });
+  await auto.app.keyboard.press("alt+shift+mod+b");
+  await auto.app.waitFor("browser-toolbar");
+  await auto.app.waitFor("browser-blank-overlay");
+
+  const beforeError = captureLayoutSnapshot(auto.app, {
+    siblingTestIds: ["browser-toolbar"],
+    actionButtonTestIds: ["browser-nav-back", "browser-tab-new"],
+  });
+  await auto.app.clear("browser-url-input");
+  await auto.app.type("browser-url-input", "not a valid url");
+  await auto.app.keyboard.press("enter");
+  await auto.app.waitFor("browser-nav-error");
+  assertZeroLayoutShift(
+    beforeError,
+    captureLayoutSnapshot(auto.app, {
+      siblingTestIds: ["browser-toolbar"],
+      actionButtonTestIds: ["browser-nav-back", "browser-tab-new"],
+    }),
+  );
+  expect(auto.browserActions()).toEqual([]);
+
+  await auto.app.clear("browser-url-input");
+  await auto.app.type("browser-url-input", "example.com");
+  await auto.app.keyboard.press("enter");
+  await auto.app.waitUntil(() => auto.browserActions().length === 1);
+  expect(auto.browserActions()[0]).toEqual({ action: "open", url: "https://example.com/" });
+  await auto.app.waitUntil(() => !auto.app.shows("browser-blank-overlay"));
+
+  await auto.app.press("browser-nav-back");
+  await auto.app.waitUntil(() => auto.browserActions().length === 2);
+  await auto.app.press("browser-nav-forward");
+  await auto.app.waitUntil(() => auto.browserActions().length === 3);
+  await auto.app.press("browser-nav-reload");
+  await auto.app.waitUntil(() => auto.browserActions().length === 4);
+  expect(auto.browserActions().slice(1)).toEqual([
+    { action: "back" },
+    { action: "forward" },
+    { action: "reload" },
+  ]);
+
+  await auto.app.waitFor("browser-toolbar");
+  await auto.app.hover("browser-tab-new");
+  await auto.app.wait(450);
+  await auto.app.press("browser-tab-new");
+  await auto.app.waitUntil(() => auto.browserActions().length === 5);
+  expect(auto.browserActions()[4]).toEqual({ action: "tab_new" });
+  await auto.app.waitFor("browser-tab-t2");
+  await auto.app.waitFor("browser-blank-overlay");
+
+  await auto.app.press("browser-tab-t1");
+  await auto.app.waitUntil(() => auto.browserActions().length === 6);
+  expect(auto.browserActions()[5]).toEqual({ action: "tab_select", target: "t1" });
+
+  await auto.app.press("browser-tab-close-t2");
+  await auto.app.waitUntil(() => auto.browserActions().length === 7);
+  expect(auto.browserActions()[6]).toEqual({ action: "tab_close", target: "t2" });
+  await auto.app.waitUntil(() => !auto.app.shows("browser-tab-t2"));
+
+  // Dedicated shortcut Option+Cmd+T opens a new browser tab instead of hijacking global Cmd+T.
+  await auto.app.keyboard.press("mod+alt+t");
+  await auto.app.waitUntil(() => auto.browserActions().length === 8);
+  expect(auto.browserActions()[7]).toEqual({ action: "tab_new" });
+  await auto.app.waitFor("browser-tab-t3");
+  await auto.app.press("browser-tab-close-t3");
+  await auto.app.waitUntil(() => auto.browserActions().length === 9);
+  await auto.app.waitUntil(() => !auto.app.shows("browser-tab-t3"));
+});
+
+test("handing control back does not emit a closed-screen error and stale 409 lease auto-recovers", async () => {
+  let screenCalls = 0;
+  let injectedStaleError = false;
+  const { app, stats } = await openPanel({
+    screen: (req) => {
+      screenCalls += 1;
+      const body = String(req?.body ?? "");
+      if (body.includes('"mode":"control"') && screenCalls >= 4 && !injectedStaleError) {
+        injectedStaleError = true;
+        return { status: 409, body: { error: "a live control lease is required" } };
+      }
+      return { status: 200, body: { path: `/ws/screen/mock-${screenCalls}`, wsProtocols: [] } };
+    },
+  });
+  await app.keyboard.press("alt+shift+mod+b");
+  await app.waitFor("computer-live-switch");
+  await app.press("computer-live-takeover-overlay");
+  await app.waitFor("computer-live-backdrop");
+  expect(app.shows("computer-live-say")).toBe(false);
+  await app.waitUntil(() => stats().acquired === 1);
+
+  // Hand back to Cairn and assert no error banner appears.
+  await app.press("computer-live-backdrop", { position: { x: 8, y: 8 } });
+  await app.waitFor("computer-live-takeover-overlay");
+  expect(app.shows("computer-live-say")).toBe(false);
+  await app.waitUntil(() => stats().released === 1);
+  expect(app.shows("computer-live-control-error")).toBe(false);
+
+  // Re-taking control when the server rejects a stale lease acquires a fresh one cleanly.
+  await app.press("computer-live-takeover-overlay");
+  await app.waitFor("computer-live-backdrop");
+  expect(app.shows("computer-live-say")).toBe(false);
+  await app.waitUntil(() => stats().acquired >= 2);
+  expect(app.shows("computer-live-control-error")).toBe(false);
 });

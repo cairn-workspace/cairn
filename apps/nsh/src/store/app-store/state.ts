@@ -246,6 +246,8 @@ export const composioToolkits = signal<readonly RawComposioToolkit[] | null>(nul
 
 export const selectedMachineId = signal<string | null>(null);
 
+export const selectedBrowserMachineId = signal<string | null>(null);
+
 export const selectedModelLabel = signal<string>("");
 
 export interface ModelChoiceView {

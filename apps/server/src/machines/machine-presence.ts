@@ -157,6 +157,16 @@ export function markPresence(
       claude?.update ?? null,
       caps?.devin?.version ?? null,
       caps?.devin?.update ?? null,
+      (caps?.runtimes ?? [])
+        .map((r) => [
+          r.runtime,
+          r.installState,
+          r.version ?? null,
+          r.verifiedVersion ?? null,
+          r.authState,
+          r.progress?.phase ?? null,
+        ])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
     ]);
   const runtimeUpdateChanged =
     runtimeFingerprint(row.claudeCodeReport, row.capabilities) !==
