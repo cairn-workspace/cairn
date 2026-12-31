@@ -1,9 +1,11 @@
 import { effect, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
+import { isImageAttachmentExt } from "../../../../packages/shared/src/protocol/attachment-token";
 import type { CairnTodo } from "../api/types";
 import type { Mention } from "../lib/mentions";
 import { openQuestionAttachment } from "../lib/open-mention-attachment";
-import type { QuestionAttachment } from "../lib/pending-question";
+import { type QuestionAttachment, questionAttachmentToAttachment } from "../lib/pending-question";
+import { openImageContextMenu } from "./image-menu";
 import { isPhone } from "../lib/phone";
 import type { ThreadReportItem } from "../lib/reported-tasks";
 import {
@@ -144,6 +146,13 @@ export function SentMention(props: {
     opening.set(true);
     void Promise.resolve(action()).finally(() => opening.set(false));
   };
+  const imageAttachment = () => {
+    if (props.mention.kind !== "attachment") return null;
+    const resolved = resolveAttachmentMention(props.mention, props.attachments);
+    if (!resolved || !isImageAttachmentExt(resolved.ext)) return null;
+    const converted = questionAttachmentToAttachment(resolved);
+    return converted.kind === "image" ? converted : null;
+  };
   const button = () => (
     <Button
       testID={props.testID ?? `open-mention-${props.mention.id}`}
@@ -151,6 +160,10 @@ export function SentMention(props: {
       disabled={!open() || opening()}
       selected={activePreview()}
       onPress={handlePress}
+      onContextMenu={(e) => {
+        const img = imageAttachment();
+        if (img) openImageContextMenu(img, e);
+      }}
       style={{ cursor: "default" }}
       class={`group rounded-[5px] ${props.mention.kind === "attachment" && isPhone ? "min-h-[34px] justify-center" : ""}`}
     >

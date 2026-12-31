@@ -251,7 +251,7 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
   cleanup(scroller.dispose);
 
   const turnPages = computed(() =>
-    drawnPagesOf(turns().flatMap((turn) => (turn.answer ? [turn.answer] : []))),
+    drawnPagesOf(turns().flatMap((turn) => [turn.question, ...(turn.answer ? [turn.answer] : [])])),
   );
 
   const canTalk = () => !loading() && !canSend() && voice.available();

@@ -10,7 +10,7 @@ import { FoldChevron } from "../../ui/fold-chevron";
 import { Icon } from "../../ui/icons";
 import { INTERACTION_CURSOR, TEXT_SELECTION_CLASS } from "../../ui/surface-tokens";
 import { FindableText, type TrailingQuestionAttachments } from "./ConversationFind";
-import { AttachmentImage, AttachmentStack, ReplyFile } from "./MessageAttachments";
+import { AttachmentRun } from "./MessageAttachments";
 
 function ReceiptAnswerContent(props: {
   text: string;
@@ -24,16 +24,6 @@ function ReceiptAnswerContent(props: {
   };
   const bodyText = () => rawBody().text.trim();
   const media = () => rawBody().attachments;
-  const singleImg = () => {
-    const items = media();
-    const first = items[0];
-    return items.length === 1 && first?.kind === "image" ? first : null;
-  };
-  const singleFile = () => {
-    const items = media();
-    const first = items[0];
-    return items.length === 1 && first?.kind === "file" ? first : null;
-  };
   return (
     <View class="gap-1.5">
       <If when={(props.choices?.length ?? 0) > 0}>
@@ -60,15 +50,7 @@ function ReceiptAnswerContent(props: {
           {withLatinSpaces(bodyText())}
         </Text>
       </If>
-      <If when={singleImg()}>
-        {(img) => <AttachmentImage image={img()} maxWidth={280} align="start" />}
-      </If>
-      <If when={singleFile()}>
-        {(file) => <ReplyFile part={file()} align="start" />}
-      </If>
-      <If when={media().length > 1}>
-        <AttachmentStack items={media()} />
-      </If>
+      <AttachmentRun items={media()} among={media()} align="start" maxWidth={280} allowPageCard={false} />
     </View>
   );
 }

@@ -175,8 +175,14 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const firstUserIdx = computed(() => visibleMessages().findIndex((m) => m.role === "user"));
   const taskReplies = computed(() =>
     isOar()
-      ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : []))
-      : visibleMessages().flatMap((m) => (m.role === "assistant" ? [extractMessageText(visibleReply(m.content))] : [])),
+      ? groupedOar().flatMap((item) => (item.kind === "assistant" || item.kind === "user" ? [item.text] : []))
+      : visibleMessages().flatMap((m) =>
+          m.role === "user"
+            ? [extractMessageText(m.content)]
+            : m.role === "assistant"
+              ? [extractMessageText(visibleReply(m.content))]
+              : [],
+        ),
   );
   const taskDrawnPages = computed(() => drawnPagesOf(taskReplies()));
   const taskRequest = () => (todo()?.spec ?? "").trim();

@@ -1,4 +1,4 @@
-import { cleanup, Clipboard, computed, type JSX, View, type ViewRef } from "nsh";
+import { cleanup, computed, type JSX, View, type ViewRef } from "nsh";
 import { liveQuickReplies } from "../../../../../packages/shared/src/protocol/quick-replies";
 import type { CairnArtifact, CairnTodo, OarStreamRecord } from "../../api/types";
 import { t } from "../../i18n";
@@ -12,10 +12,11 @@ import {
   extractRunnerOfflineNotice,
   turnFailureOf,
 } from "../../lib/format";
+import { coalesceChiefAttachmentMessages, type ConversationSurfaceMode } from "./conversation-timeline";
+export type { ConversationSurfaceMode };
 import { imageFileNameOf, LOCAL_IMAGE, readReply } from "../../lib/message-attachments";
 import { isGroupedUserPair, oarEntryGroupState, shouldShowChiefTimeDivider } from "../../lib/message-grouping";
 import { questionCardOf, settledCard } from "../../lib/pending-question";
-import { readableReply } from "../../lib/reply-ui/readable";
 import type { placeReportedTasks } from "../../lib/reported-tasks";
 import { secretCardOf } from "../../lib/secret-card";
 import type { placeStartedTasks } from "../../lib/started-tasks";
@@ -48,7 +49,6 @@ import {
   oarError,
   oarLoading,
   oarRecords,
-  openNativeMenu,
   type outboxForConversation,
   type outboxForWorker,
   type pendingInputs,
@@ -96,7 +96,6 @@ import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 type QueuedInputItem = NonNullable<NonNullable<ReturnType<typeof currentOarSession>>["queuedInputs"]>[number];
 
 export type ConversationSurfaceKind = "main" | "drawer";
-export type ConversationSurfaceMode = "chief" | "worker";
 
 export interface ConversationSurfaceBeforeLogProps {
   show: () => boolean;
@@ -490,6 +489,27 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
     }
     return out;
   });
+  const coalescedMessages = computed(() => {
+    const list = props.visibleMessages();
+    const blocked = blockedIds();
+    return coalesceChiefAttachmentMessages(list, {
+      hasWorkTrace: (msg) => msg.role !== "user" && projectWorkTrace({ kind: "message", msg }).steps.length > 0,
+      isCardOrNotice: (msg) =>
+        blocked.has(msg.id) ||
+        Boolean(questionCardOf(msg.content)) ||
+        Boolean(secretCardOf(msg.content)) ||
+        Boolean(takeoverCardOf(msg.content, msg.id)) ||
+        Boolean(codeCardOf(msg.content)) ||
+        Boolean(projectCreateCardOf(msg.content)) ||
+        isCardMessage(msg.content),
+      hasBoundaryBefore: (id) =>
+        props.coordinatorWorkBefore().has(id) ||
+        props.startedTasks().before.has(id) ||
+        props.reportedTasks().standaloneBefore.has(id),
+      hasBoundaryAfter: (id) =>
+        props.switchMarksAfter(id).length > 0 || props.appsAfter()(id).length > 0,
+    });
+  });
   return (
     <>
       <If when={messagesLoading()}>
@@ -510,10 +530,12 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
           {(mark) => <ModelSwitchDivider mark={mark()} />}
         </Each>
         <View class="gap-0">
-        <Each of={props.visibleMessages()} key={(m) => m.id}>
-          {(msg, idx) => {
+        <Each of={coalescedMessages()} key={(entry) => entry.key}>
+          {(entry, idx) => {
+            const msg = () => entry().anchorFirst;
+            const tailMsg = () => entry().anchorLast;
             const isUser = () => msg().role === "user";
-            const text = computed(() => extractMessageText(isUser() ? msg().content : visibleReply(msg().content)));
+            const text = () => entry().text;
             const workTrace = computed(() => projectWorkTrace({ kind: "message", msg: msg() }));
             const qBlock = computed(() => {
               const card = questionCardOf(msg().content);
@@ -525,8 +547,14 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
             const exhaustedNotice = computed(() => extractQuotaExhaustedNotice(msg().content));
             const compactionNotice = computed(() => extractCompactionNotice(msg().content));
             const automationTrigger = computed(() => (isUser() ? extractAutomationTrigger(msg().content) : null));
-            const prevMsg = () => props.visibleMessages()[idx() - 1];
-            const nextMsg = () => props.visibleMessages()[idx() + 1];
+            const prevEntry = () => coalescedMessages()[idx() - 1];
+            const nextEntry = () => coalescedMessages()[idx() + 1];
+            const prevMsg = () => prevEntry()?.anchorLast;
+            const nextMsg = () => nextEntry()?.anchorFirst;
+            const isHighlighted = () => {
+              const hi = props.highlightedMessageId?.();
+              return Boolean(hi && entry().memberIds.includes(hi));
+            };
             const hasBeforeDivider = () => {
               const prev = prevMsg();
               return Boolean(
@@ -539,7 +567,7 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
             const hasAfterDivider = () => {
               const next = nextMsg();
               return Boolean(
-                props.switchMarksAfter(msg().id).length > 0 ||
+                props.switchMarksAfter(tailMsg().id).length > 0 ||
                   (next &&
                     (props.coordinatorWorkBefore().has(next.id) ||
                       props.startedTasks().before.has(next.id) ||
@@ -572,10 +600,10 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
               if (!next) return false;
               const blocked = blockedIds();
               return isGroupedUserPair(
-                { role: msg().role, at: msg().createdAt },
+                { role: tailMsg().role, at: tailMsg().createdAt },
                 { role: next.role, at: next.createdAt },
                 {
-                  prevBlocked: blocked.has(msg().id),
+                  prevBlocked: blocked.has(tailMsg().id),
                   currBlocked: blocked.has(next.id),
                   hasIntervening: hasAfterDivider(),
                 },
@@ -583,9 +611,11 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
             };
             return (
               <View
-                testID={props.highlightedMessageId?.() === msg().id ? `jumped-message-${msg().id}` : undefined}
-                ref={(view) => props.onMessageView?.(msg().id, view ?? null)}
-                class={`gap-4 ${idx() === 0 ? "" : groupedPrev() ? "mt-1" : "mt-4"} ${props.highlightedMessageId?.() === msg().id ? "-mx-2 rounded-[12px] bg-accent/10 px-2 py-1.5" : ""}`}
+                testID={isHighlighted() ? `jumped-message-${props.highlightedMessageId?.()}` : undefined}
+                ref={(view) => {
+                  for (const id of entry().memberIds) props.onMessageView?.(id, view ?? null);
+                }}
+                class={`gap-4 ${idx() === 0 ? "" : groupedPrev() ? "mt-1" : "mt-4"} ${isHighlighted() ? "-mx-2 rounded-[12px] bg-accent/10 px-2 py-1.5" : ""}`}
               >
                 <If when={showDivider()}>
                   <TimeDivider at={msg().createdAt} />
@@ -619,7 +649,7 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
                   <View class={isUser() ? "items-end" : "items-start gap-2"}>
                   <TurnFailureRow
                     message={msg()}
-                    latest={props.visibleMessages().at(-1)?.id === msg().id}
+                    latest={props.visibleMessages().at(-1)?.id === tailMsg().id}
                     onSwapModel={() => modelPickerOpen.set(true)}
                   />
                   <If when={offlineNotice()}>
@@ -669,49 +699,27 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
                   <If when={isUser() ? null : projectCreateCardOf(msg().content)}>{(card) => <CreateProjectCard card={card()} />}</If>
                   <If when={!isUser() && !isCardMessage(msg().content) && !takeoverCard() && text().length > 0}>
                     <View
-                      selectable
-                      onSelectionChange={selectionHandlers.onSelectionChange}
-                      selectionMenu={selectionHandlers.selectionMenu}
+                      selectable={!entry().pureAttachments}
+                      onSelectionChange={entry().pureAttachments ? undefined : selectionHandlers.onSelectionChange}
+                      selectionMenu={entry().pureAttachments ? undefined : selectionHandlers.selectionMenu}
                       class="w-full"
-                      onContextMenu={(e) =>
-                        openNativeMenu(
-                          [
-                            {
-                              label: t("convPane.copyFullText"),
-                              symbol: "doc.on.doc",
-                              onSelect: () => {
-                                void Clipboard.writeText(readableReply(text()));
-                              },
-                            },
-                            {
-                              label: t("convPane.quoteFollowup"),
-                              symbol: "quote.bubble",
-                              onSelect: () => {
-                                quotedSnippet.set({ msgId: msg().id, text: readableReply(text()).slice(0, 200) });
-                                focusComposer();
-                              },
-                            },
-                          ],
-                          e.pagePosition,
-                        )
-                      }
                     >
                       <AssistantReply
                         text={text()}
                         msgId={msg().id}
                         at={msg().createdAt}
-                        leadsOn={props.leadsOn(msg().id)}
-                        awaited={msg().id === props.awaitedReply()}
-                        interrupted={props.chiefWorkState(msg().id, workTrace().steps) === "stopped"}
-                        tokenUsage={msg().tokenUsage ?? undefined}
-                        reports={props.reportedTasks().forReply.get(msg().id)}
+                        leadsOn={props.leadsOn(tailMsg().id)}
+                        awaited={entry().memberIds.includes(props.awaitedReply() ?? "")}
+                        interrupted={props.chiefWorkState(tailMsg().id, workTrace().steps) === "stopped"}
+                        tokenUsage={tailMsg().tokenUsage ?? undefined}
+                        reports={props.reportedTasks().forReply.get(tailMsg().id)}
                       />
                     </View>
                   </If>
                   </View>
                 </If>
-                <TaskAppCards todoIds={props.appsAfter()(msg().id)} />
-                <Each of={props.switchMarksAfter(msg().id)} key={(m) => m.id}>
+                <TaskAppCards todoIds={props.appsAfter()(tailMsg().id)} />
+                <Each of={props.switchMarksAfter(tailMsg().id)} key={(m) => m.id}>
                   {(mark) => <ModelSwitchDivider mark={mark()} />}
                 </Each>
               </View>

@@ -1,5 +1,5 @@
 import { barTop, isPhone } from "../../lib/phone";
-import { cleanup, computed, createMotion, Easing, effect, Image, keymap, linkedSignal, reduceMotion, type ScrollRef, signal, Text, untracked, Video, View, type ViewRef, WebView } from "nsh";
+import { cleanup, Clipboard, computed, createMotion, Easing, effect, Image, keymap, linkedSignal, reduceMotion, type ScrollRef, signal, Text, untracked, Video, View, type ViewRef, WebView } from "nsh";
 import { Button } from "nsh/base";
 import { attachmentSource } from "../../api/cairn-client";
 import { prefetchAttachmentSource } from "../../api/projects-and-conversations";
@@ -12,7 +12,8 @@ import { type Attachment, fileTypeName, isPageFile, isVideoFile, LOCAL_IMAGE, lo
 import { mentionsAsText } from "../../lib/mentions";
 import { dispatchOpenOutput, type Output } from "../../lib/outputs";
 import { pageThumbnailDocument } from "../../lib/output-preview";
-import { annotating, hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, openInDefaultApp, openReplyFile, openTaskApp, pageHtml, removePendingAttachment, retryPendingAttachment } from "../../store/app-store";
+import { TranscriptQuoteContext } from "../../lib/transcript-quote";
+import { annotating, hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, openInDefaultApp, openNativeMenu, openReplyFile, openTaskApp, pageHtml, quotedSnippet, removePendingAttachment, retryPendingAttachment } from "../../store/app-store";
 import { AppScroll } from "../../ui/app-scroll";
 import { CopyButton, MessageActions } from "../../ui/copy-button";
 import { useFallibleAction } from "../../ui/fallible-action";
@@ -34,8 +35,11 @@ export function quantizeThumbnailWidth(width: number): number {
   return Math.max(16, Math.round(width / 16) * 16);
 }
 
+export const drawnPages = signal<ReadonlySet<string>>(new Set());
+
 export function AttachmentImage(props: {
   image: Extract<Attachment, { kind: "image" }>;
+  among?: readonly Attachment[];
   maxWidth?: number;
   align?: "start" | "end";
 }) {
@@ -43,12 +47,12 @@ export function AttachmentImage(props: {
     <Button
       testID={`message-image-${props.image.attachmentId}`}
       accessibilityLabel={t("attachments.viewNamed", { label: props.image.label })}
-      onPress={() => void openAttachment(props.image)}
+      onPress={() => void openAttachment(props.image, props.among ?? [props.image])}
       onContextMenu={(e) => openImageContextMenu(props.image, e)}
       style={{ cursor: INTERACTION_CURSOR.media }}
       class={`${props.align === "end" ? "self-end" : "self-start"} hover:opacity-90 transition-opacity duration-150`}
     >
-      <LoadedImage outlined cursor={INTERACTION_CURSOR.media} image={props.image} radius={14} box={(size) => fitImage(size, { width: Math.min(420, props.maxWidth ?? 420), height: 320 })} onNatural={notifyTranscriptMediaLoaded} />
+      <LoadedImage outlined cursor={INTERACTION_CURSOR.media} image={props.image} radius={14} box={(size) => fitImage(size, { width: Math.max(120, Math.min(420, props.maxWidth ?? 420)), height: 320 })} onNatural={notifyTranscriptMediaLoaded} />
     </Button>
   );
 }
@@ -246,42 +250,68 @@ const FAN_HOVER_DELTA = [
 
 const STACK_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 
-export function AttachmentStack(props: { items: readonly Attachment[] }) {
+export function AttachmentStack(props: {
+  items: readonly Attachment[];
+  among?: readonly Attachment[];
+  align?: "start" | "end";
+  maxWidth?: number;
+}) {
   const spread = signal(false);
   const hovered = signal(false);
+  const alignStart = () => props.align === "start";
   const fannedCount = () => Math.min(props.items.length, FAN.length);
-  const fanWidth = () => FAN[Math.max(0, fannedCount() - 1)]!.left + CARD.width + 16;
+  const baseFanWidth = () => FAN[Math.max(0, fannedCount() - 1)]!.left + CARD.width + 16;
+  const fanStep = () => {
+    if (fannedCount() <= 1) return 0;
+    const maxW = props.maxWidth;
+    if (maxW === undefined || maxW >= baseFanWidth()) return 92;
+    return Math.max(24, Math.floor((maxW - CARD.width - 16) / (fannedCount() - 1)));
+  };
+  const fanBase = (index: number) => {
+    const template = FAN[index]!;
+    return { left: template.left === 8 ? 8 : 8 + index * fanStep(), top: template.top, angle: template.angle };
+  };
+  const fanWidth = () => fanBase(Math.max(0, fannedCount() - 1)).left + CARD.width + 16;
   const fanHeight = () => CARD.height + 24;
-  const cols = () => Math.min(3, Math.max(1, props.items.length));
-  const rows = () => Math.max(1, Math.ceil(props.items.length / 3));
+  const maxCols = () =>
+    props.maxWidth !== undefined && props.maxWidth > 0
+      ? Math.max(1, Math.min(3, Math.floor((props.maxWidth + CARD_GAP) / (CARD.width + CARD_GAP))))
+      : 3;
+  const cols = () => Math.min(maxCols(), Math.max(1, props.items.length));
+  const rows = () => Math.max(1, Math.ceil(props.items.length / cols()));
   const gridWidth = () => cols() * CARD.width + (cols() - 1) * CARD_GAP;
   const gridHeight = () => rows() * CARD.height + (rows() - 1) * CARD_GAP;
   const canvasWidth = () => (spread() ? gridWidth() : fanWidth());
   const canvasHeight = () => (spread() ? gridHeight() : fanHeight());
+  const narrowHover = () => props.maxWidth !== undefined && props.maxWidth < 340;
 
   const cardPose = (index: number) => {
     if (spread()) {
-      const col = index % 3;
-      const row = Math.floor(index / 3);
-      const rowCount = Math.min(3, props.items.length - row * 3);
+      const perRow = cols();
+      const col = index % perRow;
+      const row = Math.floor(index / perRow);
+      const rowCount = Math.min(perRow, props.items.length - row * perRow);
       const rowWidth = rowCount * CARD.width + (rowCount - 1) * CARD_GAP;
-      const left = gridWidth() - rowWidth + col * (CARD.width + CARD_GAP);
+      const left = alignStart()
+        ? col * (CARD.width + CARD_GAP)
+        : gridWidth() - rowWidth + col * (CARD.width + CARD_GAP);
       const top = row * (CARD.height + CARD_GAP);
       return { left, top, angle: 0, scale: 1, opacity: 1, zIndex: index + 1 };
     }
     if (index < FAN.length) {
-      const base = FAN[index]!;
-      const delta = hovered() ? FAN_HOVER_DELTA[index]! : { dx: 0, dy: 0, angle: base.angle, scale: 1 };
+      const base = fanBase(index);
+      const rawDelta = hovered() ? FAN_HOVER_DELTA[index]! : { dx: 0, dy: 0, angle: base.angle, scale: 1 };
+      const dx = hovered() && narrowHover() ? Math.round(rawDelta.dx * 0.4) : rawDelta.dx;
       return {
-        left: base.left + delta.dx,
-        top: base.top + delta.dy,
-        angle: hovered() ? delta.angle : base.angle,
-        scale: delta.scale,
+        left: base.left + dx,
+        top: base.top + rawDelta.dy,
+        angle: hovered() ? rawDelta.angle : base.angle,
+        scale: rawDelta.scale,
         opacity: 1,
         zIndex: index + 1,
       };
     }
-    const anchor = FAN[FAN.length - 1]!;
+    const anchor = fanBase(FAN.length - 1);
     return {
       left: anchor.left - 10,
       top: anchor.top + 8,
@@ -307,9 +337,9 @@ export function AttachmentStack(props: { items: readonly Attachment[] }) {
   const duration = () => (reduceMotion() ? "0ms" : "320ms");
 
   return (
-    <View testID="attachment-stack" class="w-full items-end gap-2">
-      <View class="w-full flex-row justify-end">
-        <View style={{ minWidth: 112 }} class="flex-row justify-end">
+    <View testID="attachment-stack" class={`w-full gap-2 ${alignStart() ? "items-start" : "items-end"}`}>
+      <View class={`w-full flex-row ${alignStart() ? "justify-start" : "justify-end"}`}>
+        <View style={{ minWidth: 112 }} class={`flex-row ${alignStart() ? "justify-start" : "justify-end"}`}>
           <Button
             testID="attachment-stack-toggle"
             onPress={toggle}
@@ -370,7 +400,7 @@ export function AttachmentStack(props: { items: readonly Attachment[] }) {
                   raised
                   hovered={!spread() && hovered()}
                   item={item()}
-                  among={props.items}
+                  among={props.among ?? props.items}
                 />
               </View>
             );
@@ -558,7 +588,7 @@ export function FileCard(props: {
         accessibilityLabel={t("attachments.openNamed", { label: props.label })}
         disabled={opening()}
         onPress={() => void open()}
-        style={{ borderRadius: 12, borderCurve: "continuous" }}
+        style={{ borderRadius: 12, borderCurve: "continuous", cursor: INTERACTION_CURSOR.media }}
         class={`max-w-full ${props.align === "fill" ? "w-full" : ""} ${FILE_TILE}`}
       >
         <FileTile name={props.label} ext={props.ext} busy={opening()} detail={opening() ? t("attachments.opening") : (props.detail ?? fileTypeName(props.ext))} />
@@ -582,33 +612,76 @@ export function ReplyFile(props: { part: MessageFile; align?: "start" | "end" })
 
 const PAGE_CARD = { width: 320, picture: 180 };
 
-export function PageCard(props: { part: MessageFile; drawn: boolean }) {
+export function PageCard(props: { part: MessageFile; drawn: boolean; align?: "start" | "end"; maxWidth?: number }) {
   const openAction = useFallibleAction({ resetOn: () => props.part.attachmentId });
   const opening = openAction.pending;
+  const cardWidth = () =>
+    props.maxWidth !== undefined && props.maxWidth > 0
+      ? Math.min(PAGE_CARD.width, Math.max(180, Math.floor(props.maxWidth)))
+      : PAGE_CARD.width;
+  const pictureHeight = () => Math.round((cardWidth() / PAGE_CARD.width) * PAGE_CARD.picture);
+  const alignClass = () => (props.align === "end" ? "self-end" : "self-start");
   const width = signal(PAGE_CARD.width);
   const open = () => openAction.run(() => openAttachment(props.part), { fallbackError: t("attachments.loadFailed", { label: props.part.label }) });
   return (
-    <View class="max-w-full self-start gap-1" style={{ width: PAGE_CARD.width }}>
+    <View class={`max-w-full ${alignClass()} gap-1`} style={{ width: cardWidth() }}>
       <Button
         testID={`page-card-${props.part.attachmentId}`}
-      accessibilityLabel={t("attachments.openNamed", { label: props.part.label })}
-      onPress={() => void open()}
-      onLayout={(e) => {
-        const next = quantizeThumbnailWidth(e.bounds.size.width);
-        if (next > 0 && untracked(width) !== next) width.set(next);
-      }}
-      style={{ width: PAGE_CARD.width, borderRadius: 12, borderCurve: "continuous", cursor: INTERACTION_CURSOR.media }}
-      class={`max-w-full self-start ${FILE_TILE}`}
-    >
-      <View testID="page-card-picture" class="w-full border-b-[0.5px] border-hairline" style={{ height: PAGE_CARD.picture }}>
-        <If when={props.drawn} else={<View class="flex-1 items-center justify-center"><DocumentShape height={56} ext="html" /></View>}>
-          <PageThumbnail attachmentId={props.part.attachmentId} width={width()} />
-        </If>
-      </View>
-      <FileTile name={props.part.label} ext={props.part.ext} busy={opening()} detail={opening() ? t("attachments.opening") : fileTypeName(props.part.ext)} />
+        accessibilityLabel={t("attachments.openNamed", { label: props.part.label })}
+        onPress={() => void open()}
+        onLayout={(e) => {
+          const next = quantizeThumbnailWidth(e.bounds.size.width);
+          if (next > 0 && untracked(width) !== next) width.set(next);
+        }}
+        style={{ width: cardWidth(), borderRadius: 12, borderCurve: "continuous", cursor: INTERACTION_CURSOR.media }}
+        class={`max-w-full ${alignClass()} ${FILE_TILE}`}
+      >
+        <View testID="page-card-picture" class="w-full border-b-[0.5px] border-hairline" style={{ height: pictureHeight() }}>
+          <If when={props.drawn} else={<View class="flex-1 items-center justify-center"><DocumentShape height={56} ext="html" /></View>}>
+            <PageThumbnail attachmentId={props.part.attachmentId} width={width()} />
+          </If>
+        </View>
+        <FileTile name={props.part.label} ext={props.part.ext} busy={opening()} detail={opening() ? t("attachments.opening") : fileTypeName(props.part.ext)} />
       </Button>
       <InlineErrorSlot testID={`page-card-error-${props.part.attachmentId}`} compact message={openAction.error()} onRetry={() => void open()} onDismiss={openAction.clearError} />
     </View>
+  );
+}
+
+export function AttachmentRun(props: {
+  items: readonly Attachment[];
+  among?: readonly Attachment[];
+  align?: "start" | "end";
+  maxWidth?: number;
+  allowPageCard?: boolean;
+  drawnPages?: ReadonlySet<string>;
+}) {
+  const first = () => (props.items.length === 1 ? props.items[0]! : null);
+  const page = () => {
+    const item = first();
+    if (!item || item.kind !== "file" || props.allowPageCard === false) return null;
+    return isPageFile(item.ext) ? item : null;
+  };
+  const image = () => {
+    const item = first();
+    return item?.kind === "image" ? item : null;
+  };
+  const file = () => {
+    const item = first();
+    if (!item || item.kind !== "file" || page()) return null;
+    return item;
+  };
+  const gallery = () => props.among ?? props.items;
+  const isDrawn = (id: string) => (props.drawnPages ?? drawnPages()).has(id);
+  return (
+    <>
+      <If when={image()}>{(value) => <AttachmentImage image={value()} maxWidth={props.maxWidth} align={props.align} among={gallery()} />}</If>
+      <If when={page()}>{(value) => <PageCard part={value()} drawn={isDrawn(value().attachmentId)} align={props.align} maxWidth={props.maxWidth} />}</If>
+      <If when={file()}>{(value) => <ReplyFile part={value()} align={props.align} />}</If>
+      <If when={props.items.length > 1}>
+        <AttachmentStack items={props.items} align={props.align} maxWidth={props.maxWidth} among={gallery()} />
+      </If>
+    </>
   );
 }
 
@@ -637,6 +710,7 @@ export function UserBubble(props: {
   const notes = () => splitNotes(split().attachments).notes;
   const parts = () => ({ text: split().text, attachments: splitNotes(split().attachments).rest });
   const quoted = () => splitQuote(parts().text);
+  const quoteHandler = TranscriptQuoteContext();
   const width = signal(520);
   const hasBriefing = () => Boolean(props.briefing && props.briefing.trim().length > 0);
   const copyPayload = () => [mentionsAsText(parts().text), props.briefing ?? ""].filter(Boolean).join("\n\n");
@@ -647,14 +721,30 @@ export function UserBubble(props: {
     if (props.groupedNext) return "rounded-[14px] rounded-br-[6px]";
     return "rounded-[14px]";
   };
-  const single = () => (parts().attachments.length === 1 ? parts().attachments[0]! : null);
-  const image = () => {
-    const item = single();
-    return item?.kind === "image" ? item : null;
-  };
-  const file = () => {
-    const item = single();
-    return item?.kind === "file" ? item : null;
+  const openBubbleMenu = (e: { pagePosition: { x: number; y: number } }) => {
+    const payload = copyPayload();
+    if (!payload) return;
+    openNativeMenu(
+      [
+        {
+          label: traceText().copyMessage,
+          symbol: "doc.on.doc",
+          onSelect: () => {
+            void Clipboard.writeText(payload);
+          },
+        },
+        {
+          label: t("convPane.quoteFollowup"),
+          symbol: "quote.bubble",
+          onSelect: () => {
+            const snippet = { msgId: props.findKey ?? "user", text: payload.slice(0, 200) };
+            if (quoteHandler) quoteHandler.onQuote(snippet);
+            else quotedSnippet.set(snippet);
+          },
+        },
+      ],
+      e.pagePosition,
+    );
   };
   const renderOriginBadge = (origin: NonNullable<typeof props.origin>) => {
     const inner = (
@@ -717,24 +807,21 @@ export function UserBubble(props: {
     );
   };
   return (
-    <View class="group w-full max-w-[76%] items-end gap-1.5" onLayout={(e) => width.set(e.bounds.size.width)}>
-      <If when={image()}>{(value) => <AttachmentImage image={value()} maxWidth={width()} align="end" />}</If>
-      <If when={file()}>{(value) => <ReplyFile part={value()} align="end" />}</If>
-      <If when={parts().attachments.length > 1}>
-        <AttachmentStack items={parts().attachments} />
-      </If>
+    <View class="group w-full max-w-[76%] items-end gap-1.5" onLayout={(e) => { if (e.bounds.size.width > 0) width.set(e.bounds.size.width); }}>
+      <AttachmentRun items={parts().attachments} among={parts().attachments} align="end" maxWidth={width()} allowPageCard />
       <If when={parts().text.length > 0 || notes().length > 0 || hasBriefing() || parts().attachments.length === 0}>
         <View
           testID="user-bubble"
+          onContextMenu={openBubbleMenu}
           class={`max-w-full min-w-0 gap-2 ${cornerClass()} bg-bubble-user px-3 py-1.5 ${props.queued || props.offlineStatus ? "opacity-50" : ""}`}
           style={{ borderCurve: "continuous" }}
         >
           <If when={quoted().quote}>{(quote) => <QuoteBlock text={mentionsAsText(quote())} />}</If>
           <If when={notes().length > 0}>
-            <SentNotes notes={notes()} onOpen={(note) => void openAttachment(note)} />
+            <SentNotes notes={notes()} onOpen={(note) => void openAttachment(note, notes())} />
           </If>
           <If when={quoted().body.length > 0 || (!quoted().quote && notes().length === 0)}>
-            <View selectable class="min-w-0 max-w-full">
+            <View selectable onContextMenu={openBubbleMenu} class="min-w-0 max-w-full">
               <FindableText
                 findKey={props.findKey}
                 plain={wordsOf(quoted().body || (hasBriefing() ? props.briefing!.trim() : ""))}

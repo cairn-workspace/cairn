@@ -1,4 +1,4 @@
-import { cleanup, computed, createAnimatedValue, Easing, effect, Image, reduceMotion, signal, Text, untracked, View, type JSX } from "nsh";
+import { cleanup, computed, createAnimatedValue, Easing, effect, reduceMotion, signal, Text, untracked, View, type JSX } from "nsh";
 import { animateLayout } from "../../lib/animate-layout";
 import { holdTraceScroll } from "../../lib/trace-scroll-hold";
 import { Button, Collapsible } from "nsh/base";
@@ -13,8 +13,10 @@ import { InlineErrorSlot } from "../../ui/feedback";
 import { Appear } from "../../ui/appear";
 import { FoldChevron } from "../../ui/fold-chevron";
 import { Icon } from "../../ui/icons";
+import { openImageContextMenu } from "../../ui/image-menu";
 import { ShimmerText } from "../../ui/loading";
-import { READING } from "../../ui/surface-tokens";
+import { INTERACTION_CURSOR, READING } from "../../ui/surface-tokens";
+import { LoadedImage } from "../../ui/loaded-image";
 import {
   deriveWorkTraceDisclosure,
   INITIAL_WORK_TRACE_UI_STATE,
@@ -25,7 +27,7 @@ import {
   toggleWorkTraceTurn,
 } from "../../lib/work-trace-disclosure";
 import { MEASURE, TYPE } from "../../ui/typography-tokens";
-import { imageFileNameOf, localImage, localImageSrc } from "../../lib/message-attachments";
+import { imageFileNameOf, localImage } from "../../lib/message-attachments";
 import { isRememberedStep } from "../../lib/remembered-memory";
 import { RememberedStepRow } from "./RememberedStepRow";
 import { MarkdownBody } from "../../ui/markdown";
@@ -412,16 +414,17 @@ function ImageStepGrid(props: { paths: string[] }) {
       <Each of={props.paths} key={(p) => p}>
         {(rawPath) => {
           const name = () => imageFileNameOf(rawPath());
-          const uri = () => localImageSrc(rawPath());
+          const item = () => localImage(rawPath(), `trace:${rawPath()}`);
           return (
             <Button
               testID={`trace-image-tile-${name()}`}
               accessibilityLabel={traceText().viewImage(name())}
-              onPress={() => void openAttachment(localImage(rawPath(), `trace:${rawPath()}`), attachments())}
-              style={{ borderCurve: "continuous", width: 120, cursor: "pointer" }}
-              class="overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-foreground/[0.03] hover:bg-foreground/[0.055] hover:opacity-90 active:opacity-85 transition-opacity duration-150"
+              onPress={() => void openAttachment(item(), attachments())}
+              onContextMenu={(e) => openImageContextMenu(item(), e)}
+              style={{ borderCurve: "continuous", width: 120, cursor: INTERACTION_CURSOR.media }}
+              class="overflow-hidden rounded-[12px] border-[0.5px] border-hairline bg-foreground/[0.03] hover:bg-foreground/[0.055] hover:opacity-90 active:opacity-85 transition-opacity duration-150"
             >
-              <Image src={uri()} style={{ width: 120, height: 72, objectFit: "cover" }} />
+              <LoadedImage image={item()} radius={0} cursor={INTERACTION_CURSOR.media} box={() => ({ width: 120, height: 72 })} />
               <Text class="px-2 py-1 text-[11px] font-mono text-muted-foreground" style={{ numberOfLines: 1 }}>
                 {name()}
               </Text>

@@ -666,12 +666,16 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     const id = currentTodo()?.id;
     if (id !== undefined) void ensureTodoDetail(id);
   });
-  const taskReplies = computed(() => (surfaceMode() === "worker" ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : [])) : []));
+  const taskReplies = computed(() =>
+    surfaceMode() === "worker"
+      ? groupedOar().flatMap((item) => (item.kind === "assistant" || item.kind === "user" ? [item.text] : []))
+      : [],
+  );
   effect(() => {
     const next = drawnPagesOf(
       surfaceMode() === "worker"
         ? taskReplies()
-        : (readLines?.() ?? []).flatMap((line) => (line.from === "agent" ? [line.text] : [])),
+        : (readLines?.() ?? []).map((line) => line.text),
     );
     const prev = untracked(drawnPages);
     if (prev.size === next.size && [...next].every((id) => prev.has(id))) return;
