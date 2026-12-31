@@ -14,6 +14,8 @@ import {
 import { openDbWithHandle } from '../src/db/client.js';
 import { machine, session, team } from '../src/db/schema.js';
 import {
+  acquireAccountDispatchReservation,
+  collectSharedInFlightByAccountId,
   pacedRemainingEffectiveCapacity,
   pruneAccountRoutingCursors,
   WORKER_RESERVE_THRESHOLD_PERCENT,
@@ -699,5 +701,100 @@ describe('pacedRemainingEffectiveCapacity', () => {
       NOW,
     );
     expect(multiShort).toBeCloseTo(worstShortOnly, 6);
+  });
+
+  test('scoped dispatch reservations handle partial TTL expiry, multi-entry release, idempotency, and undefined store', () => {
+    const { db } = openDbWithHandle(':memory:');
+    db.insert(team)
+      .values({
+        id: 'team-resv',
+        name: 'Team Resv',
+        createdAt: NOW,
+        plan: 'free',
+        avatarStyle: 'notionist',
+        automaticAccountSwitching: true,
+      })
+      .run();
+    db.insert(machine)
+      .values({ id: 'mach-resv', teamId: 'team-resv', name: 'Runner', online: true })
+      .run();
+    db.insert(session)
+      .values([
+        {
+          id: 'sess-w',
+          teamId: 'team-resv',
+          machineId: 'mach-resv',
+          kind: 'worker',
+          runtime: 'antigravity',
+          status: 'active',
+          runEpoch: 1,
+          epochCursors: {},
+          createdAt: NOW,
+          updatedAt: NOW,
+        },
+        {
+          id: 'sess-c',
+          teamId: 'team-resv',
+          machineId: 'mach-resv',
+          kind: 'coordinator',
+          runtime: 'antigravity',
+          status: 'opening',
+          runEpoch: 1,
+          epochCursors: {},
+          createdAt: NOW,
+          updatedAt: NOW,
+        },
+      ])
+      .run();
+
+    const store = { readSessionMetadata: () => ({ accountId: 'acct-resv' }) };
+    const r1 = acquireAccountDispatchReservation({
+      teamId: 'team-resv',
+      machineId: 'mach-resv',
+      vendor: 'antigravity',
+      accountId: 'acct-resv',
+      now: NOW,
+    });
+    const r2 = acquireAccountDispatchReservation({
+      teamId: 'team-resv',
+      machineId: 'mach-resv',
+      vendor: 'antigravity',
+      accountId: 'acct-resv',
+      now: NOW + 3_000,
+    });
+    const r3 = acquireAccountDispatchReservation({
+      teamId: 'team-resv',
+      machineId: 'mach-resv',
+      vendor: 'antigravity',
+      accountId: 'acct-resv',
+      now: NOW + 4_000,
+    });
+    const count = (at: number, withStore = false) =>
+      collectSharedInFlightByAccountId(db, withStore ? store : undefined, {
+        teamId: 'team-resv',
+        machineId: 'mach-resv',
+        runtime: 'antigravity',
+        vendor: 'antigravity',
+        now: at,
+      }).get('acct-resv');
+    try {
+      expect(count(NOW + 4_000, true)).toBe(5);
+      expect(count(NOW + 4_000, false)).toBe(3);
+      r2();
+      r2();
+      expect(count(NOW + 4_000, false)).toBe(2);
+      // At NOW + 5_000, r1 reached expiresAt and is pruned while r3 remains alive
+      expect(count(NOW + 5_000, false)).toBe(1);
+      r1();
+      expect(count(NOW + 5_000, false)).toBe(1);
+      r3();
+      expect(count(NOW + 5_000, false)).toBeUndefined();
+      // DB sessions are still counted even after all reservations are released
+      expect(count(NOW + 5_000, true)).toBe(2);
+    } finally {
+      r1();
+      r2();
+      r3();
+    }
   });
 });

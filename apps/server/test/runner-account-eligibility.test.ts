@@ -215,4 +215,42 @@ describe('expired limitedUntil and cooldownUntil holds release limited accounts 
     expect(isRunnerVendorAccountQuotaBlocked(nonFiniteHold, now, scope)).toBe(true);
     expect(isRunnerVendorAccountUsable(nonFiniteHold, now, scope)).toBe(false);
   });
+
+  test('renewed groupHold heals only scoped quota group without overriding active account-wide holds (#8582)', () => {
+    const now = Date.now();
+    const geminiScope = { vendor: 'antigravity', model: 'gemini-4-hydrogen' } as const;
+    const base: MachineAccountEntry = {
+      id: 'acct-stale-heal',
+      label: 'Antigravity',
+      state: 'limited',
+      paused: false,
+      groupHolds: {
+        gemini: {
+          limitedUntil: now + 4 * HOUR,
+          cooldownUntil: now + 4 * HOUR,
+          heldAt: now - 10 * MIN,
+        },
+      },
+      usage: {
+        updatedAt: now - MIN,
+        windows: [
+          { ...window('gemini-weekly', 40, now + 4 * HOUR), durationMs: 7 * 24 * HOUR },
+          { ...window('gemini-5h', 10, now + HOUR), durationMs: 5 * HOUR },
+        ],
+      },
+    };
+    expect(isRunnerVendorAccountQuotaBlocked(base, now, geminiScope)).toBe(false);
+    expect(isRunnerVendorAccountUsable(base, now, geminiScope)).toBe(true);
+
+    // Account-wide hold stays blocking even when groupHold renewed
+    const withWideHold: MachineAccountEntry = { ...base, limitedUntil: now + HOUR };
+    expect(isRunnerVendorAccountQuotaBlocked(withWideHold, now, geminiScope)).toBe(true);
+    expect(isRunnerVendorAccountUsable(withWideHold, now, geminiScope)).toBe(false);
+
+    // Missing group scope keeps raw hold blocking
+    expect(isRunnerVendorAccountQuotaBlocked(base, now, { vendor: 'antigravity' })).toBe(true);
+    // Missing groupHold entry keeps wide hold blocking
+    const noGroup: MachineAccountEntry = { ...withWideHold, groupHolds: {} };
+    expect(isRunnerVendorAccountQuotaBlocked(noGroup, now, geminiScope)).toBe(true);
+  });
 });
