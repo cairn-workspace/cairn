@@ -214,10 +214,17 @@ export function createTodoRoutes(ctx: AppContext) {
         prior != null &&
         (IN_PROGRESS_PHASES as readonly string[]).includes(prior.phase) &&
         record.phase === 'done';
-      if (closing || exited) {
+      if (closing) {
+        stopActiveStepsForArchive(svc, id, {
+          actor: 'person',
+          reason: `closed by ${svc.user.displayName}`,
+        });
+        return c.json(getTodo(svc, id) ?? record);
+      }
+      if (exited) {
         stopActiveStepsAfterExit(svc, id, {
           actor: 'person',
-          reason: `${closing ? 'closed' : 'marked done'} by ${svc.user.displayName}`,
+          reason: `marked done by ${svc.user.displayName}`,
         });
       }
       return c.json(record);

@@ -28,7 +28,6 @@ import {
 } from '@cairn/shared/recency-order';
 import { and, asc, eq, inArray, isNotNull, isNull, max, min } from 'drizzle-orm';
 import {
-  cancelQuotaWaitControl,
   cancelQuotaWaitControlsForTodo,
   TERMINAL_QUOTA_PHASES,
 } from '../../accounts/providers/quota-classifier.js';
@@ -62,10 +61,6 @@ import { retireTodoDeliverables } from '../../machines/machine-deliverables.js';
 import { projectOfTodo } from '../../state/projects/git.js';
 import { isPersonalSpace } from '../../state/projects/project-scope.js';
 import { assertProjectWritable } from '../../state/projects/project-writable.js';
-import {
-  ARCHIVED_SCHEDULE_PAUSE_REASON,
-  pauseTodoSchedule,
-} from '../../state/schedules/schedules.js';
 import { TeamStreamHub } from '../../system/events.js';
 import { reconcileOwners } from '../../system/owner.js';
 import { insertGateAnnouncement } from '../conversations/transcript.js';
@@ -536,14 +531,15 @@ export function updateAutonomousTodo(
     sets.phaseAt = nowMs();
     Object.assign(sets, archiveWithPhase(row, patch.phase, sets.phaseAt));
   }
-  db.transaction((tx) => {
+  withCommitEffects(deps, (txDeps) => {
+    const tx = txDeps.db;
     if (Object.keys(sets).length > 0) {
       sets.v = row.v + 1;
       tx.update(todo).set(sets).where(eq(todo.id, id)).run();
     }
     if (sets.phase !== undefined && sets.phaseAt !== undefined) {
       recordTransition(
-        db,
+        tx,
         id,
         row.phase,
         sets.phase,
@@ -551,10 +547,21 @@ export function updateAutonomousTodo(
         sets.phaseAt,
       );
       if (sets.phase === 'closed') {
-        removeChiefWatchesForTodos(tx, row.teamId, [id]);
-        dropHeldUpdatesForTodos(db, [id]);
-      } else if (sets.phase === 'stopped') {
-        removeChiefWatchesForTodos(tx, row.teamId, [id]);
+        applyTodoArchiveCleanupInTx(txDeps, row, sets.phaseAt);
+      } else {
+        if (TERMINAL_QUOTA_PHASES.has(sets.phase)) {
+          cancelQuotaWaitControlsForTodo(tx, id, [row.latestBuildId], sets.phaseAt);
+        }
+        if (abandonsQuestions(sets.phase) && row.latestBuildId !== null) {
+          closeTaskCardsForSession(txDeps, row.latestBuildId, OAR_TASK_ENDED_REASON, {
+            includeParked: true,
+            cancelKind: 'task_ended',
+          });
+          closeMergeCardsForSession(txDeps, row.latestBuildId, OAR_TASK_ENDED_REASON, 'task_ended');
+        }
+        if (sets.phase === 'stopped') {
+          removeChiefWatchesForTodos(tx, row.teamId, [id]);
+        }
       }
     }
     if (move !== null) {
@@ -572,7 +579,7 @@ export function updateAutonomousTodo(
       }
     }
     if (sets.phase === 'done' && row.phase === 'needs_input' && row.latestBuildId !== null) {
-      insertGateAnnouncement(deps, row.latestBuildId, DONE_ANNOUNCEMENT, deps.user.displayName);
+      insertGateAnnouncement(txDeps, row.latestBuildId, DONE_ANNOUNCEMENT, deps.user.displayName);
     }
   });
 
@@ -583,12 +590,7 @@ export function updateAutonomousTodo(
     notifyPhaseEntry(deps, record, row.phase, patch.phase);
   }
   if (sets.phase === 'done') settleSplitOnDone(deps, id);
-  if (sets.phase === 'closed') {
-    pauseTodoSchedule(deps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
-    if (row.latestBuildId !== null) {
-      cancelQuotaWaitControl(deps.db, row.latestBuildId, sets.phaseAt ?? nowMs());
-    }
-  }
+  if (sets.phase === 'closed') dropHeldUpdatesForTodos(deps.db, [id]);
   return record;
 }
 
@@ -671,15 +673,17 @@ export function setTodoPhase(
     assertCorrectionDone(db, row);
   return withCommitEffects(deps, (txDeps) => {
     const at = nowMs();
-    if (TERMINAL_QUOTA_PHASES.has(to)) {
-      cancelQuotaWaitControlsForTodo(txDeps.db, id, [row.latestBuildId, extra.latestBuildId], at);
-    }
-    if (abandonsQuestions(to) && row.latestBuildId !== null) {
-      closeTaskCardsForSession(txDeps, row.latestBuildId, OAR_TASK_ENDED_REASON, {
-        includeParked: true,
-        cancelKind: 'task_ended',
-      });
-      closeMergeCardsForSession(txDeps, row.latestBuildId, OAR_TASK_ENDED_REASON, 'task_ended');
+    if (to !== 'closed') {
+      if (TERMINAL_QUOTA_PHASES.has(to)) {
+        cancelQuotaWaitControlsForTodo(txDeps.db, id, [row.latestBuildId, extra.latestBuildId], at);
+      }
+      if (abandonsQuestions(to) && row.latestBuildId !== null) {
+        closeTaskCardsForSession(txDeps, row.latestBuildId, OAR_TASK_ENDED_REASON, {
+          includeParked: true,
+          cancelKind: 'task_ended',
+        });
+        closeMergeCardsForSession(txDeps, row.latestBuildId, OAR_TASK_ENDED_REASON, 'task_ended');
+      }
     }
     transitionTodoPhase(txDeps.db, {
       todoId: id,
@@ -692,8 +696,10 @@ export function setTodoPhase(
     });
     recordTransition(txDeps.db, id, row.phase, to, options.cause ?? null, at);
     if (to === 'closed') {
-      pauseTodoSchedule(txDeps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
-      removeChiefWatchesForTodos(txDeps.db, row.teamId, [id]);
+      applyTodoArchiveCleanupInTx(txDeps, row, at);
+      if (extra.latestBuildId !== undefined && extra.latestBuildId !== null) {
+        cancelQuotaWaitControlsForTodo(txDeps.db, id, [extra.latestBuildId], at);
+      }
       dropHeldUpdatesForTodos(deps.db, [id]);
     } else if (to === 'stopped') {
       removeChiefWatchesForTodos(txDeps.db, row.teamId, [id]);
