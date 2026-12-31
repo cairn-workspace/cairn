@@ -444,9 +444,20 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await app.press("media-viewer-close");
   await app.wait(220);
 
-  // 5. Worker view: unified origin hover briefing/no-briefing, WorkerQuestionAnswerReceipt, fused FilesChangedCard
+  // 5. Worker view: scroll-to-latest button, neutral dividers, unified origin hover briefing/no-briefing, WorkerQuestionAnswerReceipt, fused FilesChangedCard
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
+  await app.waitFor("task-thread-scroll-t1");
+  await app.waitFor("text:第 18 项核验记录：已完成 Worker 线程回到底部按钮与三栏中性分割线联动验证，确保激活与失焦下都保持一致质感。");
+  await app.wait(320);
+  await app.scroll("task-thread-scroll-t1", -420);
+  await app.waitFor("id:task-thread-tab-t1 >> scroll-to-latest");
+  await captureStep(app, "14-worker-scroll-to-latest", { label: "Worker 线程回到底部按钮与三栏中性分割线", holdMs: 800 });
+  record("Worker 对话", "上滑显示回到底部按钮并一键直达最底", "scroll-to-latest", "press", "PASS · 复用总管 LatestButton，滚回底部后自动隐藏");
+  await app.press("id:task-thread-tab-t1 >> scroll-to-latest");
+  await app.waitUntil(() => !app.shows("id:task-thread-tab-t1 >> scroll-to-latest"));
+
+  await app.scroll("task-thread-scroll-t1", -2400);
   await app.waitFor("worker-question-receipt");
   await app.waitFor("coordinator-briefing-indicator");
   expect(app.texts().join("\n")).not.toContain("The owner answered the question that paused this work.");
@@ -472,13 +483,6 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await app.waitFor("files-changed-diff-TurnSummaryCards.tsx");
   await captureStep(app, "11-files-changed-fused", { label: "FilesChangedCard 融合 Diff 与行头复制", holdMs: 800 });
   record("Worker 对话", "展开融合 Diff 卡片", "files-changed-row-TurnSummaryCards.tsx", "press", "PASS · 无冗余内部文件名栏，复制按钮在行头右侧");
-
-  await app.scroll("task-thread-scroll-t1", -420);
-  await app.waitFor("id:task-thread-tab-t1 >> scroll-to-latest");
-  await captureStep(app, "14-worker-scroll-to-latest", { label: "Worker 线程回到底部按钮与三栏中性分割线", holdMs: 800 });
-  record("Worker 对话", "上滑显示回到底部按钮并一键直达最底", "scroll-to-latest", "press", "PASS · 复用总管 LatestButton，滚回底部后自动隐藏");
-  await app.press("id:task-thread-tab-t1 >> scroll-to-latest");
-  await app.waitUntil(() => !app.shows("id:task-thread-tab-t1 >> scroll-to-latest"));
 
   // 6. Settings -> Skills Level 1 list & Level 2 native drill-down detail page
   await app.keyboard.press("mod+,");
