@@ -141,13 +141,7 @@ export interface HostToolsBridge {
  * Runtimes that reject HTTP MCP or bearer headers (antigravity, cursor) stay on the
  * Unix-socket stdio bridge.
  */
-const HTTP_MCP_HOST_TOOLS_RUNTIMES = new Set<string>([
-  'antigravity',
-  'claude',
-  'codex',
-  'opencode',
-  'pi',
-]);
+const HTTP_MCP_HOST_TOOLS_RUNTIMES = new Set<string>(['claude', 'codex', 'opencode', 'pi']);
 
 export function supportsHttpMcpHostTools(runtime: string): boolean {
   return HTTP_MCP_HOST_TOOLS_RUNTIMES.has(runtime);
