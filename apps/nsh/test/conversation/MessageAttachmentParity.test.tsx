@@ -1,8 +1,8 @@
 import { expect, test, type StubResponse } from "nsh/test";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
+import { captureStep } from "../capture-steps";
 import { open } from "../open-app";
 
-const SHOT_DIR = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
 const NOW = Date.now() - 120_000;
 
 const makeCardSvg = (title: string, subtitle: string, c1: string, c2: string, w = 640, h = 420) =>
@@ -173,7 +173,7 @@ test("after parity screenshots and full behavioral assertions for owner vs coord
   const ownerStack = s1.layout("message-image-u-img-3")!;
   const chiefStack = s1.layout("message-image-a-img-1")!;
   expect(ownerStack.x).toBeGreaterThan(chiefStack.x + 200);
-  await s1.screenshot(`${SHOT_DIR}/01-after-light-3imgs-compare.png`);
+  await captureStep(s1, "01-after-light-3imgs-compare", { settleFrames: 0 });
 
   // Verify UserBubble context menu (copy & quote) without triggering selection comment overlay on drag.
   await s1.drag("text:这是我发的三张图：", { x: 80 });
@@ -204,7 +204,7 @@ test("after parity screenshots and full behavioral assertions for owner vs coord
   await s2.wait(600);
   expect(s2.count("attachment-fan")).toBe(1);
   expect(s2.shows("copy-reply")).toBe(false);
-  await s2.screenshot(`${SHOT_DIR}/02-after-light-worker-attach.png`);
+  await captureStep(s2, "02-after-light-worker-attach", { settleFrames: 0 });
   await s2.press("message-image-w-img-1");
   await s2.waitFor("1 / 3");
   await s2.keyboard.press("escape");
@@ -219,7 +219,7 @@ test("after parity screenshots and full behavioral assertions for owner vs coord
   await s3.waitFor("output-thumbnail-a-html-1");
   await s3.wait(900);
   expect(s3.layout("page-card-u-html-1")!.x).toBeGreaterThan(s3.layout("page-card-a-html-1")!.x + 150);
-  await s3.screenshot(`${SHOT_DIR}/03-after-light-html-and-list.png`);
+  await captureStep(s3, "03-after-light-html-and-list", { settleFrames: 0 });
 
   // 3b. Unclipped full-viewport HTML PageCard parity (owner right vs chief left, both 320x180 thumbnails 100% visible).
   const s3b = await openApp(HTML_PARITY_ONLY, "light");
@@ -229,7 +229,7 @@ test("after parity screenshots and full behavioral assertions for owner vs coord
   await s3b.waitFor("output-thumbnail-a-html-1");
   await s3b.wait(900);
   expect(s3b.layout("page-card-u-html-1")!.x).toBeGreaterThan(s3b.layout("page-card-a-html-1")!.x + 150);
-  await s3b.screenshot(`${SHOT_DIR}/03b-after-light-html-parity.png`);
+  await captureStep(s3b, "03b-after-light-html-parity", { settleFrames: 0 });
 
   // 3c. Inline image chips: right-click shows 复制图片, click opens MediaViewer with 1 / 2 -> 2 / 2.
   const s3c = await openApp(INLINE_CHIPS_MESSAGE, "light");
@@ -257,7 +257,7 @@ test("after parity screenshots and full behavioral assertions for owner vs coord
   const answerText = s4.layout("text:看这两张补充图：")!;
   const receiptStack = s4.layout("attachment-stack-canvas")!;
   expect(Math.abs(receiptStack.x - answerText.x)).toBeLessThanOrEqual(16);
-  await s4.screenshot(`${SHOT_DIR}/04-after-light-question-receipt.png`);
+  await captureStep(s4, "04-after-light-question-receipt", { settleFrames: 0 });
 
   // 5. SideChat narrow pane wide image stays strictly within side-chat-tab bounds.
   const s5 = await openApp([{ id: "m-hi", role: "user", content: "准备侧栏测试", createdAt: NOW }], "light");
@@ -270,7 +270,7 @@ test("after parity screenshots and full behavioral assertions for owner vs coord
   const sidePane = s5.layout("side-chat-tab")!;
   const sideImg = s5.layout("message-image-side-wide")!;
   expect(sideImg.x + sideImg.width).toBeLessThanOrEqual(sidePane.x + sidePane.width + 2);
-  await s5.screenshot(`${SHOT_DIR}/05-after-light-sidechat-wide.png`);
+  await captureStep(s5, "05-after-light-sidechat-wide", { settleFrames: 0 });
 
   // SideChat assistant reply right-click shows 引用追问.
   await s5.rightClick("text:侧栏里发一张 900×500 宽图：");
@@ -285,5 +285,5 @@ test("after parity screenshots and full behavioral assertions for owner vs coord
   await s6.waitFor("message-image-a-img-1");
   await s6.wait(600);
   expect(s6.count("attachment-fan")).toBe(2);
-  await s6.screenshot(`${SHOT_DIR}/06-after-dark-3imgs-compare.png`);
+  await captureStep(s6, "06-after-dark-3imgs-compare", { settleFrames: 0 });
 });

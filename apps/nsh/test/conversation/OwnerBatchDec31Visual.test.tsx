@@ -7,6 +7,20 @@ import { open } from "../open-app";
 const NOW = Date.now() - 120_000;
 const OUT_AUDIT = "dist/nsh-screenshots/owner-batch-dec31-audit.json";
 
+async function scrollToTopIfNeeded(
+  app: { scroll: (target: string, delta: number) => Promise<void> },
+  target: string,
+  delta = -2000,
+) {
+  try {
+    await app.scroll(target, delta);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (delta < 0 && /\bat 0 of \d+/.test(msg)) return;
+    throw err;
+  }
+}
+
 const SPEC_HTML = `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -429,7 +443,7 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   record("Coordinator · AskUser", "切换下一题后点上一题返回", "question-prev", "press", "PASS · 保留已选徽标与选项高亮");
 
   // Capture HTML full-screen preview with AskUser tucked to the right-aligned liquid glass mini-pill
-  await app.scroll("conversation-scroll", -2000);
+  await scrollToTopIfNeeded(app, "conversation-scroll", -2000);
   await app.wait(150);
   await app.waitFor("page-card-spec-1");
   await app.press("page-card-spec-1");
@@ -465,7 +479,7 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await app.wait(180);
 
   // 3. HTML Smart Bottom Capsule (compact resting -> hover expanded unified composer without glued tab)
-  await app.scroll("conversation-scroll", -2000);
+  await scrollToTopIfNeeded(app, "conversation-scroll", -2000);
   await app.wait(150);
   await app.waitFor("page-card-spec-1");
   await app.press("page-card-spec-1");
@@ -506,7 +520,7 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await app.wait(220);
 
   // 4. MediaViewer Smart Bottom Capsule (compact resting -> hover expanded unified composer)
-  await app.scroll("conversation-scroll", -2000);
+  await scrollToTopIfNeeded(app, "conversation-scroll", -2000);
   await app.wait(120);
   await app.waitFor("message-image-img-1");
   await app.press("message-image-img-1");
