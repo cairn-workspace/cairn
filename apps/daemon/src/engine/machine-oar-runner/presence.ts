@@ -43,6 +43,7 @@ import {
   probeOsVersion,
 } from './capabilities.js';
 import { RuntimeInstallProgressTracker } from './install-progress.js';
+import { createStartupReadinessGate } from './startup-readiness.js';
 import {
   type CachedAccountProber,
   type DispatcherRef,
@@ -79,6 +80,7 @@ export function createPresenceController(options: {
   readonly activeSessionIds?: ReadonlySet<string>;
   readonly skillsSyncHomeDir?: string | undefined;
   readonly mcpChecker?: StdioMcpChecker | undefined;
+  readonly mcpReadinessGraceMs?: number | undefined;
   readonly presenceIntervalMs?: number | undefined;
   readonly presenceTimeoutMs?: number | undefined;
   readonly cleanupProbeTtlMs?: number | undefined;
@@ -96,6 +98,10 @@ export function createPresenceController(options: {
   const osDistribution = probeOsDistribution();
   const osVersion = probeOsVersion();
   const mcpChecker = options.mcpChecker ?? createStdioMcpChecker();
+  const startupReadiness = createStartupReadinessGate({
+    initiallyReady: options.client.syncSkillsAndMcp === undefined,
+    ...(options.mcpReadinessGraceMs !== undefined ? { graceMs: options.mcpReadinessGraceMs } : {}),
+  });
 
   let dispatcherRef: DispatcherRef | undefined;
   let lastSyncedRevision: string | null = null;
@@ -472,6 +478,14 @@ export function createPresenceController(options: {
             pendingSyncHealthKey = nextHealthKey;
           }
           lastLocalFingerprint = computeLocalSkillsMcpFingerprint(fingerprintOpts);
+          if (!startupReadiness.isReady()) {
+            const graceOk = await startupReadiness.waitForGrace(
+              mcpChecker.idle(),
+              attemptController.signal,
+            );
+            if (!graceOk || isAttemptCancelled(connectionId, attemptController.signal)) return;
+            startupReadiness.markReady();
+          }
         } catch (error: unknown) {
           if (isAttemptCancelled(connectionId, attemptController.signal)) {
             return;
@@ -485,7 +499,7 @@ export function createPresenceController(options: {
         return;
       }
       const updater = options.selfUpdate?.updater;
-      updater?.markBooted();
+      if (startupReadiness.isReady()) updater?.markBooted();
       updater?.recordPresenceResult(true);
       if (presence.update?.targetVersion !== undefined && updater !== undefined) {
         void updater
@@ -610,6 +624,8 @@ export function createPresenceController(options: {
     setDispatcher: (dispatcher) => {
       dispatcherRef = dispatcher;
     },
+    isReadyForDispatch: startupReadiness.isReady,
+    waitUntilReady: startupReadiness.waitUntilReady,
     getLanDirectServer: () => lanDirectServer,
     closeLanDirect: async () => {
       if (lanDirectServer !== undefined) await lanDirectServer.close().catch(() => {});
