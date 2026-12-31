@@ -260,7 +260,10 @@ function OarTranscript(props: OarTranscriptProps) {
   }, 120);
   cleanup(() => clearTimeout(mountedTimer));
   const anchoredArtifacts = computed(() =>
-    anchorTaskArtifacts(props.groupedOar(), props.artifacts(), props.taskReplies()),
+    anchorTaskArtifacts(props.groupedOar(), props.artifacts(), props.taskReplies(), {
+      hasEarlier: Boolean(props.hasEarlier?.()),
+      recordsLoading: props.recordsLoading(),
+    }),
   );
   const firstUserIdx = computed(() => props.groupedOar().findIndex((entry) => entry.kind === "user"));
   const hasUser = computed(() => firstUserIdx() !== -1);
@@ -398,7 +401,7 @@ function OarTranscript(props: OarTranscriptProps) {
                       freshFiles={mounted}
                     />
                     <TaskFirstRequestMeta
-                      show={() => group().isFirstUser && !hasCheckoutInWork()}
+                      show={() => group().isFirstUser && !hasCheckoutInWork() && !Boolean(props.hasEarlier?.())}
                       branch={props.checkoutBranch}
                     />
                     <If when={(anchoredArtifacts().byItemKey.get(item().key)?.length ?? 0) > 0}>
@@ -416,7 +419,7 @@ function OarTranscript(props: OarTranscriptProps) {
           </View>
           <TaskBranchAndPending
             branch={props.checkoutBranch}
-            hasUser={() => hasUser() || hasCheckoutInWork() || Boolean(props.hasEarlier?.()) || props.groupedOar().length > 0}
+            hasUser={() => props.recordsLoading() || hasUser() || hasCheckoutInWork() || Boolean(props.hasEarlier?.()) || props.groupedOar().length > 0}
             pending={props.unechoedInputs}
           />
           <QueuedOarInputsList
