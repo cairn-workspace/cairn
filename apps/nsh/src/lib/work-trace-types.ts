@@ -1,6 +1,30 @@
+import type { AccountVendor } from "../../../../packages/shared/src/models/runner-accounts";
+import type { CompactionRowContent } from "../../../../packages/shared/src/protocol/message";
 import { t } from "../i18n";
 import type { ToolIcon, ToolId } from "../i18n/tools";
 import type { ApprovalAsk } from "./approval";
+
+export interface TraceErrorInfo {
+  failure?: string;
+  code?: string;
+  resetsAt?: string;
+  provider?: string;
+  model?: string;
+  rawMessage: string;
+}
+
+export interface TraceAccountSwitchInfo {
+  vendor: AccountVendor;
+  fromAccountId: string;
+  toAccountId?: string;
+  fromLabel?: string;
+  toLabel?: string;
+  machineName?: string;
+  automatic: boolean;
+  summary?: string;
+  limitedModel?: string;
+  limitReason?: string;
+}
 
 export type Data = Record<string, unknown>;
 export interface TruncatedStepRecord {
@@ -68,7 +92,15 @@ export function isImageStep(step: WorkStep): boolean {
 
 export interface TraceItem {
   key: string;
-  kind: "assistant" | "user" | "work" | "question" | "approval" | "error";
+  kind:
+    | "assistant"
+    | "user"
+    | "work"
+    | "question"
+    | "approval"
+    | "error"
+    | "account_switch"
+    | "compaction";
   text: string;
   briefing?: string;
   title?: string;
@@ -79,6 +111,9 @@ export interface TraceItem {
   state?: "active" | "stopped" | "failed";
   sender?: "coordinator" | "owner" | "system";
   approval?: ApprovalAsk;
+  errorInfo?: TraceErrorInfo;
+  accountSwitch?: TraceAccountSwitchInfo;
+  compaction?: CompactionRowContent;
   streaming?: boolean;
 }
 export function obj(x: unknown): Data {

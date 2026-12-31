@@ -1,6 +1,11 @@
 import type { OarEntryGroupState } from "../../lib/message-grouping";
 import { computed, type JSX, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import {
+  ACCOUNT_SWITCHED_KIND,
+  type AccountSwitchedContent,
+  accountVendorOfProvider,
+} from "../../../../../packages/shared/src/models/runner-accounts";
 import { renderAttachmentTokensToLabels } from "../../../../../packages/shared/src/protocol/attachment-token";
 import { RUNNER_OFFLINE_NOTICE_PREFIX } from "../../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import type { CairnMessage, CairnTodo } from "../../api/types";
@@ -26,12 +31,14 @@ import { TranscriptQuoteContext } from "../../lib/transcript-quote";
 import { activeView } from "../../store/app-store";
 import { type TaskOrigin } from "../../lib/task-origin";
 import { readableReply } from "../../lib/reply-ui/readable";
+import { type ChangedFileEntry } from "../../lib/turn-summary";
 import { type PlacedWork, type StepTokenUsage, type TraceItem, usageText } from "../../lib/work-trace";
 import { projectWorkTrace } from "../../lib/work-trace";
 import { approvalCard } from "../../lib/approval";
 import { settledCard } from "../../lib/pending-question";
 import {
   allTodos,
+  bootstrapData,
   type ModelSwitchMark,
   quotedSnippet,
   retryingTurn,
@@ -40,7 +47,7 @@ import {
 } from "../../store/app-store";
 import { openTask } from "../../ui/task-menu";
 import { CopyButton, MessageActions } from "../../ui/copy-button";
-import { Icon, ModelMark } from "../../ui/icons";
+import { BrandMark, Icon, ModelMark } from "../../ui/icons";
 import { DividerAction, EventDivider } from "../../ui/event-divider";
 import { NoticeCard } from "../../ui/notice-card";
 import type { FindBlock } from "../../lib/conversation-find";
@@ -52,9 +59,11 @@ import { DiagramBlock, drawingOf, WidgetBlock } from "./LiveBlocks";
 import { draftInComposer } from "./ConversationComposer";
 import { AttachmentImage, PageCard, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
 import { QuestionInConversation } from "./QuestionPanel";
+import { AccountSwitchedDivider, CompactionSummaryDivider } from "./QuotaRecapDivider";
 import { Appear } from "../../ui/appear";
 import { ReplyWaiting, UiPart } from "./ReplyUi";
 import { coordinatorOriginProps } from "../tasks/TaskOriginLink";
+import { FilesChangedCard } from "./TurnSummaryCards";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING, TEXT_SELECTION_CLASS } from "../../ui/surface-tokens";
 
@@ -264,6 +273,8 @@ export function AssistantReply(props: {
   drawnPages?: ReadonlySet<string>;
   reports?: readonly ThreadReportItem[];
   todos?: readonly CairnTodo[];
+  changedFiles?: ChangedFileEntry[];
+  freshFiles?: boolean;
 }) {
   return (
     <View
@@ -271,6 +282,11 @@ export function AssistantReply(props: {
       class={`group w-full pr-6 gap-3 ${props.interrupted ? "border-l-2 border-foreground/[0.1] pl-3" : ""}`}
     >
       <ReplyBody text={props.text} msgId={props.msgId} streaming={props.streaming} awaited={props.awaited} drawnPages={props.drawnPages} reports={props.reports} todos={props.todos} />
+      <If when={(props.changedFiles?.length ?? 0) > 0}>
+        <View class="-mt-1">
+          <FilesChangedCard files={props.changedFiles!} fresh={props.freshFiles} />
+        </View>
+      </If>
       <If when={!props.leadsOn && !props.streaming && !props.interrupted}>
         <MessageActions
           testID="copy-reply"
@@ -286,6 +302,36 @@ export function AssistantReply(props: {
   );
 }
 
+function resolveOarSwitchNotice(
+  item: TraceItem,
+  machineId?: string | null,
+): AccountSwitchedContent | null {
+  const sw = item.accountSwitch;
+  if (!sw) return null;
+  const machines = bootstrapData()?.machines ?? [];
+  const host = (machineId ? machines.find((m) => m.id === machineId) : undefined) ?? machines[0];
+  const accounts = host?.capabilities?.accounts?.[sw.vendor]?.accounts ?? [];
+  const labelOf = (id: string | undefined, explicit: string | undefined) => {
+    if (explicit) return explicit;
+    if (!id) return "";
+    const entry = accounts.find((a) => a.id === id);
+    return entry?.label?.trim() || entry?.identity?.trim() || id;
+  };
+  return {
+    kind: ACCOUNT_SWITCHED_KIND,
+    machineId: host?.id ?? machineId ?? "unknown",
+    machineName: sw.machineName ?? host?.name?.trim() ?? "",
+    vendor: sw.vendor,
+    fromLabel: labelOf(sw.fromAccountId, sw.fromLabel),
+    toLabel: labelOf(sw.toAccountId, sw.toLabel),
+    automatic: sw.automatic,
+    moved: 0,
+    ...(sw.summary ? { summary: sw.summary } : {}),
+    ...(sw.limitedModel ? { limitedModel: sw.limitedModel } : {}),
+    ...(sw.limitReason ? { limitReason: sw.limitReason } : {}),
+  };
+}
+
 export function OarRecordRow(props: {
   item: TraceItem;
   dedupImageNames?: ReadonlySet<string>;
@@ -298,12 +344,36 @@ export function OarRecordRow(props: {
   coordinatorOrigin?: TaskOrigin | null;
   isFirstOrigin?: boolean;
   groupState?: OarEntryGroupState;
+  runtime?: string | null;
+  machineId?: string | null;
+  changedFiles?: ChangedFileEntry[];
+  freshFiles?: boolean;
 }) {
+  const detailOpen = signal(false);
   const it = () => props.item;
   const isCoord = () => it().kind === "user" && Boolean(props.groupState ? props.groupState.isCoordinator : props.isCoordinator);
   const isFirstOrigin = () => props.groupState ? props.groupState.isFirstUser && props.coordinatorOrigin !== null && props.coordinatorOrigin !== undefined : Boolean(props.isFirstOrigin);
   const coordOrigin = () =>
     isCoord() ? coordinatorOriginProps(props.coordinatorOrigin, { isFirst: isFirstOrigin() }) : null;
+  const errorView = computed(() => {
+    if (it().kind !== "error") return null;
+    const info = it().errorInfo;
+    const provider = info?.provider || props.runtime || undefined;
+    const facts: TurnErrorSource = {
+      message: info?.rawMessage ?? it().text,
+      ...(info?.failure || info?.code ? { failureCode: info.failure || info.code } : {}),
+      ...(provider ? { provider } : {}),
+      ...(info?.model ? { model: info.model } : {}),
+    };
+    return {
+      facts,
+      vendor: provider ? accountVendorOfProvider(provider) : null,
+      ...turnFailureText(facts, { role: "worker", resetsAt: info?.resetsAt }),
+    };
+  });
+  const switchNotice = computed(() =>
+    it().kind === "account_switch" ? resolveOarSwitchNotice(it(), props.machineId) : null,
+  );
 
   return (
     <View class={it().kind === "user" ? "items-end" : "items-start gap-2 w-full"}>
@@ -336,15 +406,71 @@ export function OarRecordRow(props: {
       </If>
 
       <If when={it().kind === "assistant"}>
-        <AssistantReply text={it().text} msgId={it().key} at={it().at} streaming={it().streaming} interrupted={it().state === "stopped"} tokenUsage={props.tokenUsage} drawnPages={props.drawnPages} />
+        <AssistantReply text={it().text} msgId={it().key} at={it().at} streaming={it().streaming} interrupted={it().state === "stopped"} tokenUsage={props.tokenUsage} drawnPages={props.drawnPages} changedFiles={props.changedFiles} freshFiles={props.freshFiles} />
       </If>
 
-      <If when={it().kind === "error"}>
-        <EventDivider testID="oar-error-divider">
-          <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 2 }}>
-            {it().text}
-          </Text>
-        </EventDivider>
+      <If when={switchNotice()}>
+        {(notice) => <AccountSwitchedDivider id={it().key} notice={notice()} />}
+      </If>
+
+      <If when={it().kind === "compaction" && it().compaction}>
+        {() => <CompactionSummaryDivider id={it().key} notice={it().compaction!} disableRemoteFetch />}
+      </If>
+
+      <If when={errorView()}>
+        {(v) => {
+          const meta = () => turnFailureMeta(v().facts);
+          const hasDetail = () => Boolean(v().facts.message);
+          return (
+            <View class="w-full gap-2">
+              <EventDivider testID="oar-error-divider">
+                <If when={v().kind === "quota" && Boolean(v().vendor)}>
+                  <BrandMark vendor={v().vendor ?? ""} size={14} />
+                </If>
+                <Text
+                  class={`shrink text-[13px] ${v().kind === "quota" ? "font-medium text-status-waiting" : "text-muted-foreground"}`}
+                  style={{ numberOfLines: 1 }}
+                >
+                  {v().title}
+                </Text>
+                <If when={hasDetail()}>
+                  <DividerAction
+                    testID={`oar-error-detail-${it().key}`}
+                    label={detailOpen() ? t("convParts.hideDetails") : t("convParts.details")}
+                    onPress={() => detailOpen.update((open) => !open)}
+                  />
+                </If>
+              </EventDivider>
+              <If when={detailOpen() && hasDetail()}>
+                <View
+                  testID={`oar-error-detail-card-${it().key}`}
+                  class="self-center w-full max-w-[560px] bg-card border-[0.5px] border-hairline rounded-[12px] p-3 gap-2"
+                >
+                  <View class="flex-row items-center justify-between gap-2">
+                    <Text
+                      class="min-w-0 flex-1 text-[12px] text-muted-foreground"
+                      style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}
+                    >
+                      {meta() || t("convParts.diagnosticTitle")}
+                    </Text>
+                    <CopyButton
+                      testID={`oar-error-copy-${it().key}`}
+                      text={() => turnFailureDiagnostic(v().facts)}
+                      label={t("convParts.copy")}
+                      copiedLabel={t("convParts.copied")}
+                    />
+                  </View>
+                  <Text
+                    class="font-mono text-[12px] leading-[18px] text-muted-foreground"
+                    style={{ userSelect: "text" }}
+                  >
+                    {v().facts.message}
+                  </Text>
+                </View>
+              </If>
+            </View>
+          );
+        }}
       </If>
 
       <If when={it().approval}>
@@ -372,7 +498,7 @@ export function ModelSwitchDivider(props: { mark: ModelSwitchMark }) {
   return (
     <EventDivider testID={`model-switch-${props.mark.id}`}>
       <ModelMark provider={props.mark.provider} modelId={props.mark.modelId} size={16} />
-      <Text class="text-[14px] text-muted-foreground">{t("convParts.switchedTo", { label: props.mark.label })}</Text>
+      <Text class="text-[13px] text-muted-foreground">{t("convParts.switchedTo", { label: props.mark.label })}</Text>
     </EventDivider>
   );
 }
@@ -406,7 +532,7 @@ export function TurnFailureRow(props: { message: CairnMessage; latest: boolean; 
         return (
           <View class="w-full gap-2">
             <EventDivider testID="turn-failure">
-              <Text class="shrink text-[14px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                 {v().title}
               </Text>
               <If when={hasDetail()}>

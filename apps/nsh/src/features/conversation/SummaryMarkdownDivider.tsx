@@ -152,7 +152,11 @@ export function SummaryMarkdownCard(props: {
   );
 }
 
-export function CompactionSummaryDivider(props: { id: string; notice: CompactionRowContent }) {
+export function CompactionSummaryDivider(props: {
+  id: string;
+  notice: CompactionRowContent;
+  disableRemoteFetch?: boolean;
+}) {
   const open = signal(false);
   const loading = signal(false);
   const error = signal<string | null>(null);
@@ -167,6 +171,8 @@ export function CompactionSummaryDivider(props: { id: string; notice: Compaction
     return "";
   };
 
+  const hasExpandable = () => !props.disableRemoteFetch || inlineMarkdown().length > 0;
+
   const markdown = () => {
     const inline = inlineMarkdown();
     if (inline.length > 0) return inline;
@@ -180,7 +186,7 @@ export function CompactionSummaryDivider(props: { id: string; notice: Compaction
   };
 
   const loadRemote = async () => {
-    if (fetched() || inlineMarkdown().length > 0) return;
+    if (props.disableRemoteFetch || fetched() || inlineMarkdown().length > 0) return;
     const host = hostConfig();
     const teamId = bootstrapData()?.teamId;
     const threadId = currentConversationId();
@@ -211,32 +217,41 @@ export function CompactionSummaryDivider(props: { id: string; notice: Compaction
 
   return (
     <View class="w-full">
-      <RecapDisclosure
-        open={open()}
-        trigger={
-          <EventDivider testID={`compaction-divider-${props.id}`}>
-            <Text testID={`compaction-headline-${props.id}`} class="shrink text-[13px] text-muted-foreground">
-              {compactionHeadline(props.notice)}
-            </Text>
-            <SummaryToggleButton
-              testID={`compaction-toggle-${props.id}`}
-              open={open()}
-              label={t("quotaRecap.summaryToggle")}
-              onPress={toggle}
+      <If when={hasExpandable()}>
+        <RecapDisclosure
+          open={open()}
+          trigger={
+            <EventDivider testID={`compaction-divider-${props.id}`}>
+              <Text testID={`compaction-headline-${props.id}`} class="shrink text-[13px] text-muted-foreground">
+                {compactionHeadline(props.notice)}
+              </Text>
+              <SummaryToggleButton
+                testID={`compaction-toggle-${props.id}`}
+                open={open()}
+                label={t("quotaRecap.summaryToggle")}
+                onPress={toggle}
+              />
+            </EventDivider>
+          }
+          content={
+            <SummaryMarkdownCard
+              id={props.id}
+              markdown={markdown()}
+              loading={loading()}
+              error={error()}
+              onRetry={() => void loadRemote()}
+              footerLeft={footerLeft()}
             />
-          </EventDivider>
-        }
-        content={
-          <SummaryMarkdownCard
-            id={props.id}
-            markdown={markdown()}
-            loading={loading()}
-            error={error()}
-            onRetry={() => void loadRemote()}
-            footerLeft={footerLeft()}
-          />
-        }
-      />
+          }
+        />
+      </If>
+      <If when={!hasExpandable()}>
+        <EventDivider testID={`compaction-divider-${props.id}`}>
+          <Text testID={`compaction-headline-${props.id}`} class="shrink text-[13px] text-muted-foreground">
+            {compactionHeadline(props.notice)}
+          </Text>
+        </EventDivider>
+      </If>
     </View>
   );
 }

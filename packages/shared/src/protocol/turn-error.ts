@@ -65,6 +65,7 @@ export function turnErrorKind(message: string, failureCode?: string | null): Tur
   if (failureCode === 'workspace_busy') return 'workspace-wait';
   if (failureCode === 'signed_out') return 'sign-in';
   if (failureCode === 'not_installed') return 'install';
+  if (failureCode === 'quota' || failureCode === 'rate_limited') return 'quota';
   for (const [kind, re] of RULES) if (re.test(message)) return kind;
   return 'unknown';
 }

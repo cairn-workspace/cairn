@@ -67,9 +67,6 @@ export function extractChangedFiles(steps: readonly TurnSummaryStepInput[]): Cha
           diffLines.push(line);
         }
       }
-      if (additions === 0 && deletions === 0 && bodyLines.some((l) => l.trim().length > 0)) {
-        additions = 1;
-      }
     } else {
       for (const line of bodyLines) {
         if (!line.trim()) continue;

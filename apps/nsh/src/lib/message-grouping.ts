@@ -79,7 +79,15 @@ export interface OarGroupableEntry {
   state?: string;
 }
 
-const RESPONSE_CONTINUATION_KINDS = new Set(["work", "assistant", "approval", "question", "error"]);
+const RESPONSE_CONTINUATION_KINDS = new Set([
+  "work",
+  "assistant",
+  "approval",
+  "question",
+  "error",
+  "account_switch",
+  "compaction",
+]);
 
 function entryEndMs(entry: Pick<OarGroupableEntry, "kind" | "at" | "durationMs">): number | null {
   const startMs = toMs(entry.at);

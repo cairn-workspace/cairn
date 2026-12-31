@@ -90,7 +90,6 @@ import { HoldingWorkTrace } from "./HoldingUpdatesIndicator";
 import { PageCard, UserBubble } from "./MessageAttachments";
 import { QuestionInConversation, type QuestionSession } from "./QuestionPanel";
 import { AccountSwitchedDivider, CompactionSummaryDivider, QuotaExhaustedDivider } from "./QuotaRecapDivider";
-import { FilesChangedCard } from "./TurnSummaryCards";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 
 type QueuedInputItem = NonNullable<NonNullable<ReturnType<typeof currentOarSession>>["queuedInputs"]>[number];
@@ -282,7 +281,12 @@ function OarTranscript(props: OarTranscriptProps) {
         if (names.size > 0) nextInlineImgs = names;
       }
       const prevWork = prev?.kind === "work" ? prev : undefined;
-      const settledAssistant = entry.kind === "assistant" && !entry.streaming && entry.state !== "stopped";
+      const settledAssistant =
+        entry.kind === "assistant" &&
+        !entry.streaming &&
+        entry.state !== "stopped" &&
+        next?.kind !== "error" &&
+        next?.kind !== "account_switch";
       map.set(entry.key, {
         idx: i,
         nextInlineImgs,
@@ -360,10 +364,11 @@ function OarTranscript(props: OarTranscriptProps) {
                       drawnPages={props.drawnPages?.()}
                       groupState={group()}
                       coordinatorOrigin={props.taskOrigin()}
+                      runtime={props.todo()?.execution?.runtime ?? props.taskAccount().vendor}
+                      machineId={props.taskAccount().hostId}
+                      changedFiles={prevChangedFiles()}
+                      freshFiles={mounted}
                     />
-                    <If when={prevChangedFiles().length > 0}>
-                      <FilesChangedCard files={prevChangedFiles()} fresh={mounted} />
-                    </If>
                     <TaskFirstRequestMeta
                       show={() => group().isFirstUser && !hasCheckoutInWork()}
                       branch={props.checkoutBranch}
