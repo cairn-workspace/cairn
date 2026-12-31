@@ -2,7 +2,7 @@ import { unlink, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { expect, test, type StubResponse } from "nsh/test";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
-import { captureStep, getCapturePhase } from "../capture-steps";
+import { captureStep, getCapturePhase, resolveActiveHandshake } from "../capture-steps";
 import { open } from "../open-app";
 
 const NOW = Date.now() - 120_000;
@@ -239,7 +239,7 @@ const PENDING_TASK_ASK = [
 ];
 
 test("collapsed receipts and ConversationPane isolate AskUser and main composer attachments", async () => {
-  const phase = getCapturePhase();
+  const phase = (await resolveActiveHandshake())?.phase ?? getCapturePhase();
   const captured: unknown[] = [];
   const sentMain: string[] = [];
   const mainImg = await createTempImage("main-only.png");
@@ -320,22 +320,29 @@ test("collapsed receipts and ConversationPane isolate AskUser and main composer 
     await captureStep(app, "03-main-image-preserved", { label: "提交 AskUser 后主输入框图片完好保留" });
 
     if (phase !== "before") {
+      await app.press("compact-attachment-image-shot-2");
+    } else {
+      await app.press("question-receipt-toggle-ask-pure-img");
+      await app.waitFor("message-image-shot-2");
+      await app.press("message-image-shot-2");
+    }
+    await app.waitFor("media-viewer");
+    await app.waitFor("1 / 2");
+    await app.press("media-viewer-right");
+    await app.waitFor("2 / 2");
+    await captureStep(app, "04-receipt-viewer", { label: "回执附件打开大图翻页预览" });
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("media-viewer"));
+
+    if (phase !== "before") {
+      await app.press("question-receipt-toggle-ask-pure-img");
+      await app.waitFor("message-image-shot-2");
+
       await app.press("composer-send-btn");
       await app.waitUntil(() => sentMain.length === 1);
       expect(sentMain[0]).toContain("![main-only.png](attachment:team-demo/main-shot.png)");
       expect(sentMain[0]).not.toContain("ask-only.png");
       expect(sentMain[0]).not.toContain("shot-1.png");
-
-      await app.press("compact-attachment-image-shot-2");
-      await app.waitFor("media-viewer");
-      await app.waitFor("1 / 2");
-      await app.press("media-viewer-right");
-      await app.waitFor("2 / 2");
-      await app.keyboard.press("escape");
-      await app.waitUntil(() => !app.shows("media-viewer"));
-
-      await app.press("question-receipt-toggle-ask-pure-img");
-      await app.waitFor("message-image-shot-2");
     }
   } finally {
     await unlink(mainImg.path).catch(() => undefined);
@@ -344,7 +351,7 @@ test("collapsed receipts and ConversationPane isolate AskUser and main composer 
 });
 
 test("TaskThreadTab isolates AskUser input and pending task attachments", async () => {
-  const phase = getCapturePhase();
+  const phase = (await resolveActiveHandshake())?.phase ?? getCapturePhase();
   const captured: unknown[] = [];
   const sentTask: string[] = [];
   const taskImg = await createTempImage("task-only.png");
