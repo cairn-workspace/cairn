@@ -1,0 +1,48 @@
+name: release-freshness
+
+on:
+  schedule:
+    - cron: '37 */2 * * *'
+  workflow_dispatch:
+    inputs:
+      auto_heal:
+        description: Automatically dispatch stale canary/stable release workflows when no run is active
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  actions: write
+  issues: write
+
+concurrency:
+  group: release-freshness
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Check desktop canary and stable release freshness
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GATE_REPO: ${{ github.repository }}
+          AUTO_HEAL: ${{ github.event_name == 'workflow_dispatch' && (inputs.auto_heal == false && 'false' || 'true') || 'true' }}
+        run: |
+          set -euo pipefail
+          ARGS=(--repo "$GATE_REPO" --alert-issue)
+          if [ "$AUTO_HEAL" = "true" ]; then
+            ARGS+=(--auto-heal)
+          fi
+          node scripts/ops/release/check-release-freshness.mjs "${ARGS[@]}"
