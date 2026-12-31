@@ -27,7 +27,7 @@ export function missingIssueFields(issue) {
 }
 
 export function issueFieldsNote(missing) {
-  return `${ISSUE_FIELDS_MARKER}\nThis issue was automatically closed because it has no ${missing.join(' and no ')}. Set both native fields in the sidebar to reopen it automatically (see docs/ops/landing.md), or create issues with \`node scripts/ops/landing/issue-create.mjs --type <Bug|Feature|Task> --priority <P0|P1|P2|P3> --title "..."\`.`;
+  return `${ISSUE_FIELDS_MARKER}\nThis issue is missing native ${missing.join(' and ')}. Set both native fields in the sidebar to clear this reminder and make it eligible for dispatch (see docs/ops/landing.md), or create issues with \`node scripts/ops/landing/issue-create.mjs --type <Bug|Feature|Task> --priority <P0|P1|P2|P3> --title "..."\`.`;
 }
 
 export function reconcileIssueNote({
@@ -36,7 +36,6 @@ export function reconcileIssueNote({
   createComment,
   updateComment,
   deleteComment,
-  closeIssue,
   reopenIssue,
 }) {
   const notes = comments.filter((comment) => comment.body?.includes(ISSUE_FIELDS_MARKER));
@@ -67,10 +66,13 @@ export function reconcileIssueNote({
 
   const body = issueFieldsNote(missing);
   const [note] = notes;
-  if (!note) createComment(body);
-  else if (note.body !== body) updateComment(note.id, body);
-  closeIssue?.();
-  return 'closed';
+  if (!note) {
+    createComment(body);
+    return 'created';
+  }
+  if (note.body === body) return 'unchanged';
+  updateComment(note.id, body);
+  return 'updated';
 }
 
 function gh(args, payload) {
@@ -96,11 +98,6 @@ function run({ GITHUB_REPOSITORY: repo, ISSUE_NUMBER: number }) {
     createComment: (body) => gh(['-X', 'POST', `${issues}/${number}/comments`], { body }),
     updateComment: (id, body) => gh(['-X', 'PATCH', `${issues}/comments/${id}`], { body }),
     deleteComment: (id) => gh(['-X', 'DELETE', `${issues}/comments/${id}`]),
-    closeIssue: () =>
-      gh(['-X', 'PATCH', `${issues}/${number}`], {
-        state: 'closed',
-        state_reason: 'not_planned',
-      }),
     reopenIssue: () => gh(['-X', 'PATCH', `${issues}/${number}`], { state: 'open' }),
   });
   console.log(`[issue-fields-gate] #${number} ${result}`);
