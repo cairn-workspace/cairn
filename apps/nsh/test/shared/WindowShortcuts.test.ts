@@ -6,7 +6,9 @@ import {
   isOptionVisuallyHighlighted,
   markActiveShortcutTarget,
   pasteClipboardToTarget,
+  pasteToActiveShortcutTarget,
   registerShortcutTarget,
+  resetPasteDedupeForTest,
   resetShortcutTargets,
   resolveActiveShortcutTarget,
   type WindowKeyDeps,
@@ -110,12 +112,14 @@ test("text selection preserves Cmd+C, clears selection on Escape before focusing
   expect(linuxCalls).toEqual(["paste"]);
 });
 
-test("pane routing prefers right-panel TaskThreadTab with active question or last interaction", () => {
+test("pane routing prefers focused composer, then last interacted pane over untouched task question or registration order", () => {
   resetShortcutTargets();
-  const mk = (id: string, kind: "conversation" | "task-thread", hasQ = false): WindowShortcutTarget => ({
+  resetPasteDedupeForTest();
+  const mk = (id: string, kind: "conversation" | "task-thread" | "side-chat", hasQ = false): WindowShortcutTarget => ({
     id, kind, isOverlayOpen: () => false, hasTextSelection: () => false, isComposerFocused: () => false,
     focusComposer: () => {}, appendText: () => {}, activeQuestion: () => (hasQ ? makeQ([]) : null),
   });
+  const uSide = registerShortcutTarget(mk("side-chat:main", "side-chat", false));
   const u1 = registerShortcutTarget(mk("conversation", "conversation", false));
   const u2 = registerShortcutTarget(mk("task-thread:t1", "task-thread", false));
   expect(resolveActiveShortcutTarget()?.id).toBe("conversation");
@@ -124,8 +128,42 @@ test("pane routing prefers right-panel TaskThreadTab with active question or las
   markActiveShortcutTarget("conversation");
   expect(resolveActiveShortcutTarget()?.id).toBe("conversation");
   const u3 = registerShortcutTarget(mk("task-thread:t2", "task-thread", true));
+  // User explicitly interacted with parent conversation -> untouched task question must not hijack paste!
+  expect(resolveActiveShortcutTarget()?.id).toBe("conversation");
+  markActiveShortcutTarget("task-thread:t2");
   expect(resolveActiveShortcutTarget()?.id).toBe("task-thread:t2");
-  u3(); u2(); u1();
+  u3(); u2(); u1(); uSide();
+});
+
+test("pasteToActiveShortcutTarget deduplicates simultaneous Cmd+V dispatches and routes back to parent conversation", async () => {
+  resetShortcutTargets();
+  resetPasteDedupeForTest();
+  const pasted: string[] = [];
+  const uMain = registerShortcutTarget({
+    id: "conversation",
+    kind: "conversation",
+    isOverlayOpen: () => false,
+    hasTextSelection: () => false,
+    isComposerFocused: () => false,
+    focusComposer: () => pasted.push("focus:main"),
+    appendText: (t) => pasted.push(`append:main:${t}`),
+    activeQuestion: () => null,
+  });
+  const uSide = registerShortcutTarget({
+    id: "side-chat:main",
+    kind: "side-chat",
+    isOverlayOpen: () => false,
+    hasTextSelection: () => false,
+    isComposerFocused: () => false,
+    focusComposer: () => pasted.push("focus:side"),
+    appendText: (t) => pasted.push(`append:side:${t}`),
+    activeQuestion: () => null,
+  });
+  markActiveShortcutTarget("conversation");
+  const reader = { readText: async () => "copied-text", readImage: async () => null };
+  await Promise.all([pasteToActiveShortcutTarget(reader), pasteToActiveShortcutTarget(reader)]);
+  expect(pasted).toEqual(["focus:main", "append:main:copied-text"]);
+  uSide(); uMain();
 });
 
 test("pasteClipboardToTarget routes image payloads to pasteFiles and text payloads to appendText", async () => {

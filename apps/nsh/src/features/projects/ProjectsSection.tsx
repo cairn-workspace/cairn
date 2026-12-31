@@ -214,18 +214,20 @@ export function ProjectsSection() {
       <If when={selected()}>
         {(project) => (
           <View testID={`project-settings-detail-${project().id}`} class="gap-4">
-            <View class="flex-row items-center gap-2.5">
-              <BackButton testID="project-settings-back" label={t("projectsSection.backLabel")} onPress={() => settingsProjectId.set("")} />
-              <View class="flex-1 min-w-0 flex-row items-center gap-2">
-                <Icon
-                  name={projectIconName(project().icon, project().name)}
-                  size={16}
-                  tone="fg"
-                  color={projectColorValue(project().color, dark())}
-                />
-                <ClippedText class="text-[14px] font-semibold text-foreground" text={project().name} />
+            <If when={isPhone}>
+              <View class="flex-row items-center gap-2.5">
+                <BackButton testID="project-settings-back" label={t("projectsSection.backLabel")} onPress={() => settingsProjectId.set("")} />
+                <View class="flex-1 min-w-0 flex-row items-center gap-2">
+                  <Icon
+                    name={projectIconName(project().icon, project().name)}
+                    size={16}
+                    tone="fg"
+                    color={projectColorValue(project().color, dark())}
+                  />
+                  <ClippedText class="text-[14px] font-semibold text-foreground" text={project().name} />
+                </View>
               </View>
-            </View>
+            </If>
 
             <ProjectNameRow project={project()} />
             <ProjectTextField project={project()} field="description" />

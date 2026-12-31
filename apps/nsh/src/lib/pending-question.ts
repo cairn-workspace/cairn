@@ -132,6 +132,10 @@ export function pruneCollapsedQuestions(
   return pruneCollapsedQuestionIds(settledIds, liveIds);
 }
 
+export function askAttachmentScope(requestId: string, step: number): string {
+  return `ask:${requestId}:step:${step}`;
+}
+
 function parseQuestionOrigin(raw: unknown): QuestionOrigin | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const row = raw as Record<string, unknown>;
@@ -242,6 +246,17 @@ export function questionHasPerQuestionAttachments(card: QuestionCard): boolean {
   return card.questions.some((prompt) => (prompt.attachments?.length ?? 0) > 0);
 }
 
+export function questionUnboundCardAttachments(card: QuestionCard): QuestionAttachment[] {
+  if (card.attachments.length === 0) return [];
+  const boundIds = new Set<string>();
+  for (const q of card.questions) {
+    for (const att of q.attachments ?? []) {
+      boundIds.add(att.attachmentId);
+    }
+  }
+  return questionAttachmentsUncitedAcrossCard(card).filter((att) => !boundIds.has(att.attachmentId));
+}
+
 export function questionAttachmentsForPrompt(card: QuestionCard, index: number): QuestionAttachment[] {
   const prompt = card.questions[index];
   if (!prompt) return [];
@@ -264,7 +279,7 @@ export function questionAttachmentsForPrompt(card: QuestionCard, index: number):
     seen.add(att.attachmentId);
     out.push(att);
   }
-  if (index === 0) {
+  if (index === 0 && !(card.questions.length > 1 && questionHasPerQuestionAttachments(card))) {
     for (const att of questionAttachmentsUncitedAcrossCard(card)) {
       if (boundIds.has(att.attachmentId) || seen.has(att.attachmentId)) continue;
       seen.add(att.attachmentId);
@@ -681,4 +696,67 @@ export function questionTaskOf(card: QuestionCard, todos: readonly CairnTodo[]):
 export function choosesMergeOption(card: QuestionCard, settled: SettledQuestion): boolean {
   if (settled === "dismissed" || !card.merge) return false;
   return settled.answers[0]?.choices?.includes(card.merge.option) === true;
+}
+
+export interface ParsedWorkerQuestionAnswerItem {
+  header: string;
+  question: string;
+  answer: string;
+}
+
+export interface ParsedWorkerQuestionAnswer {
+  items: ParsedWorkerQuestionAnswerItem[];
+}
+
+const WORKER_QA_OPEN = "The owner answered the question that paused this work.";
+const WORKER_QA_CLOSE = "Use that answer and resume the work; ask again only if the answer is genuinely insufficient.";
+
+export function parseWorkerQuestionAnswer(rawText: string): ParsedWorkerQuestionAnswer | null {
+  const trimmed = rawText.trim();
+  if (!trimmed.startsWith(WORKER_QA_OPEN) || !trimmed.endsWith(WORKER_QA_CLOSE)) return null;
+  const lines = trimmed.split(/\r?\n/);
+  if (lines.length < 3) return null;
+  const body = lines.slice(1, -1);
+  const items: ParsedWorkerQuestionAnswerItem[] = [];
+  let current: { header: string; questionLines: string[]; answerLines: string[]; inAnswer: boolean } | null = null;
+  const flush = () => {
+    if (!current) return;
+    items.push({
+      header: current.header.trim(),
+      question: current.questionLines.join("\n").trim(),
+      answer: current.answerLines.join("\n").trim(),
+    });
+    current = null;
+  };
+  for (const line of body) {
+    if (line.startsWith("- ")) {
+      flush();
+      const rest = line.slice(2);
+      const colonIdx = rest.indexOf(": ");
+      if (colonIdx <= 0) return null;
+      current = {
+        header: rest.slice(0, colonIdx),
+        questionLines: [rest.slice(colonIdx + 2)],
+        answerLines: [],
+        inAnswer: false,
+      };
+      continue;
+    }
+    if (!current) return null;
+    if (!current.inAnswer && line.startsWith("  Answer: ")) {
+      current.inAnswer = true;
+      current.answerLines.push(line.slice("  Answer: ".length));
+      continue;
+    }
+    if (!current.inAnswer && line === "  Answer:") {
+      current.inAnswer = true;
+      current.answerLines.push("");
+      continue;
+    }
+    const stripped = line.startsWith("  ") ? line.slice(2) : line;
+    if (current.inAnswer) current.answerLines.push(stripped);
+    else current.questionLines.push(stripped);
+  }
+  flush();
+  return items.length > 0 ? { items } : null;
 }

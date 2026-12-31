@@ -17,6 +17,8 @@ import {
   currentTodo,
   errorText,
   hostConfig,
+  prepareScopedAttachmentsForSend,
+  sideChatAttachmentScope,
   type ModelChoiceView,
 } from "./state";
 
@@ -273,8 +275,13 @@ export async function askBtwForTaskThread(todoId: string, question: string, mode
 }
 
 export async function askBtwForScope(scope: string, question: string, model?: string): Promise<boolean> {
-  if (scope.startsWith("todo:")) {
-    return askBtwForTaskThread(scope.slice("todo:".length), question, model);
-  }
-  return askBtwForConversation(scope, question, model);
+  const attScope = sideChatAttachmentScope(scope);
+  const prepared = prepareScopedAttachmentsForSend(attScope, question);
+  if (!prepared.ok) return false;
+  const { content, restore } = prepared;
+  const ok = scope.startsWith("todo:")
+    ? await askBtwForTaskThread(scope.slice("todo:".length), content, model)
+    : await askBtwForConversation(scope, content, model);
+  if (!ok) restore();
+  return ok;
 }

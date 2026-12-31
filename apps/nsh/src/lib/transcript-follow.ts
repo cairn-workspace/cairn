@@ -72,10 +72,13 @@ export function shouldAutoLoadEarlier(state: {
   settling: boolean;
   contentHeight: number;
   viewportHeight: number;
+  armed?: boolean;
+  prependInFlight?: boolean;
 }): boolean {
   if (!state.hasEarlier || state.loading || state.hasError || state.settling) return false;
+  if (state.armed === false || state.prependInFlight) return false;
   if (state.viewportHeight <= 0 || state.contentHeight <= 0) return false;
-  return state.offsetY <= AUTO_LOAD_TOP_PX && (state.moved < 0 || state.offsetY <= 0);
+  return state.offsetY <= AUTO_LOAD_TOP_PX && state.moved < -1;
 }
 
 export function computePrependScrollOffset(state: {
@@ -195,6 +198,8 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
   let pendingReplyAnchor = false;
   let replyAnchorSettled = false;
   let prependAnchor: EarlierPrependAnchor | null = null;
+  let prependInFlight = false;
+  let autoLoadArmed = true;
   let programmaticFollowPending = false;
   let suppressRePinEcho = false;
   let pendingProgrammaticTargetY: number | null = null;
@@ -235,6 +240,8 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
       lastContentHeight = 0;
       measuredContentHeight = 0;
       prependAnchor = null;
+      prependInFlight = false;
+      autoLoadArmed = true;
       programmaticFollowPending = false;
       suppressRePinEcho = false;
       pendingProgrammaticTargetY = null;
@@ -292,6 +299,7 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
       anchoredReplyKey = null;
       pendingReplyAnchor = false;
       replyAnchorSettled = false;
+      if (!prependInFlight) autoLoadArmed = true;
       if (programmaticFollowPending) suppressRePinEcho = true;
       programmaticFollowPending = false;
       pendingProgrammaticTargetY = null;
@@ -341,6 +349,9 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
         !held &&
         moved >= 0 &&
         event.contentHeight > event.viewportHeight;
+      if (!prependInFlight && event.offsetY > AUTO_LOAD_TOP_PX) {
+        autoLoadArmed = true;
+      }
       const triggerAutoLoad = shouldAutoLoadEarlier({
         hasEarlier: event.hasEarlier,
         loading: event.earlierLoading,
@@ -350,6 +361,8 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
         settling: settling || suppressBottomPinnedAutoLoad,
         contentHeight: event.contentHeight,
         viewportHeight: event.viewportHeight,
+        armed: autoLoadArmed,
+        prependInFlight,
       });
       if (atEnd === null) {
         lastOffsetY = event.offsetY;
@@ -443,6 +456,8 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
       held = true;
       pinned = false;
       settling = false;
+      prependInFlight = true;
+      autoLoadArmed = false;
       const baseContentHeight = measuredContentHeight > 0 ? measuredContentHeight : lastContentHeight;
       prependAnchor = {
         prevOffsetY: lastOffsetY,
@@ -452,9 +467,13 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
       return prependAnchor;
     },
     notifyEarlierPrepended(addedCount) {
-      if (!prependAnchor) return;
+      if (!prependAnchor) {
+        prependInFlight = false;
+        return;
+      }
       if (addedCount <= 0) {
         prependAnchor = null;
+        prependInFlight = false;
         return;
       }
       prependAnchor = { ...prependAnchor, ready: true };
@@ -463,6 +482,7 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
       if (!prependAnchor || !prependAnchor.ready) return null;
       const anchor = prependAnchor;
       prependAnchor = null;
+      prependInFlight = false;
       if (nextContentHeight <= anchor.prevContentHeight) return null;
       const nextOffset = computePrependScrollOffset({
         prevOffsetY: anchor.prevOffsetY,
@@ -476,6 +496,7 @@ export function createTranscriptScrollState(initialMode: TranscriptScrollMode = 
     },
     cancelEarlierPrepend() {
       prependAnchor = null;
+      prependInFlight = false;
     },
     shouldFollowBottomLayout(opts) {
       if (mode !== "bottom") return false;

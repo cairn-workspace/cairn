@@ -116,7 +116,8 @@ async function openWorkerTask(bootstrap: ReturnType<typeof workerBootstrap>, ext
     return app;
   }
   await app.press("task-thread-menu-btn");
-  await app.chooseMenuItem("打开任务详情");
+  await app.waitFor("task-thread-plus-popover");
+  await app.press("composer-action-open-details");
   return app;
 }
 
