@@ -51,7 +51,7 @@ test("GitHub and multi-repo projects expose preferred execution machine picker a
         os: "macos",
         arch: "arm64",
         accounts: {
-          claude: { detected: true, accounts: [{ id: "acc-claude-1", label: "Pro" }] },
+          claude: { accounts: [{ id: "acc-claude-1", label: "Pro" }] },
         },
       },
     },
@@ -65,8 +65,8 @@ test("GitHub and multi-repo projects expose preferred execution machine picker a
         os: "linux",
         arch: "x64",
         accounts: {
-          claude: { detected: true, accounts: [] },
-          codex: { detected: true, accounts: [{ id: "acc-codex-1", label: "Plus" }] },
+          claude: { accounts: [] },
+          codex: { accounts: [{ id: "acc-codex-1", label: "Plus" }] },
         },
       },
     },

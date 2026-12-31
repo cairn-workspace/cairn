@@ -3,7 +3,7 @@ import {
   type AccountVendor,
   accountVendorOfProvider,
 } from "../../../../packages/shared/src/models/runner-accounts";
-import type { BootstrapData, CairnMachine, CairnProject, SettingsSectionId } from "../api/types";
+import type { CairnBootstrap, CairnMachine, CairnProject, SettingsSectionId } from "../api/types";
 import { t } from "../i18n";
 import { configuredProviderKeySet } from "./accounts";
 import type { ShowToastOptions } from "./toast";
@@ -33,7 +33,7 @@ export type RunnerSwitchWarning =
 export function resolveActiveRunnerModel(input: {
   project?: CairnProject | null;
   selectedModel?: ActiveRunnerModel | null;
-  bootstrap?: BootstrapData | null;
+  bootstrap?: CairnBootstrap | null;
 }): ActiveRunnerModel | null {
   const override = input.project?.modelOverrides?.coordinator;
   if (override?.provider?.trim()) {

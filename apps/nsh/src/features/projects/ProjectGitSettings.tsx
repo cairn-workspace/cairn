@@ -176,7 +176,7 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
                 style={{ borderCurve: "continuous" }}
                 class="flex-row items-center gap-2 rounded-lg bg-status-waiting-soft px-3 py-2"
               >
-                <Icon name="info" size={14} tone="waiting" />
+                <Icon name="info" size={15} tone="waiting" />
                 <Text class="min-w-0 flex-1 text-[12px] leading-[17px] text-status-waiting">
                   {runnerSwitchWarningMessage(warning(), "project")}
                 </Text>

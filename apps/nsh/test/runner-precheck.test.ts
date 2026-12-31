@@ -21,8 +21,8 @@ test("warns when online runner lacks a signed-in account for the active provider
       online: true,
       capabilities: {
         accounts: {
-          claude: { detected: true, accounts: [] },
-          codex: { detected: true, accounts: [{ id: "acc-1", label: "Work" }] },
+          claude: { accounts: [] },
+          codex: { accounts: [{ id: "acc-1", label: "Work" }] },
         },
       },
     },
@@ -68,7 +68,7 @@ test("returns null when runner is online and has a signed-in account for the ven
       online: true,
       capabilities: {
         accounts: {
-          claude: { detected: true, accounts: [{ id: "a1", label: "Pro" }] },
+          claude: { accounts: [{ id: "a1", label: "Pro" }] },
         },
       },
     },
