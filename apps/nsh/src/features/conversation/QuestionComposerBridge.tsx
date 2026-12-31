@@ -9,6 +9,7 @@ import {
   pendingAttachmentsFor,
   pickAndUploadFiles,
   pickAndUploadImages,
+  uploadDroppedUris,
   uploadPastedFiles,
 } from "../../store/app-store";
 import { createComposerEditor, type ComposerEditorSession } from "../../ui/composer-editor";
@@ -41,6 +42,7 @@ export interface QuestionComposerBridge {
   singleRow: () => boolean;
   submitQuestion: () => void;
   onPasteFiles: (paste: QuestionPastePayload) => void;
+  onDropUris: (uris: readonly string[]) => void;
   focusActiveEditor: () => void;
   shellProps: {
     inputTestID: string;
@@ -219,6 +221,11 @@ export function createQuestionComposerBridge(input: {
     if (scope && untracked(canAttach)) void uploadPastedFiles(paste, scope);
   };
 
+  const onDropUris = (uris: readonly string[]) => {
+    const scope = untracked(askScope);
+    if (scope && untracked(canAttach)) void uploadDroppedUris(uris, scope);
+  };
+
   const shellProps = {
     inputTestID: "question-input",
     session: questionEditor,
@@ -254,6 +261,7 @@ export function createQuestionComposerBridge(input: {
     singleRow,
     submitQuestion,
     onPasteFiles,
+    onDropUris,
     focusActiveEditor,
     shellProps,
   };
