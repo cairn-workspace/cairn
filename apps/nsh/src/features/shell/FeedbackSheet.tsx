@@ -1,10 +1,12 @@
 import { cleanup, effect, Image, keymap, openUrl, signal, Text, untracked, View } from "nsh";
-import { Input } from "nsh/base";
+import { Button, Input } from "nsh/base";
 import process from "process";
+import { sanitizeFeedbackPii } from "../../../../../packages/shared/src/protocol/feedback";
 import nshConfig from "../../../nsh.json";
 import { uploadAttachment } from "../../api/cairn-client";
 import {
   feedbackErrorMessageKey,
+  fetchFeedbackLogsPreview,
   newFeedbackReportId,
   probeFeedbackAfterFailure,
   submitFeedbackToServer,
@@ -12,13 +14,15 @@ import {
 import type { ActiveView } from "../../api/types";
 import { isReadyHostConfig } from "../../api/types";
 import { t } from "../../i18n";
+import { getRecentClientLogLines } from "../../lib/client-error-report";
 import { platformSystemSummary } from "../../lib/platform";
 import { RequestError } from "../../lib/request-error";
 import { activeView, appReleaseChannel, getAppVersionInfo, hostConfig } from "../../store/app-store";
 import { AppScroll } from "../../ui/app-scroll";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
-import { MacButton, Tag } from "../../ui/primitives";
+import { Spinner } from "../../ui/loading";
+import { MacButton } from "../../ui/primitives";
 import { FormSheet, SheetButton } from "../../ui/settings-parts";
 import { TEXT_SELECTION_CLASS } from "../../ui/surface-tokens";
 import { FeedbackAttachmentsBar } from "./FeedbackAttachmentsBar";
@@ -56,13 +60,40 @@ export function FeedbackSheet() {
   const issueUrl = signal<string | null>(null);
   const attachments = signal<FeedbackAttachmentDraft[]>([]);
   const fileDropActive = signal(false);
+  const previewLogs = signal("");
+  const logsLoading = signal(false);
   let reportId = newFeedbackReportId();
   let lastAttemptedKey: string | null = null;
   let epoch = 0;
   let attachmentSeq = 0;
 
   const hasUploading = () => attachments().some((item) => item.uploading);
-  const canPreview = () => draft().trim() !== "" && !hasUploading() && !busy();
+  const hasUploadError = () => attachments().some((item) => Boolean(item.error));
+  const canPreview = () => draft().trim() !== "" && !busy();
+
+  const loadLogsPreview = (runEpoch: number) => {
+    const clientLines = getRecentClientLogLines()
+      .map((line) => sanitizeFeedbackPii(line).trim())
+      .filter(Boolean);
+    const localText = clientLines.join("\n");
+    previewLogs.set(localText);
+    logsLoading.set(true);
+    void fetchFeedbackLogsPreview()
+      .then((serverLogs) => {
+        if (runEpoch !== epoch) return;
+        const merged = [serverLogs, localText].filter((part) => Boolean(part && part.trim())).join("\n\n");
+        previewLogs.set(merged ? sanitizeFeedbackPii(merged).slice(-16_000) : "");
+      })
+      .finally(() => {
+        if (runEpoch === epoch) logsLoading.set(false);
+      });
+  };
+
+  effect(() => {
+    if (!feedbackSheetOpen()) return;
+    const runEpoch = epoch;
+    untracked(() => loadLogsPreview(runEpoch));
+  });
 
   const resetState = () => {
     epoch += 1;
@@ -74,6 +105,8 @@ export function FeedbackSheet() {
     issueUrl.set(null);
     attachments.set([]);
     fileDropActive.set(false);
+    previewLogs.set("");
+    logsLoading.set(false);
     reportId = newFeedbackReportId();
     lastAttemptedKey = null;
   };
@@ -103,7 +136,66 @@ export function FeedbackSheet() {
     closeSheet();
   };
 
-  const attachFiles = async (files: readonly File[]) => {
+  const startAttachmentUpload = (localId: string, file: File, runEpoch: number) => {
+    const host = untracked(hostConfig);
+    if (!host || !isReadyHostConfig(host)) {
+      attachments.update((prev) =>
+        prev.map((item) =>
+          item.localId === localId
+            ? { ...item, uploading: false, error: t("feedback.errNetwork") }
+            : item,
+        ),
+      );
+      error.set(t("feedback.errNetwork"));
+      return;
+    }
+    void (async () => {
+      try {
+        const uploaded = await uploadAttachment(host, file, "message");
+        if (runEpoch !== epoch) return;
+        attachments.update((prev) =>
+          prev.map((item) =>
+            item.localId === localId
+              ? {
+                  ...item,
+                  attachmentId: uploaded.attachmentId,
+                  mimeType: uploaded.mimeType || item.mimeType,
+                  sizeBytes: uploaded.sizeBytes || item.sizeBytes,
+                  uploading: false,
+                  error: undefined,
+                }
+              : item,
+          ),
+        );
+      } catch {
+        if (runEpoch !== epoch) return;
+        attachments.update((prev) =>
+          prev.map((item) =>
+            item.localId === localId
+              ? { ...item, uploading: false, error: t("feedback.errAttachmentUpload") }
+              : item,
+          ),
+        );
+        error.set(t("feedback.errAttachmentUpload"));
+      }
+    })();
+  };
+
+  const retryAttachment = (localId: string) => {
+    if (untracked(busy)) return;
+    const item = untracked(attachments).find((entry) => entry.localId === localId);
+    if (!item?.file) return;
+    const runEpoch = epoch;
+    error.set(null);
+    attachments.update((prev) =>
+      prev.map((entry) =>
+        entry.localId === localId ? { ...entry, uploading: true, error: undefined } : entry,
+      ),
+    );
+    startAttachmentUpload(localId, item.file, runEpoch);
+  };
+
+  const attachFiles = (files: readonly File[]) => {
     if (files.length === 0 || untracked(busy) || untracked(step) !== "compose") return;
     const host = hostConfig();
     if (!host || !isReadyHostConfig(host)) {
@@ -120,8 +212,6 @@ export function FeedbackSheet() {
       error.set(null);
       attachmentSeq += 1;
       const localId = `fbatt-${attachmentSeq}`;
-      const previewUri = await createImagePreviewUri(file, check.mimeType);
-      if (runEpoch !== epoch) return;
       attachments.update((prev) => [
         ...prev,
         {
@@ -131,38 +221,25 @@ export function FeedbackSheet() {
           sizeBytes: file.size,
           kind: check.kind,
           uploading: true,
-          ...(previewUri ? { previewUri } : {}),
+          file,
         },
       ]);
-      void (async () => {
-        try {
-          const uploaded = await uploadAttachment(host, file, "message");
-          if (runEpoch !== epoch) return;
-          attachments.update((prev) =>
-            prev.map((item) =>
-              item.localId === localId
-                ? {
-                    ...item,
-                    attachmentId: uploaded.attachmentId,
-                    mimeType: uploaded.mimeType || item.mimeType,
-                    sizeBytes: uploaded.sizeBytes || item.sizeBytes,
-                    uploading: false,
-                  }
-                : item,
-            ),
-          );
-        } catch {
-          if (runEpoch !== epoch) return;
-          attachments.update((prev) => prev.filter((item) => item.localId !== localId));
-          error.set(t("feedback.errAttachmentUpload"));
-        }
-      })();
+      void createImagePreviewUri(file, check.mimeType).then((previewUri) => {
+        if (runEpoch !== epoch || !previewUri) return;
+        attachments.update((prev) =>
+          prev.map((item) => (item.localId === localId ? { ...item, previewUri } : item)),
+        );
+      });
+      startAttachmentUpload(localId, file, runEpoch);
     }
   };
 
   const removeAttachment = (localId: string) => {
-    if (untracked(busy) || untracked(step) !== "compose") return;
+    if (untracked(busy)) return;
     attachments.update((prev) => prev.filter((item) => item.localId !== localId));
+    if (!untracked(attachments).some((item) => Boolean(item.error)) && untracked(error) === t("feedback.errAttachmentUpload")) {
+      error.set(null);
+    }
   };
 
   const handlePickFiles = async () => {
@@ -170,7 +247,7 @@ export function FeedbackSheet() {
     try {
       const { files, tooLarge } = await pickFeedbackFiles();
       if (tooLarge) error.set(t("feedback.errAttachmentSize"));
-      if (files.length > 0) await attachFiles(files);
+      if (files.length > 0) attachFiles(files);
     } catch {
       error.set(t("feedback.errAttachmentUpload"));
     }
@@ -181,7 +258,7 @@ export function FeedbackSheet() {
     if (untracked(busy) || untracked(step) !== "compose") return;
     const { files, errorKey } = await readDroppedFeedbackFiles(uris);
     if (errorKey) error.set(t(errorKey));
-    if (files.length > 0) await attachFiles(files);
+    if (files.length > 0) attachFiles(files);
   };
 
   effect(() => {
@@ -190,7 +267,7 @@ export function FeedbackSheet() {
       keymap.bind("mod+v", () => {
         if (untracked(busy) || untracked(step) !== "compose") return;
         void readClipboardFeedbackImage().then((file) => {
-          if (file) void attachFiles([file]);
+          if (file) attachFiles([file]);
         });
       }),
     );
@@ -198,11 +275,18 @@ export function FeedbackSheet() {
 
   const submit = async () => {
     const message = untracked(draft).trim();
-    if (!message || untracked(busy) || untracked(step) !== "preview" || untracked(hasUploading)) {
+    if (
+      !message ||
+      untracked(busy) ||
+      untracked(step) !== "preview" ||
+      untracked(hasUploading) ||
+      untracked(hasUploadError)
+    ) {
       return;
     }
     const runEpoch = epoch;
     const screen = untracked(route);
+    const logsText = untracked(previewLogs).trim();
     const readyAttachments = toFeedbackAttachmentPayload(untracked(attachments));
     const contentKey = JSON.stringify([message, true, screen, readyAttachments]);
     if (contentKey !== lastAttemptedKey) {
@@ -217,6 +301,7 @@ export function FeedbackSheet() {
         route: screen,
         includeLogs: true,
         reportId,
+        ...(logsText ? { clientLogs: logsText } : {}),
         ...(readyAttachments.length > 0 ? { attachments: readyAttachments } : {}),
       });
       if (runEpoch !== epoch) return;
@@ -298,8 +383,8 @@ export function FeedbackSheet() {
             label={error() ? t("feedback.retry") : t("feedback.submit")}
             primary
             keys={["↵"]}
-            busy={busy()}
-            disabled={busy()}
+            busy={busy() || hasUploading()}
+            disabled={busy() || hasUploading() || hasUploadError()}
             onPress={() => void submit()}
           />
         </View>
@@ -317,7 +402,7 @@ export function FeedbackSheet() {
           label={t("feedback.preview")}
           primary
           keys={["⌘", "↵"]}
-          disabled={draft().trim() === "" || hasUploading()}
+          disabled={draft().trim() === "" || busy()}
           onPress={enterPreview}
         />
       </View>
@@ -331,7 +416,7 @@ export function FeedbackSheet() {
       icon={<Icon name="bug" size={18} tone="fg" />}
       title={step() === "preview" ? t("feedback.previewTitle") : t("feedback.title")}
       named
-      width={460}
+      width={480}
       closeOnBackdropPress={!busy()}
       ownFooter
       enterMode={step() === "compose" ? "multiline" : "ack"}
@@ -344,7 +429,7 @@ export function FeedbackSheet() {
       onEscape={handleEscape}
       onClose={closeSheet}
     >
-      <View class="h-[188px]">
+      <View class="h-[252px]">
         <If when={step() === "compose"}>
           <View
             testID="feedback-dropzone"
@@ -375,16 +460,17 @@ export function FeedbackSheet() {
               busy={busy()}
               onPick={() => void handlePickFiles()}
               onRemove={removeAttachment}
+              onRetry={retryAttachment}
             />
           </View>
         </If>
         <If when={step() === "preview"}>
-          <View testID="feedback-preview" class="h-full gap-2">
+          <View testID="feedback-preview" class="h-full gap-2.5">
             <AppScroll class="min-h-0 flex-1">
-              <View class="gap-2.5 pr-1">
+              <View class="gap-2 pr-1">
                 <View
                   style={{ borderCurve: "continuous" }}
-                  class="rounded-[12px] bg-card px-3 py-2.5"
+                  class="rounded-[12px] bg-card px-3 py-2"
                 >
                   <Text
                     testID="feedback-preview-message"
@@ -399,29 +485,26 @@ export function FeedbackSheet() {
                       {(item) => (
                         <View
                           style={{ borderCurve: "continuous" }}
-                          class="flex-row items-center gap-2 rounded-[10px] border-[0.5px] border-hairline bg-card p-1.5 pr-2.5"
+                          class={`flex-row items-center gap-2 rounded-[10px] border-[0.5px] bg-card p-1.5 pr-2.5 ${
+                            item().error ? "border-status-error/50" : "border-hairline"
+                          }`}
                         >
-                          <If when={Boolean(item().previewUri)}>
-                            <View
-                              style={{
-                                width: 36,
-                                height: 36,
-                                borderRadius: 6,
-                                borderCurve: "continuous",
-                              }}
-                              class="overflow-hidden border-[0.5px] border-hairline"
-                            >
+                          <View
+                            style={{
+                              width: 36,
+                              height: 36,
+                              borderRadius: 6,
+                              borderCurve: "continuous",
+                            }}
+                            class="relative items-center justify-center overflow-hidden border-[0.5px] border-hairline bg-foreground/[0.06]"
+                          >
+                            <If when={Boolean(item().previewUri)}>
                               <Image
                                 src={item().previewUri!}
                                 style={{ width: 36, height: 36 }}
                               />
-                            </View>
-                          </If>
-                          <If when={!item().previewUri}>
-                            <View
-                              style={{ borderCurve: "continuous" }}
-                              class="h-9 w-9 items-center justify-center rounded-[6px] bg-foreground/[0.06]"
-                            >
+                            </If>
+                            <If when={!item().previewUri}>
                               <Icon
                                 name={
                                   item().kind === "video"
@@ -433,8 +516,17 @@ export function FeedbackSheet() {
                                 size={16}
                                 tone="muted"
                               />
-                            </View>
-                          </If>
+                            </If>
+                            <If when={item().uploading}>
+                              <View
+                                testID={`feedback-preview-uploading-${item().localId}`}
+                                style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+                                class="items-center justify-center bg-background/60"
+                              >
+                                <Spinner size={14} />
+                              </View>
+                            </If>
+                          </View>
                           <View class="min-w-0 gap-0.5">
                             <Text
                               class="max-w-[140px] text-[12px] text-foreground"
@@ -442,9 +534,25 @@ export function FeedbackSheet() {
                             >
                               {item().fileName}
                             </Text>
-                            <Text class="text-[11px] text-muted-foreground">
-                              {formatFeedbackAttachmentSize(item().sizeBytes)}
-                            </Text>
+                            <If when={Boolean(item().error)}>
+                              <Button
+                                testID={`feedback-preview-retry-${item().localId}`}
+                                disabled={busy()}
+                                onPress={() => retryAttachment(item().localId)}
+                                class="self-start"
+                              >
+                                <Text class="text-[11px] text-status-error">
+                                  {t("feedback.uploadFailedRetry")}
+                                </Text>
+                              </Button>
+                            </If>
+                            <If when={!item().error}>
+                              <Text class="text-[11px] text-muted-foreground">
+                                {item().uploading
+                                  ? t("feedback.uploading")
+                                  : formatFeedbackAttachmentSize(item().sizeBytes)}
+                              </Text>
+                            </If>
                           </View>
                         </View>
                       )}
@@ -453,17 +561,58 @@ export function FeedbackSheet() {
                 </If>
               </View>
             </AppScroll>
-            <View
-              testID="feedback-preview-meta"
-              class="flex-row items-center justify-between gap-2 pt-1"
-            >
-              <Text
-                class="min-w-0 flex-1 text-[11px] text-muted-foreground"
-                style={{ numberOfLines: 1 }}
+            <View class="shrink-0 gap-1.5">
+              <View
+                testID="feedback-preview-meta"
+                class="flex-row items-center justify-between gap-2"
               >
-                {route()}
-              </Text>
-              <Tag testID="feedback-preview-logs" label={t("feedback.logsIncluded")} />
+                <Text class="shrink-0 text-[11px] font-medium text-foreground">
+                  {t("feedback.logsTitle")}
+                </Text>
+                <Text
+                  class="min-w-0 flex-1 text-right text-[11px] text-muted-foreground"
+                  style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}
+                >
+                  {route()}
+                </Text>
+              </View>
+              <View
+                testID="feedback-preview-logs"
+                style={{ borderCurve: "continuous" }}
+                class="h-[88px] overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-card/70 px-2.5 py-2"
+              >
+                <If when={logsLoading() && !previewLogs()}>
+                  <View class="h-full flex-row items-center justify-center gap-1.5">
+                    <Spinner size={12} />
+                    <Text class="text-[11px] text-muted-foreground">
+                      {t("feedback.logsLoading")}
+                    </Text>
+                  </View>
+                </If>
+                <If when={Boolean(previewLogs())}>
+                  <AppScroll class="h-full">
+                    <Text class={`font-mono text-[11px] leading-[15px] text-foreground/80 ${TEXT_SELECTION_CLASS}`}>
+                      {previewLogs()}
+                    </Text>
+                  </AppScroll>
+                </If>
+                <If when={!logsLoading() && !previewLogs()}>
+                  <View class="h-full items-center justify-center">
+                    <Text class="text-[11px] text-muted-foreground">
+                      {t("feedback.logsEmpty")}
+                    </Text>
+                  </View>
+                </If>
+              </View>
+              <View
+                testID="feedback-preview-logs-redacted"
+                class="flex-row items-center gap-1"
+              >
+                <Icon name="shield" size={12} tone="muted" />
+                <Text class="min-w-0 flex-1 text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                  {t("feedback.logsRedactedNote")}
+                </Text>
+              </View>
             </View>
           </View>
         </If>

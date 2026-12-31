@@ -228,10 +228,11 @@ export function createManagedComposer(
   onSubmit: () => void,
   onQueue?: () => void,
   lastSentMessage?: () => string | null,
-  opts?: { scope?: () => string; registerMain?: boolean },
+  opts?: { scope?: () => string; registerMain?: boolean; isActive?: () => boolean },
 ) {
   const currentDraftScope = () => (opts?.scope ? opts.scope() : draftScopeForView(activeView()));
   const registerMain = opts?.registerMain !== false;
+  const isActive = opts?.isActive ?? (() => true);
   const listenerId = Symbol("managed-composer");
   const { manager: draftManager, release } = acquireSharedDraftManager();
   cleanup(release);
@@ -256,12 +257,15 @@ export function createManagedComposer(
   });
   cleanup(unsubscribe);
   if (registerMain) composerSession = composer;
-  const teamId = computed(() => bootstrapData()?.teamId ?? null);
-  const hostUrl = computed(() => hostConfig()?.url ?? null);
+  const transportKey = computed(() => {
+    const host = hostConfig();
+    const teamId = bootstrapData()?.teamId ?? "";
+    return host && teamId ? `${host.url}|${teamId}` : "";
+  });
   effect(() => {
+    if (!isActive()) return;
     const scope = currentDraftScope();
-    void hostUrl();
-    void teamId();
+    void transportKey();
     untracked(() => void draftManager.activate(scope));
   });
   effect(() => {

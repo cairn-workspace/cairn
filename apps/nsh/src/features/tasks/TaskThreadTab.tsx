@@ -506,11 +506,13 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   createVoiceSounds({ talking: talk.active, hearing: voice.active });
   cleanup(talk.end);
 
-  const teamId = computed(() => bootstrapData()?.teamId ?? null);
-  const hostUrl = computed(() => hostConfig()?.url ?? null);
+  const transportKey = computed(() => {
+    const host = hostConfig();
+    const teamId = bootstrapData()?.teamId ?? "";
+    return host && teamId ? `${host.url}|${teamId}` : "";
+  });
   effect(() => {
-    void hostUrl();
-    void teamId();
+    void transportKey();
     untracked(() => void draftManager.activate(scope));
   });
 

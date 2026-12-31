@@ -1,6 +1,5 @@
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
@@ -84,7 +83,7 @@ describe('feedback sanitization', () => {
       join(home, 'logs', 'mcp.log'),
       [
         'INFO helper starting',
-        ['tok', 'en=plain_token_secret_99887766'].join('') + ' pid=123',
+        `${['tok', 'en=plain_token_secret_99887766'].join('')} pid=123`,
         ['api_k', 'ey: "sk-key-secret-abcdef123456"'].join(''),
         ['client_se', "cret='cs_secret_1234567890'"].join(''),
         ['pass', 'word=hunter2Secret99'].join(''),
@@ -186,5 +185,76 @@ describe('feedback sanitization', () => {
     expect(errBody.code).toBe('payload_too_large');
     expect(errBody.error).toContain('413');
     expect(errBody.reportId).toBe('rej-case-0001');
+  });
+
+  test('redacts emails, tokens, keys, and local paths while preserving package names and task branches', () => {
+    const sample = [
+      'owner=alice.dev+1@example.com',
+      'pkg=@cairn/shared',
+      'branch=cairn/task-36JC8n9_VfeqtJPQFjHX_',
+      'Authorization: Bearer my-super-secret-bearer-token',
+      'api_key=sk-ant-api03-abcdef1234567890',
+      'gh=ghp_1234567890abcdefghij123456',
+      'cairn_session=sess-cookie-xyz',
+      '/Users/alice/work/cairn/app.ts',
+      '/home/bob/cairn/index.ts',
+      'C:\\Users\\carol\\cairn\\main.ts',
+    ].join('\n');
+    const out = sanitizeFeedbackText(sample);
+    for (const leaked of [
+      'alice.dev+1@example.com',
+      'my-super-secret-bearer-token',
+      'sk-ant-api03-abcdef1234567890',
+      'ghp_1234567890abcdefghij123456',
+      'sess-cookie-xyz',
+      '/Users/alice',
+      '/home/bob',
+      'C:\\Users\\carol',
+    ]) {
+      expect(out).not.toContain(leaked);
+    }
+    expect(out).toContain('[REDACTED_EMAIL]');
+    expect(out).toContain('[REDACTED]');
+    expect(out).toContain('/Users/~');
+    expect(out).toContain('/home/~');
+    expect(out).toContain('C:\\Users\\~');
+    expect(out).toContain('@cairn/shared');
+    expect(out).toContain('cairn/task-36JC8n9_VfeqtJPQFjHX_');
+  });
+
+  test('GET /api/feedback/logs enforces auth, avoids :reportId shadowing, and returns sanitized logs', async () => {
+    const home = makeDir();
+    const dataDir = makeDir();
+    mkdirSync(join(home, 'logs'), { recursive: true });
+    writeFileSync(
+      join(home, 'logs', 'server.log'),
+      [
+        'INFO boot ok',
+        `token=${AUTH_TOKEN}`,
+        'contact=owner.private@example.com',
+        'path=/Users/privateuser/projects/cairn',
+      ].join('\n'),
+    );
+    const s = bootServer({ authToken: AUTH_TOKEN, feedbackEndpoint: null });
+    s.ctx.homeDir = home;
+    s.ctx.dataDir = dataDir;
+
+    const unauth = await s.app.request('/api/feedback/logs', { method: 'GET' });
+    expect(unauth.status).toBe(401);
+
+    const ok = await s.app.request('/api/feedback/logs', {
+      method: 'GET',
+      headers: ownerHeaders(AUTH_TOKEN),
+    });
+    expect(ok.status).toBe(200);
+    const body = (await ok.json()) as { logs: string; sanitized: boolean };
+    expect(body.sanitized).toBe(true);
+    expect(body.logs).toContain('server.log');
+    expect(body.logs).toContain('INFO boot ok');
+    expect(body.logs).not.toContain(AUTH_TOKEN);
+    expect(body.logs).not.toContain('owner.private@example.com');
+    expect(body.logs).not.toContain('privateuser');
+    expect(body.logs).toContain('[REDACTED_EMAIL]');
+    expect(body.logs).toContain('/Users/~');
   });
 });

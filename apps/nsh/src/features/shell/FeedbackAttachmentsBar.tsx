@@ -14,6 +14,7 @@ export function FeedbackAttachmentsBar(props: {
   busy: boolean;
   onPick: () => void;
   onRemove: (localId: string) => void;
+  onRetry?: (localId: string) => void;
 }) {
   const full = () => props.busy || props.attachments.length >= FEEDBACK_MAX_ATTACHMENTS;
   return (
@@ -45,41 +46,76 @@ export function FeedbackAttachmentsBar(props: {
               <View
                 testID={`feedback-attachment-${item().localId}`}
                 style={{ borderCurve: "continuous" }}
-                class="h-[26px] flex-row items-center gap-1.5 rounded-[7px] border-[0.5px] border-hairline bg-background pl-1.5 pr-1"
+                class={`h-[26px] flex-row items-center gap-1.5 rounded-[7px] border-[0.5px] bg-background pl-1.5 pr-1 ${
+                  item().error ? "border-status-error/50" : "border-hairline"
+                }`}
               >
-                <If when={item().uploading}>
-                  <Spinner size={12} />
-                </If>
-                <If when={!item().uploading && Boolean(item().previewUri)}>
-                  <View
-                    style={{ width: 18, height: 18, borderRadius: 4, borderCurve: "continuous" }}
-                    class="overflow-hidden border-[0.5px] border-hairline"
+                <If when={Boolean(item().error)}>
+                  <Button
+                    testID={`feedback-attachment-retry-${item().localId}`}
+                    accessibilityLabel={t("feedback.uploadFailedRetry")}
+                    disabled={props.busy}
+                    onPress={() => props.onRetry?.(item().localId)}
+                    class="flex-row items-center gap-1 hover:opacity-80"
                   >
-                    <Image
-                      src={item().previewUri!}
-                      style={{ width: 18, height: 18 }}
+                    <Icon name="refresh" size={12} tone="error" />
+                    <Text
+                      class="max-w-[110px] text-[11px] text-status-error"
+                      style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}
+                    >
+                      {item().fileName}
+                    </Text>
+                  </Button>
+                </If>
+                <If when={!item().error}>
+                  <If when={Boolean(item().previewUri)}>
+                    <View
+                      style={{ width: 18, height: 18, borderRadius: 4, borderCurve: "continuous" }}
+                      class="relative overflow-hidden border-[0.5px] border-hairline"
+                    >
+                      <Image
+                        src={item().previewUri!}
+                        style={{ width: 18, height: 18 }}
+                      />
+                      <If when={item().uploading}>
+                        <View
+                          testID={`feedback-attachment-uploading-${item().localId}`}
+                          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+                          class="items-center justify-center bg-background/60"
+                        >
+                          <Spinner size={11} />
+                        </View>
+                      </If>
+                    </View>
+                  </If>
+                  <If when={!item().previewUri && item().uploading}>
+                    <View
+                      testID={`feedback-attachment-uploading-${item().localId}`}
+                      class="h-4 w-4 items-center justify-center"
+                    >
+                      <Spinner size={12} />
+                    </View>
+                  </If>
+                  <If when={!item().previewUri && !item().uploading}>
+                    <Icon
+                      name={
+                        item().kind === "video"
+                          ? "film"
+                          : item().kind === "image"
+                            ? "image"
+                            : "file"
+                      }
+                      size={12}
+                      tone="muted"
                     />
-                  </View>
+                  </If>
+                  <Text
+                    class="max-w-[110px] text-[11px] text-foreground"
+                    style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}
+                  >
+                    {item().fileName}
+                  </Text>
                 </If>
-                <If when={!item().uploading && !item().previewUri}>
-                  <Icon
-                    name={
-                      item().kind === "video"
-                        ? "film"
-                        : item().kind === "image"
-                          ? "image"
-                          : "file"
-                    }
-                    size={12}
-                    tone="muted"
-                  />
-                </If>
-                <Text
-                  class="max-w-[110px] text-[11px] text-foreground"
-                  style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}
-                >
-                  {item().fileName}
-                </Text>
                 <Button
                   testID={`feedback-attachment-remove-${item().localId}`}
                   accessibilityLabel={t("feedback.removeAttachment", { name: item().fileName })}

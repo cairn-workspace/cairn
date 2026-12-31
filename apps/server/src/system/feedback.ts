@@ -14,7 +14,7 @@ import {
   HTTP_PROBE_TIMEOUT_MS,
   redactSecrets,
 } from '@cairn/shared';
-import { computeFeedbackFingerprint } from '@cairn/shared/feedback';
+import { computeFeedbackFingerprint, sanitizeFeedbackPii } from '@cairn/shared/feedback';
 import { and, asc, eq, inArray, isNull, lte, or, type SQL } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { attachment as attachmentTable } from '../db/schema/core.js';
@@ -74,26 +74,8 @@ function isHttpsUrl(raw: string): boolean {
 }
 
 export function sanitizeFeedbackText(raw: string, extraSecrets: readonly string[] = []): string {
-  let out = String(redactSecrets(raw).value);
-  for (const secret of extraSecrets) {
-    if (secret.length >= 6) {
-      out = out.split(secret).join('[REDACTED]');
-    }
-  }
-  return out
-    .replace(/\bcairn_dev_[A-Za-z0-9_-]+/g, '[REDACTED]')
-    .replace(/\bBearer\s+[A-Za-z0-9._~-]{10,}/gi, 'Bearer [REDACTED]')
-    .replace(/\bcairn_session=[^;\s"'`]+/g, 'cairn_session=[REDACTED]')
-    .replace(
-      /\b((?:access[_-]?)?token|api[_-]?key|apikey|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd)\b(\s*[:=]\s*)["']?[^\s"',;&]+["']?/gi,
-      '$1$2[REDACTED]',
-    )
-    .replace(/\bBasic\s+[A-Za-z0-9+/=]{8,}/gi, 'Basic [REDACTED]')
-    .replace(/([#?&](?:pair|token)=)[^\s&#"'`]+/gi, '$1[REDACTED]')
-    .replace(/((?:set-)?cookie:\s*)[^\r\n]+/gi, '$1[REDACTED]')
-    .replace(/\/Users\/[^/\s"'`]+/g, '/Users/~')
-    .replace(/\/home\/[^/\s"'`]+/g, '/home/~')
-    .replace(/[A-Z]:\\Users\\[^\\\s"'`]+/gi, 'C:\\Users\\~');
+  const out = String(redactSecrets(raw).value);
+  return sanitizeFeedbackPii(out, extraSecrets);
 }
 
 function readTail(path: string, maxChars: number): string {

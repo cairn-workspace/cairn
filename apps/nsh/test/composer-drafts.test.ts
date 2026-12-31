@@ -515,3 +515,88 @@ test("seeded randomized interleaving preserves send, in-flight edit, and sibling
 
   manager.dispose();
 });
+
+test("clear() waits for and drains past a failed in-flight PUT, and activate() during send stays empty", async () => {
+  const storage = createMemoryStorage();
+  const server = new Map<string, ComposerDraftSnapshot>([
+    ["chief:p2", { content: "sibling-draft", updatedAt: 10 }],
+  ]);
+  const pendingPuts: Array<{ scope: string; content: string; resolve: () => void; reject: () => void }> = [];
+  const emitted: Array<{ scope: string; content: string }> = [];
+  let tick = 10;
+
+  const transport: ComposerDraftTransport = {
+    load: async (scope) => server.get(scope) ?? { content: "", updatedAt: null },
+    save: (scope, content) =>
+      new Promise((resolve, reject) => {
+        pendingPuts.push({
+          scope,
+          content,
+          resolve: () => {
+            if (content === "") {
+              server.delete(scope);
+              resolve({ content: "", updatedAt: null });
+              return;
+            }
+            tick += 1;
+            const snap = { content, updatedAt: tick };
+            server.set(scope, snap);
+            resolve(snap);
+          },
+          reject: () => reject(new Error("transient put failure")),
+        });
+      }),
+  };
+
+  const manager = new ComposerDraftManager({
+    storage,
+    transport: () => transport,
+    onDraft: (scope, content) => emitted.push({ scope, content }),
+    debounceMs: 5000,
+  });
+
+  await manager.activate("chief:p1");
+
+  // 1. In-flight non-empty PUT fails AFTER clear() starts: clear() must still send PUT "".
+  manager.edit("chief:p1", "fail-while-clearing");
+  const flushFlight = manager.flush("chief:p1");
+  expect(pendingPuts).toHaveLength(1);
+  const clearFlight = manager.clear("chief:p1");
+  pendingPuts.shift()!.reject();
+  for (let i = 0; i < 6 && pendingPuts.length === 0; i += 1) {
+    await Promise.resolve();
+  }
+  expect(pendingPuts).toHaveLength(1);
+  expect(pendingPuts[0]?.content).toBe("");
+  pendingPuts.shift()!.resolve();
+  await flushFlight;
+  await clearFlight;
+  expect(server.has("chief:p1")).toBe(false);
+  expect(server.get("chief:p2")?.content).toBe("sibling-draft");
+
+  // 2. Switching away to chief:p2 and back to chief:p1 during in-flight send notifies "".
+  manager.edit("chief:p1", "slow-send-draft");
+  const slowFlush = manager.flush("chief:p1");
+  expect(pendingPuts).toHaveLength(1);
+  const token = manager.beginSend("chief:p1", "slow-send-draft");
+  pendingPuts.shift()!.resolve();
+  await slowFlush;
+
+  await manager.activate("chief:p2");
+  emitted.length = 0;
+  await manager.activate("chief:p1");
+  expect(emitted.at(-1)).toEqual({ scope: "chief:p1", content: "" });
+
+  const commitFlight = manager.commitSend("chief:p1", token);
+  for (let i = 0; i < 6 && !pendingPuts.some((p) => p.scope === "chief:p1" && p.content === ""); i += 1) {
+    await Promise.resolve();
+  }
+  const clearPut = pendingPuts.find((p) => p.scope === "chief:p1" && p.content === "");
+  expect(clearPut).toBeDefined();
+  clearPut!.resolve();
+  await commitFlight;
+  expect(server.has("chief:p1")).toBe(false);
+  expect(server.get("chief:p2")?.content).toBe("sibling-draft");
+
+  manager.dispose();
+});

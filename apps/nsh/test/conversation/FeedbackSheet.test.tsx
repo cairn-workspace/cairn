@@ -72,6 +72,8 @@ test("streamlined compose view omits extra copy/log toggle, Cmd+Enter previews w
   await app.waitFor("feedback-preview");
   expect(bodies.length).toBe(0);
   expect(app.shows("feedback-preview-logs")).toBe(true);
+  expect(app.shows("feedback-preview-logs-redacted")).toBe(true);
+  expect(app.texts().some((line) => line.includes(t("feedback.logsRedactedNote")))).toBe(true);
   expect(app.texts().some((line) => line.includes("Windows MCP helper failed to start"))).toBe(true);
   expect(app.texts().some((line) => line.includes("Cairn") && line.includes("macOS"))).toBe(true);
   expect(Math.abs(app.layout("feedback-sheet-confirm")!.y - idleConfirmY)).toBeLessThanOrEqual(1);
@@ -361,7 +363,11 @@ test("transient 5xx probes outbox status and settles as queued instead of showin
         return { status: 503, body: { error: "relay unavailable upstream" } };
       },
       "GET *api/feedback/*": (req) => {
-        statusUrls.push(String(req.url ?? ""));
+        const reqUrl = String(req.url ?? "");
+        if (reqUrl.includes("/api/feedback/logs")) {
+          return { status: 200, body: { sanitized: true, logs: "" } };
+        }
+        statusUrls.push(reqUrl);
         return {
           status: 200,
           body: {
@@ -422,6 +428,7 @@ test("Windows preview shows desktop environment, always sends includeLogs=true, 
   expect(context).toContain(`Cairn Stable ${nshConfig.version}`);
   expect(context).toContain(process.arch);
   expect(app.shows("feedback-preview-logs")).toBe(true);
+  expect(app.shows("feedback-preview-logs-redacted")).toBe(true);
 
   await app.keyboard.press("Escape");
   await app.waitFor("feedback-message");
@@ -637,7 +644,8 @@ test("supports picking screenshots and videos with + button, preview chips, remo
   ]);
 });
 
-test("shows inline upload error without losing draft when attachment upload fails", async () => {
+test("shows inline upload error with retryable chip without losing draft when attachment upload fails", async () => {
+  let failNext = true;
   const app = await open("../../App.tsx", {
     platform: "macos",
     colorScheme: "light",
@@ -646,10 +654,14 @@ test("shows inline upload error without losing draft when attachment upload fail
     storage: SIGNED_IN,
     network: {
       ...NETWORK,
-      "POST *api/uploads/grant": () => ({
-        status: 500,
-        body: { error: "disk full" },
-      }),
+      "POST *api/uploads/grant": () =>
+        failNext
+          ? { status: 500, body: { error: "disk full" } }
+          : {
+              status: 200,
+              body: { uploadUrl: "/api/uploads", grant: "g-retry", key: "team/att_retry.png", attachmentId: "att_retry" },
+            },
+      "POST *api/uploads/upload": () => ({ status: 201, body: { ok: true } }),
     },
   });
 
@@ -664,7 +676,75 @@ test("shows inline upload error without losing draft when attachment upload fail
   app.onPick(() => [{ name: "broken.png", data: TINY_PNG }]);
   await app.press("feedback-attach-btn");
   await app.waitFor("feedback-sheet-error");
+  expect(app.shows("feedback-attachment-fbatt-1")).toBe(true);
+  expect(app.shows("feedback-attachment-retry-fbatt-1")).toBe(true);
   expect(app.texts().some((line) => line.includes(t("feedback.errAttachmentUpload")))).toBe(true);
   expect(app.value("feedback-message")).toBe("Draft must survive upload error");
   assertZeroLayoutShift(idleSnap, captureLayoutSnapshot(app, layoutOpts), 0);
+
+  // Clicking retry succeeds cleanly and clears error.
+  failNext = false;
+  await app.press("feedback-attachment-retry-fbatt-1");
+  await app.waitUntil(() => !app.shows("feedback-attachment-retry-fbatt-1"));
+  expect(app.shows("feedback-sheet-error")).toBe(false);
+});
+
+test("optimistic attachment upload shows loading spinner, allows entering preview while uploading, and renders sanitized native logs", async () => {
+  const bodies: Array<{ includeLogs?: boolean; clientLogs?: string; attachments?: unknown[] }> = [];
+  const app = await open("../../App.tsx", {
+    platform: "macos",
+    colorScheme: "light",
+    width: 1280,
+    height: 820,
+    storage: SIGNED_IN,
+    network: {
+      ...NETWORK,
+      "GET *api/feedback/logs": {
+        status: 200,
+        body: {
+          sanitized: true,
+          logs: "--- server.log ---\nINFO ready\nowner=alice@example.com\npath=/Users/alice/cairn\ntoken=sk-ant-secret-1234567890",
+        },
+      },
+      "POST *api/uploads/grant": () => ({
+        status: 200,
+        body: { uploadUrl: "/api/uploads", grant: "g-1", key: "team/att_1.png", attachmentId: "att_1" },
+      }),
+      "POST *api/uploads/upload": () => ({ status: 201, delay: 900, body: { ok: true } }),
+      "POST *api/feedback": (req) => {
+        bodies.push(JSON.parse(String(req.body ?? "{}")));
+        return { status: 201, body: { ok: true, id: "queued-logs", reportId: "r-logs", status: "queued" } };
+      },
+    },
+  });
+
+  await openMenuAndSheet(app);
+  await app.type("feedback-message", "Optimistic upload and native logs");
+  app.onPick(() => [{ name: "shot.png", data: TINY_PNG }]);
+  await app.press("feedback-attach-btn");
+  await app.waitFor("feedback-attachment-uploading-fbatt-1");
+
+  // Optimistic preview is immediately allowed while attachment is still uploading; submit waits until done.
+  await app.keyboard.press("mod+enter");
+  await app.waitFor("feedback-preview");
+  expect(app.shows("feedback-preview-uploading-fbatt-1")).toBe(true);
+  expect(app.enabled("feedback-sheet-confirm")).toBe(false);
+  expect(app.shows("feedback-preview-logs")).toBe(true);
+  expect(app.shows("feedback-preview-logs-redacted")).toBe(true);
+  expect(app.texts().some((line) => line.includes("INFO ready"))).toBe(true);
+  expect(app.texts().some((line) => line.includes("alice@example.com"))).toBe(false);
+  expect(app.texts().some((line) => line.includes("/Users/alice"))).toBe(false);
+  expect(app.texts().some((line) => line.includes("sk-ant-secret-1234567890"))).toBe(false);
+  expect(app.texts().some((line) => line.includes("[REDACTED_EMAIL]"))).toBe(true);
+  expect(app.texts().some((line) => line.includes("/Users/~"))).toBe(true);
+
+  await app.waitUntil(() => !app.shows("feedback-preview-uploading-fbatt-1"));
+  expect(app.enabled("feedback-sheet-confirm")).toBe(true);
+  await app.press("feedback-sheet-confirm");
+  await app.waitFor("feedback-settled");
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]?.includeLogs).toBe(true);
+  expect(bodies[0]?.clientLogs).toContain("INFO ready");
+  expect(bodies[0]?.clientLogs).not.toContain("alice@example.com");
+  expect(bodies[0]?.attachments).toHaveLength(1);
 });

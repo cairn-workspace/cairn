@@ -130,7 +130,10 @@ export class ComposerDraftManager {
     }
     this.activeScope = scope;
     const state = this.ensure(scope);
-    if (state.sendingToken !== null) return;
+    if (state.sendingToken !== null) {
+      this.notifyScope(scope, "");
+      return;
+    }
 
     if (!state.localLoaded) {
       if (switched) {
@@ -221,7 +224,8 @@ export class ComposerDraftManager {
     state.sendingToken = null;
     state.sentSnapshot = null;
     state.readSeq += 1;
-    const hadContent = state.content !== "" || state.updatedAt !== null || state.dirty;
+    const hadContent =
+      state.content !== "" || state.updatedAt !== null || state.dirty || state.saving !== null;
     state.version += 1;
     state.content = "";
     this.notifyScope(scope, "", senderId);
@@ -233,6 +237,7 @@ export class ComposerDraftManager {
     }
     state.dirty = true;
     state.lastSaveFailed = false;
+    if (state.saving !== null) state.drain = true;
     await this.writeStorage(scope, state);
     await this.flush(scope);
   }
@@ -326,17 +331,25 @@ export class ComposerDraftManager {
       try {
         saved = await transport.save(scope, sent.slice(0, COMPOSER_DRAFT_MAX_CHARS));
       } catch {
-        state.lastSaveFailed = true;
+        if (state.drain && sent !== "" && state.content === "" && state.sendingToken === null) {
+          continue;
+        }
+        if (state.sendingToken === null) state.lastSaveFailed = true;
         await this.writeStorage(scope, state);
         return;
       }
       state.version += 1;
+      if (state.sendingToken !== null) {
+        state.updatedAt = saved.updatedAt;
+        state.lastSaveFailed = false;
+        await this.writeStorage(scope, state);
+        return;
+      }
       const changedMeanwhile = state.content !== sent;
       state.updatedAt = saved.updatedAt;
       state.dirty = changedMeanwhile;
       state.lastSaveFailed = false;
       await this.writeStorage(scope, state);
-      if (state.sendingToken !== null) return;
       if (!changedMeanwhile) return;
       if (!state.drain && state.content !== "") {
         if (!this.disposed) this.schedule(scope, state);

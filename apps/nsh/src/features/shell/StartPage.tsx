@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { Text, View, type ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../../i18n";
 import type { StartSuggestion } from "../../lib/start-suggestions";
@@ -19,11 +19,12 @@ export function StartPage(props: {
   dockHeight: number;
   suggestions: readonly StartSuggestion[];
   onPick: (suggestion: StartSuggestion) => void;
+  style?: ViewStyle;
 }) {
   const greeting = () =>
     props.projectName === null ? t("startPage.greeting") : joinWords(t("startPage.projectGreeting"), props.projectName);
   return (
-    <View testID="start-page" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "box-none" }}>
+    <View testID="start-page" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "box-none", ...props.style }}>
       <Text
         class={`text-center ${TYPE.pageTitle} text-foreground`}
         style={{

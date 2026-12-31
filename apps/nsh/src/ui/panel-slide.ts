@@ -96,6 +96,63 @@ export function createSlideFadeMotion() {
   return createMotion({ initial: { opacity: 1, translateX: 0 } });
 }
 
+export const DOCK_TRANSITION_MS = 280;
+
+export function createDockTransition() {
+  const progress = createAnimatedValue(1);
+  const fromLift = signal(0);
+  const moving = signal(false);
+  const startLeaving = signal(false);
+  let turn = 0;
+
+  const reset = () => {
+    turn += 1;
+    if (untracked(moving)) moving.set(false);
+    if (untracked(startLeaving)) startLeaving.set(false);
+    progress.set(1);
+  };
+
+  const dockFrom = (liftPx: number) => {
+    if (liftPx <= 0 || reduceMotion()) {
+      reset();
+      return;
+    }
+    const mine = ++turn;
+    fromLift.set(liftPx);
+    moving.set(true);
+    startLeaving.set(true);
+    progress.set(0);
+    void progress.timing(1, { duration: DOCK_TRANSITION_MS, easing: COMING_IN }).then(() => {
+      if (mine === turn) {
+        moving.set(false);
+        startLeaving.set(false);
+      }
+    });
+  };
+
+  const REST_STYLE: ViewStyle = {};
+  return {
+    startLeaving,
+    dockFrom,
+    reset,
+    dockStyle: (): ViewStyle =>
+      moving()
+        ? {
+            opacity: progress.interpolate({ inputRange: [0, 0.35, 1], outputRange: [0.88, 0.98, 1] }),
+            transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [-fromLift(), 0] }) }],
+          }
+        : REST_STYLE,
+    startStyle: (): ViewStyle =>
+      startLeaving()
+        ? {
+            opacity: progress.interpolate({ inputRange: [0, 0.3, 1], outputRange: [1, 0, 0] }),
+            transform: [{ translateY: progress.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, -12, -12] }) }],
+            pointerEvents: "none",
+          }
+        : REST_STYLE,
+  };
+}
+
 export const sidebarSlide = createPanelSlide(sidebarOpen);
 export const rightSlide = createPanelSlide(rightOpen, {
   onSettledClosed: () => {

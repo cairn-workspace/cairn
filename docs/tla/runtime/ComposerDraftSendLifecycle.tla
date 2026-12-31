@@ -114,6 +114,9 @@ BootstrapActivate(s) ==
   /\ IF sending[s] /\ Mut = "noSendGuardOnLoad"
        THEN /\ editor' = [editor EXCEPT ![s] = [v \in Views |-> "sent"]]
             /\ staleLoadReady' = [staleLoadReady EXCEPT ![s] = FALSE]
+       ELSE IF sending[s] /\ ~typedDuringSend[s]
+       THEN /\ editor' = [editor EXCEPT ![s] = [v \in Views |-> "empty"]]
+            /\ staleLoadReady' = [staleLoadReady EXCEPT ![s] = FALSE]
        ELSE /\ ~sending[s]
             /\ staleLoadReady' = [staleLoadReady EXCEPT ![s] = FALSE]
             /\ UNCHANGED editor

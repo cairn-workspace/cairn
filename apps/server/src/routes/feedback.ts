@@ -2,7 +2,11 @@ import { feedbackSubmitBodySchema } from '@cairn/shared';
 import { Hono } from 'hono';
 import { pairedDeviceIdOf } from '../lib/token-auth.js';
 import type { AppContext } from '../system/context.js';
-import { getFeedbackStatus, submitFeedbackReport } from '../system/feedback.js';
+import {
+  collectSanitizedDiagnostics,
+  getFeedbackStatus,
+  submitFeedbackReport,
+} from '../system/feedback.js';
 import { zodJson } from './helpers.js';
 
 const FEEDBACK_WINDOW_MS = 60_000;
@@ -54,6 +58,16 @@ export function createFeedbackRoutes(ctx: AppContext) {
         return c.json(result.body, 422);
       }
       return c.json(result.body, 201);
+    })
+    .get('/api/feedback/logs', (c) => {
+      c.header('cache-control', 'no-store');
+      const logs = collectSanitizedDiagnostics({
+        homeDir: ctx.homeDir,
+        dataDir: ctx.dataDir ?? ctx.homeDir,
+        localAppDataDir: process.env.LOCALAPPDATA ?? null,
+        extraSecrets: typeof ctx.authToken === 'string' ? [ctx.authToken] : [],
+      });
+      return c.json({ logs, sanitized: true as const }, 200);
     })
     .get('/api/feedback/:reportId', (c) => {
       c.header('cache-control', 'no-store');
