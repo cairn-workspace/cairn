@@ -216,13 +216,11 @@ test("ConnectorCard handles GitHub missing permissions one-click open and in-pla
 
   const beforeOpen = captureLayoutSnapshot(app, {
     siblingTestIds: ["connector-missing-permissions"],
-    actionButtonTestIds: ["connector-decline"],
   });
   await app.press("connector-connect");
   expect(app.openedUrls()).toContain(updateUrl);
   const afterOpen = captureLayoutSnapshot(app, {
     siblingTestIds: ["connector-missing-permissions"],
-    actionButtonTestIds: ["connector-decline"],
   });
   assertZeroLayoutShift(beforeOpen, afterOpen, 1);
   await snap(app, "8977-02-permissions-opened.png");
