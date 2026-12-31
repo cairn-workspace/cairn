@@ -13,7 +13,8 @@ export interface TruncatedStepRecord {
 
 export interface WorkStep {
   key: string;
-  kind: "thinking" | "tool" | "note";
+  kind: "thinking" | "tool" | "note" | "card";
+  cardMessageId?: string;
   title: string;
   tool?: ToolId;
   mcpServer?: string;

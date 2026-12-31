@@ -1,5 +1,5 @@
 import type { OarEntryGroupState } from "../../lib/message-grouping";
-import { computed, signal, Text, View } from "nsh";
+import { computed, type JSX, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { renderAttachmentTokensToLabels } from "../../../../../packages/shared/src/protocol/attachment-token";
 import { RUNNER_OFFLINE_NOTICE_PREFIX } from "../../../../../packages/shared/src/protocol/prompt-protocol-markers";
@@ -165,7 +165,10 @@ function ReplyPartView(props: {
   );
 }
 
-export function CoordinatorWork(props: { work: PlacedWork }) {
+export function CoordinatorWork(props: {
+  work: PlacedWork;
+  renderCard?: (messageId: string) => JSX.Element | null;
+}) {
   const trace = () => projectWorkTrace({ kind: "placed", work: props.work });
   return (
     <WorkTraceDisclosure
@@ -173,6 +176,7 @@ export function CoordinatorWork(props: { work: PlacedWork }) {
       steps={trace().steps}
       state={trace().state}
       durationMs={trace().durationMs}
+      renderCard={props.renderCard}
     />
   );
 }

@@ -45,6 +45,7 @@ import { keyIn, waitingSecret, secretTitle} from "../../lib/secret-card";
 import {
   pendingQuestions,
   pendingQuestionsForTask,
+  questionCardOf,
   quickAnswersOf,
   sameQuestionCard,
 } from "../../lib/pending-question";
@@ -654,12 +655,18 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     activeView().kind === "worker" ? taskOriginConversation(currentTodo(), bootstrapData(), traceLocale()) : null,
   );
 
-  const findBlocks = (): FindBlock[] =>
-    buildConversationFindBlocks({
+  const findBlocks = (): FindBlock[] => {
+    const visible = visibleMessages();
+    const visibleIds = new Set(visible.map((m) => m.id));
+    const foldedCards = messages().filter(
+      (m) => !visibleIds.has(m.id) && coordinatorFolded().has(m.id) && questionCardOf(m.content) !== null,
+    );
+    return buildConversationFindBlocks({
       mode: surfaceMode(),
       groupedOar: groupedOar(),
-      visibleMessages: visibleMessages(),
+      visibleMessages: foldedCards.length > 0 ? [...visible, ...foldedCards] : visible,
     });
+  };
 
   readLines = () =>
     buildConversationReadLines({
@@ -1053,6 +1060,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           chief={{
             switchMarksAfter,
             visibleMessages,
+            allMessages: messages,
             queuedChiefIds,
             coordinatorWorkBefore,
             coordinatorWorkTrailing,
