@@ -105,9 +105,10 @@ test("GitHub and multi-repo projects expose preferred execution machine picker a
             threadId: "chief-1",
             chief: {
               conversationModel: {
-                provider: "claude",
-                modelId: "claude-sonnet-4-6",
-                label: "Claude Sonnet 4.6",
+                choice: {
+                  provider: "claude",
+                  modelId: "claude-sonnet-4-6",
+                },
               },
             },
           },
