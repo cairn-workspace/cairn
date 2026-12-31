@@ -29,6 +29,7 @@ import {
   notifyHelperSlotChange,
   promoteNextQueuedHelper,
 } from '../../runtime/oar/hierarchical-workers.js';
+import { resumePrerequisiteDeferredTodos } from '../../runtime/oar/memory-deferred-resume.js';
 import {
   closeOarWorkerCardsForSession,
   isCoordinatorWatchedWorker,
