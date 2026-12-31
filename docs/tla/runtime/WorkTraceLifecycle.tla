@@ -137,8 +137,8 @@ Reactivate ==
   /\ phase = "settled"
   /\ phase' = "active"
   /\ everActive' = TRUE
-  /\ userExpanded' = FALSE
-  /\ userToggled' = FALSE
+  /\ userExpanded' = userExpanded
+  /\ userToggled' = IF userExpanded THEN userToggled ELSE FALSE
   /\ staleOuter' = FALSE
   /\ showTrigger' = FALSE
   /\ isOpen' = TRUE

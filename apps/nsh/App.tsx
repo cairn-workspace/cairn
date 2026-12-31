@@ -2,6 +2,7 @@ import { followLanguage, loadLanguage } from "./src/store/app-store/language";
 import { t } from "./src/i18n";
 import { RenameTaskSheet } from "./src/features/tasks/RenameTaskSheet";
 import { FeedbackSheet } from "./src/features/shell/FeedbackSheet";
+import { setMainWindowVisible } from "./src/ui/app-focus";
 import { copyThreadLink, openTask, renameCurrentTask, stepTask } from "./src/ui/task-menu";
 import { cleanup, effect, fontScale, keymap, lifecycle, linkedSignal, mount, platform, signal, untracked, UrlScheme, View, windowSize } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
@@ -206,6 +207,9 @@ function Workspace() {
     }
   });
   effect(() => {
+    setMainWindowVisible(mainWindowOpen());
+  });
+  effect(() => {
     const conn = connectionState();
     const open = mainWindowOpen();
     const state = lifecycle();
@@ -337,7 +341,10 @@ function Workspace() {
     "mod+shift+[": prevRightTab,
     "mod+shift+]": nextRightTab,
   }));
-  cleanup(keymap.bind({ escape: () => searchOpen() && searchOpen.set(false) }));
+  effect(() => {
+    if (!searchOpen()) return;
+    cleanup(keymap.bind({ escape: () => searchOpen.set(false) }));
+  });
   cleanup(keymap.bind({ "mod+v": () => void pasteToActiveShortcutTarget() }, { when: "notEditing" }));
   cleanup(keymap.bind({ [SHORTCUTS.restartUpdate.binding]: () => { if (appUpdatePhase() === "ready") void relaunchIntoUpdate(); } }, { when: "notEditing" }));
 
@@ -391,11 +398,11 @@ function Workspace() {
         <View class={`flex-1 ${sidebarSlide.arriving() || rightSlide.arriving() ? "bg-background" : ""}`}>
           <ResizablePanelGroup
             axis="horizontal"
-            handleClass="w-[2px] bg-transparent"
+            handleClass="w-[2px] bg-background"
             handleAccessibilityLabel={t("menubar.resizePanels")}
             renderHandle={(ctx) => {
               syncHandleState(ctx.index, ctx.state);
-              return <View class="w-[2px] flex-1 bg-transparent" />;
+              return <View class="w-[2px] flex-1 bg-background" />;
             }}
 
             class="flex-1"

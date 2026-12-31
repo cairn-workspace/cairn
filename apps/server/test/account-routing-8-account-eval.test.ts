@@ -1,7 +1,9 @@
 import type { MachineAccountEntry, MachineVendorAccounts } from '@cairn/shared';
 import { effectiveAccountPlanWeight, quotaRenewedSinceHold } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
-import { session as sessionTable } from '../src/db/schema.js';
+import { retireRunnerAccountOnQuota } from '../src/accounts/providers/account-switch-effects.js';
+import { machine as machineTable, session as sessionTable } from '../src/db/schema.js';
 import {
   acquireAccountDispatchReservation,
   collectSharedInFlightByAccountId,
@@ -14,6 +16,7 @@ import {
   resolveNextRunnerVendorAccount,
 } from '../src/machines/runner-account-eligibility.js';
 import { earliestResumeAt } from '../src/runtime/coordinator/coordinator-account.js';
+import { selectAccount } from '../src/runtime/coordinator/oar-coordinator-supervisor/session-lifecycle.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const NOW = Date.parse('2026-12-30T07:05:30.000Z');
@@ -724,6 +727,384 @@ describe('issue #8582: 8-account deterministic routing eval (T1-T9)', () => {
         releaseA();
         releaseB();
       }
+    } finally {
+      s.dispose();
+    }
+  });
+
+  it('prefers nearly expiring Pro accounts over an over-burned Ultra account (30% left, 5d to reset)', () => {
+    const ultra: MachineAccountEntry = {
+      id: 'ultra-1',
+      label: 'ultra-1',
+      state: 'signed-in',
+      plan: 'Google AI Ultra',
+      weight: 5,
+      paused: false,
+      usage: {
+        updatedAt: NOW,
+        windows: [
+          {
+            id: 'gemini-weekly',
+            name: 'gemini-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 70,
+            resetsAt: new Date(NOW + 5 * D).toISOString(),
+          },
+          {
+            id: 'gemini-5h',
+            name: 'gemini-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 0,
+            resetsAt: new Date(NOW + 5 * H).toISOString(),
+          },
+        ],
+      },
+    };
+    const proA: MachineAccountEntry = {
+      id: 'pro-a',
+      label: 'pro-a',
+      state: 'signed-in',
+      plan: 'Google AI Pro',
+      weight: 1,
+      paused: false,
+      usage: {
+        updatedAt: NOW,
+        windows: [
+          {
+            id: 'gemini-weekly',
+            name: 'gemini-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 50.9,
+            resetsAt: new Date(NOW + 1.63 * D).toISOString(),
+          },
+          {
+            id: 'gemini-5h',
+            name: 'gemini-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 26.8,
+            resetsAt: new Date(NOW + 4 * H).toISOString(),
+          },
+        ],
+      },
+    };
+    const proB: MachineAccountEntry = {
+      id: 'pro-b',
+      label: 'pro-b',
+      state: 'signed-in',
+      plan: 'Google AI Pro',
+      weight: 1,
+      paused: false,
+      usage: {
+        updatedAt: NOW,
+        windows: [
+          {
+            id: 'gemini-weekly',
+            name: 'gemini-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 61.4,
+            resetsAt: new Date(NOW + 1.84 * D).toISOString(),
+          },
+          {
+            id: 'gemini-5h',
+            name: 'gemini-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 0,
+            resetsAt: new Date(NOW + 5 * H).toISOString(),
+          },
+        ],
+      },
+    };
+    expect(pacedRemainingEffectiveCapacity(ultra, NOW, geminiScope)).toBeLessThan(
+      pacedRemainingEffectiveCapacity(proA, NOW, geminiScope),
+    );
+    expect(pacedRemainingEffectiveCapacity(ultra, NOW, geminiScope)).toBeLessThan(
+      pacedRemainingEffectiveCapacity(proB, NOW, geminiScope),
+    );
+    const pool: MachineVendorAccounts = {
+      activeAccountId: 'ultra-1',
+      routingMode: 'balanced',
+      accounts: [ultra, proA, proB],
+    };
+    expect(
+      chooseRunnerVendorAccount(pool, { now: NOW, scope: geminiScope, role: 'worker' })?.id,
+    ).not.toBe('ultra-1');
+    expect(
+      chooseRunnerVendorAccount(
+        { activeAccountId: 'ultra-1', routingMode: 'balanced', accounts: [ultra, proB] },
+        { now: NOW, scope: geminiScope, role: 'worker' },
+      )?.id,
+    ).toBe('pro-b');
+  });
+
+  it('aligns cooldownUntil to explicit upstream resetsAt instead of forcing a 5h lock, keeping 5h default when resetsAt is null', () => {
+    const s = bootServer({ authToken: 'owner-token-cooldown-align' });
+    try {
+      const acctA: MachineAccountEntry = {
+        id: 'acct-a',
+        label: 'acct-a',
+        state: 'signed-in',
+        paused: false,
+      };
+      const acctB: MachineAccountEntry = {
+        id: 'acct-b',
+        label: 'acct-b',
+        state: 'signed-in',
+        paused: false,
+      };
+      const mId = insertMachine(s, {
+        name: 'cooldown-runner',
+        kind: 'local',
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          accounts: {
+            antigravity: {
+              activeAccountId: 'acct-a',
+              routingMode: 'balanced',
+              accounts: [acctA, acctB],
+            },
+          },
+        },
+      });
+      const frames: Array<Record<string, unknown>> = [];
+      const unsub = s.machineHub.subscribeMachine(s.team.id, mId, (frame) => {
+        frames.push(frame as Record<string, unknown>);
+      });
+      try {
+        const row = s.db.select().from(machineTable).where(eq(machineTable.id, mId)).get()!;
+        const explicitReset = NOW + 53 * 60_000;
+        retireRunnerAccountOnQuota(
+          { db: s.db, hub: s.hub, machineHub: s.machineHub },
+          {
+            machineRow: row,
+            caps: row.capabilities,
+            vendor: 'antigravity',
+            fromAccountId: 'acct-a',
+            nextAccount: acctB,
+            model: 'gemini-4-neon',
+            resetsAt: explicitReset,
+            now: NOW,
+          },
+        );
+        const patchWithReset = frames.find(
+          (f) => f.type === 'machine.account.patch' && f.accountId === 'acct-a',
+        );
+        expect(patchWithReset?.limitedUntil).toBe(explicitReset);
+        expect(patchWithReset?.cooldownUntil).toBe(explicitReset);
+        const persistedA = s.db
+          .select()
+          .from(machineTable)
+          .where(eq(machineTable.id, mId))
+          .get()
+          ?.capabilities?.accounts?.antigravity?.accounts.find((a) => a.id === 'acct-a');
+        expect(persistedA?.groupHolds?.gemini?.limitedUntil).toBe(explicitReset);
+        expect(persistedA?.groupHolds?.gemini?.cooldownUntil).toBe(explicitReset);
+
+        frames.length = 0;
+        const row2 = s.db.select().from(machineTable).where(eq(machineTable.id, mId)).get()!;
+        retireRunnerAccountOnQuota(
+          { db: s.db, hub: s.hub, machineHub: s.machineHub },
+          {
+            machineRow: row2,
+            caps: row2.capabilities,
+            vendor: 'antigravity',
+            fromAccountId: 'acct-b',
+            nextAccount: acctA,
+            model: 'gemini-4-neon',
+            resetsAt: null,
+            now: NOW,
+          },
+        );
+        const patchNoReset = frames.find(
+          (f) => f.type === 'machine.account.patch' && f.accountId === 'acct-b',
+        );
+        expect(patchNoReset?.limitedUntil).toBe(NOW + 5 * H);
+        expect(patchNoReset?.cooldownUntil).toBe(NOW + 5 * H);
+      } finally {
+        unsub();
+      }
+    } finally {
+      s.dispose();
+    }
+  });
+
+  it('caps imminent expiring Pro surplus so 8 concurrent dispatches do not stampede one account', () => {
+    const expiringPro: MachineAccountEntry = {
+      id: 'pro-expiring-6h',
+      label: 'pro-expiring-6h',
+      state: 'signed-in',
+      plan: 'Google AI Pro',
+      weight: 1,
+      paused: false,
+      usage: {
+        updatedAt: NOW,
+        windows: [
+          {
+            id: 'gemini-weekly',
+            name: 'gemini-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 0,
+            resetsAt: new Date(NOW + 6 * H).toISOString(),
+          },
+          {
+            id: 'gemini-5h',
+            name: 'gemini-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 0,
+            resetsAt: new Date(NOW + 5 * H).toISOString(),
+          },
+        ],
+      },
+    };
+    const healthyProA: MachineAccountEntry = {
+      id: 'pro-healthy-a',
+      label: 'pro-healthy-a',
+      state: 'signed-in',
+      plan: 'Google AI Pro',
+      weight: 1,
+      paused: false,
+      usage: {
+        updatedAt: NOW,
+        windows: [
+          {
+            id: 'gemini-weekly',
+            name: 'gemini-weekly',
+            durationMs: 7 * D,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 20,
+            resetsAt: new Date(NOW + 6 * D).toISOString(),
+          },
+          {
+            id: 'gemini-5h',
+            name: 'gemini-5h',
+            durationMs: 5 * H,
+            scope: { kind: 'models', name: 'Gemini Models' },
+            usedPercent: 0,
+            resetsAt: new Date(NOW + 5 * H).toISOString(),
+          },
+        ],
+      },
+    };
+    const healthyProB: MachineAccountEntry = { ...healthyProA, id: 'pro-healthy-b', label: 'b' };
+    const pool: MachineVendorAccounts = {
+      activeAccountId: 'pro-expiring-6h',
+      routingMode: 'balanced',
+      accounts: [expiringPro, healthyProA, healthyProB],
+    };
+    const inFlight = new Map<string, number>();
+    const counts: Record<string, number> = {};
+    for (let i = 0; i < 8; i += 1) {
+      const pick = chooseRunnerVendorAccount(pool, {
+        now: NOW,
+        scope: geminiScope,
+        role: 'worker',
+        inFlightByAccountId: inFlight,
+      });
+      expect(pick).not.toBeNull();
+      counts[pick!.id] = (counts[pick!.id] ?? 0) + 1;
+      inFlight.set(pick!.id, (inFlight.get(pick!.id) ?? 0) + 1);
+    }
+    expect(counts['pro-expiring-6h'] ?? 0).toBeLessThan(8);
+    expect(counts['pro-healthy-a'] ?? 0).toBeGreaterThanOrEqual(1);
+    expect(counts['pro-healthy-b'] ?? 0).toBeGreaterThanOrEqual(1);
+  });
+
+  it('selectAccount passes store so Coordinator sees active Worker load and isolates multiple local machines', () => {
+    const s = bootServer({ authToken: 'owner-token-coord-in-flight' });
+    try {
+      const mLocalA = insertMachine(s, {
+        name: 'local-runner-a',
+        kind: 'local',
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          accounts: {
+            antigravity: {
+              activeAccountId: 'acct_busy',
+              routingMode: 'balanced',
+              accounts: [
+                { id: 'acct_busy', label: 'busy', state: 'signed-in', paused: false },
+                { id: 'acct_idle', label: 'idle', state: 'signed-in', paused: false },
+              ],
+            },
+          },
+        },
+      });
+      const mLocalB = insertMachine(s, { name: 'local-runner-b', kind: 'local' });
+      s.db
+        .insert(sessionTable)
+        .values({
+          id: 'sess_worker_busy',
+          teamId: s.team.id,
+          kind: 'worker',
+          runtime: 'antigravity',
+          machineId: mLocalA,
+          status: 'active',
+          epochCursors: {},
+          createdAt: NOW,
+          updatedAt: NOW,
+        })
+        .run();
+      s.db
+        .insert(sessionTable)
+        .values({
+          id: 'sess_coord_on_b',
+          teamId: s.team.id,
+          kind: 'coordinator',
+          runtime: 'antigravity',
+          machineId: mLocalB,
+          status: 'active',
+          epochCursors: {},
+          createdAt: NOW,
+          updatedAt: NOW,
+        })
+        .run();
+      const fakeStore = {
+        readSessionMetadata: (id: string) =>
+          id === 'sess_worker_busy'
+            ? { accountId: 'acct_busy' }
+            : id === 'sess_coord_on_b'
+              ? { accountId: 'acct_idle' }
+              : null,
+        sessionByDispatchClientMessageId: () => undefined,
+      };
+      const picked = selectAccount(
+        { deps: { db: s.db, homeDir: undefined, store: fakeStore } } as never,
+        { teamId: s.team.id, threadId: 'thread-in-flight' },
+        'antigravity',
+        'gemini-4-neon',
+        { dropStickiness: true },
+      );
+      expect(picked.kind).toBe('selected');
+      if (picked.kind === 'selected') {
+        expect(picked.machineId).toBe(mLocalA);
+        expect(picked.account.id).toBe('acct_idle');
+      }
+      const countsA = collectSharedInFlightByAccountId(s.db, fakeStore, {
+        teamId: s.team.id,
+        machineId: mLocalA,
+        runtime: 'antigravity',
+        vendor: 'antigravity',
+        now: NOW,
+      });
+      const countsB = collectSharedInFlightByAccountId(s.db, fakeStore, {
+        teamId: s.team.id,
+        machineId: mLocalB,
+        runtime: 'antigravity',
+        vendor: 'antigravity',
+        now: NOW,
+      });
+      expect(countsA.get('acct_busy')).toBe(1);
+      expect(countsA.get('acct_idle')).toBeUndefined();
+      expect(countsB.get('acct_idle')).toBe(1);
     } finally {
       s.dispose();
     }

@@ -136,6 +136,7 @@ import {
   deterministicHandoffBrief,
   HANDOFF_BRIEF_MAX_CHARS,
   type HandoffFacts,
+  type HandoffResumeReason,
 } from './oar-handoff-facts.js';
 
 export { deterministicHandoffBrief, HANDOFF_BRIEF_MAX_CHARS, type HandoffFacts };
@@ -446,6 +447,7 @@ export async function buildWorkerHandoffContinuationBrief(
     readonly linkedTodoRow?: TodoRow | undefined;
     readonly runtime?: string | undefined;
     readonly targetAccountId?: string | undefined;
+    readonly reason: HandoffResumeReason;
   },
 ): Promise<{
   readonly brief: string;
@@ -458,6 +460,7 @@ export async function buildWorkerHandoffContinuationBrief(
   const facts = await collectHandoffFacts(deps, {
     sessionId: input.sessionId,
     linkedTodoRow,
+    reason: input.reason,
   });
   return assembleHandoffBrief(deps, {
     facts,
@@ -536,15 +539,19 @@ export async function handoffOarSession(
   const targetAccountId =
     input.accountId !== undefined
       ? input.accountId
-      : movesRunner || route.runtimeChanged
+      : route.runtimeChanged
         ? workerAccountOnRunner(deps, runner, route.runtime, route.wireModel)
-        : currentStillUsable
-          ? metadata?.accountId
-          : (workerAccountOnRunner(deps, runner, route.runtime, route.wireModel) ??
-            metadata?.accountId);
+        : movesRunner
+          ? (workerAccountOnRunner(deps, runner, route.runtime, route.wireModel) ??
+            metadata?.accountId)
+          : currentStillUsable
+            ? metadata?.accountId
+            : (workerAccountOnRunner(deps, runner, route.runtime, route.wireModel) ??
+              metadata?.accountId);
   const facts = await collectHandoffFacts(deps, {
     sessionId: input.sessionId,
     linkedTodoRow,
+    reason: 'rate_limited',
   });
   const { brief, summaryKind } = await assembleHandoffBrief(deps, {
     facts,
@@ -655,7 +662,11 @@ export async function handoffOarSession(
         runner: { id: runner.id, name: machineRowDisplayName(runner) },
         ...(route.wireModel !== undefined ? { model: route.wireModel } : {}),
         ...(route.effort !== undefined ? { effort: route.effort } : {}),
-        ...(targetAccountId !== undefined ? { accountId: targetAccountId } : {}),
+        ...(targetAccountId !== undefined
+          ? { accountId: targetAccountId }
+          : route.runtimeChanged
+            ? { accountId: null }
+            : {}),
         ...(epochRestart?.ship !== undefined ? { ship: epochRestart.ship } : {}),
       });
       releaseOarQuotaWaitForHandoff(
@@ -675,7 +686,6 @@ export async function handoffOarSession(
   const afterMeta = deps.store.readSessionMetadata(input.sessionId);
   deps.store.writeSessionMetadata(input.sessionId, {
     ...(afterMeta ?? {}),
-    ...(metadata?.prompt !== undefined ? { prompt: metadata.prompt } : {}),
     ...(route.modelChoice !== undefined ? { modelChoice: route.modelChoice } : {}),
     pendingModelSwitchEpoch: undefined,
   });
@@ -810,7 +820,6 @@ export async function applyWorkerShadowHandoff(
   const afterMeta = deps.store.readSessionMetadata(input.sessionId);
   deps.store.writeSessionMetadata(input.sessionId, {
     ...(afterMeta ?? {}),
-    ...(metadata?.prompt !== undefined ? { prompt: metadata.prompt } : {}),
     compaction: {
       lastAt: nowMs(),
       trigger: input.trigger,

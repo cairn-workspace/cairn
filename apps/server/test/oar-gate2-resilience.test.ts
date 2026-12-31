@@ -547,6 +547,105 @@ describe('Gate 2 — extreme resilience', () => {
     opened.close();
   }, 15_000);
 
+  test('regular presence heartbeat never double-sends live steer and delayed resend preserves origin and interrupt', async () => {
+    const {
+      drainQueuedOarFollowupsForMachine,
+      relayOarWorkerInput,
+      resendUnconfirmedOarWorkerInputsForMachine,
+    } = await import('../src/runtime/oar/oar-worker-dispatch.js');
+
+    const home = tempHome('s43-single-resend-');
+    const dbPath = join(home, 'server.db');
+    const opened = openDbWithHandle(dbPath);
+    const { seed } = await import('../src/db/seed.js');
+    const teamId = seed(opened.db).team.id;
+    const machineId = 'machine-single-resend';
+    const sessionId = 'sess-single-resend';
+    const now = 1_000;
+    opened.db
+      .insert(machineTable)
+      .values({
+        id: machineId,
+        teamId,
+        name: 'm-single',
+        kind: 'remote',
+        online: true,
+        capabilities: null,
+        lastSeenAt: now,
+      })
+      .run();
+    opened.db
+      .insert(sessionTable)
+      .values({
+        id: sessionId,
+        teamId,
+        kind: 'worker',
+        status: 'active',
+        runtime: 'acp',
+        runEpoch: 1,
+        machineId,
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const sent: Array<Record<string, unknown>> = [];
+    const deps: OarWorkerDispatchDeps = {
+      db: opened.db,
+      machineHub: {
+        isConnected: (id: string) => id === machineId,
+        sendToMachine: (_id: string, event: unknown) => {
+          sent.push(event as Record<string, unknown>);
+          return true;
+        },
+      },
+      store: new OarStreamStore({ db: opened.db, streamsDir: tempHome('cairn-single-store-') }),
+      teamId,
+      secretBox: createEphemeralSecretBox(),
+    };
+
+    await relayOarWorkerInput(
+      deps,
+      sessionId,
+      { text: 'urgent steer', clientMessageId: 'cm-single-1', arrival: 'interrupt' },
+      { origin: 'coordinator' },
+    );
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      type: 'oar.worker.input',
+      clientMessageId: 'cm-single-1',
+      origin: { kind: 'user', source: 'coordinator' },
+      interrupt: true,
+    });
+
+    // Immediate presence sweep must not double-send the already relayed live input.
+    await resendUnconfirmedOarWorkerInputsForMachine(deps, machineId);
+    await drainQueuedOarFollowupsForMachine(deps, machineId);
+    expect(sent).toHaveLength(1);
+
+    // After delivery timeout, single resend channel retries once preserving origin and interrupt.
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 15_000);
+    try {
+      await resendUnconfirmedOarWorkerInputsForMachine(deps, machineId);
+      await drainQueuedOarFollowupsForMachine(deps, machineId);
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toMatchObject({
+        type: 'oar.worker.input',
+        sessionId,
+        runEpoch: 1,
+        text: 'urgent steer',
+        clientMessageId: 'cm-single-1',
+        origin: { kind: 'user', source: 'coordinator' },
+        interrupt: true,
+      });
+    } finally {
+      nowSpy.mockRestore();
+    }
+
+    opened.close();
+  }, 15_000);
+
   test('daemon restarts separated by epoch progress redispatch while consecutive zero-progress losses still interrupt (s218)', async () => {
     const home = tempHome('s218-loss-reset-');
     const dbPath = join(home, 'server.db');

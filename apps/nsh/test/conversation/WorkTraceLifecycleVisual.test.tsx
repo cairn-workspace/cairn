@@ -363,7 +363,13 @@ test("visual acceptance: main-pane smooth multi-burst WorkTrace lifecycle, restr
     expect(app.shows("work-tool-mark")).toBe(false);
   }
 
-  // Collapse trace back so FilesChangedCard sits comfortably in viewport
+  if (!isBeforeCapture) {
+    await app.press("work-tool-row >> nth=0");
+    await app.waitFor("work-tool-card");
+    await app.press("work-tool-row >> nth=0");
+    await app.wait(200);
+    expect(app.shows("work-tool-row")).toBe(true);
+  }
   await app.press("trace-turn");
   await app.wait(350);
   audit.push({

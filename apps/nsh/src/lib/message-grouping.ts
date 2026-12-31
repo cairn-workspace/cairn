@@ -143,7 +143,7 @@ export function oarEntryGroupState(
 } {
   const firstUserIdx = firstUserIndex ?? entries.findIndex((entry) => entry.kind === "user");
   const entry = entries[idx];
-  const isFirstUser = entry?.kind === "user" && idx === firstUserIdx;
+  const isFirstUser = !hasEarlier && entry?.kind === "user" && idx === firstUserIdx;
   const roleOf = (item: OarGroupableEntry | undefined, itemIdx: number) => {
     if (!item) return null;
     if (item.kind === "user") {

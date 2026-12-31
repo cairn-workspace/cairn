@@ -215,6 +215,10 @@ test("settled receipt retains clickable attachment chips and 404 preview error d
 
   await app.press("question-option-1");
   await app.waitFor("question-receipt-ask-1");
+  const collapsedReceipt = app.layout("question-receipt-ask-1")!;
+  expect(collapsedReceipt.height).toBeLessThanOrEqual(56);
+  await app.waitFor("question-receipt-toggle-ask-1");
+  await app.press("question-receipt-toggle-ask-1");
   await app.waitFor("id:question-receipt-ask-1 >> open-mention-att-404");
   await app.waitFor("id:question-receipt-ask-1 >> question-attachment-att-log");
   expect(app.shows("question-attachments")).toBe(false);

@@ -1,6 +1,7 @@
 import {
   AGENT_TURN_END_REASON,
   classifyRetryFailureWithCode,
+  type InputOrigin,
   isAcpHistoryOnlySessionError,
   type MachineOarWorkerEvent,
   machineOarWorkerDisposeEventSchema,
@@ -40,7 +41,6 @@ import {
 import {
   buildOarWorkerEventPlan,
   grantWorkerAttachments,
-  preserveContinuationPrompt,
   runnerRef,
   sessionWorkspaceOnRunner,
 } from './worker-dispatch-event-plan.js';
@@ -97,9 +97,15 @@ const SETTLED_OAR_INPUT_STATUSES: readonly string[] = [
 export async function resendUnconfirmedOarWorkerInputsForMachine(
   deps: OarWorkerDispatchDeps,
   machineId: string,
+  options?: { immediate?: boolean },
 ): Promise<void> {
   const now = nowMs();
-  for (const item of listUnconfirmedOarWorkerInputsForMachine(machineId, now)) {
+  const minAgeMs = options?.immediate === true ? 0 : undefined;
+  for (const item of listUnconfirmedOarWorkerInputsForMachine(
+    machineId,
+    now,
+    minAgeMs !== undefined ? { minAgeMs } : undefined,
+  )) {
     const row = sessionRow(deps.db, item.sessionId);
     if (!row || row.teamId !== item.teamId || row.machineId !== machineId) {
       clearPendingOarWorkerInput(item.sessionId, item.runEpoch, item.clientMessageId);
@@ -139,7 +145,10 @@ export async function resendUnconfirmedOarWorkerInputsForMachine(
 
     try {
       trackPendingOarWorkerInput({ ...item, sentAt: nowMs() });
-      relayOarWorkerInputSync(deps, row, item.text, item.clientMessageId);
+      relayOarWorkerInputSync(deps, row, item.text, item.clientMessageId, {
+        ...(item.origin !== undefined ? { origin: item.origin } : {}),
+        ...(item.interrupt !== undefined ? { interrupt: item.interrupt } : {}),
+      });
     } catch (err) {
       deps.logger?.warn(
         { err, sessionId: row.id, clientMessageId: item.clientMessageId },
@@ -246,26 +255,31 @@ function followupStartEventPlan(
     typeof priorMetadata?.accountId === 'string' ? priorMetadata.accountId : undefined;
   const priorAccountEligible =
     priorAccountId !== undefined &&
-    input.targetRunner.capabilities !== undefined &&
-    isBoundAccountReusableOnRunner(
-      deps,
-      input.targetRunner as FullMachineRow,
-      effectiveRuntime,
-      effectiveModel,
-      priorAccountId,
-      nowMs(),
-    ).reusable;
-  const effectiveAccountId =
-    runnerChanged || runtimeChanged || priorAccountId === undefined || !priorAccountEligible
-      ? input.targetRunner.capabilities !== undefined
-        ? workerAccountOnRunner(
-            deps,
-            input.targetRunner as FullMachineRow,
-            effectiveRuntime,
-            effectiveModel,
-          )
-        : undefined
-      : priorAccountId;
+    (input.targetRunner.capabilities === undefined ||
+      isBoundAccountReusableOnRunner(
+        deps,
+        input.targetRunner as FullMachineRow,
+        effectiveRuntime,
+        effectiveModel,
+        priorAccountId,
+        nowMs(),
+      ).reusable);
+  const runnerPickedAccountId =
+    input.targetRunner.capabilities !== undefined
+      ? workerAccountOnRunner(
+          deps,
+          input.targetRunner as FullMachineRow,
+          effectiveRuntime,
+          effectiveModel,
+        )
+      : undefined;
+  const effectiveAccountId = runtimeChanged
+    ? runnerPickedAccountId
+    : runnerChanged
+      ? (runnerPickedAccountId ?? priorAccountId)
+      : priorAccountEligible
+        ? priorAccountId
+        : (runnerPickedAccountId ?? priorAccountId);
   const pendingShip = shipSpecForClientMessage(priorMetadata, input.followup.clientMessageId);
   return buildOarWorkerEventPlan(deps, {
     sessionId: row.id,
@@ -273,11 +287,16 @@ function followupStartEventPlan(
     runEpoch: input.runEpoch,
     clientMessageId: input.followup.clientMessageId,
     prompt: input.followup.text,
+    promptOrigin: resolveFollowupInputOrigin(deps.db, row.id, input.followup),
     projectId: priorMetadata?.projectId ?? linkedTodo?.projectId ?? null,
     runner: input.targetRunner,
     ...(effectiveModel !== undefined ? { model: effectiveModel } : {}),
     ...(effectiveEffort !== undefined ? { effort: effectiveEffort } : {}),
-    ...(effectiveAccountId !== undefined ? { accountId: effectiveAccountId } : {}),
+    ...(effectiveAccountId !== undefined
+      ? { accountId: effectiveAccountId }
+      : runtimeChanged
+        ? { accountId: null }
+        : {}),
     ...(pendingShip !== undefined ? { ship: pendingShip } : {}),
   });
 }
@@ -428,7 +447,17 @@ async function resumeSettledSessionWithFollowup(
       fresh.runtimeSessionId === null);
   let dispatchEvent = plan.event;
   if (needsContinuationHandoff) {
-    const facts = await collectHandoffFacts({ store: deps.store }, { sessionId: fresh.id });
+    const linkedTodoRow = deps.db.select().from(todo).where(eq(todo.latestBuildId, fresh.id)).get();
+    const resumeReason =
+      fresh.status === 'rate_limited'
+        ? 'rate_limited'
+        : accountChanged
+          ? 'account_changed'
+          : 'followup_resume';
+    const facts = await collectHandoffFacts(
+      { store: deps.store },
+      { sessionId: fresh.id, linkedTodoRow, reason: resumeReason },
+    );
     const brief = deterministicHandoffBrief(facts);
     dispatchEvent = {
       ...plan.event,
@@ -478,7 +507,6 @@ async function resumeSettledSessionWithFollowup(
     restoreChiefWatchForWorkerSession(deps, { teamId: deps.teamId, sessionId: fresh.id });
   }
   plan.recordMetadata();
-  preserveContinuationPrompt(deps, fresh.id, priorMetaForShip?.prompt);
   deps.machineHub.sendToMachine(runner, dispatchEvent);
   return { ok: true };
 }
@@ -535,14 +563,16 @@ async function relayFollowupToLiveSession(
     targetEpoch: row.runEpoch,
     machineId,
   });
+  const origin = resolveFollowupInputOrigin(deps.db, row.id, followup);
+  const interrupt = options.interruptWith === followup.clientMessageId ? true : undefined;
   const event = machineOarWorkerInputEventSchema.parse({
     type: 'oar.worker.input',
     sessionId: row.id,
     runEpoch: row.runEpoch,
     text: followup.text,
     clientMessageId: followup.clientMessageId,
-    origin: resolveFollowupInputOrigin(deps.db, row.id, followup),
-    ...(options.interruptWith === followup.clientMessageId ? { interrupt: true } : {}),
+    origin,
+    ...(interrupt === true ? { interrupt: true } : {}),
   });
   if (!deps.machineHub.sendToMachine(machineId, event)) {
     updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
@@ -555,6 +585,8 @@ async function relayFollowupToLiveSession(
     runEpoch: row.runEpoch,
     clientMessageId: followup.clientMessageId,
     text: followup.text,
+    origin,
+    ...(interrupt === true ? { interrupt: true } : {}),
   });
   if (row.status !== 'active' && row.status !== 'opening') {
     const promoted = writeSessionStatus(deps.db, {
@@ -649,11 +681,7 @@ export async function drainOarSessionFollowups(
         }
         continue;
       }
-      if (
-        followup.state === 'relayed' &&
-        followup.targetEpoch === row.runEpoch &&
-        options.resendInFlight !== true
-      ) {
+      if (followup.state === 'relayed' && followup.targetEpoch === row.runEpoch) {
         continue;
       }
       if (followup.state === 'queued_offline' && followup.targetEpoch === row.runEpoch) {
@@ -891,6 +919,10 @@ export function relayOarWorkerInputSync(
   row: { id: string; machineId: string | null; status: string; runEpoch: number },
   text: string,
   clientMessageId?: string,
+  options?: {
+    origin?: InputOrigin | undefined;
+    interrupt?: boolean | undefined;
+  },
 ): void {
   if (
     row.machineId === null ||
@@ -905,6 +937,8 @@ export function relayOarWorkerInputSync(
     runEpoch: row.runEpoch,
     text,
     ...(clientMessageId !== undefined ? { clientMessageId } : {}),
+    ...(options?.origin !== undefined ? { origin: options.origin } : {}),
+    ...(options?.interrupt === true ? { interrupt: true } : {}),
   });
   if (!deps.machineHub.sendToMachine(row.machineId, event)) {
     throw new HttpError(409, 'Runner is offline.');
@@ -916,7 +950,7 @@ export async function appendFollowupToParkedOfflineSession(
   row: SessionRow,
   body: { text: string; clientMessageId?: string; attachmentIds?: readonly string[] },
   opts?: {
-    origin?: 'user' | 'coordinator';
+    origin?: 'user' | 'coordinator' | 'system';
     grantAttachmentIds?: readonly string[];
     grantAttachmentTexts?: readonly string[];
   },
@@ -1002,7 +1036,7 @@ export async function relayOarWorkerInput(
   sessionId: string,
   body: OarWorkerInputRequest,
   opts?: {
-    origin?: 'user' | 'coordinator';
+    origin?: 'user' | 'coordinator' | 'system';
     grantAttachmentIds?: readonly string[];
     grantAttachmentTexts?: readonly string[];
   },

@@ -11890,6 +11890,11 @@ exports[`body/envelope schema snapshots > startBuildsBody > startBuildsBody.json
     "routeOverride": {
       "additionalProperties": false,
       "properties": {
+        "accountId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string",
+        },
         "effort": {
           "enum": [
             "off",
@@ -13917,6 +13922,11 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 {
                   "additionalProperties": false,
                   "properties": {
+                    "accountId": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string",
+                    },
                     "deferredStart": {
                       "oneOf": [
                         {
@@ -14187,6 +14197,7 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                     "up_next",
                     "working",
                     "resolved",
+                    "stopped",
                   ],
                   "type": "string",
                 },
@@ -28985,6 +28996,18 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                     ],
                     "type": "string",
                   },
+                  "availableVersion": {
+                    "anyOf": [
+                      {
+                        "maxLength": 64,
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                      {
+                        "type": "null",
+                      },
+                    ],
+                  },
                   "binSha256": {
                     "pattern": "^[a-fA-F0-9]{64}$",
                     "type": "string",
@@ -32602,6 +32625,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         {
           "additionalProperties": false,
           "properties": {
+            "accountId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string",
+            },
             "deferredStart": {
               "oneOf": [
                 {
@@ -32872,6 +32900,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
             "up_next",
             "working",
             "resolved",
+            "stopped",
           ],
           "type": "string",
         },

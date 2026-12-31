@@ -224,6 +224,7 @@ export function foregroundRunnerOptions(
             timeoutMs: defaultRuntimeProbeTimeoutMs(),
             includeModels: true,
             catalogPolicy: 'core_when_logged_in',
+            cairnHome: input.paths.home,
             envForRuntime: envForManagedRuntime,
             onInstallation: recordInstallation,
           }),
@@ -234,6 +235,7 @@ export function foregroundRunnerOptions(
                 includeModels: true,
                 catalogPolicy: 'core_when_logged_in',
                 forceRefresh: true,
+                cairnHome: input.paths.home,
                 envForRuntime: envForManagedRuntime,
                 onInstallation: recordInstallation,
               })

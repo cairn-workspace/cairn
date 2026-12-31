@@ -13,15 +13,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import {
+  DEFAULT_CARGO_TARGET_DIR,
+  DEFAULT_EPHEMERAL_WORKTREE_ROOT,
   DEFAULT_INCREMENTAL_MAX_AGE_MS,
   DEFAULT_KEEP_PER_CRATE,
   DEFAULT_PREVIEW_MAX_AGE_MS,
   DEFAULT_STALE_PROCESS_MAX_AGE_MS,
+  DEFAULT_TEMP_DIR_MAX_AGE_MS,
+  isManagedTempDirName,
   loadPrStatesByBranch,
   pruneCargoBuildDir,
   prunePreviewDir,
   pruneStaleTempDirs,
   reclaimMergedWorktrees,
+  renderSystemdGcUnits,
   selectReclaimableWorktrees,
   selectStaleDevProcesses,
 } from './dev-disk-gc.mjs';
@@ -521,4 +526,23 @@ test('pruneCargoBuildDir enforces maxBytes cap by evicting oldest incremental an
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('off-tmpfs defaults, 60m temp-dir GC matching, and 30m systemd timer unit generation (#8988)', () => {
+  assert.equal(DEFAULT_TEMP_DIR_MAX_AGE_MS, 60 * 60 * 1000);
+  assert.equal(DEFAULT_CARGO_TARGET_DIR.startsWith('/tmp'), false);
+  assert.equal(DEFAULT_EPHEMERAL_WORKTREE_ROOT.startsWith('/tmp'), false);
+  assert.equal(isManagedTempDirName('qa-8988'), true);
+  assert.equal(isManagedTempDirName('cairn-nsh-slot-1'), true);
+  assert.equal(isManagedTempDirName('cairn-native-target'), true);
+  assert.equal(isManagedTempDirName('cairn-qa-macmini-nsh.lock'), false);
+  assert.equal(isManagedTempDirName('systemd-private-xyz'), false);
+
+  const units = renderSystemdGcUnits({ repoRoot: '/srv/cairn', nodePath: '/usr/bin/node' });
+  assert.match(
+    units.service,
+    /ExecStart=\/usr\/bin\/node \/srv\/cairn\/scripts\/ops\/landing\/dev-disk-gc\.mjs --apply --repo-root \/srv\/cairn/,
+  );
+  assert.match(units.timer, /OnUnitActiveSec=30min/);
+  assert.match(units.timer, /Unit=cairn-dev-disk-gc\.service/);
 });

@@ -105,8 +105,13 @@ function modelCard(id: string): Card {
 }
 
 function underWay(todos: readonly CairnTodo[]): Fact {
-  const { working, waiting } = tasksUnderWay(todos);
-  const parts = [working > 0 && t("hover.tasks.working", { count: working }), waiting > 0 && t("hover.tasks.waiting", { count: waiting })].filter(Boolean);
+  const { working, waiting, failed, upNext } = tasksUnderWay(todos);
+  const parts = [
+    working > 0 && t("hover.tasks.working", { count: working }),
+    waiting > 0 && t("hover.tasks.waiting", { count: waiting }),
+    failed > 0 && t("hover.tasks.failed", { count: failed }),
+    upNext > 0 && t("hover.tasks.upNext", { count: upNext }),
+  ].filter(Boolean);
   return { mark: glyph("list-checks"), text: parts.join(" · ") };
 }
 
@@ -207,10 +212,13 @@ function taskCard(id: string, report?: ThreadReportItem, todos?: readonly CairnT
     }
   }
 
+  const conflictReason = todo.mergeConflict?.state === "stuck" ? todo.mergeConflict.reason.trim() : "";
+  const shipDetail = todo.ship?.reason?.trim() || todo.ship?.detail?.trim() || "";
+  const detailLine = snapshot || conflictReason || shipDetail || null;
   return {
-    state: { mark: <TaskSign todo={todo} />, text: taskStanding(todo), singleLine: true },
+    state: { testID: "hover-todo-status", mark: <TaskSign todo={todo} />, text: taskStanding(todo), singleLine: true },
     tag: modelTag,
-    rows: snapshot ? [[{ mark: glyph("message"), text: withLatinSpaces(snapshot) }]] : [],
+    rows: detailLine ? [[{ mark: glyph("message"), text: withLatinSpaces(detailLine) }]] : [],
     footerRows,
   };
 }
@@ -334,7 +342,7 @@ function CardTag(props: { tag?: string | TagSpec | null }) {
   return (
     <If when={spec()}>
       {(item) => (
-        <View class="h-[20px] min-w-0 max-w-[172px] shrink justify-center">
+        <View class="h-[20px] min-w-0 max-w-[152px] shrink justify-center">
           <Tag label={item().label} icon={item().icon} testID={item().testID} />
         </View>
       )}
@@ -356,11 +364,11 @@ function HoverCard(props: { entity: Entity; report?: ThreadReportItem; todos?: r
       }))
       .filter((row) => row.left.length > 0 || Boolean(row.right?.text) || Boolean(row.rightTag));
   return (
-    <View class="w-[264px] gap-1.5 py-1.5">
+    <View class="w-[280px] gap-1.5 py-1.5">
       <If when={card().state}>
         {(state) => (
           <View class="flex-row items-center justify-between gap-2">
-            <View class="min-w-0 flex-1">
+            <View class="shrink-0">
               <FactItem fact={state()} leads />
             </View>
             <CardTag tag={card().tag} />
@@ -434,12 +442,13 @@ function CardMark(props: { entity: Entity; report?: ThreadReportItem; todos?: re
   );
 }
 
-export function EntityHover(props: { entity: Entity; report?: ThreadReportItem; todos?: readonly CairnTodo[]; attachments?: readonly QuestionAttachment[]; placement?: FloatingPlacement; class?: string; children: JSX.Element }) {
+export function EntityHover(props: { entity: Entity; report?: ThreadReportItem; todos?: readonly CairnTodo[]; attachments?: readonly QuestionAttachment[]; placement?: FloatingPlacement; disabled?: boolean; class?: string; children: JSX.Element }) {
   return (
     <NativeTooltip
       testID={`hover-${props.entity.kind}`}
       placement={props.placement}
       delay={CARD_DELAY_MS}
+      disabled={props.disabled}
       class={props.class}
       content={<HoverCard entity={props.entity} report={props.report} todos={props.todos} attachments={props.attachments} />}
     >

@@ -6,6 +6,7 @@ import { CAIRN_HEADERS } from "../../../../packages/shared/src/protocol/headers"
 import {
   authPasswordPath,
   authSignoutPath,
+  computerBrowserActionPath,
   computerControlPath,
   computerScreenPath,
   computersPath,
@@ -97,14 +98,74 @@ export interface HostContent {
   tasks: number;
 }
 
+export type MoveHostBootstrapTransport = "tailscale" | "ssh";
+
+export interface MoveHostLitestreamConfig {
+  bucket: string;
+  path?: string;
+  endpoint?: string;
+  region?: string;
+}
+
+export interface MoveHostBootstrapTarget {
+  transport: MoveHostBootstrapTransport;
+  target: string;
+  loginUser?: string;
+  port?: number;
+  hostKeys?: string[];
+  litestream?: MoveHostLitestreamConfig;
+}
+
+export interface MoveHostOptions {
+  replace?: boolean;
+  bootstrapTarget?: MoveHostBootstrapTarget;
+  compactLocalBackup?: boolean;
+  deleteLocalAfterVerified?: boolean;
+}
+
+export interface MoveHostLocalBackup {
+  path: string;
+  bytes: number;
+  sha256: string;
+}
+
+export interface MoveHostLitestreamStatus {
+  enabled: boolean;
+  bucket?: string;
+  restoreDrillTimer: string;
+  recoveryCommand: string;
+}
+
+export interface MoveHostResult {
+  moved: boolean;
+  reason?: "target_has_data";
+  counts: Partial<HostContent>;
+  bootstrapped?: boolean;
+  targetOrigin?: string;
+  healthVerified?: boolean;
+  localBackup?: MoveHostLocalBackup;
+  localDataDeleted?: boolean;
+  litestream?: MoveHostLitestreamStatus;
+}
+
 export function moveHostData(
   from: HostConfig,
-  to: HostConfig,
-  replace: boolean,
-): Promise<{ moved: boolean; counts: Partial<HostContent> }> {
+  to: Pick<HostConfig, "url" | "token">,
+  optionsOrReplace: boolean | MoveHostOptions = false,
+): Promise<MoveHostResult> {
+  const opts: MoveHostOptions = typeof optionsOrReplace === "boolean" ? { replace: optionsOrReplace } : optionsOrReplace;
+  const body: Record<string, unknown> = {
+    targetOrigin: to.url,
+    enrollLocalRunner: true,
+  };
+  if (to.token) body.targetAuthToken = to.token;
+  if (opts.replace) body.replaceTargetData = true;
+  if (opts.bootstrapTarget) body.bootstrapTarget = opts.bootstrapTarget;
+  if (opts.compactLocalBackup) body.compactLocalBackup = true;
+  if (opts.deleteLocalAfterVerified) body.deleteLocalAfterVerified = true;
   return cairnFetch(from, hostMigrationMovePath(), {
     method: "POST",
-    body: { targetOrigin: to.url, targetAuthToken: to.token, enrollLocalRunner: true, ...(replace ? { replaceTargetData: true } : {}) },
+    body,
   });
 }
 
@@ -370,6 +431,19 @@ export function releaseComputerControl(
     host,
     computerControlPath(teamId, computerId),
     { method: "DELETE", body: { leaseId } },
+  );
+}
+
+export function sendBrowserAction(
+  host: HostConfig,
+  teamId: string,
+  computerId: string,
+  action: { action: "open" | "back" | "forward" | "reload" | "tab_new" | "tab_select" | "tab_close"; url?: string; target?: string },
+): Promise<{ ok: boolean }> {
+  return cairnFetch<{ ok: boolean }>(
+    host,
+    computerBrowserActionPath(teamId, computerId),
+    { method: "POST", body: action },
   );
 }
 

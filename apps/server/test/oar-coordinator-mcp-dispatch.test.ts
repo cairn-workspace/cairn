@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { todo } from '../src/db/schema.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import {
   createCoordinatorDispatchRuntime,
   handleDispatchTask,
@@ -285,6 +286,244 @@ describe('oar-coordinator-mcp-dispatch', () => {
         expect(String(trueDup.note)).toMatch(/scopeQuotes/);
       } finally {
         releaseMachine();
+      }
+    } finally {
+      srv.dispose();
+    }
+  });
+
+  test('dispatch_task exposes accountId in inputSchema and routes without machineId to the runner owning that account', async () => {
+    const srv = bootServer();
+    try {
+      const projectId = await postProject(srv.app);
+      const deps = {
+        db: srv.db,
+        store: oarStreamStoreOf(srv.ctx),
+        machineHub: srv.machineHub,
+        secretBox: srv.secretBox,
+        hub: srv.hub,
+        user: srv.user,
+        teamId: srv.team.id,
+        sessionId: 'coord-session-account-pin',
+        attachmentsDir: srv.attachmentsDir,
+      };
+      const tools = buildCoordinatorMcpTools(deps);
+      const dispatchTool = tools.find((t) => t.name === 'dispatch_task');
+      expect(dispatchTool).toBeDefined();
+      const props = (
+        dispatchTool?.inputSchema as { properties?: Record<string, { description?: string }> }
+      )?.properties;
+      expect(props?.accountId).toMatchObject({ type: 'string' });
+      expect(props?.accountId?.description).toContain('get_runtime_and_quota');
+      expect(props?.accountId?.description).not.toContain('read_settings');
+
+      const m1 = insertMachine(srv, {
+        name: 'pin-runner-1',
+        kind: 'local',
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          antigravity: {
+            installed: true,
+            models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon' }],
+          },
+          runtimes: [
+            {
+              runtime: 'antigravity',
+              installState: 'available',
+              authState: 'logged_in',
+              installable: true,
+              probedAt: 1,
+            },
+          ],
+          accounts: {
+            antigravity: {
+              activeAccountId: 'acct_other',
+              routingMode: 'balanced',
+              accounts: [
+                {
+                  id: 'acct_other',
+                  label: 'other',
+                  state: 'signed-in',
+                  paused: false,
+                  plan: 'Google AI Pro',
+                },
+              ],
+            },
+          },
+        },
+      });
+      const m2 = insertMachine(srv, {
+        name: 'pin-runner-2',
+        kind: 'remote',
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          antigravity: {
+            installed: true,
+            models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon' }],
+          },
+          runtimes: [
+            {
+              runtime: 'antigravity',
+              installState: 'available',
+              authState: 'logged_in',
+              installable: true,
+              probedAt: 1,
+            },
+          ],
+          accounts: {
+            antigravity: {
+              activeAccountId: 'acct_pinned',
+              routingMode: 'balanced',
+              accounts: [
+                {
+                  id: 'acct_pinned',
+                  label: 'pinned',
+                  state: 'signed-in',
+                  paused: false,
+                  plan: 'Google AI Pro',
+                },
+              ],
+            },
+          },
+        },
+      });
+      const sentM2: Array<Record<string, unknown>> = [];
+      const unsub1 = srv.machineHub.subscribeMachine(srv.team.id, m1, () => {});
+      const unsub2 = srv.machineHub.subscribeMachine(srv.team.id, m2, (ev) => {
+        sentM2.push(ev as Record<string, unknown>);
+      });
+      try {
+        const runtime = createCoordinatorDispatchRuntime(deps);
+        const res = (await handleDispatchTask(deps, runtime, {
+          prompt: 'Verify accountId pinning across online runners',
+          title: 'Pinned account check',
+          projectId,
+          accountId: 'acct_pinned',
+          model: 'antigravity/gemini-4-neon',
+        })) as Record<string, unknown>;
+        expect(res.machineId).toBe(m2);
+        const workerEv = sentM2.find((ev) => ev.type === 'oar.worker');
+        expect(workerEv?.accountId).toBe('acct_pinned');
+      } finally {
+        unsub1();
+        unsub2();
+      }
+    } finally {
+      srv.dispose();
+    }
+  });
+
+  test('start:false persists accountId in routeOverride and rejects missing accountId with 400 (never selecting runners without accounts)', async () => {
+    const srv = bootServer();
+    try {
+      const projectId = await postProject(srv.app);
+      const deps = {
+        db: srv.db,
+        store: oarStreamStoreOf(srv.ctx),
+        machineHub: srv.machineHub,
+        secretBox: srv.secretBox,
+        hub: srv.hub,
+        user: srv.user,
+        teamId: srv.team.id,
+        sessionId: 'coord-session-account-strict',
+        attachmentsDir: srv.attachmentsDir,
+      };
+      const mNoAccounts = insertMachine(srv, {
+        name: 'pin-runner-no-accounts',
+        kind: 'local',
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          antigravity: {
+            installed: true,
+            models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon' }],
+          },
+          runtimes: [
+            {
+              runtime: 'antigravity',
+              installState: 'available',
+              authState: 'logged_in',
+              installable: true,
+              probedAt: 1,
+            },
+          ],
+        },
+      });
+      const mWithAccount = insertMachine(srv, {
+        name: 'pin-runner-with-acct',
+        kind: 'remote',
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          antigravity: {
+            installed: true,
+            models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon' }],
+          },
+          runtimes: [
+            {
+              runtime: 'antigravity',
+              installState: 'available',
+              authState: 'logged_in',
+              installable: true,
+              probedAt: 1,
+            },
+          ],
+          accounts: {
+            antigravity: {
+              activeAccountId: 'acct_deferred_pin',
+              routingMode: 'balanced',
+              accounts: [
+                {
+                  id: 'acct_deferred_pin',
+                  label: 'deferred',
+                  state: 'signed-in',
+                  paused: false,
+                  plan: 'Google AI Pro',
+                },
+              ],
+            },
+          },
+        },
+      });
+      const unsub1 = srv.machineHub.subscribeMachine(srv.team.id, mNoAccounts, () => {});
+      const sentWithAccount: Array<Record<string, unknown>> = [];
+      const unsub2 = srv.machineHub.subscribeMachine(srv.team.id, mWithAccount, (ev) => {
+        sentWithAccount.push(ev as Record<string, unknown>);
+      });
+      try {
+        const runtime = createCoordinatorDispatchRuntime(deps);
+        const saved = (await handleDispatchTask(deps, runtime, {
+          prompt: 'Deferred pinned account task',
+          title: 'Deferred account pin',
+          projectId,
+          accountId: 'acct_deferred_pin',
+          model: 'antigravity/gemini-4-neon',
+          start: false,
+        })) as { taskId: string };
+        const savedRow = srv.db.select().from(todo).where(eq(todo.id, saved.taskId)).get();
+        expect(savedRow?.routeOverride?.accountId).toBe('acct_deferred_pin');
+
+        const started = (await handleDispatchTask(deps, runtime, {
+          taskId: saved.taskId,
+        })) as Record<string, unknown>;
+        expect(started.machineId).toBe(mWithAccount);
+        const workerEv = sentWithAccount.find((ev) => ev.type === 'oar.worker');
+        expect(workerEv?.accountId).toBe('acct_deferred_pin');
+
+        await expect(
+          handleDispatchTask(deps, runtime, {
+            prompt: 'Unknown account check',
+            title: 'Unknown account',
+            projectId,
+            accountId: 'acct_does_not_exist',
+            model: 'antigravity/gemini-4-neon',
+          }),
+        ).rejects.toMatchObject({ status: 400 });
+      } finally {
+        unsub1();
+        unsub2();
       }
     } finally {
       srv.dispose();

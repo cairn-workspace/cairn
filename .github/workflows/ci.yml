@@ -97,6 +97,12 @@ jobs:
         run: |
           scan_base=$(git merge-base origin/main HEAD 2>/dev/null || printf '%s' "${BASE_SHA:-}")
           if [ -n "$scan_base" ]; then
+            oids=$(git log --format= --raw --no-abbrev -m "$scan_base..HEAD" \
+              | awk '/^:/ && $1 != ":160000" && $2 != "160000" { if ($3 !~ /^0+$/) print $3; if ($4 !~ /^0+$/) print $4 }' \
+              | sort -u)
+            if [ -n "$oids" ]; then
+              printf '%s\n' "$oids" | git fetch --no-tags --no-write-fetch-head --stdin origin >/dev/null
+            fi
             git log -p --format= --diff-merges=remerge "$scan_base..HEAD" >/dev/null
             git diff "$scan_base" HEAD >/dev/null
           fi

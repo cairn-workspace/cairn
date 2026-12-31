@@ -3,7 +3,6 @@ import {
   type AskUserAttachment,
   type AskUserQuestion,
   type AskUserQuestionContent,
-  formatAskUserAnswerText,
   type HelperPolicy,
   type NotificationRecord,
   type NotificationType,
@@ -437,8 +436,14 @@ export function oarQuestionAnswerText(content: {
 }): string {
   const lines = content.questions.map((question, index) => {
     const answer = content.answers?.[index];
-    const reply = formatAskUserAnswerText(answer, ', ').replace(/\n/g, '\n  ');
-    return `- ${question.header}: ${question.question}\n  Answer: ${reply}`;
+    const body = (answer?.text ?? answer?.choices?.join(', ') ?? '').trim().replace(/\n/g, '\n  ');
+    const attachmentLines = (answer?.attachments ?? [])
+      .map((item) => item.trim())
+      .filter((item) => item !== '');
+    const replyLine = body !== '' ? `  Answer: ${body}` : '  Answer:';
+    return attachmentLines.length > 0
+      ? `- ${question.header}: ${question.question}\n${replyLine}\n${attachmentLines.join('\n')}`
+      : `- ${question.header}: ${question.question}\n${replyLine}`;
   });
   return [
     'The owner answered the question that paused this work.',

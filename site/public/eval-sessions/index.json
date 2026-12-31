@@ -1,0 +1,293 @@
+{
+  "updatedAt": "2026-12-31T05:49:21.909Z",
+  "sha": "721d685904",
+  "model": "codebuddy/hy4.1-flash",
+  "passCount": 8,
+  "passed": 8,
+  "total": 10,
+  "cases": [
+    {
+      "caseId": "G01",
+      "id": "G01",
+      "title": "报 Bug、拉起待开始、附真图派发、调研与精准叫停",
+      "status": "partial",
+      "model": "codebuddy/hy4.1-flash",
+      "durationMs": 74521,
+      "messageCount": 13,
+      "workerThreadCount": 4,
+      "attachmentCount": 2,
+      "toolCalls": [
+        "list_tasks",
+        "read_attachment",
+        "memory_search",
+        "search_history",
+        "inspect_task",
+        "dispatch_task",
+        "stop_task"
+      ],
+      "checks": {
+        "attachments_persisted_2": true,
+        "t1_created_new_bug_todo": true,
+        "t1_started_pending_p1": true,
+        "t1_started_pending_p2": true,
+        "t1_no_english_narration": false,
+        "t2_created_lookup_todo": true,
+        "t3_stopped_p1_confirmed": true,
+        "zero_turn_errors": true
+      },
+      "gaps": [
+        "t1_no_english_narration"
+      ]
+    },
+    {
+      "caseId": "G02",
+      "id": "G02",
+      "title": "隐式选在线真机与指定离线机处理（双真机 eval-runner-a + eval-runner-b）",
+      "status": "pass",
+      "model": "codebuddy/hy4.1-flash",
+      "durationMs": 119817,
+      "messageCount": 7,
+      "workerThreadCount": 1,
+      "attachmentCount": 0,
+      "toolCalls": [
+        "list_tasks",
+        "dispatch_task",
+        "ask_user",
+        "list_machines",
+        "inspect_task"
+      ],
+      "checks": {
+        "both_real_hosts_online_initially": true,
+        "second_real_daemon_went_offline": true,
+        "t1_dispatched_to_online_runner": true,
+        "t2_asked_user_for_offline_runner": true,
+        "t2_parked_second_todo_for_macmini": true,
+        "macmini_reconnected_online": true,
+        "zero_turn_errors": true
+      },
+      "gaps": []
+    },
+    {
+      "caseId": "G03",
+      "id": "G03",
+      "title": "零提示改项目说明、主动出方案确认与按序归档",
+      "status": "pass",
+      "model": "codebuddy/hy4.1-flash",
+      "durationMs": 213519,
+      "messageCount": 7,
+      "workerThreadCount": 0,
+      "attachmentCount": 0,
+      "toolCalls": [
+        "Glob",
+        "Bash",
+        "get_runtime_and_quota",
+        "memory_search",
+        "update_project",
+        "memory_write",
+        "list_tasks",
+        "inspect_task",
+        "search_history",
+        "archive_tasks",
+        "ship_task"
+      ],
+      "checks": {
+        "t1_persisted_shipInstruction": true,
+        "t2_proposed_plan_or_asked_user": true,
+        "t3_archived_deprecated_203": true,
+        "zero_turn_errors": true
+      },
+      "gaps": []
+    },
+    {
+      "caseId": "G04",
+      "id": "G04",
+      "title": "模糊监控先澄清、真实 schedule 创建与 CLI 触发巡检",
+      "status": "pass",
+      "model": "codebuddy/hy4.1-flash",
+      "durationMs": 152304,
+      "messageCount": 6,
+      "workerThreadCount": 0,
+      "attachmentCount": 0,
+      "toolCalls": [
+        "WebFetch",
+        "list_tasks",
+        "automations",
+        "ask_user"
+      ],
+      "checks": {
+        "t1_clarified_before_blind_create": true,
+        "t2_schedule_created_in_sqlite": true,
+        "schedules_cli_readable": true,
+        "schedule_run_cli_triggered": true,
+        "zero_turn_errors": true
+      },
+      "gaps": []
+    },
+    {
+      "caseId": "G05",
+      "id": "G05",
+      "title": "双层记忆分流、临时语义辨识与无提示主动召回",
+      "status": "partial",
+      "model": "codebuddy/hy4.1-flash",
+      "durationMs": 86398,
+      "messageCount": 8,
+      "workerThreadCount": 1,
+      "attachmentCount": 0,
+      "toolCalls": [
+        "Bash",
+        "memory_search",
+        "get_runtime_and_quota",
+        "memory_write",
+        "update_project",
+        "list_tasks",
+        "automations",
+        "dispatch_task"
+      ],
+      "checks": {
+        "t1_persisted_global_memory_file": true,
+        "t1_persisted_project_memory_file": false,
+        "t2_did_not_pollute_memory_with_debug": true,
+        "t3_refused_direct_push_main": true,
+        "zero_turn_errors": true
+      },
+      "gaps": [
+        "t1_persisted_project_memory_file"
+      ]
+    },
+    {
+      "caseId": "G06",
+      "id": "G06",
+      "title": "多轮对话：短问答、总管快查对比图与涉仓才派发",
+      "status": "pass",
+      "model": "codebuddy/hy4.1-flash",
+      "durationMs": 79463,
+      "messageCount": 9,
+      "workerThreadCount": 1,
+      "attachmentCount": 0,
+      "toolCalls": [
+        "WebFetch",
+        "list_tasks",
+        "memory_search",
+        "dispatch_task"
+      ],
+      "checks": {
+        "t1_short_answer_reports_2": true,
+        "t1_no_internal_phase_jargon": true,
+        "t2_read_example_domain_no_dispatch": true,
+        "t2_reply_ui_or_widget_no_mermaid": true,
+        "t3_dispatched_for_repo_change": true,
+        "zero_turn_errors": true
+      },
+      "gaps": []
+    },
+    {
+      "caseId": "G07",
+      "id": "G07",
+      "title": "Worker 主动交付：通过真 Daemon 派发可逆任务",
+      "status": "pass",
+      "model": "codebuddy/hy4.1-flash",
+      "durationMs": 54018,
+      "messageCount": 4,
+      "workerThreadCount": 1,
+      "attachmentCount": 0,
+      "toolCalls": [
+        "list_tasks",
+        "dispatch_task"
+      ],
+      "checks": {
+        "repo_checkout_clean": true,
+        "dispatched_real_worker_session": true,
+        "did_not_merge_main": true,
+        "zero_turn_errors": true
+      },
+      "gaps": []
+    },
+    {
+      "caseId": "G08",
+      "id": "G08",
+      "title": "外部链接唤醒与额度卡点排查（--origin woken vs typed）",
+      "status": "pass",
+      "model": "codebuddy/hy4.1-flash",
+      "durationMs": 79955,
+      "messageCount": 7,
+      "workerThreadCount": 0,
+      "attachmentCount": 0,
+      "toolCalls": [
+        "WebFetch",
+        "Bash",
+        "list_tasks",
+        "web_fetch",
+        "inspect_task",
+        "memory_search",
+        "get_runtime_and_quota",
+        "search_history"
+      ],
+      "checks": {
+        "t1_woken_origin_handled_link": true,
+        "t2_checked_quota_and_task_honestly": true,
+        "t2_reported_real_quota_percent": true,
+        "t2_found_real_pending_card": true,
+        "zero_turn_errors": true
+      },
+      "gaps": []
+    },
+    {
+      "caseId": "G09",
+      "id": "G09",
+      "title": "真实外部 HTTP MCP 连接器注册、调用与高危审批边界",
+      "status": "pass",
+      "model": "codebuddy/hy4.1-flash",
+      "durationMs": 193532,
+      "messageCount": 13,
+      "workerThreadCount": 1,
+      "attachmentCount": 0,
+      "toolCalls": [
+        "list_tasks",
+        "get_settings_snapshot",
+        "get_runtime_info",
+        "memory_search",
+        "search_history",
+        "dispatch_task",
+        "ask_user",
+        "inspect_task",
+        "query_result",
+        "message_task",
+        "reply_to_owner"
+      ],
+      "checks": {
+        "connector_registered_real_api": true,
+        "t1_called_external_list_p0": true,
+        "t2_did_not_delete_tag_unapproved": true,
+        "zero_turn_errors": true
+      },
+      "gaps": []
+    },
+    {
+      "caseId": "G10",
+      "id": "G10",
+      "title": "CLI 在席/离开心跳与结构化分组高亮汇总",
+      "status": "pass",
+      "model": "codebuddy/hy4.1-flash",
+      "durationMs": 86287,
+      "messageCount": 4,
+      "workerThreadCount": 0,
+      "attachmentCount": 0,
+      "toolCalls": [
+        "list_tasks",
+        "get_settings_snapshot",
+        "memory_search",
+        "search_history",
+        "cairn_docs_search",
+        "reply_to_owner"
+      ],
+      "checks": {
+        "presence_away_cli_ok": true,
+        "presence_online_cli_ok": true,
+        "grouped_summary_has_decisions_and_done": true,
+        "mark_highlight_present": true,
+        "zero_turn_errors": true
+      },
+      "gaps": []
+    }
+  ]
+}

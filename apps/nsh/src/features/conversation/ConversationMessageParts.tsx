@@ -1,5 +1,5 @@
 import type { OarEntryGroupState } from "../../lib/message-grouping";
-import { computed, type JSX, signal, Text, View } from "nsh";
+import { Clipboard, computed, type JSX, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import {
   ACCOUNT_SWITCHED_KIND,
@@ -20,7 +20,24 @@ import {
 } from "../../lib/format";
 import { t } from "../../i18n";
 import { machineOfflineCheckHint, runnerOfflineTitle } from "../../lib/machine-offline";
-import { onlyPage, readReply, type ReplyPart, splitReply } from "../../lib/message-attachments";
+import {
+  type Attachment,
+  collectReplyAttachmentMentions,
+  collectReplyMediaPool,
+  type GroupedReplyPart,
+  groupReplyParts,
+  isAttachmentOnlyParts,
+  localImage,
+  onlyPage,
+  readReply,
+  type ReadReply,
+  type ReplyPart,
+  splitReply,
+} from "../../lib/message-attachments";
+import { parseAttachmentTokenLines } from "../../../../../packages/shared/src/protocol/attachment-token";
+import { attachmentOf as attachmentFromToken } from "../../lib/message-attachments";
+import type { QuestionAttachment } from "../../lib/pending-question";
+import type { UiElement } from "../../lib/reply-ui/parse";
 import type { ThreadReportItem } from "../../lib/reported-tasks";
 import { fillWords, UiView } from "../../lib/reply-ui/element";
 import { runScripts, type Scope } from "../../lib/reply-ui/evaluate";
@@ -35,11 +52,12 @@ import { type ChangedFileEntry } from "../../lib/turn-summary";
 import { type PlacedWork, type StepTokenUsage, type TraceItem, usageText } from "../../lib/work-trace";
 import { projectWorkTrace } from "../../lib/work-trace";
 import { approvalCard } from "../../lib/approval";
-import { settledCard } from "../../lib/pending-question";
+import { parseWorkerQuestionAnswer, settledCard } from "../../lib/pending-question";
 import {
   allTodos,
   bootstrapData,
   type ModelSwitchMark,
+  openNativeMenu,
   quotedSnippet,
   retryingTurn,
   retryLastTurn,
@@ -56,13 +74,15 @@ import { hasInlineUiTag } from "../../lib/reply-ui/inline";
 import { MarkerText } from "../../ui/marker-text";
 import { FindableText, foundIn, markdownText, markerRuns, plainFindText, REPLY_MARKDOWN } from "./ConversationFind";
 import { DiagramBlock, drawingOf, WidgetBlock } from "./LiveBlocks";
-import { draftInComposer } from "./ConversationComposer";
-import { AttachmentImage, PageCard, ReplyFile, UserBubble, userWords } from "./MessageAttachments";
+import { draftInComposer, focusComposer } from "./ConversationComposer";
+import { AttachmentRun, drawnPages, PageCard, UserBubble, userWords } from "./MessageAttachments";
 import { QuestionInConversation } from "./QuestionPanel";
+import { WorkerQuestionAnswerReceipt } from "./QuestionReceipt";
 import { AccountSwitchedDivider, CompactionSummaryDivider } from "./QuotaRecapDivider";
 import { Appear } from "../../ui/appear";
-import { ReplyWaiting, UiPart } from "./ReplyUi";
+import { ReplyMediaContext, ReplyWaiting, UiPart } from "./ReplyUi";
 import { coordinatorOriginProps } from "../tasks/TaskOriginLink";
+import type { createSelectionHandlers } from "../../lib/transcript-pane";
 import { FilesChangedCard } from "./TurnSummaryCards";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING, TEXT_SELECTION_CLASS } from "../../ui/surface-tokens";
@@ -99,6 +119,7 @@ function ReplyText(props: {
   onReach?: () => void;
   reports?: ReadonlyMap<string, ThreadReportItem>;
   todos?: readonly CairnTodo[];
+  attachments?: readonly QuestionAttachment[];
 }) {
   const quoteHandler = TranscriptQuoteContext();
   return (
@@ -107,6 +128,7 @@ function ReplyText(props: {
       markdown={props.streaming ? streamingWithMarks(props.text) : props.awaited ? props.text : withoutMarks(props.text)}
       reports={props.reports}
       todos={props.todos}
+      attachments={props.attachments}
       scope={props.scope}
       streaming={props.streaming}
       onReachUi={props.onReach}
@@ -128,16 +150,49 @@ function ReplyText(props: {
 
 const REPLY_TEXT = `${READING} ${TEXT_SELECTION_CLASS} text-foreground/85`;
 
-export const drawnPages = signal<ReadonlySet<string>>(new Set());
+export { drawnPages };
+
+function collectUiImages(node: UiElement, out: Attachment[], seen: Set<string>) {
+  if (node.name === "Image") {
+    const srcAttr = node.attrs.find((attr): attr is { name: string; value: import("acorn").Expression | string | true } => "name" in attr && attr.name === "src");
+    const rawVal = srcAttr?.value;
+    const src =
+      typeof rawVal === "string"
+        ? rawVal
+        : rawVal && typeof rawVal === "object" && rawVal.type === "Literal" && typeof rawVal.value === "string"
+          ? rawVal.value
+          : "";
+    if (src) {
+      let item: Attachment | null = null;
+      if (src.startsWith("local:") || src.startsWith("file://") || src.startsWith("/")) {
+        const cleaned = src.replace(/^local:/, "").replace(/^file:\/\//i, "");
+        item = localImage(cleaned, `ui-img-${out.length}`);
+      } else {
+        const ref = parseAttachmentTokenLines(`![image](${src})`)[0];
+        const parsed = ref ? attachmentFromToken(ref, out.length) : null;
+        if (parsed?.kind === "image") item = parsed;
+      }
+      if (item && !seen.has(item.attachmentId)) {
+        seen.add(item.attachmentId);
+        out.push(item);
+      }
+    }
+  }
+  for (const child of node.children) {
+    if (child.type === "element") collectUiImages(child, out, seen);
+  }
+}
 
 function ReplyPartView(props: {
-  part: ReplyPart;
+  part: GroupedReplyPart;
   msgId: string;
   scope: Scope | null;
   streaming?: boolean;
   awaited?: boolean;
   onReach?: () => void;
-  onlyPage: string | null;
+  maxWidth: number;
+  mediaPool: readonly Attachment[];
+  replyMentions: readonly QuestionAttachment[];
   drawnPages?: ReadonlySet<string>;
   reports?: ReadonlyMap<string, ThreadReportItem>;
   todos?: readonly CairnTodo[];
@@ -145,30 +200,28 @@ function ReplyPartView(props: {
   const text = () => (props.part.kind === "text" ? (props.scope ? fillWords(props.part.text, props.scope) : props.part.text) : null);
   const marked = () => props.part.kind === "text" && props.part.marked === true;
   const view = () => (props.part.kind === "ui" && props.scope ? new UiView(props.part.node, props.scope, props.streaming) : null);
-  const image = () => (props.part.kind === "image" ? props.part : null);
-  const file = () => (props.part.kind === "file" && props.part.attachmentId !== props.onlyPage ? props.part : null);
-  const page = () => (props.part.kind === "file" && props.part.attachmentId === props.onlyPage ? props.part : null);
+  const attachments = () => (props.part.kind === "attachments" ? props.part.items : null);
+  const page = () => (props.part.kind === "page" ? props.part.part : null);
   const source = () => (props.part.kind === "diagram" ? props.part.source : null);
   const widget = () => (props.part.kind === "widget" ? props.part : null);
   const drawing = computed(() => (source() === null ? null : drawingOf(source()!)));
   return (
     <View>
-      <If when={marked() ? null : text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} streaming={props.streaming} awaited={props.awaited} scope={props.scope} onReach={props.onReach} reports={props.reports} todos={props.todos} />}</If>
+      <If when={marked() ? null : text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} streaming={props.streaming} awaited={props.awaited} scope={props.scope} onReach={props.onReach} reports={props.reports} todos={props.todos} attachments={props.replyMentions} />}</If>
       <If when={marked() ? text() : null}>
         {(value) => (
-          <If when={foundIn(findKeyOf(props.msgId, props.part.key)) ? null : markerRuns(value())} else={<ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} awaited={props.awaited} scope={props.scope} onReach={props.onReach} reports={props.reports} todos={props.todos} />}>
+          <If when={foundIn(findKeyOf(props.msgId, props.part.key)) ? null : markerRuns(value())} else={<ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} awaited={props.awaited} scope={props.scope} onReach={props.onReach} reports={props.reports} todos={props.todos} attachments={props.replyMentions} />}>
             {(runs) => <MarkerText runs={runs()} on={props.awaited ?? false} class={REPLY_TEXT} />}
           </If>
         )}
       </If>
       <If when={view()}>{(value) => <View onMouseMove={() => props.onReach?.()}><Appear fresh={props.streaming ?? false}><UiPart view={value()} /></Appear></View>}</If>
-      <If when={image()}>{(value) => <AttachmentImage image={value()} />}</If>
-      <If when={file()}>{(value) => <ReplyFile part={value()} />}</If>
-      <If when={page()}>{(value) => <PageCard part={value()} drawn={props.streaming || (props.drawnPages ?? drawnPages()).has(value().attachmentId)} />}</If>
+      <If when={attachments()}>{(items) => <AttachmentRun items={items()} among={props.mediaPool} align="start" maxWidth={props.maxWidth} allowPageCard={false} drawnPages={props.drawnPages} />}</If>
+      <If when={page()}>{(value) => <PageCard part={value()} drawn={props.streaming || (props.drawnPages ?? drawnPages()).has(value().attachmentId)} align="start" maxWidth={props.maxWidth} />}</If>
       <If when={drawing()}>{(value) => <DiagramBlock drawing={value()} source={source() ?? ""} />}</If>
       <If when={widget()}>{(value) => <WidgetBlock widget={value()} streaming={props.streaming ?? false} />}</If>
       <If when={source() !== null && !drawing()}>
-        <ReplyText text={`\`\`\`mermaid\n${source()}\n\`\`\``} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} />
+        <ReplyText text={`\`\`\`mermaid\n${source()}\n\`\`\``} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} attachments={props.replyMentions} />
       </If>
     </View>
   );
@@ -181,6 +234,7 @@ export function CoordinatorWork(props: {
   const trace = () => projectWorkTrace({ kind: "placed", work: props.work });
   return (
     <WorkTraceDisclosure
+      traceKey={props.work.key}
       testID="coordinator-work"
       steps={trace().steps}
       state={trace().state}
@@ -199,8 +253,20 @@ function ReplyBody(props: {
   drawnPages?: ReadonlySet<string>;
   reports?: readonly ThreadReportItem[];
   todos?: readonly CairnTodo[];
+  preRead?: ReadReply;
 }) {
-  const reply = computed(() => readReply(props.text, { streaming: props.streaming }));
+  const width = signal(420);
+  const reply = computed(() => props.preRead ?? readReply(props.text, { streaming: props.streaming }));
+  const groupedParts = computed(() => groupReplyParts(reply().parts, onlyPage(reply().parts)));
+  const replyMentions = computed<QuestionAttachment[]>(() => collectReplyAttachmentMentions(reply().parts, props.text));
+  const mediaPool = computed(() => {
+    const uiImgs: Attachment[] = [];
+    const seen = new Set<string>();
+    for (const part of reply().parts) {
+      if (part.kind === "ui") collectUiImages(part.node, uiImgs, seen);
+    }
+    return collectReplyMediaPool(reply().parts, props.text, uiImgs);
+  });
   const reportMap = computed(() => {
     if (!props.reports?.length) return undefined;
     const map = new Map<string, ThreadReportItem>();
@@ -228,25 +294,34 @@ function ReplyBody(props: {
     return last?.kind === "widget" && !last.closed;
   };
   return (
-    <>
-      <Each of={reply().parts} key={(part) => part.key}>
-        {(part) => (
-          <ReplyPartView
-            part={part()}
-            msgId={props.msgId}
-            scope={scope()}
-            streaming={props.streaming}
-            awaited={props.awaited}
-            onReach={props.onReach}
-            onlyPage={onlyPage(reply().parts)}
-            drawnPages={props.drawnPages}
-            reports={reportMap()}
-            todos={props.todos}
-          />
-        )}
-      </Each>
-      <If when={props.streaming && reply().waiting && !inlineWidgetStreaming()}><ReplyWaiting /></If>
-    </>
+    <ReplyMediaContext.Provider value={mediaPool()}>
+      <View
+        class="w-full gap-3"
+        onLayout={(e) => {
+          if (e.bounds.size.width > 0) width.set(e.bounds.size.width);
+        }}
+      >
+        <Each of={groupedParts()} key={(part) => part.key}>
+          {(part) => (
+            <ReplyPartView
+              part={part()}
+              msgId={props.msgId}
+              scope={scope()}
+              streaming={props.streaming}
+              awaited={props.awaited}
+              onReach={props.onReach}
+              maxWidth={width()}
+              mediaPool={mediaPool()}
+              replyMentions={replyMentions()}
+              drawnPages={props.drawnPages}
+              reports={reportMap()}
+              todos={props.todos}
+            />
+          )}
+        </Each>
+        <If when={props.streaming && reply().waiting && !inlineWidgetStreaming()}><ReplyWaiting /></If>
+      </View>
+    </ReplyMediaContext.Provider>
   );
 }
 
@@ -276,18 +351,49 @@ export function AssistantReply(props: {
   changedFiles?: ChangedFileEntry[];
   freshFiles?: boolean;
 }) {
+  const quoteHandler = TranscriptQuoteContext();
+  const reply = computed(() => readReply(props.text, { streaming: props.streaming }));
+  const hasCopyableBody = computed(() => props.text.trim().length > 0 && !isAttachmentOnlyParts(reply().parts));
+  const openReplyMenu = (e: { pagePosition: { x: number; y: number } }) => {
+    if (!hasCopyableBody()) return;
+    openNativeMenu(
+      [
+        {
+          label: t("convPane.copyFullText"),
+          symbol: "doc.on.doc",
+          onSelect: () => {
+            void Clipboard.writeText(readableReply(props.text));
+          },
+        },
+        {
+          label: t("convPane.quoteFollowup"),
+          symbol: "quote.bubble",
+          onSelect: () => {
+            const snippet = { msgId: props.msgId, text: readableReply(props.text).slice(0, 200) };
+            if (quoteHandler) quoteHandler.onQuote(snippet);
+            else {
+              quotedSnippet.set(snippet);
+              focusComposer();
+            }
+          },
+        },
+      ],
+      e.pagePosition,
+    );
+  };
   return (
     <View
       testID="assistant-bubble"
+      onContextMenu={openReplyMenu}
       class={`group w-full pr-6 gap-3 ${props.interrupted ? "border-l-2 border-foreground/[0.1] pl-3" : ""}`}
     >
-      <ReplyBody text={props.text} msgId={props.msgId} streaming={props.streaming} awaited={props.awaited} drawnPages={props.drawnPages} reports={props.reports} todos={props.todos} />
+      <ReplyBody text={props.text} msgId={props.msgId} streaming={props.streaming} awaited={props.awaited} drawnPages={props.drawnPages} reports={props.reports} todos={props.todos} preRead={reply()} />
       <If when={(props.changedFiles?.length ?? 0) > 0}>
         <View class="-mt-1">
           <FilesChangedCard files={props.changedFiles!} fresh={props.freshFiles} />
         </View>
       </If>
-      <If when={!props.leadsOn && !props.streaming && !props.interrupted}>
+      <If when={!props.leadsOn && !props.streaming && !props.interrupted && (hasCopyableBody() || Boolean(props.tokenUsage))}>
         <MessageActions
           testID="copy-reply"
           text={() => renderAttachmentTokensToLabels(readableReply(props.text))}
@@ -344,6 +450,7 @@ export function OarRecordRow(props: {
   coordinatorOrigin?: TaskOrigin | null;
   isFirstOrigin?: boolean;
   groupState?: OarEntryGroupState;
+  selectionHandlers?: ReturnType<typeof createSelectionHandlers>;
   runtime?: string | null;
   machineId?: string | null;
   changedFiles?: ChangedFileEntry[];
@@ -351,10 +458,17 @@ export function OarRecordRow(props: {
 }) {
   const detailOpen = signal(false);
   const it = () => props.item;
-  const isCoord = () => it().kind === "user" && Boolean(props.groupState ? props.groupState.isCoordinator : props.isCoordinator);
+  const isMainCatchUp = () => it().kind === "user" && it().systemKind === "main-catch-up";
+  const isCoord = () => it().kind === "user" && !isMainCatchUp() && Boolean(props.groupState ? props.groupState.isCoordinator : props.isCoordinator);
   const isFirstOrigin = () => props.groupState ? props.groupState.isFirstUser && props.coordinatorOrigin !== null && props.coordinatorOrigin !== undefined : Boolean(props.isFirstOrigin);
   const coordOrigin = () =>
     isCoord() ? coordinatorOriginProps(props.coordinatorOrigin, { isFirst: isFirstOrigin() }) : null;
+  const workerQa = () => {
+    if (it().kind !== "user" || isMainCatchUp()) return null;
+    if (it().questionAnswer) return { payload: it().questionAnswer!, parsed: null };
+    const parsed = parseWorkerQuestionAnswer(it().text);
+    return parsed ? { payload: null, parsed } : null;
+  };
   const errorView = computed(() => {
     if (it().kind !== "error") return null;
     const info = it().errorInfo;
@@ -376,18 +490,54 @@ export function OarRecordRow(props: {
   );
 
   return (
-    <View class={it().kind === "user" ? "items-end" : "items-start gap-2 w-full"}>
-      <If when={it().kind === "user"}>
-        <UserBubble
-          text={it().text}
-          briefing={it().briefing}
-          at={it().at}
-          findKey={it().key}
-          origin={coordOrigin()}
-          groupedPrev={props.groupState ? props.groupState.groupedPrev : props.groupedPrev}
-          groupedNext={props.groupState ? props.groupState.groupedNext : props.groupedNext}
-          hideFooter={(props.groupState ? props.groupState.groupedNext : props.hideFooter) && !isCoord()}
-        />
+    <View class={it().kind === "user" && !isMainCatchUp() ? "items-end" : "items-start gap-2 w-full"}>
+      <If when={it().kind === "user" && !isMainCatchUp()}>
+        <If
+          when={workerQa()}
+          else={
+            <UserBubble
+              text={it().text}
+              briefing={it().briefing}
+              at={it().at}
+              findKey={it().key}
+              origin={coordOrigin()}
+              groupedPrev={props.groupState ? props.groupState.groupedPrev : props.groupedPrev}
+              groupedNext={props.groupState ? props.groupState.groupedNext : props.groupedNext}
+              hideFooter={(props.groupState ? props.groupState.groupedNext : props.hideFooter) && !isCoord()}
+            />
+          }
+        >
+          {(qa) => <WorkerQuestionAnswerReceipt payload={qa().payload} parsed={qa().parsed} origin={coordOrigin()} />}
+        </If>
+      </If>
+
+      <If when={isMainCatchUp()}>
+        <View class="w-full gap-2">
+          <EventDivider testID="oar-main-catch-up-divider">
+            <Icon name="git-branch" size={15} tone="muted" />
+            <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              {t("convParts.mainCatchUpTitle")}
+            </Text>
+            <DividerAction
+              testID={`oar-main-catch-up-detail-${it().key}`}
+              label={detailOpen() ? t("convParts.hideDetails") : t("convParts.details")}
+              onPress={() => detailOpen.update((open) => !open)}
+            />
+          </EventDivider>
+          <If when={detailOpen()}>
+            <View
+              testID={`oar-main-catch-up-card-${it().key}`}
+              class="self-center w-full max-w-[560px] bg-card border-[0.5px] border-hairline rounded-[12px] p-3 gap-1.5"
+            >
+              <Text
+                class="font-mono text-[12px] leading-[18px] text-muted-foreground"
+                style={{ userSelect: "text" }}
+              >
+                {it().text}
+              </Text>
+            </View>
+          </If>
+        </View>
       </If>
 
       <If when={it().kind === "work"}>
@@ -395,6 +545,7 @@ export function OarRecordRow(props: {
           const trace = () => projectWorkTrace({ kind: "oar", item: it() });
           return (
             <WorkTraceDisclosure
+              traceKey={it().key}
               testID="oar-work-group"
               steps={trace().steps}
               durationMs={trace().durationMs}
@@ -406,7 +557,14 @@ export function OarRecordRow(props: {
       </If>
 
       <If when={it().kind === "assistant"}>
-        <AssistantReply text={it().text} msgId={it().key} at={it().at} streaming={it().streaming} interrupted={it().state === "stopped"} tokenUsage={props.tokenUsage} drawnPages={props.drawnPages} changedFiles={props.changedFiles} freshFiles={props.freshFiles} />
+        <View
+          selectable={Boolean(props.selectionHandlers)}
+          onSelectionChange={props.selectionHandlers?.onSelectionChange}
+          selectionMenu={props.selectionHandlers?.selectionMenu}
+          class="w-full"
+        >
+          <AssistantReply text={it().text} msgId={it().key} at={it().at} streaming={it().streaming} interrupted={it().state === "stopped"} tokenUsage={props.tokenUsage} drawnPages={props.drawnPages} changedFiles={props.changedFiles} freshFiles={props.freshFiles} />
+        </View>
       </If>
 
       <If when={switchNotice()}>

@@ -142,6 +142,17 @@ function favoriteThinkingLevelForModel(
   return matched?.thinkingLevel ?? null;
 }
 
+function coversAllNonAttachmentLines(segText: string, quotes: readonly string[]): boolean {
+  const attachmentLines = new Set(parseAttachmentTokenLines(segText).map((ref) => ref.line.trim()));
+  const nonAttachmentLines = segText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !attachmentLines.has(line));
+  if (nonAttachmentLines.length === 0) return true;
+  const quotedText = quotes.join('\n');
+  return nonAttachmentLines.every((line) => quotedText.includes(line));
+}
+
 function mergeExplicitOwnerOrigin(
   base: DispatchOrigin,
   explicitSegments: readonly TaskSegment[],
@@ -401,6 +412,7 @@ async function dispatchTask(
         title,
         projectId: str(args, 'projectId'),
         machineId: explicitMachineId,
+        accountId: str(args, 'accountId'),
         model: recordedModel,
         ...(deferredStart !== undefined ? { deferredStart } : {}),
         turnOrigin,
@@ -435,6 +447,7 @@ async function dispatchTask(
       ];
       return recordTodoWithoutStarting(deps, {
         machineId: explicitMachineId,
+        accountId: str(args, 'accountId'),
         requiredCapabilities: lineageTodoRow.routeOverride?.requiredCapabilities,
         model: recordedModel,
         prompt: resolved.storedPrompt,
@@ -476,6 +489,7 @@ async function dispatchTask(
       const titlePlan = planTaskTitle(title, renderedPrompt);
       const saved = recordTodoWithoutStarting(deps, {
         machineId: explicitMachineId,
+        accountId: str(args, 'accountId'),
         model: recordedModel,
         prompt: renderedPrompt,
         title: titlePlan.title,
@@ -507,6 +521,7 @@ async function dispatchTask(
     const titlePlan = planTaskTitle(title, recordPrompt);
     const saved = recordTodoWithoutStarting(deps, {
       machineId: explicitMachineId,
+      accountId: str(args, 'accountId'),
       model: recordedModel,
       prompt: recordPrompt,
       title: titlePlan.title,
@@ -536,7 +551,7 @@ async function dispatchTask(
       ? findTeamProjectByIdOrName(deps.db, deps.teamId, rawProjectId)
       : undefined;
   const projectId = resolvedProject?.id ?? rawProjectId;
-  const accountId = str(args, 'accountId');
+  const accountId = str(args, 'accountId') ?? targetTodoRow?.routeOverride?.accountId;
   const rawHelperPolicy = str(args, 'helperPolicy');
   const helperPolicy =
     rawHelperPolicy === 'inherit' || rawHelperPolicy === 'none' ? rawHelperPolicy : undefined;
@@ -700,9 +715,11 @@ async function dispatchTask(
         (a, b) => seg.text.indexOf(a) - seg.text.indexOf(b),
       );
       const hasExplicitAttachment = quotes.some((q) => parseAttachmentTokenLines(q).length > 0);
-      const segAttachments = hasExplicitAttachment
-        ? []
-        : parseAttachmentTokenLines(seg.text).map((ref) => ref.line.trim());
+      const shouldInheritSegmentAttachments =
+        !hasExplicitAttachment && coversAllNonAttachmentLines(seg.text, quotes);
+      const segAttachments = shouldInheritSegmentAttachments
+        ? parseAttachmentTokenLines(seg.text).map((ref) => ref.line.trim())
+        : [];
       const combinedLines = [...quotes];
       for (const tok of segAttachments) {
         if (!combinedLines.some((line) => line.includes(tok))) combinedLines.push(tok);

@@ -47,7 +47,6 @@ import {
   forwardOarApproval,
   forwardOarQuestion,
   oarLifecycleTargetOf,
-  oarQuestionAnswerText,
   resolveOarTargetThread,
   routeOarLifecycleOutcome,
 } from '../../runtime/oar/oar-control-plane-hooks.js';
@@ -75,6 +74,7 @@ import {
 import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
 import { formatCrossBoundaryIngress } from '../../runtime/security/ingress-trust.js';
 import { isEndedOarSessionStatus } from '../../runtime/tasks/queued-send.js';
+import { formatWorkerQuestionAnswerPrompt } from '../../runtime/tasks/worker-question-answer.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody } from '../helpers.js';
 import {
@@ -249,7 +249,7 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
       signal: c.req.raw.signal,
     });
     if (resolved.kind === 'answered') {
-      const text = oarQuestionAnswerText(resolved.content);
+      const text = formatWorkerQuestionAnswerPrompt(ctx.db, bound, resolved.content);
       const resumed = writeSessionStatus(ctx.db, {
         sessionId: bound.id,
         status: 'active',

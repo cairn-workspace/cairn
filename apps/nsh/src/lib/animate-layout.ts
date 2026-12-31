@@ -41,3 +41,8 @@ export function animateLayout(move: keyof typeof MOVES = "spring", durationMs?: 
     LayoutAnimation.configureNext(config);
   }
 }
+
+export function animateStageTransition(kind: "expand" | "fade") {
+  if (kind === "expand") animateLayout("fold", PANEL_SLIDE_MS);
+  else animateLayout("ease", 180);
+}

@@ -9,11 +9,12 @@ import { clearHostOutbox, flushOfflineOutboxForHost, hydrateOfflineOutbox, setOu
 import { flushPendingArtifactNotes, reloadArtifactNotes } from "./artifact-notes";
 import { flushMutationOutboxForHost, hydrateMutationOutbox, setMutationOutboxCallbacks } from "./mutation-outbox";
 import { batch, Storage } from "nsh";
-import { fetchBootstrapIfChanged, loadLocalHostConfig, moveHostData, pairWithCode, signInWithPassword, signInWithToken, signOutDevice } from "../../api/cairn-client";
+import { fetchBootstrapIfChanged, loadLocalHostConfig, moveHostData, type MoveHostOptions, pairWithCode, signInWithPassword, signInWithToken, signOutDevice } from "../../api/cairn-client";
+import { resolveBootstrapTargetOrigin, toMigrationSummary } from "../../features/settings/cloud-migration-form";
 import { setLocalHostReattachHandler } from "../../api/http";
 import type { HostConfig } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
-import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, oarRecords, foldedProjects, clearAllPendingAttachments, computerScreenSessions, selectedMachineId, settingsOpen, onboardingOpen, settingsCache, currentConversationId, serverAccounts, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, errorText, occupiedServer, providerOrderOverride, settledQuestions, sessionBridge, type SignIn } from "./state";
+import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, oarRecords, foldedProjects, clearAllPendingAttachments, computerScreenSessions, selectedMachineId, selectedBrowserMachineId, settingsOpen, onboardingOpen, settingsCache, currentConversationId, serverAccounts, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, errorText, occupiedServer, lastMigrationSummary, providerOrderOverride, settledQuestions, sessionBridge, type SignIn } from "./state";
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { runLocalReattachWithBackoff } from "./local-reattach-backoff";
 import { closeWorkerStream, closeHelper, refreshCurrentOarSession, closeCoordinatorStream } from "./oar-streams";
@@ -193,18 +194,40 @@ export function signInTo(signIn: SignIn): Promise<boolean> {
   return connectWith(() => requestSignIn(signIn));
 }
 
-export async function moveToServer(signIn: SignIn): Promise<boolean> {
+export function dismissMigrationSummary(): void {
+  lastMigrationSummary.set(null);
+}
+
+export async function moveToServer(signIn: SignIn, options?: MoveHostOptions): Promise<boolean> {
   const from = hostConfig();
   if (from?.source !== "this-computer") return false;
+  lastMigrationSummary.set(null);
   const moved = await connectWith(async () => {
+    if (options?.bootstrapTarget) {
+      const bootstrapOrigin = resolveBootstrapTargetOrigin(signIn.url, options.bootstrapTarget.target);
+      const bootstrapToken = signIn.way === "token" ? signIn.secret : "";
+      const answer = await moveHostData(from, { url: bootstrapOrigin, token: bootstrapToken }, { ...options, replace: false });
+      const resolvedOrigin = answer.targetOrigin ?? bootstrapOrigin;
+      const to = await requestSignIn({ ...signIn, url: resolvedOrigin });
+      const release = () => (signIn.way === "token" ? Promise.resolve() : signOutDevice(to).catch(() => {}));
+      if (answer.moved) {
+        lastMigrationSummary.set(toMigrationSummary(resolvedOrigin, answer));
+        return { ...to, runsTasksHere: true };
+      }
+      occupiedServer.set({ to, content: answer.counts, release, options: { ...options, bootstrapTarget: undefined } });
+      return null;
+    }
     const to = await requestSignIn(signIn);
     const release = () => (signIn.way === "token" ? Promise.resolve() : signOutDevice(to).catch(() => {}));
-    const answer = await moveHostData(from, to, false).catch(async (err: unknown) => {
+    const answer = await moveHostData(from, to, { ...options, replace: false }).catch(async (err: unknown) => {
       await release();
       throw err;
     });
-    if (answer.moved) return { ...to, runsTasksHere: true };
-    occupiedServer.set({ to, content: answer.counts, release });
+    if (answer.moved) {
+      lastMigrationSummary.set(toMigrationSummary(to.url ?? signIn.url, answer));
+      return { ...to, runsTasksHere: true };
+    }
+    occupiedServer.set({ to, content: answer.counts, release, options });
     return null;
   });
   if (moved) announceMove();
@@ -218,8 +241,9 @@ export async function replaceOccupiedServer(): Promise<boolean> {
   const target = occupiedServer();
   if (from?.source !== "this-computer" || !target) return false;
   const moved = await connectWith(async () => {
-    const { moved: done } = await moveHostData(from, target.to, true);
-    if (!done) throw new Error(t("storeSessions.serverTooOld"));
+    const answer = await moveHostData(from, target.to, { ...target.options, replace: true });
+    if (!answer.moved) throw new Error(t("storeSessions.serverTooOld"));
+    lastMigrationSummary.set(toMigrationSummary(target.to.url ?? "", answer));
     return { ...target.to, runsTasksHere: true };
   });
   if (!moved) return false;
@@ -313,6 +337,7 @@ export async function signOutHost() {
     dismissedEnrollmentIds.set({});
     enrollmentError.set(null);
     computerScreenSessions.set({});
+    selectedBrowserMachineId.set(null);
     connectionState.set("idle");
     connectionError.set(null);
     needsPairing.set(true);

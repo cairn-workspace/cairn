@@ -705,6 +705,8 @@ export class RunnerAccountsManager {
       usageProbeTimeoutMs: this.usageProbeTimeoutMs,
       log: this.log,
       runtimes: this.runtimes,
+      accountEnvOptions: () => this.accountEnvOptions(),
+      installedCommand: (v) => this.installedCommand(v),
       probeOpencodeAuth: this.probeOpencodeAuth,
       ...defaultHostProbeHooks(this.runtimes),
       vendors: this.vendors,

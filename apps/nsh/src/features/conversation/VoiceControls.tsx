@@ -7,6 +7,7 @@ import { voicePrefs } from "../../lib/voice-prefs";
 import { BAR_MS, type HeardLevel, type VoiceFallbackPrompt, voiceEngineItems, type VoiceInput } from "../../lib/voice-input";
 import type { VoiceConversation } from "../../lib/voice-conversation";
 import { bootstrapData, openNativeMenu, openSettings } from "../../store/app-store";
+import { motionActive } from "../../ui/app-focus";
 import { Icon } from "../../ui/icons";
 import { Spinner } from "../../ui/loading";
 import { SHORTCUTS } from "../../lib/shortcuts";
@@ -255,7 +256,7 @@ function Waveform(props: { heard: readonly HeardLevel[]; moving: boolean }) {
   const rolling = computed(() => props.moving && props.heard.length > 0);
   const steps = () => (reduceMotion() ? (props.heard[props.heard.length - 1]?.at ?? 0) * BAR_PITCH : 0);
   effect(() => {
-    if (!rolling() || reduceMotion()) return;
+    if (!rolling() || !motionActive()) return;
     void roll.play({
       keyframes: { translateX: [0, (-LONGEST_MS / BAR_MS) * BAR_PITCH] },
       duration: LONGEST_MS,
@@ -307,7 +308,7 @@ function TalkBar(props: { height: number; delay: number; speaking: boolean }) {
   const swing = createMotion({ initial: { scaleY: 0.3 } });
   effect(() => {
     const speaking = props.speaking;
-    if (reduceMotion()) return;
+    if (!motionActive()) return;
     void swing.play({
       keyframes: { scaleY: speaking ? [0.35, 1, 0.5, 0.85, 0.35] : [0.25, 0.5, 0.25] },
       duration: speaking ? 900 : 1400,
@@ -423,7 +424,7 @@ function GlowLight(props: { talk: VoiceConversation; voice: VoiceInput; width: n
   });
   const waiting = () => props.talk.phase() === "thinking" || props.talk.phase() === "speaking";
   effect(() => {
-    if (!waiting() || reduceMotion()) return;
+    if (!waiting() || !motionActive()) return;
     const speaking = props.talk.phase() === "speaking";
     void breath.play({
       keyframes: { opacity: speaking ? [0.6, 1, 0.6] : [0.3, 0.6, 0.3] },

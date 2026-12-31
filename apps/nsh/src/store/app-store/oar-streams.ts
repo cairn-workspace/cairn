@@ -10,7 +10,17 @@ import { cairnFetch, fetchOarHandoffTargets, fetchOarRecords, fetchOarSession, h
 import { batch, computed, signal } from "nsh";
 import type { CairnTodo, HostConfig, OarHandoffTarget, OarQueuedInput, OarStreamRecord } from "../../api/types";
 import { phaseTone } from "../../lib/format";
-import { changesSessionStatus, joinNewestPage, mergeRecords, openRecordStream } from "../../lib/record-stream";
+import {
+  capLiveRecords,
+  changesSessionStatus,
+  createOarRecordBatcher,
+  hasMoreEarlierRecords,
+  joinNewestPage,
+  mergeRecords,
+  openRecordStream,
+  resolveInitialEarlierCursor,
+  resolveNextEarlierCursor,
+} from "../../lib/record-stream";
 import { hostConfig, activeView, helperSessions, nativeAgents, helperView, oarReconnecting, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, earlierLoading, earlierError, handoffTargets, handoffTargetsLoading, handoffTargetsError, handoffBusyMachineId, handoffError, currentTodo, currentConversationId, sessionBridge, messages } from "./state";
 
 interface FollowedSession {
@@ -22,6 +32,9 @@ interface FollowedSession {
 let recordRequest = 0;
 
 let workerSessionId: string | null = null;
+let workerLoadedEarlier = false;
+const workerEarlierNextBeforeSeq = signal<number | null>(null);
+const workerEarlierExhausted = signal(false);
 
 let workerStream: FollowedSession | null = null;
 
@@ -34,6 +47,7 @@ let childrenTimer: ReturnType<typeof setTimeout> | null = null;
 export function closeWorkerStream() {
   workerStream?.close();
   workerStream = null;
+  workerLoadedEarlier = false;
   oarReconnecting.set(false);
   currentOarSession.set(null);
 }
@@ -128,7 +142,10 @@ function receiveWorkerRecords(host: HostConfig, records: OarStreamRecord[]) {
     if (Array.isArray(path) && path.length > 0) agents.set(path.join("\n"), path.map(String));
   }
   batch(() => {
-    oarRecords.update((prev) => mergeRecords(prev, records));
+    oarRecords.update((prev) => {
+      const merged = mergeRecords(prev, records);
+      return workerLoadedEarlier ? merged : capLiveRecords(merged);
+    });
     if (agents.size !== nativeAgents().length) nativeAgents.set([...agents.values()]);
     dropEchoedInputs(records);
   });
@@ -150,9 +167,12 @@ export async function loadWorkerRecords(host: HostConfig, id: string) {
   if (workerStream && (workerStream.sessionId !== id || workerStream.hostUrl !== host.url))
     closeWorkerStream();
   if (workerSessionId !== id) {
+    workerLoadedEarlier = false;
     oarRecords.set([]);
     currentOarSession.set(null);
     earlierError.set(null);
+    workerEarlierNextBeforeSeq.set(null);
+    workerEarlierExhausted.set(false);
   }
   workerSessionId = id;
   void loadChildren(host, id, request);
@@ -165,22 +185,36 @@ export async function loadWorkerRecords(host: HostConfig, id: string) {
     ]);
     if (request !== recordRequest || currentTodo()?.oarSessionId !== id) return;
     if (sessionMeta) currentOarSession.set(sessionMeta);
+    const cursor = resolveInitialEarlierCursor(res.records, res.nextBeforeSeq);
     batch(() => {
       nativeAgents.set(res.nativeAgents);
       oarRecords.set(joinNewestPage(oarRecords(), res.records));
+      workerEarlierNextBeforeSeq.set(cursor.nextBeforeSeq);
+      workerEarlierExhausted.set(cursor.exhausted);
       dropEchoedInputs(res.records);
     });
     if (workerStream) return;
+    const batcher = createOarRecordBatcher((records) => receiveWorkerRecords(host, records));
     const stream = openRecordStream(host, id, newestSeq(res), {
-      onRecords: (records) => receiveWorkerRecords(host, records),
+      onRecords: (records) => batcher.push(records),
       onReconnecting: (reconnecting) => oarReconnecting.set(reconnecting),
       onExpired: () => {
+        batcher.close();
+        workerStream?.close();
         workerStream = null;
+        workerLoadedEarlier = false;
         oarRecords.set([]);
         void loadWorkerRecords(host, id);
       },
     });
-    workerStream = { sessionId: id, hostUrl: host.url, close: stream.close };
+    workerStream = {
+      sessionId: id,
+      hostUrl: host.url,
+      close: () => {
+        batcher.close();
+        stream.close();
+      },
+    };
   } catch (err) {
     if (request === recordRequest) oarError.set(errorText(err));
   } finally {
@@ -207,43 +241,20 @@ export function closeCoordinatorStream() {
 
 const COORDINATOR_THINKING_BATCH_MS = 80;
 
-const isBatchableCoordinatorRecord = (rec: OarStreamRecord): boolean =>
-  rec.kind === "thinking" || rec.kind === "usage" || rec.kind === "raw";
-
 export function createCoordinatorChunkBatcher(
   onFlush: (records: OarStreamRecord[]) => void,
   delayMs = COORDINATOR_THINKING_BATCH_MS,
 ) {
-  let pending: OarStreamRecord[] = [];
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const flush = () => {
-    if (timer) {
-      clearTimeout(timer);
-      timer = null;
-    }
-    if (pending.length === 0) return;
-    const records = pending;
-    pending = [];
-    onFlush(records);
-  };
-  return {
-    push(records: OarStreamRecord[]) {
-      if (records.length === 0) return;
-      for (const rec of records) pending.push(rec);
-      if (records.every(isBatchableCoordinatorRecord)) {
-        if (!timer) timer = setTimeout(flush, delayMs);
-        return;
-      }
-      flush();
-    },
-    close: flush,
-  };
+  return createOarRecordBatcher(onFlush, delayMs);
 }
 
 function followCoordinatorSession(host: HostConfig, threadId: string, sessionId: string, afterSeq: number) {
   coordinatorStream?.close();
   const batcher = createCoordinatorChunkBatcher((records) => {
-    coordinatorSessions.update((all) => [...all.slice(0, -1), mergeRecords(all.at(-1) ?? [], records)]);
+    coordinatorSessions.update((all) => [
+      ...all.slice(0, -1),
+      capLiveRecords(mergeRecords(all.at(-1) ?? [], records)),
+    ]);
   });
   const stream = openRecordStream(host, sessionId, afterSeq, {
     onRecords: (records) => batcher.push(records),
@@ -396,23 +407,47 @@ export async function runMachineHandoff(
   }
 }
 
-export const hasEarlierRecords = () => (oarRecords()[0]?.globalSeq ?? 1) > 1;
+export const hasEarlierRecords = () =>
+  hasMoreEarlierRecords(oarRecords(), workerEarlierNextBeforeSeq(), workerEarlierExhausted());
+
+const MAX_COMPACT_SKIP_PAGES = 2;
 
 export async function loadEarlierRecords(): Promise<boolean> {
   const host = hostConfig();
   const id = workerSessionId;
-  const first = oarRecords()[0]?.globalSeq ?? 1;
-  if (!host || !id || first <= 1 || earlierLoading()) return false;
+  let cursor = workerEarlierNextBeforeSeq() ?? oarRecords()[0]?.globalSeq ?? 1;
+  if (!host || !id || workerEarlierExhausted() || cursor <= 1 || earlierLoading()) return false;
   earlierLoading.set(true);
   earlierError.set(null);
   try {
-    const page = await fetchOarRecords(host, id, 200, first);
-    if (workerSessionId === id && oarRecords()[0]?.globalSeq === first) {
-      oarRecords.update((prev) => mergeRecords(page.records, prev));
-      earlierError.set(null);
-      return true;
+    let addedAny = false;
+    for (let attempt = 0; attempt < MAX_COMPACT_SKIP_PAGES; attempt += 1) {
+      const page = await fetchOarRecords(host, id, 200, cursor);
+      if (workerSessionId !== id) return false;
+      const currentRecords = oarRecords();
+      const next = resolveNextEarlierCursor({
+        requestedBeforeSeq: cursor,
+        prevRecords: currentRecords,
+        pageRecords: page.records,
+        serverNextBeforeSeq: page.nextBeforeSeq,
+      });
+      batch(() => {
+        if (next.advanced) {
+          workerLoadedEarlier = true;
+          oarRecords.set(next.merged);
+        }
+        workerEarlierNextBeforeSeq.set(next.nextBeforeSeq);
+        workerEarlierExhausted.set(next.exhausted);
+        earlierError.set(null);
+      });
+      if (next.advanced) {
+        addedAny = true;
+        break;
+      }
+      if (next.exhausted || next.nextBeforeSeq === null) break;
+      cursor = next.nextBeforeSeq;
     }
-    return false;
+    return addedAny;
   } catch (err) {
     if (workerSessionId === id) {
       earlierError.set(errorText(err) || t("storeOar.earlierLoadFailed"));
@@ -430,7 +465,10 @@ export function getWorkerSessionId(): string | null {
 export function resetWorkerRecordState() {
   recordRequest++;
   workerSessionId = null;
+  workerLoadedEarlier = false;
   earlierError.set(null);
+  workerEarlierNextBeforeSeq.set(null);
+  workerEarlierExhausted.set(false);
 }
 
 export const taskSteps = signal<Record<string, string>>({});
@@ -443,10 +481,27 @@ const TASK_STEP_RECORDS = 60;
 export function followTaskSteps(sessionIds: string[]) {
   const host = hostConfig();
   const wanted = new Set(host ? sessionIds : []);
+  const removedIds: string[] = [];
   for (const [id, close] of taskStreams) {
     if (wanted.has(id)) continue;
     close();
     taskStreams.delete(id);
+    removedIds.push(id);
+  }
+  const currentSteps = taskSteps();
+  const staleStepKeys = Object.keys(currentSteps).filter((id) => !wanted.has(id));
+  if (removedIds.length > 0 || staleStepKeys.length > 0) {
+    taskSteps.update((all) => {
+      const next = { ...all };
+      let changed = false;
+      for (const id of new Set([...removedIds, ...staleStepKeys])) {
+        if (id in next) {
+          delete next[id];
+          changed = true;
+        }
+      }
+      return changed ? next : all;
+    });
   }
   if (!host) return;
   for (const id of wanted) if (!taskStreams.has(id)) void followTaskStep(host, id);
@@ -456,14 +511,19 @@ async function followTaskStep(host: HostConfig, id: string) {
   let records: OarStreamRecord[] = [];
   let closed = false;
   let stream: { close: () => void } | null = null;
-  const close = () => {
-    closed = true;
-    stream?.close();
-  };
   const receive = (fresh: OarStreamRecord[]) => {
+    if (closed) return;
     records = mergeRecords(records, fresh).slice(-TASK_STEP_RECORDS);
     const step = latestStep(records, traceLocale());
     if (step && taskSteps()[id] !== step) taskSteps.update((all) => ({ ...all, [id]: step }));
+  };
+  const batcher = createOarRecordBatcher(receive, 250);
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    batcher.close();
+    stream?.close();
+    stream = null;
   };
   taskStreams.set(id, close);
   try {
@@ -471,11 +531,17 @@ async function followTaskStep(host: HostConfig, id: string) {
     if (closed) return;
     receive(page.records);
     stream = openRecordStream(host, id, newestSeq(page), {
-      onRecords: receive,
+      onRecords: (fresh) => batcher.push(fresh),
       onReconnecting: () => {},
-      onExpired: () => void followTaskStep(host, id),
+      onExpired: () => {
+        if (taskStreams.get(id) !== close) return;
+        close();
+        taskStreams.delete(id);
+        void followTaskStep(host, id);
+      },
     });
   } catch {
+    close();
     if (taskStreams.get(id) === close) taskStreams.delete(id);
   }
 }
