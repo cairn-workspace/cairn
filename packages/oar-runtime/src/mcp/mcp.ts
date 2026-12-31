@@ -2,8 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { lstatSync, unlinkSync } from 'node:fs';
 import { createServer, type Server as NetServer, type Socket } from 'node:net';
 import { isAbsolute, join } from 'node:path';
-import type { McpServer } from '@botiverse/oar';
-import type { HarnessMcpLoadingTier } from '@cairn/shared';
+import type { HarnessMcpLoadingTier, HarnessRuntime } from '@cairn/shared';
 import { chmodPosixSync } from '@cairn/shared/posix-fs';
 import type { JSONRPCMessage, Transport } from '@modelcontextprotocol/server';
 import {
@@ -92,9 +91,20 @@ function assertCredentialFreeValue(label: string, value: string): void {
  * Scaffold for the AGY-safe MCP shape measured in the OAR probe: stdio entries
  * whose runtime-visible config carries only routing facts, never env or headers.
  */
+export interface CredentialFreeStdioMcpServer {
+  readonly name: string;
+  readonly command: string;
+  readonly args?: readonly string[];
+  readonly origin?: 'hostTools';
+  readonly env?: never;
+  readonly headers?: never;
+  readonly type?: never;
+  readonly url?: never;
+}
+
 export function buildCredentialFreeMcpServers(
   specs: readonly CredentialFreeMcpServerSpec[],
-): McpServer[] {
+): CredentialFreeStdioMcpServer[] {
   return specs.map((spec) => {
     for (const key of FORBIDDEN_CONFIG_KEYS) {
       if (Object.hasOwn(spec, key) || key in spec) {
@@ -141,9 +151,23 @@ export interface HostToolsBridge {
  * Runtimes that reject HTTP MCP or bearer headers (antigravity, cursor) stay on the
  * Unix-socket stdio bridge.
  */
-const HTTP_MCP_HOST_TOOLS_RUNTIMES = new Set<string>(['claude', 'codex', 'opencode', 'pi']);
+export type PlainTextMcpConfigRuntime = 'antigravity';
 
-export function supportsHttpMcpHostTools(runtime: string): boolean {
+const HTTP_MCP_HOST_TOOLS_RUNTIME_LIST = [
+  'claude',
+  'codex',
+  'opencode',
+  'pi',
+] as const satisfies readonly Exclude<HarnessRuntime, PlainTextMcpConfigRuntime>[];
+
+export type HttpMcpHostToolsRuntime = Exclude<
+  (typeof HTTP_MCP_HOST_TOOLS_RUNTIME_LIST)[number],
+  PlainTextMcpConfigRuntime
+>;
+
+const HTTP_MCP_HOST_TOOLS_RUNTIMES = new Set<string>(HTTP_MCP_HOST_TOOLS_RUNTIME_LIST);
+
+export function supportsHttpMcpHostTools(runtime: string): runtime is HttpMcpHostToolsRuntime {
   return HTTP_MCP_HOST_TOOLS_RUNTIMES.has(runtime);
 }
 
@@ -803,7 +827,9 @@ export async function startHostToolsBridge(
  * socket path is only a routing fact; credentials live in neither config nor
  * argv, and the builder refuses a prefix that carries any.
  */
-export function buildHostToolsBridgeMcpServer(options: HostToolsBridgeMcpServerOptions): McpServer {
+export function buildHostToolsBridgeMcpServer(
+  options: HostToolsBridgeMcpServerOptions,
+): CredentialFreeStdioMcpServer {
   if (!isAbsolute(options.socketPath) && !isWindowsNamedPipePath(options.socketPath)) {
     throw new Error('the host-tools bridge socket path must be absolute');
   }
