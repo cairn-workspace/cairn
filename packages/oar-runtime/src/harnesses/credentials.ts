@@ -5,6 +5,7 @@ import { join, resolve, win32 } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { CredentialStore, Runtime } from '@botiverse/oar';
 import { readEnvValue } from '@cairn/shared/shell-env';
+import { resolveAcpSpawnCommand, terminateChildProcessTree } from './acp/platform.js';
 import { probeSafeEnv } from './probe-env.js';
 
 function errorCodeOf(err: unknown): string | undefined {
@@ -272,25 +273,52 @@ export async function probeAntigravityLocalPlanStatus(
   }
 
   const timeoutMs = Math.min(Math.max(options?.timeoutMs ?? 12_000, 200), 15_000);
-  const child = spawn(command, ['acp'], {
+  const spawnEnv = {
+    ...probeSafeEnv('antigravity', probeEnv),
+    AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1',
+  };
+  const resolved = resolveAcpSpawnCommand(command, ['acp'], { env: spawnEnv });
+  if (resolved === null) return { kind: 'error' };
+  const child = spawn(resolved.command, [...resolved.args], {
     stdio: ['pipe', 'pipe', 'ignore'],
-    env: { ...probeSafeEnv('antigravity', probeEnv), AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' },
+    env: spawnEnv,
+    shell: resolved.shell,
+    windowsHide: true,
+    detached: process.platform !== 'win32',
+  });
+
+  let exited = false;
+  const onExited = new Promise<void>((resolveExit) => {
+    child.once('exit', () => {
+      exited = true;
+      resolveExit();
+    });
+    child.once('error', () => {
+      exited = true;
+      resolveExit();
+    });
   });
 
   return await new Promise<AntigravityLocalPlanProbeResult>((resolvePromise) => {
     let settled = false;
+    let rl: ReturnType<typeof createInterface> | undefined;
     const finish = (result: AntigravityLocalPlanProbeResult) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      try {
-        child.kill();
-      } catch (err) {
-        if (errorCodeOf(err) !== 'ESRCH') {
-          warnCredentialsError('terminate antigravity acp probe process', err);
-        }
-      }
-      resolvePromise(result);
+      rl?.close();
+      void terminateChildProcessTree(child, 500, {
+        isExited: () => exited,
+        onExited,
+      })
+        .catch((err) => {
+          if (errorCodeOf(err) !== 'ESRCH') {
+            warnCredentialsError('terminate antigravity acp probe process', err);
+          }
+        })
+        .finally(() => {
+          resolvePromise(result);
+        });
     };
 
     const timer = setTimeout(() => finish({ kind: 'timeout' }), timeoutMs);
@@ -307,7 +335,7 @@ export async function probeAntigravityLocalPlanStatus(
     child.stdin.on('error', () => finish({ kind: 'error' }));
     child.stdout.on('error', () => finish({ kind: 'error' }));
 
-    const rl = createInterface({ input: child.stdout });
+    rl = createInterface({ input: child.stdout });
     rl.on('line', (line) => {
       if (settled || !line.trim()) return;
       try {
