@@ -69,6 +69,7 @@ export function SummaryMarkdownCard(props: {
   markdown: string;
   loading?: boolean;
   error?: string | null;
+  onRetry?: () => void;
   emptyText?: string;
   footerLeft?: string | null;
   showViewUsage?: boolean;
@@ -84,7 +85,11 @@ export function SummaryMarkdownCard(props: {
           <If when={Boolean(props.loading)}>
             <LoadingLine label={t("quotaRecap.compactionLoading")} />
           </If>
-          <InlineErrorSlot testID={`summary-error-${props.id}`} message={!props.loading ? props.error : null} />
+          <InlineErrorSlot
+            testID={`summary-error-${props.id}`}
+            message={!props.loading ? props.error : null}
+            onRetry={props.onRetry}
+          />
           <If when={!props.loading && !props.error && props.markdown.length > 0}>
             <MarkdownBody
               testID={`summary-markdown-${props.id}`}
@@ -141,6 +146,7 @@ export function CompactionSummaryDivider(props: { id: string; notice: Compaction
   const error = signal<string | null>(null);
   const loadedSummary = signal<CompactionSummaryView | null>(null);
   const fetched = signal(false);
+  let reqSeq = 0;
 
   const inlineMarkdown = () => {
     const text = props.notice.summaryText?.trim();
@@ -167,17 +173,21 @@ export function CompactionSummaryDivider(props: { id: string; notice: Compaction
     const teamId = bootstrapData()?.teamId;
     const threadId = currentConversationId();
     if (!host || !teamId || !threadId) return;
+    const seq = ++reqSeq;
+    const targetMarkerId = props.id;
     fetched.set(true);
     loading.set(true);
     error.set(null);
     try {
-      const res = await fetchCompactionSummary(host, teamId, threadId, props.id);
+      const res = await fetchCompactionSummary(host, teamId, threadId, targetMarkerId);
+      if (seq !== reqSeq || currentConversationId() !== threadId || props.id !== targetMarkerId) return;
       loadedSummary.set(res.summary ?? null);
     } catch {
+      if (seq !== reqSeq || currentConversationId() !== threadId || props.id !== targetMarkerId) return;
       error.set(t("quotaRecap.compactionLoadFailed"));
       fetched.set(false);
     } finally {
-      loading.set(false);
+      if (seq === reqSeq) loading.set(false);
     }
   };
 
@@ -210,6 +220,7 @@ export function CompactionSummaryDivider(props: { id: string; notice: Compaction
             markdown={markdown()}
             loading={loading()}
             error={error()}
+            onRetry={() => void loadRemote()}
             footerLeft={footerLeft()}
           />
         }

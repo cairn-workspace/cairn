@@ -62,7 +62,7 @@ import { visibleReply } from "../../lib/work-trace";
 import {
   activeRightTabObj,
   activeRun,
-  activeTodos,
+  allTodos,
   activeView,
   annotating,
   appZoom,
@@ -229,7 +229,7 @@ export function StageCoordinatorPortal() {
   const targetRunning = () => {
     const v = targetView();
     if (v.kind === "worker") {
-      const todo = activeTodos().find((item) => item.id === v.todoId);
+      const todo = allTodos().find((item) => item.id === v.todoId);
       return Boolean(todo && phaseTone(todo.phase) === "running");
     }
     if (!showsTargetMessages()) return false;
