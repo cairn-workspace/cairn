@@ -1,4 +1,4 @@
-import { type ActionEntry, LEGACY_APPROVAL_LABELS, uiText } from '@cairn/shared';
+import { type ActionEntry, LEGACY_APPROVAL_LABELS, todoDeleteAction, uiText } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
@@ -405,12 +405,24 @@ describe('todo deletion approval', () => {
     return s;
   }
 
+  const todoDeleteTestRegistry: readonly ActionEntry[] = [
+    { ...todoDeleteAction, surfaces: ['coordinator'] },
+  ];
+
   async function modelDeletes(s: ReturnType<typeof taskWorld>, taskIds: string[]) {
-    return (await testCoordinatorMcpTool(s, 'delete_tasks', {
-      threadId: 'thread-a',
-      projectId: 'project-a',
-      sessionId: 'coord-session-action-proposals',
-    }).invoke({ taskIds })) as { status: string; proposalId: string };
+    return executeAction(
+      { db: s.db, reposDir: s.reposDir, hub: s.hub, convHub: s.convHub },
+      {
+        id: todoDeleteAction.id,
+        input: { todoIds: taskIds },
+        actor: 'coordinator',
+        surface: 'coordinator',
+        teamId: s.team.id,
+        threadId: 'thread-a',
+        scopeProjectId: 'project-a',
+        registry: todoDeleteTestRegistry,
+      },
+    ) as { status: string; proposalId: string };
   }
 
   const tasks = (s: ReturnType<typeof taskWorld>) =>
@@ -437,6 +449,25 @@ describe('todo deletion approval', () => {
       `/api/teams/${s.team.id}/chief/threads/thread-a/questions/approval-${proposalId}/answer`,
       { answers: [{ header: '审批', choices: [choice] }] },
     );
+
+  test('todo.delete is rejected on the coordinator surface by default', () => {
+    const s = taskWorld();
+    expect(() =>
+      executeAction(
+        { db: s.db, reposDir: s.reposDir, hub: s.hub, convHub: s.convHub },
+        {
+          id: todoDeleteAction.id,
+          input: { todoIds: ['todo-1'] },
+          actor: 'coordinator',
+          surface: 'coordinator',
+          teamId: s.team.id,
+          threadId: 'thread-a',
+          scopeProjectId: 'project-a',
+        },
+      ),
+    ).toThrow(expect.objectContaining({ status: 403 }));
+    s.dispose();
+  });
 
   test('the model calling delete_tasks deletes nothing and leaves a parked approval card', async () => {
     const s = taskWorld();

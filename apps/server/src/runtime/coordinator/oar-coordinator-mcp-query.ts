@@ -271,26 +271,9 @@ const COORDINATOR_ACTION_COPY: Record<string, string> = {
     'Archive a project. It stays readable. With `restore: true`, bring an archived project back so it can be changed again.',
   delete_project:
     'Ask the owner to approve deleting a project. This call deletes nothing: the server parks an approval card and deletes only when the owner approves it there, and the delete cannot be undone. Tell the owner you are waiting for that approval and end the turn.',
-  delete_tasks:
-    'Ask the owner to approve deleting todos permanently. This call deletes nothing: the server parks an approval card and deletes only when the owner approves it there. Tell the owner you are waiting for that approval and end the turn.',
 };
 
 function coordinatorActionInputSchema(name: string): HostToolDefinition['inputSchema'] {
-  if (name === 'delete_tasks') {
-    return {
-      type: 'object',
-      properties: {
-        taskIds: {
-          type: 'array',
-          items: { type: 'string' },
-          minItems: 1,
-          maxItems: 50,
-        },
-      },
-      required: ['taskIds'],
-      additionalProperties: false,
-    };
-  }
   return {
     type: 'object',
     properties: {
@@ -358,12 +341,7 @@ export function coordinatorActionTools(deps: CoordinatorMcpDeps): HostToolDefini
             },
             {
               id: action.id,
-              input:
-                name === 'delete_tasks'
-                  ? {
-                      todoIds: input.taskIds,
-                    }
-                  : withProjectId(deps, input),
+              input: withProjectId(deps, input),
               actor: 'coordinator',
               surface: 'coordinator',
               teamId: deps.teamId,
