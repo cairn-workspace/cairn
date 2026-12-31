@@ -4,9 +4,16 @@ import { Input } from "nsh/base";
 import type { CairnProject } from "../../api/types";
 import { t } from "../../i18n";
 import { LANDING_MODE_OPTIONS, normalizeGithubRepoInput, presentLandingMode } from "../../lib/git-settings";
-import { bootstrapData, updateProjectGitSettingsResult } from "../../store/app-store";
+import {
+  evaluateRunnerSwitchWarning,
+  resolveActiveRunnerModel,
+  runnerSwitchWarningAction,
+  runnerSwitchWarningMessage,
+} from "../../lib/runner-precheck";
+import { bootstrapData, openSettings, selectedModelChoice, updateProjectGitSettingsResult } from "../../store/app-store";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { SHEET_INPUT, SHEET_TEXTAREA } from "../../ui/fields";
+import { Icon } from "../../ui/icons";
 import { MacButton, NativePopover, PopUpButton, SettingsGroup, SettingsRow } from "../../ui/primitives";
 import { ProjectBaseBranchPicker } from "./ProjectBaseBranchPicker";
 import { ProjectRepositories } from "./ProjectRepositories";
@@ -20,11 +27,43 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
   const busy = signal(false);
 
   const machines = () => bootstrapData()?.machines ?? [];
+  const isPreferredRunnerMode = () => Boolean(props.project.repositories) || props.project.repoKind === "github";
+  const machineNameOf = (id: string) => {
+    const found = machines().find((m) => m.id === id);
+    return found?.name || found?.hostname || id;
+  };
   const machineLabel = () => {
     const id = props.project.localMachineId;
     if (!id) return t("projectGit.autoSelect");
-    const found = machines().find((m) => m.id === id);
-    return found?.name || found?.hostname || id;
+    return machineNameOf(id);
+  };
+  const followTeamDefaultLabel = () => {
+    const defaultId = bootstrapData()?.defaultMachineId;
+    if (!defaultId) return t("projectGit.followTeamDefault");
+    const found = machines().find((m) => m.id === defaultId);
+    const name = found?.name || found?.hostname;
+    return name ? t("projectGit.followTeamDefaultWithName", { name }) : t("projectGit.followTeamDefault");
+  };
+  const preferredMachineLabel = () => {
+    const id = props.project.preferredMachineId;
+    if (!id) return followTeamDefaultLabel();
+    return machineNameOf(id);
+  };
+  const runnerWarning = () => {
+    const id = isPreferredRunnerMode()
+      ? (props.project.preferredMachineId ?? null)
+      : (props.project.localMachineId ?? null);
+    if (!id) return null;
+    const data = bootstrapData();
+    return evaluateRunnerSwitchWarning({
+      machine: machines().find((m) => m.id === id) ?? null,
+      activeModel: resolveActiveRunnerModel({
+        project: props.project,
+        selectedModel: selectedModelChoice(),
+        bootstrap: data,
+      }),
+      configuredProviders: data?.providers?.providers,
+    });
   };
 
   const applyPatch = async (patch: Parameters<typeof updateProjectGitSettingsResult>[1]) => {
@@ -100,6 +139,57 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
         </SettingsRow>
       </If>
 
+      <If when={isPreferredRunnerMode() && machines().length > 0}>
+        <SettingsRow label={t("projectGit.preferredRunnerLabel")} description={t("projectGit.preferredRunnerDesc")}>
+          <PopUpButton
+            testID={`git-preferred-machine-${props.project.id}`}
+            accessibilityLabel={t("projectGit.preferredRunnerA11y", { name: props.project.name })}
+            value={preferredMachineLabel()}
+            disabled={busy()}
+            items={() => [
+              {
+                label: followTeamDefaultLabel(),
+                checked: !props.project.preferredMachineId,
+                onSelect: () => {
+                  void applyInlinePatch({ preferredMachineId: null });
+                },
+              },
+              ...machines().map((m) => ({
+                label: m.name || m.hostname || m.id,
+                checked: props.project.preferredMachineId === m.id,
+                onSelect: () => {
+                  void applyInlinePatch({ preferredMachineId: m.id });
+                },
+              })),
+            ]}
+          />
+        </SettingsRow>
+      </If>
+      <If when={runnerWarning()}>
+        {(warning) => {
+          const action = runnerSwitchWarningAction(warning(), openSettings);
+          return (
+            <View class="px-3.5 pb-2.5">
+              <View
+                testID={`git-runner-warning-${props.project.id}`}
+                role="status"
+                style={{ borderCurve: "continuous" }}
+                class="flex-row items-center gap-2 rounded-lg bg-status-waiting-soft px-3 py-2"
+              >
+                <Icon name="info" size={14} tone="waiting" />
+                <Text class="min-w-0 flex-1 text-[12px] leading-[17px] text-status-waiting">
+                  {runnerSwitchWarningMessage(warning(), "project")}
+                </Text>
+                <MacButton
+                  testID={`git-runner-warning-action-${props.project.id}`}
+                  label={action.label}
+                  onPress={action.onPress}
+                />
+              </View>
+            </View>
+          );
+        }}
+      </If>
       <If when={!props.project.repositories && props.project.repoKind === "github"}>
         <SettingsRow label={t("projectGit.githubRepoLabel")} description={props.source}>
           <NativePopover
