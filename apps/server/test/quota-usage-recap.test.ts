@@ -1,6 +1,5 @@
 import {
   ACCOUNT_SWITCHED_KIND,
-  accountSwitchedContentSchema,
   type MachineCapabilities,
   QUOTA_EXHAUSTED_KIND,
   quotaExhaustedContentSchema,
@@ -433,9 +432,7 @@ describe('quota-usage-recap', () => {
       const switched = sysRows
         .map((r) => (typeof r.content === 'string' ? JSON.parse(r.content) : r.content))
         .find((c) => c?.kind === ACCOUNT_SWITCHED_KIND);
-      const parsedSwitch = accountSwitchedContentSchema.parse(switched);
-      expect(parsedSwitch.recap?.totalTokens).toBe(1500);
-      expect(parsedSwitch.recap?.topConsumers[0]?.title).toBe('Task One');
+      expect(switched).toBeUndefined();
 
       const quotaDeps = { db: s.db, hub: s.hub, user: s.user };
       applyOarQuotaWait(quotaDeps, {
@@ -467,6 +464,7 @@ describe('quota-usage-recap', () => {
         { db: s.db, hub: s.hub, user: s.user },
         {
           teamId: s.team.id,
+          projectId: 'p1',
           vendor: 'claude',
           machineId: 'm1',
           pausedTasks: 2,

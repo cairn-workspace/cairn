@@ -1,8 +1,7 @@
 import type { AccountVendor, MachineAccountEntry } from '@cairn/shared';
 import type { machine } from '../../db/schema.js';
 import type { AppContext } from '../../system/context.js';
-import { writeCoordinatorAccountSwitchedNotice } from './account-switch-effects.js';
-import { publishTeamAccountSwitchEvent } from './automatic-account-switch-records.js';
+import { publishDeduplicatedAccountSwitchEvent } from './account-switch-effects.js';
 
 type MachineRow = typeof machine.$inferSelect;
 
@@ -84,7 +83,7 @@ export function emitConfirmedAccountSwitchNotice(
   ctx: AppContext,
   notice: PendingConfirmedAccountSwitchNotice,
 ): void {
-  publishTeamAccountSwitchEvent(ctx, {
+  publishDeduplicatedAccountSwitchEvent(ctx, {
     teamId: notice.teamId,
     machineId: notice.machineId,
     vendor: notice.vendor,
@@ -94,30 +93,6 @@ export function emitConfirmedAccountSwitchNotice(
     automatic: true,
     sessionIds: [...notice.movedSessionIds],
   });
-
-  try {
-    writeCoordinatorAccountSwitchedNotice(ctx, {
-      teamId: notice.teamId,
-      machineId: notice.machineId,
-      machineName: notice.machineName,
-      vendor: notice.vendor,
-      fromLabel: notice.fromLabel,
-      toLabel: notice.toLabel,
-      automatic: true,
-      moved: notice.movedSessionIds.length,
-      fromAccountId: notice.fromAccountId,
-      machineRow: notice.machineRow,
-      nextAccount: notice.nextAccount,
-      ...(notice.summary !== undefined ? { summary: notice.summary } : {}),
-      ...(notice.limitedModel !== undefined ? { limitedModel: notice.limitedModel } : {}),
-      ...(notice.limitReason !== undefined ? { limitReason: notice.limitReason } : {}),
-    });
-  } catch (err) {
-    ctx.logger?.warn(
-      { err, machineId: notice.machineId },
-      'failed to write account_switched notice',
-    );
-  }
 }
 
 export function confirmPendingAccountSwitchNotice(

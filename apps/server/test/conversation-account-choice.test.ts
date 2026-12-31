@@ -258,8 +258,7 @@ describe('an account change is noted in the conversation it happened in', () => 
     await say('talk-2', SONNET);
     await say('talk-2', SONNET);
     await say('talk-1', GEMINI);
-    expect(notices('talk-2')).toHaveLength(1);
-    expect(notices('talk-2')[0]).toContain('acct-b');
+    expect(notices('talk-2')).toHaveLength(0);
     expect(notices('talk-1')).toHaveLength(0);
   });
 

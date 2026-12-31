@@ -504,15 +504,7 @@ describe('s125 automatic account switching (Orca model)', () => {
         }
       })
       .find((c) => c?.kind === 'account_switched');
-    expect(coordNotice).toMatchObject({
-      kind: 'account_switched',
-      machineId,
-      vendor: 'opencode',
-      fromLabel: 'OpenCode Primary',
-      toLabel: 'OpenCode Backup',
-      automatic: true,
-      moved: 1,
-    });
+    expect(coordNotice).toBeUndefined();
   });
 
   test('aborts automatic switch when the owner manually changed the active account selection meanwhile', async () => {

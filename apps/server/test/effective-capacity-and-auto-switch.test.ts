@@ -191,7 +191,7 @@ describe('issue #7797', () => {
         vendor: 'antigravity',
         fromLabel: 'A1',
         toLabel: 'A2',
-        automatic: true,
+        automatic: false,
         moved: 1,
         summary: 'Completed step 1.',
         limitedModel: 'Orchestrator (Neon)',

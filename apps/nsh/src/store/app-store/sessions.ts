@@ -2,6 +2,7 @@ import { t } from "../../i18n";
 import { SSE_EVENT_TYPES } from "../../../../../packages/shared/src/protocol/sse";
 import { createLiveLink } from "../../lib/live-link";
 import { applyTeamEventPatch, createTeamSeqTracker } from "../../lib/bootstrap-patch";
+import { infraEventToast } from "../../lib/infra-event-toast";
 import { activityLabel } from "../../lib/trace-text";
 import { showToast } from "../../lib/toast";
 import { type DeepLinkAuthKind, type DeepLinkRoute, formatAuthDoneMessage, parseDeepLink, parseOAuthCallbackEvent } from "../../lib/deep-link";
@@ -440,6 +441,8 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
         scheduleBootstrapRefresh();
         return;
       }
+      const toast = infraEventToast(bootstrapData(), event);
+      if (toast) showToast(toast.message, { tone: toast.tone });
       const patched = applyTeamEventPatch(bootstrapData(), event);
       if (patched.handled) {
         if (patched.changed && patched.next) {

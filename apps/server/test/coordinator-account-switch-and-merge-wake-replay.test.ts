@@ -320,7 +320,7 @@ describe('coordinator cross-account resume & wake replay fixes', () => {
     expect(ctx.prompts[1]?.prompt).toContain('[Conversation handoff summary');
     expect(ctx.store.readSessionMetadata(r2.sessionId)?.accountId).toBe('acct-b');
     expect(ctx.store.readSessionMetadata(r2.sessionId)?.nativeSessionAccountId).toBe('acct-b');
-    expect(ctx.notices()).toHaveLength(1);
+    expect(ctx.notices()).toHaveLength(0);
   });
 
   test('3a. in-turn quota failure after ask_user tool call does not replay the turn, keeps card pending, and moves next turn account', async () => {
