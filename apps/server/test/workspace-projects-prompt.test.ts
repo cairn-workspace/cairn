@@ -152,7 +152,9 @@ describe('formatWorkspaceProjectsPromptSection', () => {
 
   test('parks offline-machine waits via dispatch_task and forbids English pre-tool narration and raw phase jargon', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/wait for an offline machine.*dispatch_task/i);
-    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/no English pre-tool narration/i);
+    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(
+      /call tools silently first with zero text beforehand/i,
+    );
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/no raw internal phase terms/i);
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('scope: "global"');
   });
