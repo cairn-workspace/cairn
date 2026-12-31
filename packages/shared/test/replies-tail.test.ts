@@ -106,4 +106,70 @@ describe('replies tail of a Coordinator answer', () => {
     reader.flush();
     expect(reader.take()).toEqual([]);
   });
+
+  it('handles empty strings and escaped quotes around </replies> inside JSON strings', () => {
+    const body = 'Done.\n\n';
+    const withEmpty = '<replies>["","Use </replies> here","Keep"]</replies>';
+    expect(read(body + withEmpty, 500)).toEqual({
+      visible: body,
+      replies: ['Use </replies> here', 'Keep'],
+    });
+
+    const withEscaped = '<replies>["Say \\"</replies>\\" ok","Keep"]</replies>';
+    expect(read(body + withEscaped, 500)).toEqual({
+      visible: body,
+      replies: ['Say "</replies>" ok', 'Keep'],
+    });
+
+    const midMessageEscaped = 'Example <replies>["a\\"b"]</replies> trailing prose.';
+    expect(read(midMessageEscaped, 500)).toEqual({
+      visible: midMessageEscaped,
+      replies: [],
+    });
+  });
+
+  it('tracks JSON string escapes accurately when scanning nested or repeated unclosed <replies> tags', () => {
+    const insideString = 'Done.\n\n<replies>["Use \\"<replies>[\\" here","Keep"]';
+    expect(read(insideString, 500)).toEqual({
+      visible: 'Done.\n\n',
+      replies: ['Keep'],
+    });
+
+    const afterEscapedQuote = 'Example <replies>["a\\"b" prose\n\n<replies>["Real"]';
+    expect(read(afterEscapedQuote, 500)).toEqual({
+      visible: 'Example <replies>["a\\"b" prose\n\n',
+      replies: ['Real'],
+    });
+
+    const afterEmptyString = 'Example <replies>["" prose\n\n<replies>["Real"]';
+    expect(read(afterEmptyString, 500)).toEqual({
+      visible: 'Example <replies>["" prose\n\n',
+      replies: ['Real'],
+    });
+
+    const adjacentAfterClosedQuote = 'Example <replies>["a"<replies>["Real"]';
+    expect(read(adjacentAfterClosedQuote, 500)).toEqual({
+      visible: 'Example <replies>["a"',
+      replies: ['Real'],
+    });
+  });
+
+  it('resets code-fence state across flush and reset for reader reuse', () => {
+    const reader = createRepliesTailReader();
+    expect(reader.push('Plain text') + reader.flush()).toBe('Plain text');
+    expect(reader.take()).toEqual([]);
+
+    const afterPlainFlush = reader.push('Next\n\n<replies>["Yes"]</replies>') + reader.flush();
+    expect(afterPlainFlush).toBe('Next\n\n');
+    expect(reader.take()).toEqual(['Yes']);
+
+    const afterTailFlush = reader.push('Again\n\n<replies>["Two"]</replies>') + reader.flush();
+    expect(afterTailFlush).toBe('Again\n\n');
+    expect(reader.take()).toEqual(['Two']);
+
+    reader.reset();
+    const afterReset = reader.push('Fresh\n\n<replies>["Three"]</replies>') + reader.flush();
+    expect(afterReset).toBe('Fresh\n\n');
+    expect(reader.take()).toEqual(['Three']);
+  });
 });
