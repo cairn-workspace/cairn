@@ -133,9 +133,9 @@ test("prefers project coordinator modelOverride over global selectedModel and bo
         chiefThreads: [],
         coordinatorChief: {
           threadId: "c1",
-          chief: { conversationModel: { provider: "antigravity", modelId: "gemini-3-pro", label: "Gemini 3 Pro" } },
+          chief: { conversationModel: { choice: { provider: "antigravity", modelId: "gemini-3-pro" } } },
         },
       },
     }),
-  ).toEqual({ provider: "antigravity", modelId: "gemini-3-pro", label: "Gemini 3 Pro" });
+  ).toEqual({ provider: "antigravity", modelId: "gemini-3-pro", label: "gemini-3-pro" });
 });

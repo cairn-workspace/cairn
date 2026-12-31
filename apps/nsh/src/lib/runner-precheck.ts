@@ -47,11 +47,12 @@ export function resolveActiveRunnerModel(input: {
     return input.selectedModel;
   }
   const chiefModel = input.bootstrap?.coordinatorChief?.chief?.conversationModel;
-  if (chiefModel?.provider?.trim()) {
+  const resolvedChief = chiefModel?.choice ?? chiefModel?.next ?? chiefModel?.projectDefault;
+  if (resolvedChief?.provider?.trim()) {
     return {
-      provider: chiefModel.provider,
-      modelId: chiefModel.modelId,
-      label: chiefModel.label ?? chiefModel.modelId,
+      provider: resolvedChief.provider,
+      modelId: resolvedChief.modelId,
+      label: resolvedChief.modelId,
     };
   }
   return null;
