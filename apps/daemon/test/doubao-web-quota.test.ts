@@ -787,7 +787,7 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
     );
   });
 
-  it('routine snapshot skips Doubao web quota probe and manualRefresh forwards doubaoUsageDeps', async () => {
+  it('routine snapshot skips Doubao web quota probe and leaves refresh to ensureFreshQuota', async () => {
     const home = mkdtempSync(join(tmpdir(), 'cairn-doubao-manual-mode-'));
     tempDirs.push(home);
     const usageDepsSeen: boolean[] = [];
@@ -819,8 +819,19 @@ describe('RunnerAccountsManager Doubao web quota login and narrow refresh', () =
     expect(usageDepsSeen).toEqual([]);
     expect(net.summaryCookies).toEqual([]);
 
-    const manualSnap = await manager.snapshot({ forceRefresh: true, manualRefresh: true });
+    const ensureRes = manager.ensureFreshQuota({
+      vendor: 'doubao',
+      accountIds: [acct.id],
+      trigger: 'panel_open',
+    });
+    expect(ensureRes.scheduled).toEqual([acct.id]);
+    await vi.waitFor(
+      () => {
+        const entry = manager.cachedSnapshot().doubao?.accounts.find((a) => a.id === acct.id);
+        expect(entry?.usage?.windows.length ?? 0).toBeGreaterThanOrEqual(2);
+      },
+      { timeout: 4_000, interval: 20 },
+    );
     expect(usageDepsSeen).toEqual([true]);
-    expect(manualSnap.doubao?.accounts[0]?.usage?.windows.length).toBeGreaterThanOrEqual(2);
   });
 });

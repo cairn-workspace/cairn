@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import type { AvailableInstallation, DoubaoUsageDeps } from '@cairn/oar-runtime';
+import type { AvailableInstallation } from '@cairn/oar-runtime';
 import {
   type OpencodeAuthProbeResult,
   probeAntigravityLocalEmail,
@@ -177,7 +177,6 @@ export interface ProbeAccountContext {
   readonly antigravityPlanCache: Map<string, AntigravityPlanCacheEntry>;
   readonly antigravityModelProbeCache?: AntigravityModelProbeCache;
   readonly catalogCache?: ProviderCatalogCache;
-  readonly doubaoUsageDeps?: DoubaoUsageDeps;
   accountCliEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string>;
   saveState(): void;
 }
@@ -287,17 +286,10 @@ export async function probeRunnerAccount(
   const usagePromise =
     shouldProbeUsage && availableInst !== null && typeof accountUsageFn === 'function'
       ? withTimeout<unknown>(
-          accountUsageFn
-            .call(
-              runtime,
-              availableInst,
-              {
-                env: probeEnv,
-                timeoutMs: ctx.usageProbeTimeoutMs,
-              },
-              vendor === 'doubao' ? ctx.doubaoUsageDeps : undefined,
-            )
-            .catch(noteFailure),
+          accountUsageFn(availableInst, {
+            env: probeEnv,
+            timeoutMs: ctx.usageProbeTimeoutMs,
+          }).catch(noteFailure),
           ctx.usageProbeTimeoutMs,
           usageTimeoutToken,
         )

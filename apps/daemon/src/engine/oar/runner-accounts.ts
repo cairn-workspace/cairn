@@ -638,7 +638,6 @@ export class RunnerAccountsManager {
       antigravityPlanCache: this.antigravityPlanCache,
       antigravityModelProbeCache: this.antigravityModelProbeCache,
       catalogCache: this.catalogCache,
-      doubaoUsageDeps: this.doubaoUsageDeps,
       accountCliEnv: (v, id) => this.accountCliEnv(v, id),
       saveState: () => this.saveState(),
     };
