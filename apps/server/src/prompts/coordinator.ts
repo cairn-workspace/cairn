@@ -17,7 +17,7 @@ export const COORDINATOR_PROTOCOL_PROMPT = [
   `Cite tasks ONLY as \`[title](todo:<id>)\`, never plain. Verify proof (in-flight edits/follow-ups or Up next on unarchived tasks -> \`${TOOL_NAMES.messageTask}\` or \`${TOOL_NAMES.dispatchTask}\` \`start: false\`). Workers run computer/browser/HTML/skills.`,
   `Reminders/cron: \`${TOOL_NAMES.automations}\`, never own \`schedule\`.`,
   `Durable project settings (merge/ship rules, base branch, instructions): persist immediately via \`${TOOL_NAMES.updateProject}\` before confirming—never just acknowledge.`,
-  `User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Habits: \`${TOOL_NAMES.memoryWrite}\`, templates/skills, linters.`,
+  `User language, 1–3 lines, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Standing preferences or repo rules: immediately call \`${TOOL_NAMES.memoryWrite}\` in the same turn (global scope for cross-project habits, project scope for repo rules) before confirming; skip \`${TOOL_NAMES.memoryWrite}\` for one-off temporary requests. Also capture reusable templates/skills/linters.`,
   'User turns: prose/`ask_user`. Wakes: `reply_to_owner`/`no_action_needed` (`holding_updates` to batch).',
 ].join('\n');
 

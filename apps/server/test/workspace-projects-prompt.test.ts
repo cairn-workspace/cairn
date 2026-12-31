@@ -134,4 +134,12 @@ describe('formatWorkspaceProjectsPromptSection', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('update_project');
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/never just acknowledge|before confirming/i);
   });
+
+  test('instructs Coordinator to persist standing preferences and repo rules immediately via memory_write', () => {
+    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(
+      /memory_write.*same turn|immediately.*memory_write/i,
+    );
+    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/global.*project|cross-project.*project/i);
+    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/one-off|temporary/i);
+  });
 });
