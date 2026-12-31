@@ -559,4 +559,124 @@ describe('runLocalApiCommand', () => {
     }
     expect(submitted).toBe(false);
   });
+
+  test('supports --origin, repeatable --attach, messages, and presence subcommands with strict validation', async () => {
+    const dir = tempDir('local-api-cmd-parity-');
+    const imgPath = join(dir, 'shot.png');
+    const pngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    writeFileSync(imgPath, pngBytes);
+    const seen: Array<{ method: string; url: string; body: Record<string, unknown> | null }> = [];
+    const stub = await startStubServer((req, rawBody, res) => {
+      seen.push({
+        method: req.method ?? '',
+        url: req.url ?? '',
+        body: rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : null,
+      });
+      res.setHeader('content-type', 'application/json');
+      if (req.url === '/v1/uploads') {
+        res.statusCode = 201;
+        res.end(
+          JSON.stringify({
+            ok: true,
+            id: 'att-1',
+            key: 'team-1/att-1.png',
+            fileName: 'shot.png',
+            mimeType: 'image/png',
+            sizeBytes: pngBytes.length,
+            token: '![shot.png](attachment:team-1/att-1.png)',
+          }),
+        );
+        return;
+      }
+      if (req.url === '/v1/coordinator/messages' && req.method === 'POST') {
+        res.statusCode = 202;
+        res.end(JSON.stringify({ ok: true, threadId: 't-1', messageId: 'm-1', replayed: false }));
+        return;
+      }
+      if (req.url?.startsWith('/v1/coordinator/messages') && req.method === 'GET') {
+        res.end(
+          JSON.stringify({
+            threadId: 't-1',
+            running: false,
+            lastTurnError: null,
+            messages: [
+              {
+                id: 'm-1',
+                role: 'user',
+                content: 'hi',
+                projectId: null,
+                origin: 'typed',
+                createdAt: 1,
+              },
+            ],
+          }),
+        );
+        return;
+      }
+      if (req.url === '/v1/presence') {
+        res.end(JSON.stringify({ ok: true, accepted: true, state: 'away' }));
+        return;
+      }
+      res.statusCode = 404;
+      res.end(JSON.stringify({ error: 'unexpected' }));
+    });
+    cleanups.push(stub.close);
+    writeFileSync(join(dir, 'url'), stub.url);
+    writeFileSync(join(dir, 'token'), 'tok-parity');
+
+    const run = async (args: string[]) => {
+      let out = '';
+      let err = '';
+      const code = await runLocalApiCommand(args, {
+        command: 'cairn',
+        env: { [ENV_VARS.localApiDir]: dir },
+        writeOut: (t) => {
+          out += t;
+        },
+        writeErr: (t) => {
+          err += t;
+        },
+      });
+      return { code, out, err };
+    };
+
+    const badOrigin = await run(['send', 'hi', '--origin', 'invalid']);
+    expect(badOrigin.code).toBe(2);
+    expect(badOrigin.err).toContain('typed or woken');
+
+    const badLimit = await run(['messages', '--limit', '0']);
+    expect(badLimit.code).toBe(2);
+
+    const badPresence = await run(['presence', 'sleeping']);
+    expect(badPresence.code).toBe(2);
+
+    const sent = await run([
+      'send',
+      'check screenshot',
+      '--origin',
+      'typed',
+      '--attach',
+      imgPath,
+      '--json',
+    ]);
+    expect(sent.code).toBe(0);
+    expect(seen[0]?.url).toBe('/v1/uploads');
+    expect(seen[0]?.body?.fileName).toBe('shot.png');
+    expect(seen[1]?.url).toBe('/v1/coordinator/messages');
+    expect(seen[1]?.body?.origin).toBe('typed');
+    expect(String(seen[1]?.body?.text)).toContain('![shot.png](attachment:team-1/att-1.png)');
+
+    const msgs = await run(['messages', '--thread', 't-1', '--limit', '10', '--json']);
+    expect(msgs.code).toBe(0);
+    expect(JSON.parse(msgs.out)).toMatchObject({ threadId: 't-1', running: false });
+    expect(seen[2]?.url).toBe('/v1/coordinator/messages?threadId=t-1&limit=10');
+
+    const away = await run(['presence', 'away', '--idle-sec', '2100', '--json']);
+    expect(away.code).toBe(0);
+    expect(seen[3]?.url).toBe('/v1/presence');
+    expect(seen[3]?.body).toEqual({ state: 'away', idleSec: 2100 });
+  });
 });

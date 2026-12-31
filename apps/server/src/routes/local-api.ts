@@ -2,16 +2,27 @@ import type { TeamRecord, UserRecord } from '@cairn/shared';
 import {
   askUserAnswerBodySchema,
   chiefSendMessageBodySchema,
+  isInlineImageAttachment,
   LOCAL_API_BODY_LIMIT_BYTES,
+  LOCAL_API_UPLOAD_BODY_LIMIT_BYTES,
   localApiApprovalRespondBodySchema,
   localApiMessageBodySchema,
+  localApiPresenceBodySchema,
+  localApiUploadBodySchema,
+  resolveAttachmentMime,
 } from '@cairn/shared';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { type Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
-import { actionProposal, chiefMessage, chiefThread, project } from '../db/schema.js';
+import {
+  actionProposal,
+  chiefMessage,
+  chiefThread,
+  coordinatorInput,
+  project,
+} from '../db/schema.js';
 import type { VapidKeys } from '../integrations/notifications/push.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
@@ -19,14 +30,18 @@ import type { KeySecretBox } from '../lib/secret-box.js';
 import { matchesAuthToken } from '../lib/token-auth.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import { type Decision, proposalCardId } from '../runtime/actions/action-proposals.js';
+import { grantUpload, uploadFile } from '../runtime/conversations/attachments.js';
 import { findClientMessage } from '../runtime/conversations/client-message.js';
 import type { OarApprovalSettlement } from '../runtime/oar/oar-control-plane-hooks.js';
 import type { OarWorkerDispatchDeps } from '../runtime/oar/oar-worker-dispatch.js';
+import { recordClientPresence } from '../runtime/tasks/thread-presence.js';
 import { existingCoordinatorThread } from '../services/coordinator/coordinator-rows.js';
 import { settleInteractionCard } from '../services/coordinator/interaction-card-settlement.js';
 import {
+  chiefThreadView,
   ensureChief,
   existingProjectChannelThread,
+  getChiefThread,
   sendChiefMessageFromComposer,
 } from '../services/coordinator/service.js';
 import { toProjectRecord } from '../state/projects/git.js';
@@ -119,13 +134,23 @@ export function createLocalApiApp(
     return undefined;
   });
 
-  app.use(
-    '/v1/*',
-    bodyLimit({
-      maxSize: LOCAL_API_BODY_LIMIT_BYTES,
-      onError: (c) => c.json({ error: 'Request body too large' }, 413),
-    }),
-  );
+  const defaultBodyLimit = bodyLimit({
+    maxSize: LOCAL_API_BODY_LIMIT_BYTES,
+    onError: (c) => c.json({ error: 'Request body too large' }, 413),
+  });
+  const uploadBodyLimit = bodyLimit({
+    maxSize: LOCAL_API_UPLOAD_BODY_LIMIT_BYTES,
+    onError: (c) => c.json({ error: 'Upload body too large' }, 413),
+  });
+  const presenceSeqByClient = new Map<string, number>();
+
+  app.use('/v1/*', async (c, next) => {
+    if (c.req.path === '/v1/uploads') {
+      await next();
+      return undefined;
+    }
+    return defaultBodyLimit(c, next);
+  });
 
   app.get('/v1/status', (c) =>
     c.json({
@@ -147,6 +172,138 @@ export function createLocalApiApp(
   app.get('/v1/schedules', (c) => c.json(listSchedules(svc, deps.team.id)));
 
   app.get('/v1/pending', (c) => c.json(listLocalApiPending(deps.db, deps.team.id, deps.convHub)));
+
+  app.get('/v1/coordinator/messages', (c) => {
+    const rawLimit = c.req.query('limit');
+    const parsedLimit = rawLimit === undefined ? 50 : Number.parseInt(rawLimit, 10);
+    if (!Number.isFinite(parsedLimit) || parsedLimit < 1 || parsedLimit > 200) {
+      throw new HttpError(400, 'invalid query: limit must be an integer between 1 and 200');
+    }
+    const threadIdQuery = c.req.query('threadId')?.trim() || undefined;
+    const projectIdQuery = c.req.query('projectId')?.trim() || undefined;
+    const chiefRow = ensureChief(svc, deps.team.id);
+    const thread =
+      threadIdQuery !== undefined
+        ? (() => {
+            const found = getChiefThread(svc, threadIdQuery);
+            if (found === undefined || found.teamId !== deps.team.id) {
+              throw notFound(`chief thread ${threadIdQuery}`);
+            }
+            return found;
+          })()
+        : projectIdQuery !== undefined
+          ? (existingProjectChannelThread(svc, deps.team.id, projectIdQuery) ??
+            existingCoordinatorThread(svc, chiefRow))
+          : existingCoordinatorThread(svc, chiefRow);
+    if (thread === undefined) {
+      return c.json({ threadId: '', running: false, lastTurnError: null, messages: [] });
+    }
+    const view = chiefThreadView(svc, deps.team.id, thread);
+    const activeTurn = deps.db
+      .select({ id: coordinatorInput.id })
+      .from(coordinatorInput)
+      .where(
+        and(
+          eq(coordinatorInput.threadId, thread.id),
+          inArray(coordinatorInput.state, ['pending', 'consumed']),
+        ),
+      )
+      .limit(1)
+      .get();
+    const rows = deps.db
+      .select({
+        id: chiefMessage.id,
+        role: chiefMessage.role,
+        content: chiefMessage.content,
+        projectId: chiefMessage.projectId,
+        origin: chiefMessage.origin,
+        createdAt: chiefMessage.createdAt,
+      })
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, thread.id))
+      .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
+      .limit(parsedLimit)
+      .all()
+      .reverse();
+    return c.json({
+      threadId: thread.id,
+      running: activeTurn !== undefined,
+      lastTurnError: view.lastTurnError ?? null,
+      messages: rows,
+    });
+  });
+
+  app.post('/v1/uploads', uploadBodyLimit, async (c) => {
+    const parsed = parseWith(localApiUploadBodySchema, await readLocalJson(c), 'body');
+    const cleanB64 = parsed.contentBase64.replace(/\s+/g, '');
+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(cleanB64) || cleanB64.length % 4 !== 0) {
+      throw new HttpError(400, 'invalid body: contentBase64 is not valid base64');
+    }
+    const fileBytes = Uint8Array.from(Buffer.from(cleanB64, 'base64'));
+    if (fileBytes.byteLength === 0) {
+      throw new HttpError(400, 'invalid body: file content cannot be empty');
+    }
+    const resolvedMime =
+      resolveAttachmentMime(parsed.fileName, parsed.mimeType ?? 'application/octet-stream') ??
+      'application/octet-stream';
+    const attDeps = {
+      db: deps.db,
+      teamId: deps.team.id,
+      userId: deps.user.id,
+      attachmentsDir: deps.attachmentsDir,
+      secretBox: deps.secretBox,
+    };
+    const granted = grantUpload(attDeps, {
+      fileName: parsed.fileName,
+      mimeType: resolvedMime,
+      size: fileBytes.byteLength,
+      scope: parsed.scope ?? 'message',
+    });
+    const saved = uploadFile(attDeps, {
+      grant: granted.grant,
+      fileBytes,
+      fileMimeType: resolvedMime,
+      fileName: parsed.fileName,
+    });
+    const token = isInlineImageAttachment(saved.key, resolvedMime)
+      ? `![${parsed.fileName}](attachment:${saved.key})`
+      : `[${parsed.fileName}](attachment:${saved.key})`;
+    return c.json(
+      {
+        ok: true,
+        id: saved.id,
+        key: saved.key,
+        fileName: parsed.fileName,
+        mimeType: resolvedMime,
+        sizeBytes: saved.sizeBytes,
+        token,
+      },
+      201,
+    );
+  });
+
+  app.post('/v1/presence', async (c) => {
+    const parsed = parseWith(localApiPresenceBodySchema, await readLocalJson(c), 'body');
+    const clientId = parsed.clientId ?? 'local-api-cli';
+    const seq = (presenceSeqByClient.get(clientId) ?? 0) + 1;
+    presenceSeqByClient.set(clientId, seq);
+    const away = parsed.state === 'away';
+    const outcome = recordClientPresence(deps.db, {
+      userId: deps.user.id,
+      teamId: deps.team.id,
+      clientId,
+      kind: 'desktop',
+      focused: !away,
+      activeThreadId: parsed.threadId ?? null,
+      screenLocked: parsed.screenLocked ?? away,
+      systemIdleSec: parsed.idleSec ?? (away ? 1_860 : 0),
+      canNotify: true,
+      seq,
+      automation: false,
+      userActivity: !away,
+    });
+    return c.json({ ok: true, accepted: outcome.accepted, state: parsed.state });
+  });
 
   app.post('/v1/coordinator/messages', async (c) => {
     const parsed = parseWith(localApiMessageBodySchema, await readLocalJson(c), 'body');
@@ -178,7 +335,7 @@ export function createLocalApiApp(
         : { ...body, threadId: channel.id };
 
     const { result, replayed } = sendChiefMessageFromComposer(svc, deps.team.id, target, {
-      turnOrigin: 'woken',
+      turnOrigin: parsed.origin ?? 'woken',
     });
     if (!replayed) {
       deps.convHub?.publishMessage(

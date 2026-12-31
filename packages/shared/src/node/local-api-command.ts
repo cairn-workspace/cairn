@@ -1,12 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import type { Readable } from 'node:stream';
+import { resolveAttachmentMime } from '../protocol/attachment-types.js';
 import {
   LOCAL_API_DIR_NAME,
   LOCAL_API_TOKEN_FILE,
   LOCAL_API_URL_FILE,
+  type LocalApiMessagesResponse,
   type LocalApiPendingResponse,
+  type LocalApiUploadResponse,
 } from '../protocol/local-api.js';
 import type { AskUserAnswer } from '../protocol/message.js';
 import { BRAND, ENV_VARS } from '../ui-tokens/brand.js';
@@ -27,7 +30,9 @@ function localApiUsage(command: string): string {
   ${command} local-api status [--json]
   ${command} local-api projects [--json]
   ${command} local-api schedules [--json]
-  ${command} local-api send <text|-> [--thread <id>] [--project <id>] [--id <key>] [--tz <tz>] [--json]
+  ${command} local-api send <text|-> [--thread <id>] [--project <id>] [--origin <typed|woken>] [--attach <file>...] [--id <key>] [--tz <tz>] [--json]
+  ${command} local-api messages [--thread <id>] [--project <id>] [--limit <n>] [--json]
+  ${command} local-api presence <online|away> [--thread <id>] [--idle-sec <n>] [--client-id <id>] [--json]
   ${command} local-api schedule-run <scheduleId> [--json]
   ${command} local-api pending [--json]
   ${command} local-api answer <questionId> <answer...> [--json]
@@ -112,15 +117,42 @@ async function requestLocalApi<T>(
   throw new CliError(reason, EXIT.failed);
 }
 
-const SEND_ONLY_FLAGS = new Set(['--thread', '--project', '--id', '--tz']);
+const ALLOWED_VALUE_FLAGS = new Set([
+  '--thread',
+  '--project',
+  '--id',
+  '--tz',
+  '--origin',
+  '--attach',
+  '--limit',
+  '--idle-sec',
+  '--client-id',
+]);
+const REPEATABLE_FLAGS = new Set(['--attach']);
+const ALLOWED_FLAGS_BY_SUBCOMMAND: Readonly<Record<string, ReadonlySet<string>>> = {
+  send: new Set(['--thread', '--project', '--id', '--tz', '--origin', '--attach']),
+  messages: new Set(['--thread', '--project', '--limit']),
+  presence: new Set(['--thread', '--idle-sec', '--client-id']),
+};
 
 function parseCliArgs(argv: readonly string[]): {
   positional: string[];
   flags: Map<string, string | true>;
+  multiFlags: Map<string, string[]>;
 } {
   const booleanFlags = new Set(['--json', '--help', '-h']);
   const positional: string[] = [];
   const flags = new Map<string, string | true>();
+  const multiFlags = new Map<string, string[]>();
+  const recordValue = (key: string, value: string) => {
+    if (REPEATABLE_FLAGS.has(key)) {
+      const list = multiFlags.get(key) ?? [];
+      list.push(value);
+      multiFlags.set(key, list);
+      return;
+    }
+    flags.set(key, value);
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i] ?? '';
     if (arg === '--') {
@@ -135,23 +167,23 @@ function parseCliArgs(argv: readonly string[]): {
       const eqIdx = arg.indexOf('=');
       const key = arg.slice(0, eqIdx);
       const value = arg.slice(eqIdx + 1);
-      if (!SEND_ONLY_FLAGS.has(key)) throw new CliError(`Unknown option ${key}.`, EXIT.usage);
+      if (!ALLOWED_VALUE_FLAGS.has(key)) throw new CliError(`Unknown option ${key}.`, EXIT.usage);
       if (value.trim() === '') throw new CliError(`${key} requires a value.`, EXIT.usage);
-      flags.set(key, value);
+      recordValue(key, value);
       continue;
     }
     if (booleanFlags.has(arg)) {
       flags.set(arg, true);
       continue;
     }
-    if (!SEND_ONLY_FLAGS.has(arg)) throw new CliError(`Unknown option ${arg}.`, EXIT.usage);
+    if (!ALLOWED_VALUE_FLAGS.has(arg)) throw new CliError(`Unknown option ${arg}.`, EXIT.usage);
     const value = argv[++i];
     if (value === undefined || value.startsWith('-') || value.trim() === '') {
       throw new CliError(`${arg} requires a value.`, EXIT.usage);
     }
-    flags.set(arg, value);
+    recordValue(arg, value);
   }
-  return { positional, flags };
+  return { positional, flags, multiFlags };
 }
 
 async function readStdinText(stdin: Readable = process.stdin): Promise<string> {
@@ -219,6 +251,7 @@ function buildAnswers(
 async function execute(
   positional: readonly string[],
   flags: Map<string, string | true>,
+  multiFlags: Map<string, string[]>,
   io: LocalApiCommandIo,
 ): Promise<{ data: unknown; text: string }> {
   const usage = localApiUsage(io.command);
@@ -229,11 +262,10 @@ async function execute(
   if (!sub) {
     throw new CliError(usage, EXIT.usage);
   }
-  if (sub !== 'send') {
-    for (const flag of flags.keys()) {
-      if (SEND_ONLY_FLAGS.has(flag)) {
-        throw new CliError(`Unknown option ${flag} for ${sub}.`, EXIT.usage);
-      }
+  const allowedForSub = ALLOWED_FLAGS_BY_SUBCOMMAND[sub];
+  for (const flag of [...flags.keys(), ...multiFlags.keys()]) {
+    if (ALLOWED_VALUE_FLAGS.has(flag) && !allowedForSub?.has(flag)) {
+      throw new CliError(`Unknown option ${flag} for ${sub}.`, EXIT.usage);
     }
   }
   const connect = () => readConnection(localApiStateDir(io.env));
@@ -281,9 +313,41 @@ async function execute(
     case 'send': {
       const [rawText, ...extra] = rest;
       if (!rawText || extra.length > 0) throw new CliError(usage, EXIT.usage);
-      const text = rawText === '-' ? await readStdinText(io.stdin) : rawText;
-      if (text.trim() === '') throw new CliError('Message text is required.', EXIT.usage);
+      const baseText = rawText === '-' ? await readStdinText(io.stdin) : rawText;
+      if (baseText.trim() === '') throw new CliError('Message text is required.', EXIT.usage);
+      const originFlag = flags.get('--origin');
+      if (typeof originFlag === 'string' && originFlag !== 'typed' && originFlag !== 'woken') {
+        throw new CliError('--origin must be typed or woken.', EXIT.usage);
+      }
       const target = await connect();
+      const attachPaths = multiFlags.get('--attach') ?? [];
+      const attachmentTokens: string[] = [];
+      for (const rawPath of attachPaths) {
+        const absPath = resolve(rawPath);
+        let bytes: Buffer;
+        try {
+          bytes = await readFile(absPath);
+        } catch {
+          throw new CliError(`Cannot read attachment file: ${rawPath}`, EXIT.failed);
+        }
+        const fileName = basename(absPath);
+        const mimeType =
+          resolveAttachmentMime(fileName, 'application/octet-stream') ?? 'application/octet-stream';
+        const uploaded = await requestLocalApi<LocalApiUploadResponse>(
+          target,
+          'POST',
+          '/v1/uploads',
+          {
+            fileName,
+            mimeType,
+            contentBase64: bytes.toString('base64'),
+            scope: 'message',
+          },
+        );
+        attachmentTokens.push(uploaded.token);
+      }
+      const text =
+        attachmentTokens.length === 0 ? baseText : `${baseText}\n${attachmentTokens.join('\n')}`;
       const threadId = flags.get('--thread');
       const projectId = flags.get('--project');
       const clientMessageId = flags.get('--id');
@@ -294,6 +358,7 @@ async function execute(
         ...(typeof projectId === 'string' ? { projectId } : {}),
         ...(typeof clientMessageId === 'string' ? { clientMessageId } : {}),
         ...(typeof tz === 'string' ? { tz } : {}),
+        ...(typeof originFlag === 'string' ? { origin: originFlag } : {}),
       };
       const data = await requestLocalApi<{
         ok: boolean;
@@ -305,6 +370,75 @@ async function execute(
         data,
         text: `Queued message ${data.messageId} on thread ${data.threadId}${data.replayed ? ' (replayed)' : ''}`,
       };
+    }
+    case 'messages': {
+      if (rest.length > 0) throw new CliError(usage, EXIT.usage);
+      const limitFlag = flags.get('--limit');
+      if (typeof limitFlag === 'string') {
+        const parsedLimit = Number.parseInt(limitFlag, 10);
+        if (
+          !Number.isFinite(parsedLimit) ||
+          parsedLimit < 1 ||
+          parsedLimit > 200 ||
+          String(parsedLimit) !== limitFlag
+        ) {
+          throw new CliError('--limit must be an integer between 1 and 200.', EXIT.usage);
+        }
+      }
+      const params = new URLSearchParams();
+      const threadId = flags.get('--thread');
+      const projectId = flags.get('--project');
+      if (typeof threadId === 'string') params.set('threadId', threadId);
+      if (typeof projectId === 'string') params.set('projectId', projectId);
+      if (typeof limitFlag === 'string') params.set('limit', limitFlag);
+      const qs = params.toString();
+      const target = await connect();
+      const data = await requestLocalApi<LocalApiMessagesResponse>(
+        target,
+        'GET',
+        `/v1/coordinator/messages${qs ? `?${qs}` : ''}`,
+      );
+      const lines = data.messages.map((m) => {
+        const text = typeof m.content === 'string' ? m.content : JSON.stringify(m.content);
+        return `${m.role}\t${m.id}\t${text.replace(/\s+/g, ' ').slice(0, 120)}`;
+      });
+      return {
+        data,
+        text:
+          lines.length === 0
+            ? `No messages on thread ${data.threadId || '(none)'}.`
+            : lines.join('\n'),
+      };
+    }
+    case 'presence': {
+      const [state, ...extra] = rest;
+      if ((state !== 'online' && state !== 'away') || extra.length > 0) {
+        throw new CliError(usage, EXIT.usage);
+      }
+      const idleFlag = flags.get('--idle-sec');
+      let idleSec: number | undefined;
+      if (typeof idleFlag === 'string') {
+        const parsed = Number.parseInt(idleFlag, 10);
+        if (!Number.isFinite(parsed) || parsed < 0 || String(parsed) !== idleFlag) {
+          throw new CliError('--idle-sec must be a non-negative integer.', EXIT.usage);
+        }
+        idleSec = parsed;
+      }
+      const threadId = flags.get('--thread');
+      const clientId = flags.get('--client-id');
+      const target = await connect();
+      const data = await requestLocalApi<{ ok: boolean; accepted: boolean; state: string }>(
+        target,
+        'POST',
+        '/v1/presence',
+        {
+          state,
+          ...(typeof threadId === 'string' ? { threadId } : {}),
+          ...(idleSec !== undefined ? { idleSec } : {}),
+          ...(typeof clientId === 'string' ? { clientId } : {}),
+        },
+      );
+      return { data, text: `Presence set to ${data.state}` };
     }
     case 'schedule-run': {
       const [rawScheduleId, ...extra] = rest;
@@ -392,9 +526,9 @@ export async function runLocalApiCommand(
 ): Promise<number> {
   let json = hasJsonFlagBeforeDoubleDash(args);
   try {
-    const { positional, flags } = parseCliArgs(args);
+    const { positional, flags, multiFlags } = parseCliArgs(args);
     json = flags.has('--json');
-    const { data, text } = await execute(positional, flags, io);
+    const { data, text } = await execute(positional, flags, multiFlags, io);
     io.writeOut(json ? `${JSON.stringify(data)}\n` : text ? `${text}\n` : '');
     return EXIT.done;
   } catch (error) {

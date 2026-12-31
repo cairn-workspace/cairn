@@ -451,4 +451,117 @@ describe('routes-local-api', () => {
     expect(approveNoCardBody.ok).toBe(true);
     expect(approveNoCardBody.status).toBe('refused');
   });
+
+  it('supports origin=typed, GET messages, POST uploads, and POST presence with validation (#8837)', async () => {
+    const { s, app, headers } = setup();
+    createProvider(
+      { db: s.db, box: s.secretBox },
+      {
+        teamId: s.team.id,
+        createdBy: s.user.id,
+        body: {
+          providerId: 'anthropic',
+          label: 'Anthropic',
+          baseUrl: 'https://api.anthropic.com',
+          api: 'anthropic-messages',
+          apiKey: 'sk-ant-api-test-parity',
+          models: [{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }],
+        },
+      },
+    );
+    seedRoute(s, 'coordinator', { provider: 'anthropic', modelId: 'claude-sonnet-5-5' });
+
+    const pngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const badUpload = await app.request('/v1/uploads', {
+      method: 'POST',
+      headers: headers({ 'content-type': 'application/json' }),
+      body: JSON.stringify({ fileName: 'x.png', contentBase64: '!!!not-base64!!!' }),
+    });
+    expect(badUpload.status).toBe(400);
+
+    const uploadRes = await app.request('/v1/uploads', {
+      method: 'POST',
+      headers: headers({ 'content-type': 'application/json' }),
+      body: JSON.stringify({
+        fileName: 'ui-shot.png',
+        mimeType: 'image/png',
+        contentBase64: pngBytes.toString('base64'),
+        scope: 'message',
+      }),
+    });
+    expect(uploadRes.status).toBe(201);
+    const uploaded = (await uploadRes.json()) as {
+      ok: boolean;
+      id: string;
+      key: string;
+      token: string;
+      sizeBytes: number;
+    };
+    expect(uploaded.ok).toBe(true);
+    expect(uploaded.sizeBytes).toBe(pngBytes.byteLength);
+    expect(uploaded.token).toBe(`![ui-shot.png](attachment:${uploaded.key})`);
+
+    const sendRes = await app.request('/v1/coordinator/messages', {
+      method: 'POST',
+      headers: headers({ 'content-type': 'application/json' }),
+      body: JSON.stringify({
+        text: `check this\n${uploaded.token}`,
+        origin: 'typed',
+        clientMessageId: 'cid-typed-1',
+      }),
+    });
+    expect(sendRes.status).toBe(202);
+    const sent = (await sendRes.json()) as { threadId: string; messageId: string };
+
+    const badOrigin = await app.request('/v1/coordinator/messages', {
+      method: 'POST',
+      headers: headers({ 'content-type': 'application/json' }),
+      body: JSON.stringify({ text: 'bad', origin: 'spoofed' }),
+    });
+    expect(badOrigin.status).toBe(400);
+
+    const listRes = await app.request(
+      `/v1/coordinator/messages?threadId=${sent.threadId}&limit=10`,
+      {
+        headers: headers(),
+      },
+    );
+    expect(listRes.status).toBe(200);
+    const listed = (await listRes.json()) as {
+      threadId: string;
+      running: boolean;
+      lastTurnError: string | null;
+      messages: Array<{ id: string; role: string; origin: string | null; content: unknown }>;
+    };
+    expect(listed.threadId).toBe(sent.threadId);
+    expect(listed.running).toBe(true);
+    const userMsg = listed.messages.find((m) => m.id === sent.messageId);
+    expect(userMsg?.role).toBe('user');
+    expect(userMsg?.origin).toBe('user');
+    expect(String(userMsg?.content)).toContain(uploaded.token);
+
+    const badLimit = await app.request('/v1/coordinator/messages?limit=999', {
+      headers: headers(),
+    });
+    expect(badLimit.status).toBe(400);
+
+    const awayRes = await app.request('/v1/presence', {
+      method: 'POST',
+      headers: headers({ 'content-type': 'application/json' }),
+      body: JSON.stringify({ state: 'away', threadId: sent.threadId, idleSec: 2100 }),
+    });
+    expect(awayRes.status).toBe(200);
+    expect(await awayRes.json()).toEqual({ ok: true, accepted: true, state: 'away' });
+
+    const onlineRes = await app.request('/v1/presence', {
+      method: 'POST',
+      headers: headers({ 'content-type': 'application/json' }),
+      body: JSON.stringify({ state: 'online', threadId: sent.threadId }),
+    });
+    expect(onlineRes.status).toBe(200);
+    expect(await onlineRes.json()).toEqual({ ok: true, accepted: true, state: 'online' });
+  });
 });
