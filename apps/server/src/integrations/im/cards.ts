@@ -37,6 +37,7 @@ export interface ImCardHandlerDeps {
   deps: ChiefDeps & {
     reposDir: string;
     dataDir?: string;
+    githubAppTokenSocket?: string | null | undefined;
     oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
     syncOarApproval?: ((settled: OarApprovalSettlement) => Promise<void> | void) | undefined;
   };

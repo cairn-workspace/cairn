@@ -1,5 +1,6 @@
 import { effect, signal, Text, untracked, View } from "nsh";
 import { Button, Collapsible } from "nsh/base";
+import type { QuestionAnswerRecordPayload } from "../../../../../packages/shared/src/protocol/question-answer-record";
 import { t } from "../../i18n";
 import { splitMessageAttachments } from "../../lib/message-attachments";
 import type { ParsedWorkerQuestionAnswer, QuestionAttachment } from "../../lib/pending-question";
@@ -63,6 +64,9 @@ export function QuestionReceiptCard(props: {
   statusLabel: string;
   answered: boolean;
   pending?: boolean;
+  defaultExpanded?: boolean;
+  questionLabel?: string;
+  answerLabel?: string;
   items: readonly {
     key: string;
     header?: string;
@@ -75,11 +79,11 @@ export function QuestionReceiptCard(props: {
     answerAttachments?: readonly string[];
   }[];
 }) {
-  const open = signal(Boolean(props.pending));
+  const open = signal(Boolean(props.pending) || Boolean(props.defaultExpanded));
   let wasPending = Boolean(untracked(() => props.pending));
   effect(() => {
     const isPending = Boolean(props.pending);
-    if (wasPending && !isPending) {
+    if (wasPending && !isPending && !props.defaultExpanded) {
       queueMicrotask(() => open.set(false));
     }
     wasPending = isPending;
@@ -93,14 +97,15 @@ export function QuestionReceiptCard(props: {
         {(item, index) => (
           <View class={`gap-2 px-3 py-2.5 ${index() > 0 ? "border-t-[0.5px] border-hairline/60" : ""}`}>
             <View class="gap-1">
-              <If when={Boolean(item().header) || props.items.length > 1}>
+              <If when={Boolean(props.questionLabel) || Boolean(item().header) || props.items.length > 1}>
                 <Text
                   class="text-[11px] font-medium text-muted-foreground"
                   style={{ fontVariant: ["tabular-nums"] }}
                 >
                   {[
                     props.items.length > 1 ? String(index() + 1) : "",
-                    item().header ? withLatinSpaces(item().header!) : "",
+                    props.questionLabel ?? "",
+                    item().header && item().header !== props.questionLabel ? withLatinSpaces(item().header!) : "",
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -123,7 +128,7 @@ export function QuestionReceiptCard(props: {
                 class="gap-1 rounded-[10px] bg-foreground/[0.04] px-3 py-2"
               >
                 <Text class="text-[11px] font-medium text-muted-foreground">
-                  {t("question.answerLabel")}
+                  {props.answerLabel ?? t("question.answerLabel")}
                 </Text>
                 <ReceiptAnswerContent
                   text={item().answerText}
@@ -264,23 +269,37 @@ export function QuestionReceiptCard(props: {
 }
 
 export function WorkerQuestionAnswerReceipt(props: {
-  parsed: ParsedWorkerQuestionAnswer;
+  payload?: QuestionAnswerRecordPayload | null;
+  parsed?: ParsedWorkerQuestionAnswer | null;
   origin?: { label: string; testID?: string; onPress?: () => void } | null;
 }) {
-  return (
-    <View testID="worker-question-receipt" class="w-full">
-      <QuestionReceiptCard
-        toggleTestID="worker-question-receipt-toggle"
-        originLabel={props.origin?.label ?? t("question.receiptTitle")}
-        onOpenOrigin={props.origin?.onPress}
-        statusLabel={t("question.answeredBadge")}
-        answered
-        items={props.parsed.items.map((item, idx) => ({
+  const items = () =>
+    props.payload
+      ? props.payload.items.map((item, idx) => ({
+          key: `worker-qa-${props.payload!.requestId}-${idx}-${item.header}`,
+          header: item.header,
+          question: item.question,
+          answerText: item.answerText,
+          answerAttachments: item.attachments,
+        }))
+      : (props.parsed?.items ?? []).map((item, idx) => ({
           key: `worker-qa-${idx}-${item.header}`,
           header: item.header,
           question: item.question,
           answerText: item.answer,
-        }))}
+        }));
+  return (
+    <View testID="worker-question-receipt" class="w-full">
+      <QuestionReceiptCard
+        defaultExpanded
+        toggleTestID="worker-question-receipt-toggle"
+        originLabel={props.origin?.label ?? t("question.answeredSource")}
+        onOpenOrigin={props.origin?.onPress}
+        questionLabel={t("question.questionLabel")}
+        answerLabel={t("question.replyLabel")}
+        statusLabel={t("question.answeredBadge")}
+        answered
+        items={items()}
       />
     </View>
   );

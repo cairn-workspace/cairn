@@ -1,6 +1,10 @@
 import { stripStandaloneAntigravityQuotaNotice } from "../../../../packages/shared/src/models/runner-accounts";
 import { inputRepeatFilter } from "../../../../packages/shared/src/protocol/input-record";
 import {
+  parseLegacyQuestionAnswerPrompt,
+  questionAnswerRecordPayloadSchema,
+} from "../../../../packages/shared/src/protocol/question-answer-record";
+import {
   GIT_RECEIPT_STREAM_TYPE,
   OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
   OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
@@ -799,13 +803,32 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       rec.kind === "approval"
     ) {
       const text = str(p.text, p.message, p.question, p.input, p.reason, displayRaw(p));
+      const parsedQa =
+        rec.kind === "user" ? questionAnswerRecordPayloadSchema.safeParse(p.questionAnswer) : null;
+      const questionAnswer =
+        rec.kind === "user"
+          ? (parsedQa?.success ? parsedQa.data : null) ??
+            parseLegacyQuestionAnswerPrompt(text, str(p.clientMessageId))
+          : null;
+      const cleanUserText = questionAnswer
+        ? questionAnswer.items
+            .map((item) => [item.question, item.answerText].filter(Boolean).join("\n"))
+            .filter(Boolean)
+            .join("\n\n")
+        : ownerWordsOfWorkerPrompt(text);
       if (rec.kind === "user") {
-        const normalized = ownerWordsOfWorkerPrompt(text).trim();
+        const normalized = cleanUserText.trim();
         awaitingSwitchReplay = false;
         if (normalized) lastShownUserText = normalized;
       }
-      const sender = rec.kind === "user" ? classifyUserRecordSender(p) : undefined;
-      const briefing = rec.kind === "user" ? extractCoordinatorBriefing(text) : undefined;
+      const sender =
+        rec.kind === "user"
+          ? questionAnswer
+            ? "owner"
+            : classifyUserRecordSender(p)
+          : undefined;
+      const briefing =
+        rec.kind === "user" && !questionAnswer ? extractCoordinatorBriefing(text) : undefined;
       out.push({
         key,
         at,
@@ -813,6 +836,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
         title: str(p.title),
         ...(sender ? { sender } : {}),
         ...(briefing ? { briefing } : {}),
+        ...(questionAnswer ? { questionAnswer } : {}),
         ...(rec.kind === "approval" ? { approval: approvalOf(rec.sessionId, p) } : {}),
         ...(rec.kind === "error"
           ? {
@@ -826,7 +850,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
               },
             }
           : {}),
-        text: rec.kind === "user" ? ownerWordsOfWorkerPrompt(text) : text,
+        text: rec.kind === "user" ? cleanUserText : text,
       });
     }
   }

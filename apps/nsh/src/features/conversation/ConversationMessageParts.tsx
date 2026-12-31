@@ -461,8 +461,12 @@ export function OarRecordRow(props: {
   const isFirstOrigin = () => props.groupState ? props.groupState.isFirstUser && props.coordinatorOrigin !== null && props.coordinatorOrigin !== undefined : Boolean(props.isFirstOrigin);
   const coordOrigin = () =>
     isCoord() ? coordinatorOriginProps(props.coordinatorOrigin, { isFirst: isFirstOrigin() }) : null;
-  const parsedWorkerQa = () =>
-    it().kind === "user" ? parseWorkerQuestionAnswer(it().text) : null;
+  const workerQa = () => {
+    if (it().kind !== "user") return null;
+    if (it().questionAnswer) return { payload: it().questionAnswer!, parsed: null };
+    const parsed = parseWorkerQuestionAnswer(it().text);
+    return parsed ? { payload: null, parsed } : null;
+  };
   const errorView = computed(() => {
     if (it().kind !== "error") return null;
     const info = it().errorInfo;
@@ -487,7 +491,7 @@ export function OarRecordRow(props: {
     <View class={it().kind === "user" ? "items-end" : "items-start gap-2 w-full"}>
       <If when={it().kind === "user"}>
         <If
-          when={parsedWorkerQa()}
+          when={workerQa()}
           else={
             <UserBubble
               text={it().text}
@@ -501,7 +505,7 @@ export function OarRecordRow(props: {
             />
           }
         >
-          {(parsed) => <WorkerQuestionAnswerReceipt parsed={parsed()} origin={coordOrigin()} />}
+          {(qa) => <WorkerQuestionAnswerReceipt payload={qa().payload} parsed={qa().parsed} origin={coordOrigin()} />}
         </If>
       </If>
 

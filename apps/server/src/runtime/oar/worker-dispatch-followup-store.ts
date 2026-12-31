@@ -1,14 +1,18 @@
 import {
+  ASK_USER_QUESTION_KIND,
+  buildQuestionAnswerRecordPayload,
   type InputOrigin,
   LIVE_OR_WARM_OAR_SESSION_STATUSES,
   machineOarWorkerDisposeEventSchema,
   type OarWorkerShipSpec,
+  type QuestionAnswerRecordPayload,
   type StreamRecord,
   shipClientMessageId,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
+  chiefMessage,
   type FollowupState,
   message,
   oarSessionFollowup,
@@ -774,35 +778,91 @@ export function resolveFollowupInputOrigin(
   return { kind: 'user', source: 'owner' };
 }
 
+function questionAnswerPayloadForClientMessage(
+  db: Db | undefined,
+  clientMessageId: string | null | undefined,
+): QuestionAnswerRecordPayload | null {
+  if (!db || !clientMessageId?.startsWith(QUESTION_ANSWER_FOLLOWUP_PREFIX)) {
+    return null;
+  }
+  const requestId = clientMessageId.slice(QUESTION_ANSWER_FOLLOWUP_PREFIX.length).trim();
+  if (!requestId) return null;
+  const row = db
+    .select({ content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(eq(chiefMessage.id, requestId))
+    .get();
+  if (!row || typeof row.content !== 'string') return null;
+  try {
+    const parsed = JSON.parse(row.content) as {
+      kind?: unknown;
+      questions?: unknown;
+      answers?: unknown;
+      origin?: { kind?: unknown } | null;
+    };
+    if (parsed.kind !== ASK_USER_QUESTION_KIND || !Array.isArray(parsed.questions)) return null;
+    const source = parsed.origin?.kind === 'coordinator' ? 'coordinator' : 'worker';
+    return buildQuestionAnswerRecordPayload(
+      {
+        questions: parsed.questions as Array<{ header: string; question: string }>,
+        answers: Array.isArray(parsed.answers)
+          ? (parsed.answers as Array<{
+              text?: string;
+              choices?: string[];
+              attachments?: string[];
+            }>)
+          : null,
+      },
+      requestId,
+      source,
+    );
+  } catch {
+    return null;
+  }
+}
+
 export function enrichLegacyUserRecordOrigin(
   db: Db,
   sessionId: string,
   payload: Record<string, unknown>,
 ): Record<string, unknown> {
-  if (payload.origin !== undefined) return payload;
   const clientMessageId =
     typeof payload.clientMessageId === 'string' && payload.clientMessageId.trim() !== ''
       ? payload.clientMessageId
       : null;
-  if (clientMessageId === null) return payload;
+  const questionAnswer =
+    payload.questionAnswer !== undefined
+      ? null
+      : questionAnswerPayloadForClientMessage(db, clientMessageId);
+  const withQa = questionAnswer !== null ? { ...payload, questionAnswer } : payload;
+  if (withQa.origin !== undefined) return withQa;
+  if (clientMessageId === null) return withQa;
+  if (questionAnswer !== null) {
+    return { ...withQa, origin: { kind: 'user', source: 'owner' } };
+  }
   const followup = getFollowup(db, sessionId, clientMessageId);
   if (followup !== undefined) {
-    return { ...payload, origin: resolveFollowupInputOrigin(db, sessionId, followup) };
+    return { ...withQa, origin: resolveFollowupInputOrigin(db, sessionId, followup) };
   }
   if (clientMessageId.startsWith('schedule-')) {
-    return { ...payload, origin: { kind: 'automation', source: 'schedule' } };
+    return { ...withQa, origin: { kind: 'automation', source: 'schedule' } };
   }
   if (
     clientMessageId.startsWith('steer-followup-') ||
     clientMessageId.startsWith('ship-') ||
     clientMessageId.startsWith('main-catch-up-')
   ) {
-    return { ...payload, origin: { kind: 'user', source: 'coordinator' } };
+    return { ...withQa, origin: { kind: 'user', source: 'coordinator' } };
   }
-  return payload;
+  return withQa;
 }
 
-function followupUserRecordBatch(followup: FollowupRow, coordinatorOrigin: boolean) {
+function followupUserRecordBatch(
+  db: Db | undefined,
+  followup: FollowupRow,
+  coordinatorOrigin: boolean,
+) {
+  const questionAnswer = questionAnswerPayloadForClientMessage(db, followup.clientMessageId);
   const origin =
     followup.origin === 'system' || followup.clientMessageId?.startsWith('schedule-')
       ? ('system' as const)
@@ -816,6 +876,7 @@ function followupUserRecordBatch(followup: FollowupRow, coordinatorOrigin: boole
         text: followup.text,
         ...(followup.clientMessageId ? { clientMessageId: followup.clientMessageId } : {}),
         origin,
+        ...(questionAnswer !== null ? { questionAnswer } : {}),
       },
     },
   ];
@@ -831,7 +892,7 @@ export async function appendFollowupUserRecord(
   await appendServerOarRecords(deps.store, {
     sessionId: row.id,
     runEpoch: row.runEpoch,
-    records: followupUserRecordBatch(followup, coordinatorOrigin),
+    records: followupUserRecordBatch(deps.db, followup, coordinatorOrigin),
   });
 }
 
@@ -845,7 +906,7 @@ function appendFollowupUserRecordToSupersededEpochSync(
   appendServerOarRecordsToSupersededEpochSync(deps.store, {
     sessionId: input.sessionId,
     runEpoch: input.runEpoch,
-    records: followupUserRecordBatch(followup, coordinatorOrigin),
+    records: followupUserRecordBatch(deps.db, followup, coordinatorOrigin),
   });
 }
 

@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { SKILL_INJECTION_CHECK_KIND } from '../contracts/skill-injection-check.js';
-import { IRREVERSIBLE_ACTION, stripNegatedActions } from '../tools/chinese-detection-patterns.js';
+import {
+  QUICK_REPLY_DESTRUCTIVE_ACTION,
+  stripNegatedActions,
+} from '../tools/chinese-detection-patterns.js';
 import { isChiefReplyId, isChiefStepReplyId } from './chief-reply-ids.js';
 import {
   ASK_USER_QUESTION_KIND,
@@ -39,8 +42,9 @@ export function quickRepliesRowId(stepId: string): string {
 }
 
 const SLOT_PAIRS =
-  /(?<![A-Za-z0-9_])(?:\[[^[\]\n]{1,40}\]|\u3010[^\u3010\u3011\n]{1,40}\u3011|<[^/<>\n][^<>\n]{0,39}>|\{\{?[^{}\n]{1,40}\}?\})/gu;
-const NUMERIC_TAG = /^.[v]?\d[\d.]*.$/i;
+  /(?:(?<![\p{L}\p{N}_])(?:\[[^[\]\n]{1,40}\]|<[^/<>\n][^<>\n]{0,39}>|\{\{?[^{}\n]{1,40}\}?\})|\u3010[^\u3010\u3011\n]{1,40}\u3011)/gu;
+const BRACKET_PLACEHOLDER_RE =
+  /^(?:待填|填入|填写|输入|请填写|替换|链接|网址|地址|名字|名称|姓名|收件人|路径|文件|文件名|内容|正文|文本|日期|时间|城市|账号|邮箱|手机号|电话|分支|原因|数字|数量|项目名|任务名|参数|密钥|令牌|link|url|name|path|file|filename|text|content|date|time|city|account|email|phone|branch|reason|number|count|project|task|param|key|token|value|id|placeholder|your\s+[\p{L}\p{N}_ -]+|你的[\p{L}\p{N}_ -]+|xx+|[\p{L}])$/iu;
 const BARE_X_SLOT = /(?<![\p{L}\p{N}_])x{3,}(?![\p{L}\p{N}_])/iu;
 
 const INLINE_CODE_SPAN = /`[^`\n]+`/g;
@@ -50,10 +54,19 @@ const INVESTIGATIVE_ZH =
 const INVESTIGATIVE_EN =
   /\b(?:check|inspect|explain|list|show|view|find|diagnose|investigate|see|review)\b(?:\s+(?:why|how|what|whether|the|this|that|recent|latest|any))?[^,.;!?]*/gi;
 
+function isBracketPlaceholder(slot: string): boolean {
+  const open = slot[0];
+  if (open === '{') return true;
+  if (open === '<') return true;
+  const inner = slot.slice(1, -1).trim();
+  if (inner === '') return false;
+  return BRACKET_PLACEHOLDER_RE.test(inner);
+}
+
 function hasFillInSlot(text: string): boolean {
   const unquoted = text.replace(INLINE_CODE_SPAN, ' ');
   if (BARE_X_SLOT.test(unquoted)) return true;
-  return (unquoted.match(SLOT_PAIRS) ?? []).some((slot) => !NUMERIC_TAG.test(slot));
+  return (unquoted.match(SLOT_PAIRS) ?? []).some(isBracketPlaceholder);
 }
 
 function isIrreversibleReply(text: string): boolean {
@@ -61,7 +74,7 @@ function isIrreversibleReply(text: string): boolean {
     .replace(NON_DESTRUCTIVE_COVERAGE_ZH, ' ')
     .replace(INVESTIGATIVE_ZH, ' ')
     .replace(INVESTIGATIVE_EN, ' ');
-  return IRREVERSIBLE_ACTION.test(effective);
+  return QUICK_REPLY_DESTRUCTIVE_ACTION.test(effective);
 }
 
 export type QuickRepliesSanitized =
@@ -69,14 +82,9 @@ export type QuickRepliesSanitized =
 
 export function sanitizeQuickReplies(raw: unknown): QuickRepliesSanitized {
   if (!Array.isArray(raw)) return { ok: false, problem: 'replies must be an array of strings' };
-  if (raw.length > QUICK_REPLIES_MAX) {
-    return {
-      ok: false,
-      problem: `${raw.length} replies given; offer at most ${QUICK_REPLIES_MAX}`,
-    };
-  }
   const replies: string[] = [];
   const seen = new Set<string>();
+  let droppedLong = 0;
   for (const [index, item] of raw.entries()) {
     if (typeof item !== 'string') {
       return { ok: false, problem: `replies[${index}] is not a string` };
@@ -95,17 +103,24 @@ export function sanitizeQuickReplies(raw: unknown): QuickRepliesSanitized {
     if (!/[\p{L}\p{N}]/u.test(text)) continue;
     const length = [...text].length;
     if (length > QUICK_REPLY_MAX_CHARS) {
-      return {
-        ok: false,
-        problem: `replies[${index}] is ${length} characters; keep each under ${QUICK_REPLY_MAX_CHARS + 1}`,
-      };
+      droppedLong += 1;
+      continue;
     }
     const key = text.toLocaleLowerCase();
     if (seen.has(key) || isIrreversibleReply(text)) continue;
     seen.add(key);
     replies.push(text);
+    if (replies.length >= QUICK_REPLIES_MAX) break;
   }
-  if (replies.length === 0) return { ok: false, problem: 'no reply text left after cleaning' };
+  if (replies.length === 0) {
+    return {
+      ok: false,
+      problem:
+        droppedLong > 0
+          ? `keep each reply under ${QUICK_REPLY_MAX_CHARS + 1} characters`
+          : 'no reply text left after cleaning',
+    };
+  }
   return { ok: true, replies };
 }
 
