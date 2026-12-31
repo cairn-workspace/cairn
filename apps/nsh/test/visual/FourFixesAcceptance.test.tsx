@@ -33,7 +33,7 @@ const ACCOUNTS = {
     accounts: [
       {
         id: "acct-1",
-        label: "xmon579@gmail.com",
+        label: "acct1@example.com",
         plan: "Google AI Pro",
         state: "signed-in",
         paused: false,
@@ -47,7 +47,7 @@ const ACCOUNTS = {
       },
       {
         id: "acct-2",
-        label: "xiemom234@gmail.com",
+        label: "acct2@example.com",
         plan: "Google AI Pro",
         state: "signed-in",
         paused: false,
@@ -55,7 +55,7 @@ const ACCOUNTS = {
       },
       {
         id: "acct-3",
-        label: "karine521521@gmail.com",
+        label: "acct3@example.com",
         plan: "Google AI Pro",
         state: "signed-in",
         paused: false,
@@ -63,7 +63,7 @@ const ACCOUNTS = {
       },
       {
         id: "acct-4",
-        label: "xmon230@gmail.com",
+        label: "acct4@example.com",
         plan: "Google AI Pro",
         state: "signed-in",
         paused: false,
@@ -71,7 +71,7 @@ const ACCOUNTS = {
       },
       {
         id: "acct-5",
-        label: "xmon267@gmail.com",
+        label: "acct5@example.com",
         plan: "Google AI Ultra",
         state: "signed-in",
         paused: false,
