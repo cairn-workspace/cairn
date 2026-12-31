@@ -278,7 +278,7 @@ test("secrets are added and changed without the value ever being shown", async (
 
 test("a pairing code is issued, and a device paired twice is removed whole", async () => {
   const app = await start();
-  await settings(app, "remote");
+  await settings(app, "machines");
   await app.press("pairing-new");
   await app.chooseMenuItem("配对新设备");
   await app.waitFor("PAIR-ME");

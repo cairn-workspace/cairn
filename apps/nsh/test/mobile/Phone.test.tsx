@@ -168,7 +168,8 @@ test("settings usage/models sections open as pages", async () => {
 });
 
 test("settings machines/skills/apps/automations sections open as pages", async () => {
-  await verifyPrimarySettings(["machines", "remote", "skills", "apps", "automations"]);
+  await verifyPrimarySettings(["machines", "apps"]);
+  await verifyAdvancedSettings(["skills", "automations"]);
 });
 
 test("settings advanced voice section opens as page", async () => {

@@ -463,7 +463,7 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   expect(app.texts().join(" ")).toContain("没有匹配的记忆");
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-general");
-  expect(app.shows("check-update-btn")).toBe(true);
+  expect(app.shows("close-behavior-picker")).toBe(true);
   await app.press("settings-nav-usage");
   await app.waitFor("620K");
   expect(app.texts().join(" ")).toContain("620K");
@@ -1727,7 +1727,7 @@ test("tray deduplicates subscription vendors, hides empty queue label, copy butt
   await app.waitFor("cli-install-cmd");
   expect(app.texts().join(" ")).toContain("https://mac-mini.tail-demo.ts.net/install-runner.sh");
   expect(app.texts().join(" ")).toContain("cairn-runner start --server https://mac-mini.tail-demo.ts.net");
-  expect(app.texts().join(" ")).not.toContain("127.0.0.1");
+  expect(app.texts().filter((line) => line !== "http://127.0.0.1:4310").join(" ")).not.toContain("127.0.0.1");
   await app.type("cli-approve-code-input", "ABCD-1234");
   await app.press("cli-approve-code-btn");
   await app.waitUntil(() => app.texts().join(" ").includes("已批准"));

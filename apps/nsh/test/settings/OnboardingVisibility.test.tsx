@@ -54,7 +54,7 @@ test("release builds hide onboarding reopen in Settings and Command palette", as
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-nav-general");
   await app.press("settings-nav-general");
-  await app.waitFor("check-update-btn");
+  await app.waitFor("close-behavior-picker");
   expect(app.shows("reopen-onboarding-btn")).toBe(false);
 });
 

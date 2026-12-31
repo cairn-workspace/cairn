@@ -121,7 +121,7 @@ test("settings normalizes legacy account section to usage and falls back on unkn
   });
   await unknown.waitFor("project-row-p1");
   await unknown.keyboard.press("mod+,");
-  await unknown.waitFor("check-update-btn");
+  await unknown.waitFor("close-behavior-picker");
 });
 
 test("settings menu item reopens the last visited section instead of forcing usage", async () => {

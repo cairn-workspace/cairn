@@ -1,4 +1,5 @@
 import { expect, test } from "nsh/test";
+import { assertZeroLayoutShift, captureLayoutSnapshot } from "../assert-layout-stability";
 import { open } from "../open-app";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 
@@ -85,6 +86,9 @@ test("native RemoteSection and PairingSheet render reachable Tailscale/LAN QR an
 
   const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
   await app.waitFor(`text:${tailnetUrl}`);
+  const beforeLayout = captureLayoutSnapshot(app, {
+    actionButtonTestIds: ["machines-refresh", "machines-add-btn", "pairing-new"],
+  });
   expect(app.texts().filter((line) => line !== LOCAL_SERVER).join(" ")).not.toContain("127.0.0.1");
   await app.wait(900);
   await app.screenshot(`${shotDir}/01-remote-section-light.png`).catch(() => undefined);
@@ -106,6 +110,12 @@ test("native RemoteSection and PairingSheet render reachable Tailscale/LAN QR an
   expect(app.texts().filter((line) => line !== LOCAL_SERVER).join(" ")).not.toContain("127.0.0.1");
   await app.wait(1100);
   await app.screenshot(`${shotDir}/03-pairing-sheet-lan-light.png`).catch(() => undefined);
+  await app.press("pairing-sheet-cancel");
+  await app.waitUntil(() => !app.shows("pairing-sheet"));
+  const afterLayout = captureLayoutSnapshot(app, {
+    actionButtonTestIds: ["machines-refresh", "machines-add-btn", "pairing-new"],
+  });
+  assertZeroLayoutShift(beforeLayout, afterLayout);
 });
 
 test("native RemoteSection and PairingSheet hide QR and never show 127.0.0.1 when offline", async () => {

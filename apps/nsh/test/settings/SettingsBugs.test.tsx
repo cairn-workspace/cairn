@@ -140,7 +140,7 @@ test("returning to apps settings within TTL reuses cache without refetching", as
   await app.waitUntil(() => appsFetches === 1);
   await app.waitFor("settings-apps-section");
   await app.press("settings-nav-general");
-  await app.waitFor("check-update-btn");
+  await app.waitFor("close-behavior-picker");
   await app.press("settings-nav-apps");
   await app.waitFor("settings-apps-section");
   await app.wait(100);
@@ -149,7 +149,7 @@ test("returning to apps settings within TTL reuses cache without refetching", as
 
 test("opening settings defaults to the General section without needing a click", async () => {
   const app = await openSettingsApp();
-  await app.waitFor("check-update-btn");
+  await app.waitFor("close-behavior-picker");
   await app.waitFor("account-name");
   expect(app.shows("GitHub · octocat")).toBe(true);
 });
@@ -310,8 +310,8 @@ test("remote access sheet renders crisp dark mode tabs", async () => {
 
 test("Advanced is one sidebar item whose page lists the lower-frequency pages", async () => {
   const app = await openSettingsApp();
-  const inside = ["web-search", "im", "secrets", "voice", "tracing", "git"];
-  for (const id of ["general", "projects", "models", "machines", "remote", "apps", "skills", "automations", "usage", "advanced"]) {
+  const inside = ["automations", "skills", "web-search", "im", "secrets", "voice", "tracing", "git"];
+  for (const id of ["general", "machines", "projects", "models", "apps", "usage", "advanced"]) {
     expect(app.shows(`settings-nav-${id}`)).toBe(true);
   }
   for (const id of inside) expect(app.shows(`settings-nav-${id}`)).toBe(false);

@@ -76,7 +76,7 @@ test("Settings General defaults 2A error reporting to on and persists toggle off
 test("error report status slot and surrounding settings rows have zero layout shift across states", async () => {
   const app = await openHarness();
   const siblings = [
-    "settings-current-version",
+    "background-notifications",
     "error-auto-report-toggle",
     "error-auto-report-status-slot",
     "close-behavior-picker",

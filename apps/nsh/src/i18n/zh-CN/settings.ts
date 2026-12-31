@@ -312,7 +312,7 @@ export const zhCNSettings = {
   "settings.keywords.webSearch": "联网搜索 搜索 搜索引擎 search tavily exa web search",
   "settings.keywords.tracing": "追踪 可观测 日志 用量 费用 langfuse otlp opentelemetry tracing observability",
   "settings.keywords.im": "聊天应用 微信 slack wechat im",
-  "settings.keywords.remote": "连接与迁移 远程访问 迁移 服务器 切换 配对 设备 tailscale remote migrate",
+  "settings.keywords.remote": "连接与迁移 远程访问 迁移 服务器 切换 配对 设备 tailscale remote migrate migration server",
   "settings.keywords.secrets": "密钥 secret env secrets",
 
   "shortcuts.group.nav": "导航与搜索",
