@@ -309,6 +309,9 @@ export function attachVendorQuotaSync(
     }));
   }
   return accounts.map((entry) => {
+    if (entry.state === 'signed-out' || entry.state === 'expired' || entry.state === 'suspended') {
+      return entry;
+    }
     const key = `${vendor}:${entry.id}`;
     const quotaSync = autoProbeSync.getQuotaSync(key, nowMs, rateLimitTracker.blockedUntil(key));
     return quotaSync !== undefined ? { ...entry, quotaSync } : entry;

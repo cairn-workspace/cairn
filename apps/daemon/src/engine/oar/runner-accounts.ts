@@ -636,6 +636,7 @@ export class RunnerAccountsManager {
       lastProbedUsage: this.lastProbedUsage,
       lastProbedModels: this.lastProbedModels,
       rateLimitTracker: this.rateLimitTracker,
+      autoProbeSync: this.autoProbeSync,
       antigravityPlanCache: this.antigravityPlanCache,
       antigravityModelProbeCache: this.antigravityModelProbeCache,
       catalogCache: this.catalogCache,
