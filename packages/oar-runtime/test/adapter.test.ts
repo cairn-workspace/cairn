@@ -371,6 +371,7 @@ describe('shared OAR session adapter', () => {
             runEpoch: 1,
             prompt: 'Inspect the repository',
             cwd: '/tmp/project',
+            runtime: 'cursor',
             ...(secretNames !== undefined ? { secretNames } : {}),
           },
           {
