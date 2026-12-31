@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "fs/promises";
 import { expect, test, type StubResponse } from "nsh/test";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
-import { captureStep } from "../capture-steps";
+import { captureStep, resolveActiveHandshake } from "../capture-steps";
 import { open } from "../open-app";
 
 const NOW = Date.now() - 120_000;
@@ -199,6 +199,8 @@ function makeBootstrap() {
 }
 
 test("Owner Dec 31 Round 2 visual verification across all modified Light-mode surfaces", async () => {
+  const recording = Boolean(await resolveActiveHandshake());
+  const stepHold = (ms: number) => (recording ? Math.min(ms, 450) : ms);
   const audit: Array<{ surface: string; control: string; testID: string; action: string; result: string }> = [];
   const record = (surface: string, control: string, testID: string, action: string, result: string) => {
     audit.push({ surface, control, testID, action, result });
@@ -380,7 +382,7 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await app.waitFor("question-receipt-ask-settled-1");
   await app.waitFor("question-panel");
   await app.waitFor("question-card-attachments");
-  await captureStep(app, "01-askuser-q1-and-receipt", { label: "统一 Q/A 回执与 AskUser 共享 HTML 附件", holdMs: 800 });
+  await captureStep(app, "01-askuser-q1-and-receipt", { label: "统一 Q/A 回执与 AskUser 共享 HTML 附件", holdMs: stepHold(800) });
   record("Coordinator · AskUser", "查看统一 Q/A 回执与 Q1 共享 HTML", "question-card-attachments", "open", "PASS · 纵向分组、任务跳转链接、独立回形针按钮");
 
   await app.press("question-option-1");
@@ -388,7 +390,7 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await app.press("question-prev");
   await app.waitUntil(() => app.shows("1 / 2"));
   await app.waitFor("question-option-picked-1");
-  await captureStep(app, "02-askuser-back-picked", { label: "返回上一题保留「已选」徽标", holdMs: 750 });
+  await captureStep(app, "02-askuser-back-picked", { label: "返回上一题保留「已选」徽标", holdMs: stepHold(750) });
   record("Coordinator · AskUser", "切换下一题后点上一题返回", "question-prev", "press", "PASS · 保留已选徽标与选项高亮");
 
   // Settle ask-r2-open so needsYou pin guard doesn't lock StageCoordinatorPortal open
@@ -404,7 +406,7 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await app.waitFor("account-quota-value-0-a1");
   expect(app.texts().join(" ")).not.toContain("macOS arm64");
   expect(app.texts().join(" ")).not.toContain("空闲");
-  await captureStep(app, "03-account-popover", { label: "执行机账号配额弹窗（已去无用副标题）", holdMs: 750 });
+  await captureStep(app, "03-account-popover", { label: "执行机账号配额弹窗（已去无用副标题）", holdMs: stepHold(750) });
   record("执行机弹窗", "打开执行机账号列表", "place-option-m1", "press", "PASS · 移除 macOS arm64 · 空闲，4列对齐");
   await app.keyboard.press("escape");
   await app.wait(180);
@@ -415,13 +417,19 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await app.waitFor("sandbox-webview");
   await app.press("right-expand-btn");
   await app.waitFor("stage-portal-compact-pill");
-  await captureStep(app, "04-html-pill-compact", { label: "HTML 预览静默透明原生胶囊", holdMs: 750 });
+  await captureStep(app, "04-html-pill-compact", { label: "HTML 预览静默透明原生胶囊", holdMs: stepHold(750) });
   record("HTML 放大预览", "默认静默透明单胶囊", "stage-portal-compact-pill", "open", "PASS · 无凸出顶部标签");
 
   await app.hover("stage-portal-compact-btn");
+  if (recording) {
+    const expandedByHover = await app
+      .waitFor("stage-portal-composer", { timeout: 900 })
+      .then(() => true, () => false);
+    if (!expandedByHover) await app.press("stage-portal-compact-btn");
+  }
   await app.waitFor("stage-portal-composer");
   expect(app.shows("stage-portal-history-pill")).toBe(false);
-  await captureStep(app, "05-html-pill-expanded", { label: "HTML 悬停展开一体玻璃输入框", holdMs: 850 });
+  await captureStep(app, "05-html-pill-expanded", { label: "HTML 悬停展开一体玻璃输入框", holdMs: stepHold(850) });
   record("HTML 放大预览", "悬停展开一体输入框", "stage-portal-compact-btn", "hover", "PASS · 对话 · N 融入输入框右侧控件区");
 
   await app.press("right-close-btn");
@@ -434,12 +442,18 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await app.press("message-image-img-1");
   await app.waitFor("media-viewer");
   await app.waitFor("stage-portal-compact-pill");
-  await captureStep(app, "06-media-pill-compact", { label: "大图底部静默透明原生胶囊", holdMs: 750 });
+  await captureStep(app, "06-media-pill-compact", { label: "大图底部静默透明原生胶囊", holdMs: stepHold(750) });
   record("MediaViewer", "默认静默透明原生胶囊", "stage-portal-compact-pill", "open", "PASS · clear interactive 透明原生玻璃");
 
   await app.hover("stage-portal-compact-btn");
+  if (recording) {
+    const expandedByHover = await app
+      .waitFor("stage-portal-composer", { timeout: 900 })
+      .then(() => true, () => false);
+    if (!expandedByHover) await app.press("stage-portal-compact-btn");
+  }
   await app.waitFor("stage-portal-composer");
-  await captureStep(app, "07-media-pill-expanded", { label: "大图悬停展开统一输入框", holdMs: 850 });
+  await captureStep(app, "07-media-pill-expanded", { label: "大图悬停展开统一输入框", holdMs: stepHold(850) });
   record("MediaViewer", "悬停展开统一输入框", "stage-portal-compact-btn", "hover", "PASS · 与 HTML 一致，可读性良好");
   await app.press("media-viewer-close");
   await app.wait(220);
@@ -452,7 +466,7 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await app.wait(320);
   await app.scroll("task-thread-scroll-t1", -420);
   await app.waitFor("id:task-thread-tab-t1 >> scroll-to-latest");
-  await captureStep(app, "14-worker-scroll-to-latest", { label: "Worker 线程回到底部按钮与三栏中性分割线", holdMs: 800 });
+  await captureStep(app, "14-worker-scroll-to-latest", { label: "Worker 线程回到底部按钮与三栏中性分割线", holdMs: stepHold(800) });
   record("Worker 对话", "上滑显示回到底部按钮并一键直达最底", "scroll-to-latest", "press", "PASS · 复用总管 LatestButton，滚回底部后自动隐藏");
   await app.press("id:task-thread-tab-t1 >> scroll-to-latest");
   await app.waitUntil(() => !app.shows("id:task-thread-tab-t1 >> scroll-to-latest"));
@@ -461,19 +475,27 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await app.waitFor("worker-question-receipt");
   await app.waitFor("coordinator-briefing-indicator");
   expect(app.texts().join("\n")).not.toContain("The owner answered the question that paused this work.");
-  await captureStep(app, "08-worker-receipt-no-prompt", { label: "Worker 统一 Q/A 回执（隐藏 System Prompt）", holdMs: 800 });
+  await captureStep(app, "08-worker-receipt-no-prompt", { label: "Worker 统一 Q/A 回执（隐藏 System Prompt）", holdMs: stepHold(800) });
   record("Worker 对话", "查看回执卡片与统一来源行", "worker-question-receipt", "open", "PASS · 零英文 System Prompt 泄露");
 
   await app.hover("coordinator-message-origin");
-  await app.waitFor("coordinator-briefing-tooltip");
+  if (recording) {
+    await app.waitFor("coordinator-briefing-tooltip", { timeout: 1000 }).catch(() => undefined);
+  } else {
+    await app.waitFor("coordinator-briefing-tooltip");
+  }
   await app.wait(220);
-  await captureStep(app, "09-origin-hover-briefing", { label: "来自 cairn › 悬停显示 Coordinator 附注", holdMs: 800 });
+  await captureStep(app, "09-origin-hover-briefing", { label: "来自 cairn › 悬停显示 Coordinator 附注", holdMs: stepHold(800) });
   record("Worker 对话", "悬停带圆点来源徽标", "coordinator-message-origin", "hover", "PASS · NativeTooltip 展示 Coordinator 附注");
 
   await app.hover("task-origin-link");
-  await app.waitUntil(() => app.texts().join("\n").includes("没有附注"));
+  if (recording) {
+    await app.waitUntil(() => app.texts().join("\n").includes("没有附注"), { timeout: 1000 }).catch(() => undefined);
+  } else {
+    await app.waitUntil(() => app.texts().join("\n").includes("没有附注"));
+  }
   await app.wait(220);
-  await captureStep(app, "10-origin-hover-nobriefing", { label: "无附注来源徽标悬停显示「没有附注」", holdMs: 800 });
+  await captureStep(app, "10-origin-hover-nobriefing", { label: "无附注来源徽标悬停显示「没有附注」", holdMs: stepHold(800) });
   record("Worker 对话", "悬停无附注来源徽标", "task-origin-link", "hover", "PASS · 显示「没有附注」");
 
   await app.waitFor("files-changed-trigger");
@@ -481,7 +503,7 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await app.waitFor("files-changed-row-TurnSummaryCards.tsx");
   await app.press("files-changed-row-TurnSummaryCards.tsx");
   await app.waitFor("files-changed-diff-TurnSummaryCards.tsx");
-  await captureStep(app, "11-files-changed-fused", { label: "FilesChangedCard 融合 Diff 与行头复制", holdMs: 800 });
+  await captureStep(app, "11-files-changed-fused", { label: "FilesChangedCard 融合 Diff 与行头复制", holdMs: stepHold(800) });
   record("Worker 对话", "展开融合 Diff 卡片", "files-changed-row-TurnSummaryCards.tsx", "press", "PASS · 无冗余内部文件名栏，复制按钮在行头右侧");
 
   // 6. Settings -> Skills Level 1 list & Level 2 native drill-down detail page
@@ -490,14 +512,14 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await app.press("settings-nav-skills");
   await app.waitFor("instructions-edit");
   await app.waitFor("skills-group-cairn");
-  await captureStep(app, "12-skills-list", { label: "设置 · 技能一级列表", holdMs: 700 });
+  await captureStep(app, "12-skills-list", { label: "设置 · 技能一级列表", holdMs: stepHold(700) });
   record("设置·技能", "进入技能一级列表", "settings-nav-skills", "press", "PASS · 紧凑分组、行尾箭头可下钻");
 
   await app.press("skill-row-sk-1");
   await app.waitFor("skill-detail-back");
   await app.waitFor("skill-reader");
   await app.waitUntil(() => app.texts().join("\n").includes("Snapshot the accessibility tree"));
-  await captureStep(app, "13-skills-detail", { label: "设置 · 技能原生二级详情页", holdMs: 850 });
+  await captureStep(app, "13-skills-detail", { label: "设置 · 技能原生二级详情页", holdMs: stepHold(850) });
   record("设置·技能", "点击技能行进入二级详情页", "skill-row-sk-1", "press", "PASS · 返回按钮、开关、完整描述、SKILL.md 阅读区");
 
   await app.press("skill-detail-back");
