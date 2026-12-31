@@ -55,7 +55,10 @@ test("renders BackendUpdateNotice banner when busy sidecar defers restart on mac
   await app.waitFor("backend-update-switch-now");
   expect(app.shows("backend-update-notice")).toBe(true);
   expect(app.shows("backend-update-switch-now")).toBe(true);
-  await sleep(3000);
+  const captureDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
+  await sleep(300);
+  await app.screenshot(`${captureDir}/01-backend-update-notice.png`).catch(() => undefined);
   await app.press("backend-update-switch-now");
-  await sleep(2000);
+  await sleep(300);
+  await app.screenshot(`${captureDir}/02-backend-update-switched.png`).catch(() => undefined);
 });
