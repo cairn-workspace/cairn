@@ -42,6 +42,7 @@ export interface ResolveQuestionAttachmentsInput {
   todoId?: string | null;
   includeSessionDeliverables?: boolean;
   deliverablesSince?: number;
+  dedupeAutoHtml?: boolean;
   stripUnsafe?: boolean;
 }
 
@@ -129,14 +130,20 @@ function loadDesignSeqs(db: Db, teamId: string, ids: readonly string[]): Map<str
   return seqById;
 }
 
+function isHtmlExt(ext: string): boolean {
+  return ext === 'html' || ext === 'htm';
+}
+
 function toAttachment(row: CandidateRow, seqById: ReadonlyMap<string, number>): AskUserAttachment {
   const seq = seqById.get(row.id);
+  const ext = extFrom(row.storageKey, row.fileName);
+  const mimeType = isHtmlExt(ext) ? 'text/html' : row.mimeType;
   return {
     attachmentId: row.id,
     key: row.storageKey,
     label: row.fileName,
-    ext: extFrom(row.storageKey, row.fileName),
-    ...(row.mimeType ? { mimeType: row.mimeType } : {}),
+    ext,
+    ...(mimeType ? { mimeType } : {}),
     ...(seq !== undefined ? { seq } : {}),
   };
 }
@@ -330,10 +337,15 @@ export function resolveQuestionAttachments(
     return (seqById.get(b.id) ?? 0) - (seqById.get(a.id) ?? 0);
   });
 
+  const dedupeAutoHtml = input.dedupeAutoHtml === true && explicitRows.length === 0;
+  let hasHtmlDeliverable = selected.some((r) => isHtmlExt(extFrom(r.storageKey, r.fileName)));
   for (const row of sortedAuto) {
     if (selected.length >= ASK_USER_CARD_MAX_ATTACHMENTS) break;
+    const html = isHtmlExt(extFrom(row.storageKey, row.fileName));
+    if (dedupeAutoHtml && html && hasHtmlDeliverable) continue;
     selectedIds.add(row.id);
     selected.push(row);
+    if (html) hasHtmlDeliverable = true;
   }
 
   const prepared = input.stripUnsafe === false ? redacted : stripUnsafeRecommendations(redacted);
