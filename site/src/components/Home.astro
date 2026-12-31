@@ -1,4 +1,5 @@
 ---
+import { renderAssignments } from '../lib/assignments.mjs';
 import { deskObjects } from '../lib/workbench.mjs';
 import { CAIRN_SCREEN, renderAgents, renderCommunity } from '../lib/agents.mjs';
 import { renderPartials, renderProduct } from '../lib/product.mjs';
@@ -27,9 +28,9 @@ const shareImage = shareCardImageUrl(site, lang);
 const meta = zh
   ? {
       htmlLang: 'zh-CN',
-      title: 'Cairn · 一个助手，调度所有 agents。',
+      title: 'Cairn · 一个总管，调度所有 agents。',
       description:
-        '告诉 Cairn 你想做什么，它会安排你常用的编程 Agent 分头完成。改动由你看过，再决定何时合并或发送。Cairn 开源，可自托管。',
+        '把不同的项目交给不同的 Agent，Cairn 总管在一个对话里汇报各自的进展。改动由你看过，再决定何时合并或发送。Cairn 开源，可自托管。',
     }
   : {
       htmlLang: 'en',
@@ -46,8 +47,9 @@ const packagesPattern = /<div id="packages">[\s\S]*?<\/div>/;
 if (!packagesPattern.test(homeTemplate)) {
   throw new Error('home-template.html is missing the #packages container');
 }
-const partials = renderPartials();
+const partials = renderPartials(zh);
 const slots = {
+  '<div class="assignment-slot"></div>': renderAssignments(zh),
   '<g id="desk-objects"></g>': deskObjects,
   '<div class="product-window"></div>': renderProduct(zh),
   ...Object.fromEntries(

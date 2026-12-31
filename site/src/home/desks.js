@@ -1,19 +1,22 @@
 import { dispatch } from './dispatch.js';
 import { columnGap, errand } from './errand.js';
 
+import { assignments } from '../lib/work-example.mjs';
+
 const TASKS = [
-  ['Fix sign-up', '修复注册按钮'],
+  ...assignments.map(({ task }) => task),
+  ['Sort last week’s feedback', '归类上周的用户反馈'],
+  ['Review checkout', '审阅结账流程'],
   ['Draft release notes', '起草发布说明'],
-  ['Test on mobile', '验证手机注册'],
-  ['Review the banner', '检查横幅布局'],
-  ['Sort error logs', '整理错误日志'],
-  ['Test the API', '给接口补测试'],
-  ['Test on tablets', '验证平板布局'],
-  ['Review feedback', '整理用户反馈'],
-  ['Review changes', '审阅代码改动'],
-  ['Test Safari', '检查 Safari 兼容性'],
-  ['Compare versions', '对比改版前后数据'],
-  ['Check recovery', '复查注册量'],
+  ['Rebuild the search index', '重建搜索索引'],
+  ['Audit dependencies', '检查项目依赖'],
+  ['Plan the client visit', '安排拜访行程'],
+  ['Localize the setup guide', '翻译安装指南'],
+  ['Prepare the demo', '准备产品演示'],
+  ['Organize invoices', '整理发票'],
+  ['Analyze slow queries', '分析慢查询'],
+  ['Clean up the gallery', '整理商品图'],
+  ['Summarize the meeting', '整理会议纪要'],
 ];
 const STATES = {
   sent: ['Sending', '派发中'],
@@ -60,7 +63,7 @@ export function desks(office, say) {
     stroke.setAttribute('d', job.desk % 2 ? 'M2 6Q56 1 117 4T198 3' : 'M2 5Q70 7 140 3T198 5');
     stroke.setAttribute('pathLength', '1');
     line.append(stroke.cloneNode(), stroke);
-    who.textContent = seat.dataset.name + (job.worker == null ? ' · Worker' : ' · Helper');
+    who.textContent = seat.dataset.name;
     task.textContent = say(TASKS[job.task]);
     track.append(line);
     note.append(
@@ -77,15 +80,12 @@ export function desks(office, say) {
 
   function draw(job) {
     const room = office.getBoundingClientRect();
-    const worker = queue.jobs().find((entry) => entry.id === job.worker);
-    const start = (
-      worker ? seats[worker.desk].querySelector('.agent-icon') : boss
-    ).getBoundingClientRect();
+    const start = boss.getBoundingClientRect();
     const end = seats[job.desk].querySelector('.agent-icon').getBoundingClientRect();
     const first = seats[0].getBoundingClientRect();
     const cell = seats[job.desk].getBoundingClientRect();
     let gutter;
-    if (!worker && cell.top > first.top + 1) {
+    if (cell.top > first.top + 1) {
       const second = seats[1].getBoundingClientRect();
       const columns = Math.round((room.width - first.width) / (second.left - first.left)) + 1;
       gutter = {
@@ -96,15 +96,13 @@ export function desks(office, say) {
     const { line, head } = errand(
       {
         x: start.left + start.width / 2 - room.left,
-        y: (worker ? start.top - 5 : start.bottom) - room.top,
+        y: start.bottom - room.top,
       },
       { x: end.left + end.width / 2 - room.left, y: end.top - room.top - 5 },
       job.id,
       gutter,
-      Boolean(worker),
     );
     const drawing = document.createElementNS(SVG, 'g');
-    if (worker) drawing.classList.add('handoff');
     for (const d of [line, head]) {
       const path = document.createElementNS(SVG, 'path');
       path.setAttribute('d', d);
@@ -121,9 +119,9 @@ export function desks(office, say) {
       job.phase === 'sent'
         ? 1
         : job.phase === 'busy'
-          ? Math.max(job.worker == null ? 0 : 0.65, 1 - job.time / FADE)
+          ? Math.max(0, 1 - job.time / FADE)
           : 0;
-    if (fade <= 0 || (p === 1 && job.worker == null && !errands.has(job.id))) {
+    if (fade <= 0 || (p === 1 && !errands.has(job.id))) {
       errands.get(job.id)?.remove();
       errands.delete(job.id);
       return;
@@ -164,12 +162,10 @@ export function desks(office, say) {
       picked.classList.add('picked');
     }
     const text = job
-      ? (job.worker == null ? 'Worker' : 'Helper') +
-        ' · ' +
-        say(TASKS[job.task]) +
+      ? say(TASKS[job.task]) +
         ' · ' +
         say(STATES[job.phase])
-      : say(['Available', '当前空闲']);
+      : say(TASKS[selected]);
     if (stateLine.textContent !== text) stateLine.textContent = text;
   }
 
@@ -225,10 +221,12 @@ export function desks(office, say) {
       tapped = e.pointerType === 'touch' || e.pointerType === 'pen';
     });
     link.addEventListener('click', (e) => {
-      if (tapped && e.detail && selected !== i) {
-        e.preventDefault();
-        select(i);
-      }
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      tapped = true;
+      queue.send(i, document.documentElement.classList.contains('paused'));
+      render();
+      select(i, true);
     });
     seat.addEventListener('pointerleave', (e) => {
       if (
@@ -274,13 +272,8 @@ export function desks(office, say) {
         let slot = job.id === 1 ? 3 : 1;
         while (used.has(String(slot))) slot++;
         entry.note.style.gridRow = String(slot);
-        const source = rows.get(job.worker);
-        const origin = source ? Number(source.note.style.gridRow) : 2;
-        const y = 30 + (origin - slot) * 60;
-        entry.path.setAttribute('d', source
-          ? `M99 ${y} C55 ${y} 60 30 99 30`
-          : `M1 ${y} C43 ${y - 4} 52 33 99 30`);
-        if (job.worker != null && !source) entry.path.remove();
+        const y = 30 + (2 - slot) * 60;
+        entry.path.setAttribute('d', `M1 ${y} C43 ${y - 4} 52 33 99 30`);
         rows.set(job.id, entry);
         notes.append(entry.note);
       }

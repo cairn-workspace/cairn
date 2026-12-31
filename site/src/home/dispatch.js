@@ -5,12 +5,7 @@ const TIDE = 3600;
 export const CROWD = [4, 9, 6, 13, 8, 11, 5, 14, 10, 7];
 export const KEPT = 3;
 
-const SIGN_UP = 0;
-const TESTS = 2;
-// Each row has four or eight columns. Pair adjacent icons within the same row.
-const neighbour = (desk) => (desk % 2 === 0 ? desk + 1 : desk - 1);
-const HELP_TIME = 1800;
-const busyFor = (job) => (job.worker == null ? 4200 + ((job.id * 7) % 11) * 600 : HELP_TIME);
+const busyFor = (job) => 4200 + ((job.id * 7) % 11) * 600;
 
 export function dispatch(taskCount, deskCount) {
   // Spread successive deliveries across the grid instead of filling one row at a time.
@@ -43,12 +38,11 @@ export function dispatch(taskCount, deskCount) {
     news.push(...available.slice(0, KEPT - news.length));
   }
 
-  function add(desk, still, worker) {
+  function add(desk, still) {
     const job = {
       id: count,
       desk,
-      task: worker ? TESTS : count % taskCount,
-      worker: worker?.id,
+      task: desk % taskCount,
       phase: still ? 'busy' : 'sent',
       time: 0,
     };
@@ -71,7 +65,7 @@ export function dispatch(taskCount, deskCount) {
     // Scrolling advances the first three deliveries. The clock takes over on
     // arrival and keeps the illustration moving if a reader stops mid-stroke.
     function advance(job) {
-      if (job.worker != null || job.phase !== 'sent' || job.id >= KEPT) return;
+      if (job.phase !== 'sent' || job.id >= KEPT) return;
       const travel = Math.max(0, (entry - job.id * 0.12) / (1 - job.id * 0.12));
       job.time = Math.max(job.time, SENT * travel);
     }
@@ -85,25 +79,6 @@ export function dispatch(taskCount, deskCount) {
     }
     jobs = jobs.filter(({ phase }) => phase !== 'idle');
     if (wait < EVERY || working().length >= wanted()) return refresh();
-    // Leave the third visible row free for the first handoff during scroll-in.
-    if (entry > 0 && count === 2 && jobs[0]?.phase === 'sent') return refresh();
-    // A worker fixing sign-up can ask its neighbour to run tests. Only draw
-    // that handoff if both seats are available for the whole delivery.
-    const worker = jobs.find(
-      (job) =>
-        (count > 1 || deskCount === 2) &&
-        job.task === SIGN_UP &&
-        job.phase === 'busy' &&
-        remaining(job) > SENT + HELP_TIME &&
-        taskCount > TESTS &&
-        neighbour(job.desk) < deskCount &&
-        !jobs.some((other) => other.desk === neighbour(job.desk)),
-    );
-    if (worker) {
-      add(neighbour(worker.desk), false, worker);
-      wait = 0;
-      return refresh();
-    }
     const line = [...order.slice(turn), ...order.slice(0, turn)];
     const desk = line.find((free) => !jobs.some((job) => job.desk === free));
     if (desk === undefined) return refresh();
@@ -117,9 +92,9 @@ export function dispatch(taskCount, deskCount) {
     send,
     still() {
       if (jobs.length) return;
-      const worker = deskCount ? add(0, true) : null;
+      if (deskCount) add(0, true);
       if (deskCount > 2) add(2, true);
-      if (deskCount > 1) add(1, true, taskCount > TESTS ? worker : null);
+      if (deskCount > 1) add(1, true);
       news = [...jobs];
       for (const desk of order) {
         if (jobs.length >= 9) break;

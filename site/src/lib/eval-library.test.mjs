@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const read = (path) => readFileSync(root + path, 'utf8');
 
-test('both languages expose the eval route in the shared navigation and occupy their canonical routes', () => {
+test('both languages keep canonical eval routes and link the demo from navigation', () => {
   assert.doesNotMatch(read('site/astro.config.mjs'), /'(?:\/zh-cn)?\/eval':/);
-  assert.match(read('site/src/components/SiteHeader.astro'), /href=\{evalHref\}/);
+  assert.match(read('site/src/components/SiteHeader.astro'), /#demo/);
   for (const lang of ['', 'zh-cn/']) {
     assert.match(read('site/src/content/docs/' + lang + 'eval.mdx'), /<EvalLibrary/);
   }
