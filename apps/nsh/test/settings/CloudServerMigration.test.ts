@@ -74,7 +74,7 @@ describe("cloud server migration form and store wiring", () => {
     const origFetch = globalThis.fetch;
     let capturedBody: Record<string, unknown> | null = null;
     try {
-      globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
         capturedBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
         return new Response(
           JSON.stringify({
