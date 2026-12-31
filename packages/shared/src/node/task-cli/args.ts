@@ -159,6 +159,52 @@ export function validateTaskCliSubcommandFlags(
   }
 }
 
+const SUBCOMMAND_MAX_POSITIONALS: Partial<Record<TaskCliSubcommand, number>> = {
+  ls: 0,
+  status: 0,
+  questions: 0,
+  history: 0,
+  open: 1,
+  wait: 1,
+  logs: 1,
+  attach: 1,
+  cancel: 1,
+  retry: 1,
+  archive: 1,
+  artifacts: 1,
+  helpers: 1,
+  pr: 1,
+  approve: 1,
+  decline: 1,
+  steer: 1,
+  api: 2,
+};
+
+export function validateTaskCliSubcommandPositionals(
+  subcommand: TaskCliSubcommand,
+  positional: readonly string[],
+  flags: ParsedTaskCliArgs['flags'],
+): void {
+  let maxPositionals = SUBCOMMAND_MAX_POSITIONALS[subcommand];
+  if (subcommand === 'stop' && !flagBool(flags, '--chat')) {
+    maxPositionals = 1;
+  } else if (subcommand === 'memory') {
+    if (positional[0] === 'ls') {
+      maxPositionals = 1;
+    } else if (positional[0] === 'compaction') {
+      maxPositionals = 2;
+    }
+  }
+  if (maxPositionals !== undefined && positional.length > maxPositionals) {
+    const unexpected = positional[maxPositionals];
+    throw new TaskCliError(
+      `Unexpected argument ${unexpected} for ${subcommand}.`,
+      TASK_CLI_EXIT.usage,
+      'UNEXPECTED_ARGUMENT',
+    );
+  }
+}
+
 export interface ParsedTaskCliArgs {
   readonly subcommand: TaskCliSubcommand | null;
   readonly autoDomain: string | null;
