@@ -159,4 +159,33 @@ describe('feedback.submit ops-feedback params and buildBody', () => {
       }).success,
     ).toBe(false);
   });
+
+  test('declares required params, forwards route and errorSummary strings only, and defines read-only feedback.status', () => {
+    const submitOp = FEEDBACK_API_OPS.find((entry) => entry.id === 'feedback.submit');
+    const statusOp = FEEDBACK_API_OPS.find((entry) => entry.id === 'feedback.status');
+
+    expect(submitOp?.params?.message?.required).toBe(true);
+    expect(submitOp?.params?.includeLogs?.description).toContain('default true');
+    expect(submitOp?.buildPath({})).toBe('/api/feedback');
+
+    const withStrings = buildSubmitBody({
+      message: 'Crash on settings',
+      route: '/settings/models',
+      errorSummary: 'TypeError: cannot read',
+    });
+    expect(withStrings.route).toBe('/settings/models');
+    expect(withStrings.errorSummary).toBe('TypeError: cannot read');
+
+    const withNonStrings = buildSubmitBody({
+      message: 'Crash on settings',
+      route: 404,
+      errorSummary: null,
+    });
+    expect('route' in withNonStrings).toBe(false);
+    expect('errorSummary' in withNonStrings).toBe(false);
+
+    expect(statusOp?.agentPolicy?.readOnly).toBe(true);
+    expect(statusOp?.params?.reportId?.required).toBe(true);
+    expect(statusOp?.buildPath({ reportId: 'rpt/1' })).toBe('/api/feedback/rpt%2F1');
+  });
 });
