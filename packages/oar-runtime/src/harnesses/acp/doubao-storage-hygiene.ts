@@ -30,8 +30,8 @@ const ACP_SANDBOX_KEY_PREFIX = 'cli.acp-approval-required:sandbox-';
 const CLI_LATEST_CONV_PREFIX = 'cli:latest-conv:';
 
 interface DoubaoStorageFile {
-  version?: unknown;
-  values: Record<string, string>;
+  readonly raw: Record<string, unknown>;
+  readonly values: Record<string, unknown>;
 }
 
 export interface DoubaoStoragePruneResult {
@@ -105,7 +105,7 @@ function parseStorageFile(raw: string): DoubaoStorageFile | undefined {
   const record = parsed as Record<string, unknown>;
   const values = record.values;
   if (values === null || typeof values !== 'object' || Array.isArray(values)) return undefined;
-  return record as unknown as DoubaoStorageFile;
+  return { raw: record, values: values as Record<string, unknown> };
 }
 
 function writeStorageAtomically(filePath: string, payload: string): boolean {
@@ -149,7 +149,7 @@ function extractWorkspaceFromLatestConv(rawValue: unknown): string | undefined {
 }
 
 function collectPreservedConversations(
-  values: Record<string, string>,
+  values: Record<string, unknown>,
   preserveSessionIds: ReadonlySet<string>,
 ): Set<string> {
   const preservedConvs = new Set<string>();
@@ -158,7 +158,11 @@ function collectPreservedConversations(
     if (convId !== undefined) preservedConvs.add(convId);
   }
   for (const [key, val] of Object.entries(values)) {
-    if (key.startsWith('acp:conversation:') && preserveSessionIds.has(val)) {
+    if (
+      key.startsWith('acp:conversation:') &&
+      typeof val === 'string' &&
+      preserveSessionIds.has(val)
+    ) {
       preservedConvs.add(key.slice('acp:conversation:'.length));
     }
   }
@@ -167,7 +171,7 @@ function collectPreservedConversations(
 
 function shouldPruneAcpKey(
   key: string,
-  val: string,
+  val: unknown,
   preserveSessionIds: ReadonlySet<string>,
   preserveConvIds: ReadonlySet<string>,
 ): boolean {
@@ -180,7 +184,9 @@ function shouldPruneAcpKey(
   for (const prefix of ACP_CONVERSATION_KEY_PREFIXES) {
     if (key.startsWith(prefix)) {
       const convId = key.slice(prefix.length);
-      return !preserveConvIds.has(convId) && !preserveSessionIds.has(val);
+      return (
+        !preserveConvIds.has(convId) && !(typeof val === 'string' && preserveSessionIds.has(val))
+      );
     }
   }
   return key.startsWith(ACP_SANDBOX_KEY_PREFIX);
@@ -221,7 +227,7 @@ export function pruneDoubaoAcpStorageIfNeeded(options?: {
     if (parsed === undefined) continue;
 
     const preserveConvIds = collectPreservedConversations(parsed.values, preserveSessionIds);
-    const nextValues: Record<string, string> = {};
+    const nextValues: Record<string, unknown> = {};
     const remainingLatestConvKeys: string[] = [];
     let removedHere = 0;
 
@@ -241,13 +247,13 @@ export function pruneDoubaoAcpStorageIfNeeded(options?: {
       nextValues[key] = val;
     }
 
-    let serialized = JSON.stringify({ ...parsed, values: nextValues });
+    let serialized = JSON.stringify({ ...parsed.raw, values: nextValues });
     if (Buffer.byteLength(serialized, 'utf8') > targetBytes && remainingLatestConvKeys.length > 0) {
       for (const key of remainingLatestConvKeys) {
         delete nextValues[key];
         removedHere += 1;
       }
-      serialized = JSON.stringify({ ...parsed, values: nextValues });
+      serialized = JSON.stringify({ ...parsed.raw, values: nextValues });
     }
 
     if (removedHere === 0) continue;
@@ -314,7 +320,7 @@ export function cleanupDoubaoProbeSession(options: {
       }
     }
     if (removedHere === 0) continue;
-    const serialized = JSON.stringify({ ...parsed, values });
+    const serialized = JSON.stringify({ ...parsed.raw, values });
     if (writeStorageAtomically(filePath, serialized)) {
       totalRemoved += removedHere;
     }
