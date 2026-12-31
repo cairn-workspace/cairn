@@ -337,3 +337,60 @@ test('redacts tok_live_ and tok_test_ secrets while leaving ordinary tok_info_ t
     count: 0,
   });
 });
+
+test('redacts registered token in URL userinfo while skipping tokens with non-sentence trailing suffixes', () => {
+  const token = 'cairnRegisteredBoundary99';
+  replaceSecretValueGroup('test-s175-boundary', [{ values: [token] }]);
+  try {
+    expect(redactText(`https://${token}@example.com/repo`)).toBe(
+      'https://[REDACTED]@example.com/repo',
+    );
+    expect(redactText(`${token}.example`)).toBe(`${token}.example`);
+  } finally {
+    replaceSecretValueGroup('test-s175-boundary', []);
+  }
+});
+
+test('preserves object and array referential identity in redactPostContent and skips non-frame OAR records', () => {
+  const unchangedArray = ['hello', 'world'];
+  expect(redactPostContent(unchangedArray)).toBe(unchangedArray);
+
+  const unchangedObject = { kind: 'text', text: 'hello world' };
+  expect(redactPostContent(unchangedObject)).toBe(unchangedObject);
+
+  const nullBodyFrame = { kind: 'frame', body: null };
+  expect(redactPostContent(nullBodyFrame)).toBe(nullBodyFrame);
+
+  const nonFrameOarLike = {
+    sessionId: 's-1',
+    agentPath: [],
+    seq: 2,
+    receivedAt: 1001,
+    kind: 'note',
+    body: {
+      type: '_codebuddy.ai/authUrl',
+      native: { authUrl: 'https://login.example.test/oauth?code=secret-code' },
+      events: [],
+    },
+  };
+  expect(redactPostContent(nonFrameOarLike)).toBe(nonFrameOarLike);
+
+  const redactedThinking = {
+    type: 'redacted_thinking',
+    data: 'tok_live_example_998877',
+    extra: 'tok_live_example_998877',
+  };
+  expect(redactPostContent(redactedThinking)).toEqual({
+    type: 'redacted_thinking',
+    data: 'tok_live_example_998877',
+    extra: '[REDACTED]',
+  });
+
+  expect(redactSecrets({ authorization: null })).toEqual({
+    value: { authorization: null },
+    count: 0,
+  });
+  expect(() =>
+    redactSecrets({ tok_live_example_111111: 'a', tok_live_example_222222: 'b' }),
+  ).toThrow('Redacted object keys collide');
+});
