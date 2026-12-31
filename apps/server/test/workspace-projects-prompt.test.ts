@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { project } from '../src/db/schema.js';
-import {
-  COORDINATOR_PROTOCOL_PROMPT,
-  DEFAULT_COORDINATOR_REANCHOR_NOTE,
-  TURN_CLOSING_PROMPT,
-} from '../src/prompts/coordinator.js';
+import { COORDINATOR_PROTOCOL_PROMPT } from '../src/prompts/coordinator.js';
 import { defaultAppendSystemPromptLoader } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
 import { formatWorkspaceProjectsPromptSection } from '../src/state/projects/project-instructions.js';
 import { bootServer, type TestServer } from './helpers.js';
@@ -124,34 +120,5 @@ describe('formatWorkspaceProjectsPromptSection', () => {
     const section = formatWorkspaceProjectsPromptSection(s.db, s.team.id, null);
     expect(section).toContain('- `my-local-app` (local)');
     expect(section).not.toContain(secretLocalPath);
-  });
-
-  test('forbids Coordinator from inspecting or editing repo files directly when dispatch fails', () => {
-    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/never inspect\/edit repo files/i);
-    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toMatch(/dispatch_task.*fails/i);
-  });
-
-  test('instructs Coordinator to persist durable project delivery rules via update_project', () => {
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('update_project');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/never just acknowledge|before confirming/i);
-  });
-
-  test('instructs Coordinator to persist standing preferences and repo rules immediately via memory_write', () => {
-    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/memory_write.*same turn|same turn.*memory_write/i);
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('scope: "global"|"project"');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/one-off/i);
-  });
-
-  test('TURN_CLOSING_PROMPT guides ReplyUi tags alongside widget for structured comparisons', () => {
-    expect(TURN_CLOSING_PROMPT).toMatch(/ReplyUi/i);
-    expect(TURN_CLOSING_PROMPT).toContain('<Table>');
-    expect(TURN_CLOSING_PROMPT).toContain('```widget');
-  });
-
-  test('parks offline-machine waits via dispatch_task and enforces silent pre-tool calls and no raw phase jargon', () => {
-    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/waiting for an offline machine.*dispatch/i);
-    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/call tools silently first/i);
-    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/no raw internal phase jargon/i);
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('scope: "global"|"project"');
   });
 });

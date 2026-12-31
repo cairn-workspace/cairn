@@ -105,6 +105,8 @@ describe('oar-coordinator-mcp-query memory scope (G05)', () => {
     const memWrite = tools.find((tool) => tool.name === 'memory_write');
     const memSearch = tools.find((tool) => tool.name === 'memory_search');
     expect(memWrite).toBeDefined();
+    expect(memWrite?.description).toContain('scope "global"');
+    expect(memWrite?.description).toContain('scope "project"');
     expect(memSearch).toBeDefined();
 
     await memWrite?.invoke({
