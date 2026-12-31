@@ -215,8 +215,22 @@ const UPDATE_NETWORK = {
 };
 
 test("downloading, ready, and installing update states stay visible in sidebar and settings", async () => {
-  let duringDownload: { sidebar: boolean; text: string } | undefined;
-  let duringInstall: { sidebar: boolean; text: string } | undefined;
+  let markDownloadStarted!: () => void;
+  let releaseDownload!: () => void;
+  const downloadStarted = new Promise<void>((resolve) => {
+    markDownloadStarted = resolve;
+  });
+  const downloadGate = new Promise<void>((resolve) => {
+    releaseDownload = resolve;
+  });
+  let markInstallStarted!: () => void;
+  let releaseInstall!: () => void;
+  const installStarted = new Promise<void>((resolve) => {
+    markInstallStarted = resolve;
+  });
+  const installGate = new Promise<void>((resolve) => {
+    releaseInstall = resolve;
+  });
   let restarted = 0;
   let quitCalls = 0;
 
@@ -231,49 +245,56 @@ test("downloading, ready, and installing update states stay visible in sidebar a
       "cairn/native": generationBridgeMocks({
         "VersionUpdater.launchStaged": async () => {
           restarted += 1;
-          await app.waitFor("sidebar-update-installing");
-          duringInstall = {
-            sidebar: app.shows("sidebar-update-installing"),
-            text: app.texts().join(" "),
-          };
+          markInstallStarted();
+          await installGate;
         },
       }),
       "nsh/updater": {
         checkForUpdate: async () => ({ version: "9.9.9", canInstall: true }),
         downloadUpdate: async () => {
-          await app.waitFor("sidebar-update-downloading");
-          duringDownload = {
-            sidebar: app.shows("sidebar-update-downloading"),
-            text: app.texts().join(" "),
-          };
+          markDownloadStarted();
+          await downloadGate;
         },
       },
     },
     network: UPDATE_NETWORK,
   });
 
-  await app.waitFor("sidebar");
-  await app.keyboard.press("mod+,");
-  await app.waitFor("settings-nav-general");
-  await app.press("settings-nav-general");
-  await app.waitFor("check-update-btn");
-  expect(app.texts().join(" ")).toContain("Stable");
-  await app.press("check-update-btn");
-  await app.waitFor("settings-update-action");
-  await app.press("settings-update-action");
+  try {
+    await app.waitFor("sidebar");
+    await app.keyboard.press("mod+,");
+    await app.waitFor("settings-nav-general");
+    await app.press("settings-nav-general");
+    await app.waitFor("check-update-btn");
+    expect(app.texts().join(" ")).toContain("Stable");
+    await app.press("check-update-btn");
+    await app.waitFor("settings-update-action");
+    await app.press("settings-update-action");
 
-  await app.waitFor("sidebar-update-btn");
-  expect(duringDownload?.sidebar).toBe(true);
-  expect(duringDownload?.text).toContain("下载中");
-  expect(app.texts().join(" ")).toContain("新版本 9.9.9");
-  expect(app.texts().join(" ")).toContain("重启并更新");
+    await downloadStarted;
+    await app.waitFor("sidebar-update-downloading");
+    expect(app.shows("sidebar-update-downloading")).toBe(true);
+    expect(app.texts().join(" ")).toContain("下载中");
+    releaseDownload();
 
-  await app.press("sidebar-update-btn");
-  await app.waitUntil(() => restarted === 1 && duringInstall !== undefined);
-  expect(duringInstall?.sidebar).toBe(true);
-  expect(duringInstall?.text).toContain("更新中…");
-  await app.waitUntil(() => quitCalls === 1, { timeout: 3000 });
-  expect(quitCalls).toBe(1);
+    await app.waitFor("sidebar-update-btn");
+    expect(app.texts().join(" ")).toContain("新版本 9.9.9");
+    expect(app.texts().join(" ")).toContain("重启并更新");
+
+    await app.press("sidebar-update-btn");
+    await installStarted;
+    await app.waitFor("sidebar-update-installing");
+    expect(app.shows("sidebar-update-installing")).toBe(true);
+    expect(app.texts().join(" ")).toContain("更新中…");
+    releaseInstall();
+
+    await app.waitUntil(() => quitCalls === 1, { timeout: 3000 });
+    expect(restarted).toBe(1);
+    expect(quitCalls).toBe(1);
+  } finally {
+    releaseDownload();
+    releaseInstall();
+  }
 });
 
 test("failed update surfaces retry control in sidebar and settings and recovers on retry", async () => {

@@ -11,6 +11,8 @@ const REPO_MIN_FILES = 800;
 const TEST_FILE = /(?:\.(?:test|spec)\.[cm]?[jt]sx?$)|(?:^|\/)(?:test|e2e)\/.*\.[cm]?[jt]sx?$/;
 
 const FIXED_WAIT_MESSAGE = 'waits a fixed time; wait for the condition, or use a fake clock';
+const REENTRANT_MOCK_WAIT_MESSAGE =
+  'calls waitFor/waitUntil inside openApp modules mock; synchronize with a deferred Promise and wait from the test body instead';
 
 const isNumber = (node) =>
   (node?.type === 'Literal' && typeof node.value === 'number' && node.value > 0) ||
@@ -23,8 +25,24 @@ const nameOf = (callee) =>
       ? callee.property?.name
       : undefined;
 
-function habitOf(call) {
+const propertyKeyName = (prop) =>
+  prop?.type === 'Property' && !prop.computed
+    ? prop.key?.type === 'Identifier'
+      ? prop.key.name
+      : prop.key?.type === 'Literal'
+        ? String(prop.key.value)
+        : undefined
+    : undefined;
+
+function habitOf(call, inOpenAppModules) {
   const name = nameOf(call.callee);
+  if (
+    inOpenAppModules &&
+    call.callee?.type === 'MemberExpression' &&
+    (name === 'waitFor' || name === 'waitUntil')
+  ) {
+    return 'reentrantMockWait';
+  }
   const [first, second] = call.arguments;
   if (name === 'setTimeout') {
     const resolvesOnly = first?.type === 'Identifier' && isNumber(second);
@@ -38,13 +56,38 @@ export function findTestHabits(text, filename) {
   const { program, errors } = parseSync(filename, text, { sourceType: 'unambiguous' });
   if (errors.length > 0) throw new Error(`could not parse ${filename}: ${errors[0].message}`);
   const found = [];
-  const visit = (node) => {
+  const visit = (node, inOpenAppModules) => {
     if (!node || typeof node !== 'object') return;
-    const habit = node.type === 'CallExpression' ? habitOf(node) : null;
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item, inOpenAppModules);
+      return;
+    }
+    const habit = node.type === 'CallExpression' ? habitOf(node, inOpenAppModules) : null;
     if (habit) found.push({ habit, line: text.slice(0, node.start).split('\n').length });
-    for (const value of Object.values(node)) visit(value);
+    if (node.type === 'CallExpression' && nameOf(node.callee) === 'openApp') {
+      const optionsArg = node.arguments?.[1];
+      if (optionsArg?.type === 'ObjectExpression') {
+        for (const [key, value] of Object.entries(node)) {
+          if (key === 'arguments') {
+            visit(node.arguments[0], inOpenAppModules);
+            for (const prop of optionsArg.properties ?? []) {
+              visit(
+                propertyKeyName(prop) === 'modules' ? prop.value : prop,
+                propertyKeyName(prop) === 'modules' || inOpenAppModules,
+              );
+            }
+            for (let i = 2; i < node.arguments.length; i += 1)
+              visit(node.arguments[i], inOpenAppModules);
+          } else {
+            visit(value, inOpenAppModules);
+          }
+        }
+        return;
+      }
+    }
+    for (const value of Object.values(node)) visit(value, inOpenAppModules);
   };
-  visit(program);
+  visit(program, false);
   return found.sort((a, b) => a.line - b.line);
 }
 
@@ -96,7 +139,7 @@ export function findAddedFixedWaits(root, base) {
     const abs = resolve(root, file);
     if (!existsSync(abs)) continue;
     const hits = findTestHabits(readFileSync(abs, 'utf8'), file).filter((h) => lines.has(h.line));
-    if (hits.length > 0) violations.push({ file, lines: hits.map((h) => h.line) });
+    if (hits.length > 0) violations.push({ file, lines: hits.map((h) => h.line), hits });
   }
   return violations;
 }
@@ -113,10 +156,17 @@ function main() {
 
   if (values.diff) {
     const violations = findAddedFixedWaits(values.root, values.diff);
-    for (const { file, lines } of violations) {
-      console.error(
-        `[${NAME}] ${file}: added fixedWait on line(s) ${lines.join(', ')}: ${FIXED_WAIT_MESSAGE}`,
-      );
+    for (const { file, hits } of violations) {
+      const fixedLines = hits.filter((h) => h.habit === 'fixedWait').map((h) => h.line);
+      const reentrantLines = hits.filter((h) => h.habit === 'reentrantMockWait').map((h) => h.line);
+      if (fixedLines.length > 0)
+        console.error(
+          `[${NAME}] ${file}: added fixedWait on line(s) ${fixedLines.join(', ')}: ${FIXED_WAIT_MESSAGE}`,
+        );
+      if (reentrantLines.length > 0)
+        console.error(
+          `[${NAME}] ${file}: added reentrantMockWait on line(s) ${reentrantLines.join(', ')}: ${REENTRANT_MOCK_WAIT_MESSAGE}`,
+        );
     }
     console.log(`[${NAME}] diff vs ${values.diff}: addedFixedWait=${violations.length}`);
     return violations.length > 0 ? 1 : 0;
@@ -130,25 +180,41 @@ function main() {
     .split('\0')
     .filter((path) => isTestFile(path) && existsSync(resolve(values.root, path)))
     .sort();
-  const found = [];
+  const foundFixed = [];
+  const foundReentrant = [];
   let totalFixedWaits = 0;
+  let totalReentrantMockWaits = 0;
   for (const file of files) {
     const habits = findTestHabits(readFileSync(resolve(values.root, file), 'utf8'), file);
-    if (habits.length > 0) {
-      totalFixedWaits += habits.length;
-      found.push({ file, lines: habits.map((h) => h.line) });
+    const fixedLines = habits.filter((h) => h.habit === 'fixedWait').map((h) => h.line);
+    const reentrantLines = habits.filter((h) => h.habit === 'reentrantMockWait').map((h) => h.line);
+    if (fixedLines.length > 0) {
+      totalFixedWaits += fixedLines.length;
+      foundFixed.push({ file, lines: fixedLines });
+    }
+    if (reentrantLines.length > 0) {
+      totalReentrantMockWaits += reentrantLines.length;
+      foundReentrant.push({ file, lines: reentrantLines });
     }
   }
   const modeLabel = values.strict ? 'strict' : 'advisory';
   console.log(
-    `[${NAME}] scanned ${files.length} test files: fixedWait=${totalFixedWaits} (${modeLabel})`,
+    `[${NAME}] scanned ${files.length} test files: fixedWait=${totalFixedWaits} reentrantMockWait=${totalReentrantMockWaits} (${modeLabel})`,
   );
   if (files.length < Number(values['min-files'])) {
     console.error(`[${NAME}] FAIL: expected at least ${values['min-files']} test files`);
     return 2;
   }
-  if (values.strict && found.length > 0) {
-    for (const { file, lines } of found) {
+  if (foundReentrant.length > 0) {
+    for (const { file, lines } of foundReentrant) {
+      console.error(
+        `[${NAME}] ${file}: reentrantMockWait on line(s) ${lines.join(', ')}: ${REENTRANT_MOCK_WAIT_MESSAGE}`,
+      );
+    }
+    return 1;
+  }
+  if (values.strict && foundFixed.length > 0) {
+    for (const { file, lines } of foundFixed) {
       console.error(
         `[${NAME}] ${file}: fixedWait on line(s) ${lines.join(', ')}: ${FIXED_WAIT_MESSAGE}`,
       );
