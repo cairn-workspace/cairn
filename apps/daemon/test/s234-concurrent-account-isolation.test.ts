@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { accountDirFor, vendorHasAccountDirectoryEnv } from '@cairn/oar-runtime';
 import { OAR_HARNESS_ACCOUNT_VENDORS } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -61,7 +61,9 @@ describe('s234 concurrent per-task account isolation (daemon)', () => {
       const dirA = accountDirFor(home, vendor, 'acct-a');
       const dirB = accountDirFor(home, vendor, 'acct-b');
       const hasPath = (env: Readonly<Record<string, string>>, base: string) =>
-        Object.values(env).some((v) => v === base || v.startsWith(`${base}/`));
+        Object.values(env).some(
+          (v) => v === base || v.startsWith(`${base}${sep}`) || v.startsWith(`${base}/`),
+        );
       expect(hasPath(envA, dirA)).toBe(true);
       expect(hasPath(envB, dirB)).toBe(true);
       expect(hasPath(envA, dirB)).toBe(false);
