@@ -228,7 +228,9 @@ test("WorkTraceDisclosure state machine preserves all Layer 1 TLA+ invariants ac
       if (action <= 2 && phase === "active") {
         shape = action === 0 ? "thinking" : action === 1 ? "burst" : "multi_section";
       } else if (action === 3 && phase === "active" && shape !== "empty") {
-        ui = setWorkTracePeeking(ui, !ui.peeking);
+        const key = nextRand() % 2 === 0 ? "group:g1" : "group:g2/step:s1";
+        const nextOpen = !(ui.peekingKeys ?? []).includes(key);
+        ui = setWorkTracePeeking(ui, nextOpen, key);
       } else if (action === 4 && phase === "active" && shape !== "empty") {
         const wasPeeking = ui.peeking;
         const wasUserExpanded = ui.userExpanded;
@@ -245,6 +247,10 @@ test("WorkTraceDisclosure state machine preserves all Layer 1 TLA+ invariants ac
         if (wasPeeking) {
           expect(afterView.open).toBe(true);
         }
+        // Invariant 3b (UserExpandedPreservedOnSettle): user-expanded turn stays open across settle
+        if (wasUserExpanded) {
+          expect(afterView.open).toBe(true);
+        }
         // Invariant 4 (UnifiedTreePreservesThought): lone thought remains pinned without trigger teardown
         if (shape === "thinking") {
           expect(afterView.pinned).toBe(true);
@@ -257,12 +263,17 @@ test("WorkTraceDisclosure state machine preserves all Layer 1 TLA+ invariants ac
         expect(afterView.open).toBe(!beforeView.open);
         expect(afterView.reveal).toBe(true);
       } else if (action === 6 && phase === "settled") {
+        const wasUserExpanded = ui.userExpanded;
         phase = "active";
         everActive = true;
         ui = reactivateWorkTrace(ui);
         const afterView = deriveWorkTraceDisclosure(toInputs(), ui);
         expect(afterView.open).toBe(true);
         expect(afterView.hideTrigger).toBe(true);
+        if (wasUserExpanded) {
+          expect(ui.userExpanded).toBe(true);
+          expect(afterView.flat).toBe(true);
+        }
       } else if (action === 7 && phase === "active") {
         phase = nextRand() % 2 === 0 ? "stopped" : "failed";
       }
@@ -275,9 +286,94 @@ test("WorkTraceDisclosure state machine preserves all Layer 1 TLA+ invariants ac
       if (phase === "settled" && !everActive && !ui.userToggled) {
         expect(view.reveal).toBe(false);
       }
-      if (phase === "settled" && ui.peeking) {
+      if (phase === "settled" && (ui.peeking || ui.userExpanded)) {
         expect(view.open).toBe(true);
       }
+      expect(view.fadeTrigger).toBe(!view.pinned && everActive && !ui.userToggled);
     }
   }
+});
+
+test("setWorkTracePeeking tracks multiple keys and cascades parent group close without dropping siblings", () => {
+  let ui = { ...INITIAL_WORK_TRACE_UI_STATE };
+  ui = setWorkTracePeeking(ui, true, "group:a");
+  ui = setWorkTracePeeking(ui, true, "group:b");
+  ui = setWorkTracePeeking(ui, true, "group:b/step:b1");
+  expect(ui.peeking).toBe(true);
+
+  ui = setWorkTracePeeking(ui, false, "group:a");
+  expect(ui.peeking).toBe(true);
+  expect(
+    deriveWorkTraceDisclosure(
+      {
+        state: undefined,
+        hasHeader: false,
+        hasLabel: false,
+        stepCount: 4,
+        didWork: true,
+        singleQuietStep: false,
+        everActive: true,
+      },
+      ui,
+    ).open,
+  ).toBe(true);
+
+  ui = setWorkTracePeeking(ui, false, "group:b");
+  expect(ui.peeking).toBe(false);
+  expect(ui.peekingKeys).toEqual([]);
+  const settled = deriveWorkTraceDisclosure(
+    {
+      state: undefined,
+      hasHeader: false,
+      hasLabel: false,
+      stepCount: 4,
+      didWork: true,
+      singleQuietStep: false,
+      everActive: true,
+    },
+    ui,
+  );
+  expect(settled.open).toBe(false);
+  expect(settled.reveal).toBe(true);
+});
+
+test("reactivateWorkTrace preserves userExpanded and flat layout across multi-burst settle", () => {
+  const expanded = toggleWorkTraceTurn(false);
+  expect(expanded.userExpanded).toBe(true);
+  expect(expanded.flat).toBe(true);
+
+  const reactivated = reactivateWorkTrace(expanded);
+  expect(reactivated.userExpanded).toBe(true);
+  expect(reactivated.flat).toBe(true);
+
+  const liveView = deriveWorkTraceDisclosure(
+    {
+      state: "active",
+      hasHeader: false,
+      hasLabel: false,
+      stepCount: 4,
+      didWork: true,
+      singleQuietStep: false,
+      everActive: true,
+    },
+    reactivated,
+  );
+  expect(liveView.open).toBe(true);
+  expect(liveView.flat).toBe(true);
+
+  const settledView = deriveWorkTraceDisclosure(
+    {
+      state: undefined,
+      hasHeader: false,
+      hasLabel: false,
+      stepCount: 4,
+      didWork: true,
+      singleQuietStep: false,
+      everActive: true,
+    },
+    reactivated,
+  );
+  expect(settledView.open).toBe(true);
+  expect(settledView.flat).toBe(true);
+  expect(settledView.fadeTrigger).toBe(false);
 });

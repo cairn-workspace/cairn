@@ -27,7 +27,7 @@ import type { taskOriginConversation } from "../../lib/task-origin";
 import { preparingLabel } from "../../lib/task-standing";
 import { createSelectionHandlers } from "../../lib/transcript-pane";
 import { extractChangedFiles, mergeChangedFilesWithPaths } from "../../lib/turn-summary";
-import { type PlacedWork, projectWorkTrace, type TraceItem, visibleReply, type WorkStep, hasCheckoutWorkStep, taskReceiptChangedFiles, type StepTokenUsage } from "../../lib/work-trace";
+import { type PlacedWork, interleaveCoordinatorWork, projectWorkTrace, type TraceItem, visibleReply, type WorkStep, hasCheckoutWorkStep, taskReceiptChangedFiles, type StepTokenUsage } from "../../lib/work-trace";
 import {
   activeView,
   artifacts,
@@ -534,6 +534,14 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
     }
     return map;
   });
+  const timelineRows = computed(() =>
+    interleaveCoordinatorWork(
+      coalescedMessages(),
+      props.coordinatorWorkBefore(),
+      props.coordinatorWorkTrailing(),
+      { idOf: (entry) => entry.anchorFirst.id, keyOf: (entry) => `entry:${entry.key}` },
+    ),
+  );
   const renderEmbeddedCard = (cardMsgId: string): JSX.Element | null => {
     const m = messageById().get(cardMsgId);
     if (!m) return null;
@@ -568,44 +576,103 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
           {(mark) => <ModelSwitchDivider mark={mark()} />}
         </Each>
         <View class="gap-0">
-        <Each of={coalescedMessages()} key={(entry) => entry.key}>
-          {(entry, idx) => {
-            const msg = () => entry().anchorFirst;
-            const tailMsg = () => entry().anchorLast;
-            const isUser = () => msg().role === "user";
-            const text = () => entry().text;
-            const workTrace = computed(() => projectWorkTrace({ kind: "message", msg: msg() }));
+        <Each of={timelineRows()} key={(row) => row.key}>
+          {(row, rowIdx) => {
+            const isWork = () => row().kind === "work";
+            const workRow = () =>
+              row().kind === "work"
+                ? (row() as { kind: "work"; key: string; work: PlacedWork; beforeMessageId?: string; beforeMsgIdx?: number })
+                : null;
+            const workShowDivider = () => {
+              const wr = workRow();
+              if (!wr || wr.beforeMsgIdx === undefined) return false;
+              const target = coalescedMessages()[wr.beforeMsgIdx]?.anchorFirst;
+              const prev = coalescedMessages()[wr.beforeMsgIdx - 1]?.anchorLast;
+              if (!target) return false;
+              return shouldShowChiefTimeDivider(
+                prev ? { role: prev.role, at: prev.createdAt } : null,
+                { role: target.role, at: target.createdAt },
+              );
+            };
+            type Entry = ReturnType<typeof coalescedMessages>[number];
+            const entry = () =>
+              row().kind === "message"
+                ? (row() as { kind: "message"; key: string; msg: Entry; msgIdx: number }).msg
+                : null;
+            const msgIdx = () =>
+              row().kind === "message"
+                ? (row() as { kind: "message"; key: string; msg: Entry; msgIdx: number }).msgIdx
+                : -1;
+            const msg = () => entry()?.anchorFirst ?? null;
+            const tailMsg = () => entry()?.anchorLast ?? null;
+            const isUser = () => msg()?.role === "user";
+            const text = () => entry()?.text ?? "";
+            const workTrace = computed(() => {
+              const m = msg();
+              return m ? projectWorkTrace({ kind: "message", msg: m }) : { steps: [] as WorkStep[], durationMs: undefined };
+            });
             const qBlock = computed(() => {
-              const card = questionCardOf(msg().content);
+              const m = msg();
+              if (!m) return null;
+              const card = questionCardOf(m.content);
               return card && settledCard(card, settledQuestions().get(card.requestId));
             });
-            const takeoverCard = computed(() => (isUser() ? null : takeoverCardOf(msg().content, msg().id)));
-            const offlineNotice = computed(() => extractRunnerOfflineNotice(msg().content));
-            const switchedNotice = computed(() => extractAccountSwitchedNotice(msg().content));
-            const exhaustedNotice = computed(() => extractQuotaExhaustedNotice(msg().content));
-            const compactionNotice = computed(() => extractCompactionNotice(msg().content));
-            const automationTrigger = computed(() => (isUser() ? extractAutomationTrigger(msg().content) : null));
-            const prevEntry = () => coalescedMessages()[idx() - 1];
-            const nextEntry = () => coalescedMessages()[idx() + 1];
+            const takeoverCard = computed(() => {
+              const m = msg();
+              return m && !isUser() ? takeoverCardOf(m.content, m.id) : null;
+            });
+            const offlineNotice = computed(() => {
+              const m = msg();
+              return m ? extractRunnerOfflineNotice(m.content) : null;
+            });
+            const switchedNotice = computed(() => {
+              const m = msg();
+              return m ? extractAccountSwitchedNotice(m.content) : null;
+            });
+            const exhaustedNotice = computed(() => {
+              const m = msg();
+              return m ? extractQuotaExhaustedNotice(m.content) : null;
+            });
+            const compactionNotice = computed(() => {
+              const m = msg();
+              return m ? extractCompactionNotice(m.content) : null;
+            });
+            const automationTrigger = computed(() => {
+              const m = msg();
+              return m && isUser() ? extractAutomationTrigger(m.content) : null;
+            });
+            const prevEntry = () => {
+              const i = msgIdx();
+              return i >= 0 ? coalescedMessages()[i - 1] : undefined;
+            };
+            const nextEntry = () => {
+              const i = msgIdx();
+              return i >= 0 ? coalescedMessages()[i + 1] : undefined;
+            };
             const prevMsg = () => prevEntry()?.anchorLast;
             const nextMsg = () => nextEntry()?.anchorFirst;
             const isHighlighted = () => {
+              const e = entry();
               const hi = props.highlightedMessageId?.();
-              return Boolean(hi && entry().memberIds.includes(hi));
+              return Boolean(e && hi && e.memberIds.includes(hi));
             };
             const hasBeforeDivider = () => {
+              const m = msg();
+              if (!m) return false;
               const prev = prevMsg();
               return Boolean(
-                props.coordinatorWorkBefore().has(msg().id) ||
-                  props.startedTasks().before.has(msg().id) ||
-                  props.reportedTasks().standaloneBefore.has(msg().id) ||
+                props.coordinatorWorkBefore().has(m.id) ||
+                  props.startedTasks().before.has(m.id) ||
+                  props.reportedTasks().standaloneBefore.has(m.id) ||
                   (prev && props.switchMarksAfter(prev.id).length > 0),
               );
             };
             const hasAfterDivider = () => {
+              const tail = tailMsg();
+              if (!tail) return false;
               const next = nextMsg();
               return Boolean(
-                props.switchMarksAfter(tailMsg().id).length > 0 ||
+                props.switchMarksAfter(tail.id).length > 0 ||
                   (next &&
                     (props.coordinatorWorkBefore().has(next.id) ||
                       props.startedTasks().before.has(next.id) ||
@@ -613,35 +680,39 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
               );
             };
             const showDivider = () => {
+              const m = msg();
+              if (!m || props.coordinatorWorkBefore().has(m.id)) return false;
               const prev = prevMsg();
               return shouldShowChiefTimeDivider(
                 prev ? { role: prev.role, at: prev.createdAt } : null,
-                { role: msg().role, at: msg().createdAt },
+                { role: m.role, at: m.createdAt },
               );
             };
             const groupedPrev = () => {
+              const m = msg();
               const prev = prevMsg();
-              if (!prev) return false;
+              if (!m || !prev) return false;
               const blocked = blockedIds();
               return isGroupedUserPair(
                 { role: prev.role, at: prev.createdAt },
-                { role: msg().role, at: msg().createdAt },
+                { role: m.role, at: m.createdAt },
                 {
                   prevBlocked: blocked.has(prev.id),
-                  currBlocked: blocked.has(msg().id),
+                  currBlocked: blocked.has(m.id),
                   hasIntervening: hasBeforeDivider(),
                 },
               );
             };
             const groupedNext = () => {
+              const tail = tailMsg();
               const next = nextMsg();
-              if (!next) return false;
+              if (!tail || !next) return false;
               const blocked = blockedIds();
               return isGroupedUserPair(
-                { role: tailMsg().role, at: tailMsg().createdAt },
+                { role: tail.role, at: tail.createdAt },
                 { role: next.role, at: next.createdAt },
                 {
-                  prevBlocked: blocked.has(tailMsg().id),
+                  prevBlocked: blocked.has(tail.id),
                   currBlocked: blocked.has(next.id),
                   hasIntervening: hasAfterDivider(),
                 },
@@ -649,118 +720,136 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
             };
             return (
               <View
-                testID={isHighlighted() ? `jumped-message-${props.highlightedMessageId?.()}` : undefined}
+                testID={!isWork() && isHighlighted() ? `jumped-message-${props.highlightedMessageId?.()}` : undefined}
                 ref={(view) => {
-                  for (const id of entry().memberIds) props.onMessageView?.(id, view ?? null);
+                  const e = entry();
+                  if (e) for (const id of e.memberIds) props.onMessageView?.(id, view ?? null);
                 }}
-                class={`gap-4 ${idx() === 0 ? "" : groupedPrev() ? "mt-1" : "mt-4"} ${isHighlighted() ? "-mx-2 rounded-[12px] bg-accent/10 px-2 py-1.5" : ""}`}
+                class={`gap-4 ${rowIdx() === 0 ? "" : !isWork() && groupedPrev() ? "mt-1" : "mt-4"} ${!isWork() && isHighlighted() ? "-mx-2 rounded-[12px] bg-accent/10 px-2 py-1.5" : ""}`}
               >
-                <If when={showDivider()}>
-                  <TimeDivider at={msg().createdAt} />
-                </If>
-                <If when={props.coordinatorWorkBefore().get(msg().id)}>
-                  {(work) => <CoordinatorWork work={work()} renderCard={renderEmbeddedCard} />}
-                </If>
-                <If when={props.startedTasks().before.get(msg().id)}>
-                  {(tasks) => <TaskGroup tasks={tasks()} />}
-                </If>
-                <If when={props.reportedTasks().standaloneBefore.get(msg().id)}>
-                  {(reports) => (
-                    <View class={props.startedTasks().before.has(msg().id) ? "pt-4" : ""}>
-                      <ReportedTaskGroup reports={reports()} />
-                    </View>
+                <If when={workRow()}>
+                  {(wr) => (
+                    <>
+                      <If when={workShowDivider() && wr().beforeMsgIdx !== undefined}>
+                        <TimeDivider at={coalescedMessages()[wr().beforeMsgIdx!]!.anchorFirst.createdAt} />
+                      </If>
+                      <CoordinatorWork work={wr().work} renderCard={renderEmbeddedCard} />
+                    </>
                   )}
                 </If>
-                <If when={switchedNotice()}>
-                  {(notice) => <AccountSwitchedDivider id={msg().id} notice={notice()} />}
+                <If when={entry()}>
+                  {(e) => {
+                    const m = () => e().anchorFirst;
+                    const tail = () => e().anchorLast;
+                    return (
+                      <>
+                        <If when={showDivider()}>
+                          <TimeDivider at={m().createdAt} />
+                        </If>
+                        <If when={props.startedTasks().before.get(m().id)}>
+                          {(tasks) => <TaskGroup tasks={tasks()} />}
+                        </If>
+                        <If when={props.reportedTasks().standaloneBefore.get(m().id)}>
+                          {(reports) => (
+                            <View class={props.startedTasks().before.has(m().id) ? "pt-4" : ""}>
+                              <ReportedTaskGroup reports={reports()} />
+                            </View>
+                          )}
+                        </If>
+                        <If when={switchedNotice()}>
+                          {(notice) => <AccountSwitchedDivider id={m().id} notice={notice()} />}
+                        </If>
+                        <If when={exhaustedNotice()}>
+                          {(notice) => <QuotaExhaustedDivider id={m().id} notice={notice()} />}
+                        </If>
+                        <If when={compactionNotice()}>
+                          {(notice) => <CompactionSummaryDivider id={m().id} notice={notice()} />}
+                        </If>
+                        <If when={automationTrigger()}>
+                          {(trigger) => <AutomationTriggerDivider id={m().id} trigger={trigger()} />}
+                        </If>
+                        <If when={!switchedNotice() && !exhaustedNotice() && !compactionNotice() && !automationTrigger()}>
+                          <View class={isUser() ? "items-end" : "items-start gap-2"}>
+                          <TurnFailureRow
+                            message={m()}
+                            latest={props.visibleMessages().at(-1)?.id === tail().id}
+                            onSwapModel={() => modelPickerOpen.set(true)}
+                          />
+                          <If when={offlineNotice()}>
+                            {(notice) => <RunnerOfflineNoticeCard notice={notice()} />}
+                          </If>
+                          <If when={isUser()}>
+                            <UserBubble
+                              text={text()}
+                              at={m().createdAt}
+                              findKey={m().id}
+                              groupedPrev={groupedPrev()}
+                              groupedNext={groupedNext()}
+                              hideFooter={groupedNext()}
+                              queued={props.queuedChiefIds().has(m().id)}
+                              queuedId={m().id}
+                              onSendNow={() => void sendQueuedChiefMessage(m().id)}
+                              onWithdraw={() => void withdrawQueuedChiefMessage(m().id)}
+                            />
+                          </If>
+                          <If when={!isUser() && workTrace().steps.length > 0}>
+                            <WorkTraceDisclosure
+                              testID="chief-work-group"
+                              steps={workTrace().steps}
+                              state={props.chiefWorkState(m().id, workTrace().steps)}
+                              durationMs={workTrace().durationMs}
+                            />
+                          </If>
+                          <If when={qBlock()}>
+                            {(card) => (
+                              <QuestionInConversation
+                                card={card()}
+                                session={props.asked()?.session.card.requestId === card().requestId ? (props.asked()?.session ?? null) : null}
+                                typing={props.draft().trim().length > 0}
+                              />
+                            )}
+                          </If>
+                          <If when={isUser() ? null : secretCardOf(m().content)}>
+                            {(card) => (
+                              <SecretCard
+                                card={card()}
+                                onView={(view) => props.onSecretView(card().requestId, view ?? null)}
+                              />
+                            )}
+                          </If>
+                          <If when={takeoverCard()}>{(card) => <TakeoverCard card={card()} />}</If>
+                          <If when={isUser() ? null : codeCardOf(m().content)}>{(card) => <CodeCard card={card()} />}</If>
+                          <If when={isUser() ? null : connectorCardOf(m().content)}>{(card) => <ConnectorCard card={card()} />}</If>
+                          <If when={isUser() ? null : projectCreateCardOf(m().content)}>{(card) => <CreateProjectCard card={card()} />}</If>
+                          <If when={!isUser() && !isCardMessage(m().content) && !takeoverCard() && text().length > 0}>
+                            <View
+                              selectable={!e().pureAttachments}
+                              onSelectionChange={e().pureAttachments ? undefined : selectionHandlers.onSelectionChange}
+                              selectionMenu={e().pureAttachments ? undefined : selectionHandlers.selectionMenu}
+                              class="w-full"
+                            >
+                              <AssistantReply
+                                text={text()}
+                                msgId={m().id}
+                                at={m().createdAt}
+                                leadsOn={props.leadsOn(tail().id)}
+                                awaited={e().memberIds.includes(props.awaitedReply() ?? "")}
+                                interrupted={props.chiefWorkState(tail().id, workTrace().steps) === "stopped"}
+                                tokenUsage={tail().tokenUsage ?? undefined}
+                                reports={props.reportedTasks().forReply.get(tail().id)}
+                              />
+                            </View>
+                          </If>
+                          </View>
+                        </If>
+                        <TaskAppCards todoIds={props.appsAfter()(tail().id)} />
+                        <Each of={props.switchMarksAfter(tail().id)} key={(mark) => mark.id}>
+                          {(mark) => <ModelSwitchDivider mark={mark()} />}
+                        </Each>
+                      </>
+                    );
+                  }}
                 </If>
-                <If when={exhaustedNotice()}>
-                  {(notice) => <QuotaExhaustedDivider id={msg().id} notice={notice()} />}
-                </If>
-                <If when={compactionNotice()}>
-                  {(notice) => <CompactionSummaryDivider id={msg().id} notice={notice()} />}
-                </If>
-                <If when={automationTrigger()}>
-                  {(trigger) => <AutomationTriggerDivider id={msg().id} trigger={trigger()} />}
-                </If>
-                <If when={!switchedNotice() && !exhaustedNotice() && !compactionNotice() && !automationTrigger()}>
-                  <View class={isUser() ? "items-end" : "items-start gap-2"}>
-                  <TurnFailureRow
-                    message={msg()}
-                    latest={props.visibleMessages().at(-1)?.id === tailMsg().id}
-                    onSwapModel={() => modelPickerOpen.set(true)}
-                  />
-                  <If when={offlineNotice()}>
-                    {(notice) => <RunnerOfflineNoticeCard notice={notice()} />}
-                  </If>
-                  <If when={isUser()}>
-                    <UserBubble
-                      text={text()}
-                      at={msg().createdAt}
-                      findKey={msg().id}
-                      groupedPrev={groupedPrev()}
-                      groupedNext={groupedNext()}
-                      hideFooter={groupedNext()}
-                      queued={props.queuedChiefIds().has(msg().id)}
-                      queuedId={msg().id}
-                      onSendNow={() => void sendQueuedChiefMessage(msg().id)}
-                      onWithdraw={() => void withdrawQueuedChiefMessage(msg().id)}
-                    />
-                  </If>
-                  <If when={!isUser() && workTrace().steps.length > 0}>
-                    <WorkTraceDisclosure
-                      testID="chief-work-group"
-                      steps={workTrace().steps}
-                      state={props.chiefWorkState(msg().id, workTrace().steps)}
-                      durationMs={workTrace().durationMs}
-                    />
-                  </If>
-                  <If when={qBlock()}>
-                    {(card) => (
-                      <QuestionInConversation
-                        card={card()}
-                        session={props.asked()?.session.card.requestId === card().requestId ? (props.asked()?.session ?? null) : null}
-                        typing={props.draft().trim().length > 0}
-                      />
-                    )}
-                  </If>
-                  <If when={isUser() ? null : secretCardOf(msg().content)}>
-                    {(card) => (
-                      <SecretCard
-                        card={card()}
-                        onView={(view) => props.onSecretView(card().requestId, view ?? null)}
-                      />
-                    )}
-                  </If>
-                  <If when={takeoverCard()}>{(card) => <TakeoverCard card={card()} />}</If>
-                  <If when={isUser() ? null : codeCardOf(msg().content)}>{(card) => <CodeCard card={card()} />}</If>
-                  <If when={isUser() ? null : connectorCardOf(msg().content)}>{(card) => <ConnectorCard card={card()} />}</If>
-                  <If when={isUser() ? null : projectCreateCardOf(msg().content)}>{(card) => <CreateProjectCard card={card()} />}</If>
-                  <If when={!isUser() && !isCardMessage(msg().content) && !takeoverCard() && text().length > 0}>
-                    <View
-                      selectable={!entry().pureAttachments}
-                      onSelectionChange={entry().pureAttachments ? undefined : selectionHandlers.onSelectionChange}
-                      selectionMenu={entry().pureAttachments ? undefined : selectionHandlers.selectionMenu}
-                      class="w-full"
-                    >
-                      <AssistantReply
-                        text={text()}
-                        msgId={msg().id}
-                        at={msg().createdAt}
-                        leadsOn={props.leadsOn(tailMsg().id)}
-                        awaited={entry().memberIds.includes(props.awaitedReply() ?? "")}
-                        interrupted={props.chiefWorkState(tailMsg().id, workTrace().steps) === "stopped"}
-                        tokenUsage={tailMsg().tokenUsage ?? undefined}
-                        reports={props.reportedTasks().forReply.get(tailMsg().id)}
-                      />
-                    </View>
-                  </If>
-                  </View>
-                </If>
-                <TaskAppCards todoIds={props.appsAfter()(tailMsg().id)} />
-                <Each of={props.switchMarksAfter(tailMsg().id)} key={(m) => m.id}>
-                  {(mark) => <ModelSwitchDivider mark={mark()} />}
-                </Each>
               </View>
             );
           }}
@@ -779,7 +868,6 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
           />
         </If>
         <OfflineOutboxList items={props.offlineConversationMessages} onRetry={(id) => void retryOfflineMessage(id)} onWithdraw={withdrawOfflineMessage} />
-        <If when={props.coordinatorWorkTrailing()}>{(work) => <CoordinatorWork work={work()} renderCard={renderEmbeddedCard} />}</If>
         <If when={props.startedTasks().trailing.length > 0}>
           <TaskGroup tasks={props.startedTasks().trailing} />
         </If>
