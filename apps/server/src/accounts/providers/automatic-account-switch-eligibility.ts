@@ -12,8 +12,8 @@ import { type session, todo } from '../../db/schema.js';
 import type {
   OarSessionStreamMetadata,
   OarStreamStore,
-} from '../../services/oar/oar-stream-store.js';
-import { workerDispatchEnv } from '../../services/oar/oar-worker-dispatch.js';
+} from '../../runtime/oar/oar-stream-store.js';
+import { workerDispatchEnv } from '../../runtime/oar/oar-worker-dispatch.js';
 import type { AppContext } from '../../system/context.js';
 
 type SessionRow = typeof session.$inferSelect;

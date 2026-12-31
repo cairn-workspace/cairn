@@ -33,6 +33,36 @@ import { HttpError, parseWith } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { proposalCardId } from '../../runtime/actions/action-proposals.js';
 import { resolveQuestionAttachments } from '../../runtime/conversations/question-attachments.js';
+import {
+  forwardOarApproval,
+  forwardOarQuestion,
+  oarLifecycleTargetOf,
+  oarQuestionAnswerText,
+  resolveOarTargetThread,
+  routeOarLifecycleOutcome,
+} from '../../runtime/oar/oar-control-plane-hooks.js';
+import {
+  resolveOarAdditionalGitCredentials,
+  resolveOarSessionGitCredential,
+} from '../../runtime/oar/oar-git-credential.js';
+import { buildPiAgentCredential } from '../../runtime/oar/oar-pi-agent-dir.js';
+import { admitOarSessionWrite } from '../../runtime/oar/oar-stream-store.js';
+import {
+  allowedPiProviderIds,
+  providerIdOfModel,
+  relayOarWorkerInput,
+  reopenTodoForFollowup,
+  resolveWorkerRoute,
+} from '../../runtime/oar/oar-worker-dispatch.js';
+import {
+  oarStreamStoreOf,
+  oarWorkerDispatchOf,
+} from '../../runtime/oar/oar-worker-dispatch-context.js';
+import {
+  parkOarWorkerTodoForQuestion,
+  surfaceWorkerSessionAttachments,
+} from '../../runtime/oar/oar-worker-todo-sync.js';
+import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
 import { isEndedOarSessionStatus } from '../../runtime/tasks/queued-send.js';
 import {
   chiefQuestionWakeups,
@@ -41,36 +71,6 @@ import {
   writeQuestion,
 } from '../../services/coordinator/coordinator-question-store.js';
 import { enqueueChiefStep } from '../../services/coordinator/steps.js';
-import {
-  forwardOarApproval,
-  forwardOarQuestion,
-  oarLifecycleTargetOf,
-  oarQuestionAnswerText,
-  resolveOarTargetThread,
-  routeOarLifecycleOutcome,
-} from '../../services/oar/oar-control-plane-hooks.js';
-import {
-  resolveOarAdditionalGitCredentials,
-  resolveOarSessionGitCredential,
-} from '../../services/oar/oar-git-credential.js';
-import { buildPiAgentCredential } from '../../services/oar/oar-pi-agent-dir.js';
-import { admitOarSessionWrite } from '../../services/oar/oar-stream-store.js';
-import {
-  allowedPiProviderIds,
-  providerIdOfModel,
-  relayOarWorkerInput,
-  reopenTodoForFollowup,
-  resolveWorkerRoute,
-} from '../../services/oar/oar-worker-dispatch.js';
-import {
-  oarStreamStoreOf,
-  oarWorkerDispatchOf,
-} from '../../services/oar/oar-worker-dispatch-context.js';
-import {
-  parkOarWorkerTodoForQuestion,
-  surfaceWorkerSessionAttachments,
-} from '../../services/oar/oar-worker-todo-sync.js';
-import { writeSessionStatus } from '../../services/oar/session-writers.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody } from '../helpers.js';
 import {

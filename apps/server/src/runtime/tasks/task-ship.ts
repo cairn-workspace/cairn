@@ -20,12 +20,12 @@ import type { Db } from '../../db/client.js';
 import { oarSessionFollowup, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import type { ChiefDeps } from '../../services/coordinator/coordinator-store.js';
-import type { OarStreamStore } from '../../services/oar/oar-stream-store.js';
+import type { OarStreamStore } from '../../runtime/oar/oar-stream-store.js';
 import {
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
-} from '../../services/oar/oar-worker-dispatch.js';
+} from '../../runtime/oar/oar-worker-dispatch.js';
+import type { ChiefDeps } from '../../services/coordinator/coordinator-store.js';
 import { repositoriesOfProjectRow } from '../../state/projects/git.js';
 import {
   clearMainCatchUp,

@@ -19,9 +19,9 @@ import {
 
 const hookFaults = vi.hoisted(() => ({ question: false, lifecycle: false }));
 
-vi.mock('../src/services/oar/oar-control-plane-hooks.js', async (importOriginal) => {
+vi.mock('../src/runtime/oar/oar-control-plane-hooks.js', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('../src/services/oar/oar-control-plane-hooks.js')>();
+    await importOriginal<typeof import('../src/runtime/oar/oar-control-plane-hooks.js')>();
   return {
     ...actual,
     forwardOarQuestion: (...args: Parameters<typeof actual.forwardOarQuestion>) => {

@@ -25,13 +25,13 @@ import {
   registerServerAccountsForDb,
   ServerAccountsManager,
 } from '../src/machines/server-host-accounts.js';
-import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import {
   buildPiAgentCredential,
   syncCoordinatorPiAgentDir,
-} from '../src/services/oar/oar-pi-agent-dir.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+} from '../src/runtime/oar/oar-pi-agent-dir.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import {
   FAKE_ACCEPTED,
   makeAvailableInstallation,

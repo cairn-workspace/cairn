@@ -16,9 +16,9 @@ import { bootServer, insertMachine } from './helpers.js';
 
 const answerInFlight: { hold: Promise<void> | null } = { hold: null };
 
-vi.mock('../src/services/oar/oar-worker-dispatch.js', async (importOriginal) => {
+vi.mock('../src/runtime/oar/oar-worker-dispatch.js', async (importOriginal) => {
   const original =
-    await importOriginal<typeof import('../src/services/oar/oar-worker-dispatch.js')>();
+    await importOriginal<typeof import('../src/runtime/oar/oar-worker-dispatch.js')>();
   return {
     ...original,
     deliverParkedQuestionOutcome: async (

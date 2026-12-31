@@ -6,7 +6,7 @@ import {
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { session } from '../../db/schema.js';
-import type { OarStreamStore } from '../oar/oar-stream-store.js';
+import type { OarStreamStore } from '../../runtime/oar/oar-stream-store.js';
 import { forgetLeftSessions, harnessAccountId } from './left-harness-sessions.js';
 
 interface CoordinatorThreadRef {

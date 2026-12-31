@@ -17,6 +17,7 @@ import {
 } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import { turnProvenance } from '../../runtime/oar/turn-provenance.js';
 import { messageThreadAsUser } from '../../runtime/tasks/thread-message.js';
 import { stopChiefTurn } from '../../services/coordinator/coordinator-turns.js';
 import {
@@ -26,7 +27,6 @@ import {
   ensureChief,
   insertChiefMessageOnce,
 } from '../../services/coordinator/service.js';
-import { turnProvenance } from '../../services/oar/turn-provenance.js';
 import type { ImSendScope } from './delivery.js';
 import {
   blockFallbacks,

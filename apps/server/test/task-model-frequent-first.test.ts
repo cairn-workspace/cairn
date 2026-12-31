@@ -8,7 +8,7 @@ import { writeTopModels } from '../src/accounts/providers/top-models.js';
 import { migrateDatabase, openDbWithHandle } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
 import { taskModel } from '../src/runtime/conversations/conversation-model.js';
-import { resolveWorkerRoute } from '../src/services/oar/oar-worker-dispatch.js';
+import { resolveWorkerRoute } from '../src/runtime/oar/oar-worker-dispatch.js';
 import {
   bootServer,
   migrationsBefore,

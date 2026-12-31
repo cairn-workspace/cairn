@@ -2,8 +2,8 @@ import { isTaskAppLive, NON_ENDED_OAR_SESSION_STATUSES } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import { project, session, todo, todoRun } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { cancelPendingOarSessionFollowups } from '../../services/oar/oar-worker-dispatch.js';
 import type { LiveProjectTaskApp, ProjectTx } from '../../state/projects/projects.js';
+import { cancelPendingOarSessionFollowups } from '../oar/oar-worker-dispatch.js';
 import { deleteTodo, type TodoDeps } from '../tasks/todos.js';
 import { journal, type ProposalRow } from './proposal-store.js';
 

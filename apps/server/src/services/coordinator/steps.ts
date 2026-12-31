@@ -33,8 +33,12 @@ import { newRecordId, nowMs } from '../../lib/ids.js';
 import { isStrictNoop } from '../../lib/noop.js';
 import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 import { memoryEditIdOfPrompt } from '../../memory/memory-edit-turns.js';
+import {
+  isHandBackPrompt,
+  turnProvenance,
+  WAKE_PROMPT_PREFIX,
+} from '../../runtime/oar/turn-provenance.js';
 import type { ConversationStreamHub } from '../../system/events.js';
-import { isHandBackPrompt, turnProvenance, WAKE_PROMPT_PREFIX } from '../oar/turn-provenance.js';
 import { wakeCoordinator } from './coordinator-context.js';
 import {
   type ChiefDeps,

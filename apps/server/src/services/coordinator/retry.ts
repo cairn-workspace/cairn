@@ -10,7 +10,7 @@ import {
   isWatchWake,
   watchWakeProvenances,
   withoutWatchBlocks,
-} from '../oar/oar-worker-wake-coalesce.js';
+} from '../../runtime/oar/oar-worker-wake-coalesce.js';
 import { wakeCoordinator } from './coordinator-context.js';
 import { askQuestionContentOf } from './coordinator-question-store.js';
 import { CHIEF_MSG_ID_PREFIX } from './coordinator-rows.js';

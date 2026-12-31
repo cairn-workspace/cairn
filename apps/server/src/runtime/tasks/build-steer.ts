@@ -15,16 +15,16 @@ import { HttpError } from '../../lib/errors.js';
 import { newRecordId, newUuidv7, nowMs } from '../../lib/ids.js';
 import { withPublishFencedTransaction } from '../../machines/machine-deps.js';
 import {
-  ASK_CLOSED_BY_MESSAGE_REASON,
-  closeTaskCardsForSession,
-} from '../../services/coordinator/coordinator-question-store.js';
-import {
   appendFollowupToParkedOfflineSession,
   drainOarSessionFollowups,
   enqueueOarWorkerFollowup,
   grantWorkerAttachments,
-} from '../../services/oar/oar-worker-dispatch.js';
-import { writeSessionStatus } from '../../services/oar/session-writers.js';
+} from '../../runtime/oar/oar-worker-dispatch.js';
+import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
+import {
+  ASK_CLOSED_BY_MESSAGE_REASON,
+  closeTaskCardsForSession,
+} from '../../services/coordinator/coordinator-question-store.js';
 import { projectOfTodo } from '../../state/projects/git.js';
 import { addUserMessageAttachmentGrants } from '../conversations/attachment-authorization.js';
 import {

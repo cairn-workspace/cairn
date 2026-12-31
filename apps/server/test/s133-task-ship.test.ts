@@ -17,15 +17,15 @@ import { HttpError } from '../src/lib/errors.js';
 import { nowMs } from '../src/lib/ids.js';
 import { moveMachineVendorSessions } from '../src/machines/machine-accounts.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { sendBuildSteer } from '../src/runtime/tasks/build-steer.js';
-import { startOarSessionShip } from '../src/runtime/tasks/task-ship.js';
-import { renderWakeState } from '../src/services/coordinator/wake-state.js';
-import { handoffOarSession } from '../src/services/oar/oar-session-handoff.js';
+import { handoffOarSession } from '../src/runtime/oar/oar-session-handoff.js';
 import {
   redispatchMeteredWorker,
   relayOarWorkerInput,
   resumeQuotaParkedWorker,
-} from '../src/services/oar/oar-worker-dispatch.js';
+} from '../src/runtime/oar/oar-worker-dispatch.js';
+import { sendBuildSteer } from '../src/runtime/tasks/build-steer.js';
+import { startOarSessionShip } from '../src/runtime/tasks/task-ship.js';
+import { renderWakeState } from '../src/services/coordinator/wake-state.js';
 import { bootServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
@@ -2286,7 +2286,7 @@ describe('s133: project shipInstruction & startOarSessionShip', () => {
         sent.push(ev);
       });
       const { drainQueuedOarFollowupsForMachine } = await import(
-        '../src/services/oar/worker-dispatch-followup-relay.js'
+        '../src/runtime/oar/worker-dispatch-followup-relay.js'
       );
       const { oarWorkerDispatchOf } = await import('../src/routes/oar-streams.js');
       await drainQueuedOarFollowupsForMachine(oarWorkerDispatchOf(srv.ctx), machineId);

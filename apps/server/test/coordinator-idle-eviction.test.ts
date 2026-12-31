@@ -18,13 +18,13 @@ import {
   session as sessionTable,
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { cleanupCoordinatorPiAgentDir } from '../src/runtime/oar/oar-pi-agent-dir.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { startCoordinator } from '../src/services/coordinator/index.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { DEFAULT_COORDINATOR_IDLE_CLOSE_MS } from '../src/services/coordinator/oar-coordinator-supervisor/idle-eviction.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
 import { sendChiefMessage } from '../src/services/coordinator/service.js';
-import { cleanupCoordinatorPiAgentDir } from '../src/services/oar/oar-pi-agent-dir.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer, seedRoute, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-coordinator-idle-eviction';

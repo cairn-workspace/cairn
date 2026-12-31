@@ -13,7 +13,7 @@ import { newUuidv7, nowMs } from '../src/lib/ids.js';
 import {
   oarLifecycleTargetOf,
   routeOarLifecycleOutcome,
-} from '../src/services/oar/oar-control-plane-hooks.js';
+} from '../src/runtime/oar/oar-control-plane-hooks.js';
 import { bootServer, openStream, postProject, req, type TestServer } from './helpers.js';
 
 async function withOarTodo(): Promise<

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { chief, chiefThread, machine } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { markPresence } from '../src/machines/machine-presence.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { warnTeamsWithoutCoordinatorRule } from '../src/services/coordinator/boot-guard.js';
 import { setCoordinatorPrewarm } from '../src/services/coordinator/coordinator-mode.js';
 import {
@@ -15,7 +16,6 @@ import {
   openCoordinatorOarSession,
 } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { FAKE_ACCEPTED, makeFakeSession } from './fake-oar-session.js';
 import { bootServer, insertMachine, req, type TestServer } from './helpers.js';
 

@@ -16,6 +16,9 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { OAR_QUESTION_SESSION_PREFIX } from '../src/runtime/oar/oar-card-markers.js';
+import { enqueueCoalescedWorkerWake } from '../src/runtime/oar/oar-worker-wake-coalesce.js';
+import { settleOarWorkerTodoStopped } from '../src/runtime/oar/worker-todo-sync-prompts.js';
 import { stopActiveStepsForArchive } from '../src/runtime/tasks/build-stop.js';
 import { recordClientPresence } from '../src/runtime/tasks/thread-presence.js';
 import {
@@ -43,9 +46,6 @@ import {
   pruneStaleChiefWatches,
   restoreChiefWatchForWorkerSession,
 } from '../src/services/coordinator/watch-store.js';
-import { OAR_QUESTION_SESSION_PREFIX } from '../src/services/oar/oar-card-markers.js';
-import { enqueueCoalescedWorkerWake } from '../src/services/oar/oar-worker-wake-coalesce.js';
-import { settleOarWorkerTodoStopped } from '../src/services/oar/worker-todo-sync-prompts.js';
 import { ARCHIVED_SCHEDULE_PAUSE_REASON } from '../src/state/schedules/schedules.js';
 import type { AppContext } from '../src/system/context.js';
 import { bootServer, insertMachine, postProject } from './helpers.js';

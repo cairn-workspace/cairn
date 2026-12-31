@@ -14,13 +14,13 @@ import {
 import { type ChatOrigin, imChatOfTodo } from '../../integrations/im/task-origin.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { wakeCoordinator } from '../coordinator/coordinator-context.js';
-import type { ChiefDeps } from '../coordinator/coordinator-store.js';
+import { wakeCoordinator } from '../../services/coordinator/coordinator-context.js';
+import type { ChiefDeps } from '../../services/coordinator/coordinator-store.js';
 import {
   DIRECT_MESSAGES_HEAD,
   directThreadMessagesSinceLastTurn,
   getChiefThread,
-} from '../coordinator/helpers.js';
+} from '../../services/coordinator/helpers.js';
 import {
   activeChatQuietRemainingMs,
   CONCURRENT_WORKERS_HOLD_CAP_MS,
@@ -28,8 +28,8 @@ import {
   flushHeldUpdatesNow,
   getThreadHoldingUpdates,
   registerHeldWorkerWake,
-} from '../coordinator/holding-updates.js';
-import { activeWatchTodoIds } from '../coordinator/watch-store.js';
+} from '../../services/coordinator/holding-updates.js';
+import { activeWatchTodoIds } from '../../services/coordinator/watch-store.js';
 import { WAKE_PROMPT_PREFIX } from './turn-provenance.js';
 
 export const OAR_COALESCED_WAKE_MAX_CHARS = 24_000;

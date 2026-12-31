@@ -5,11 +5,11 @@ import {
   extractVerificationEvidence,
   formatVerificationEvidenceLines,
   hasNativeDeviceVisualVerification,
-} from '../src/services/oar/verification-evidence.js';
+} from '../src/runtime/oar/verification-evidence.js';
 import {
   completedWakePrompt,
   failedWakePrompt,
-} from '../src/services/oar/worker-todo-sync-prompts.js';
+} from '../src/runtime/oar/worker-todo-sync-prompts.js';
 
 function toolRecord(
   seq: number,

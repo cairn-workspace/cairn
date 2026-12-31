@@ -2,7 +2,7 @@ import { COMPOSER_HISTORY_LIMIT } from '@cairn/shared';
 import { and, desc, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefMessage, chiefThread, session } from '../../db/schema.js';
-import type { OarStreamStore } from '../../services/oar/oar-stream-store.js';
+import type { OarStreamStore } from '../../runtime/oar/oar-stream-store.js';
 
 const SCAN_LIMIT = COMPOSER_HISTORY_LIMIT * 5;
 

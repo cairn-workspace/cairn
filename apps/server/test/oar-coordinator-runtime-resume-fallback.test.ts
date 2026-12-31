@@ -10,12 +10,12 @@ import {
   startHostToolsBridge,
 } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import {
   createCoordinatorLifecycleStore,
   createCoordinatorRuntimeRegistry,
   openCoordinatorOarSession,
 } from '../src/services/coordinator/oar-coordinator-runtime.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { makeFakeRuntime, makeFakeSession } from './fake-oar-session.js';
 import { bootServer } from './helpers.js';
 

@@ -7,7 +7,7 @@ import {
   createMcpConnector,
   mcpConnectorDepsOf,
 } from '../src/integrations/mcp-servers.js';
-import { resolveWorkerRoute } from '../src/services/oar/oar-worker-dispatch.js';
+import { resolveWorkerRoute } from '../src/runtime/oar/oar-worker-dispatch.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
 describe('s136 product & eval runtime truth fixes', () => {

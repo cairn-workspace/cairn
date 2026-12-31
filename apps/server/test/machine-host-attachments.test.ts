@@ -14,8 +14,8 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { grantWorkerAttachments } from '../src/runtime/oar/oar-worker-dispatch.js';
 import { createTodo } from '../src/runtime/tasks/todos.js';
-import { grantWorkerAttachments } from '../src/services/oar/oar-worker-dispatch.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const PNG_BYTES = Buffer.from(

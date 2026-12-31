@@ -1,8 +1,8 @@
 import { assertRoleTrustTier, MACHINE_API_ROUTES } from '@cairn/shared';
 import type { Hono } from 'hono';
 import { parseWith } from '../../lib/errors.js';
-import { oarStreamStoreOf } from '../../services/oar/oar-worker-dispatch-context.js';
-import { readWorkerHistory, searchWorkerHistory } from '../../services/oar/worker-history.js';
+import { oarStreamStoreOf } from '../../runtime/oar/oar-worker-dispatch-context.js';
+import { readWorkerHistory, searchWorkerHistory } from '../../runtime/oar/worker-history.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody } from '../helpers.js';
 import { oarHostToolHistoryReadBodySchema, oarHostToolHistorySearchBodySchema } from './schemas.js';

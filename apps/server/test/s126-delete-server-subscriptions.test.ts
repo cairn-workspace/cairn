@@ -11,7 +11,7 @@ import { MIGRATIONS_FOLDER, migrateDatabase } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
+import { dispatchOarWorker } from '../src/runtime/oar/oar-worker-dispatch.js';
 import {
   bootServer,
   insertMachine,

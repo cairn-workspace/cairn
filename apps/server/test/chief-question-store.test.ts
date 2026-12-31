@@ -10,6 +10,7 @@ import {
   chiefThread as chiefThreadTable,
 } from '../src/db/schema.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
+import { OAR_QUESTION_SESSION_PREFIX } from '../src/runtime/oar/oar-card-markers.js';
 import {
   askQuestionContentOf,
   CHIEF_TURN_END_REASON,
@@ -19,7 +20,6 @@ import {
   parkPendingOarQuestionsForSession,
 } from '../src/services/coordinator/coordinator-question-store.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import { OAR_QUESTION_SESSION_PREFIX } from '../src/services/oar/oar-card-markers.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 function questionPayload(

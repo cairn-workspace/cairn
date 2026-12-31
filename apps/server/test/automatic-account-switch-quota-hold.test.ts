@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { quotaWaitForSession } from '../src/accounts/providers/quota-wait.js';
 import { machine as machineTable, session as sessionTable } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
-import { resolveOarWorkerRunner } from '../src/services/oar/oar-worker-dispatch.js';
-import { oarStreamStoreOf } from '../src/services/oar/oar-worker-dispatch-context.js';
+import { resolveOarWorkerRunner } from '../src/runtime/oar/oar-worker-dispatch.js';
+import { oarStreamStoreOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 const CODEBUDDY_FREE_QUOTA =

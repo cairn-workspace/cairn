@@ -11,7 +11,7 @@ import { actionProposal } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { safeParseJsonObject } from '../../lib/safe-json.js';
 import { memoryEditIdOfPrompt } from '../../memory/memory-edit-turns.js';
-import { turnProvenance } from '../oar/turn-provenance.js';
+import { turnProvenance } from '../../runtime/oar/turn-provenance.js';
 
 const MAIL_TURN_OPEN_TOOLS: ReadonlySet<string> = new Set([
   'inspect_task',

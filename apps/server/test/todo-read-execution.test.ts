@@ -2,8 +2,8 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { machine as machineTable, todo as todoTable } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
+import { oarStreamStoreOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
 import { getTodo } from '../src/runtime/tasks/todos.js';
-import { oarStreamStoreOf } from '../src/services/oar/oar-worker-dispatch-context.js';
 import type { AppContext } from '../src/system/context.js';
 import { bootServer, insertMachine, postProject, req } from './helpers.js';
 

@@ -23,7 +23,7 @@ import {
   team as teamTable,
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { openMemoryDb } from './test-db.js';
 
 const fsProbe = vi.hoisted(() => ({

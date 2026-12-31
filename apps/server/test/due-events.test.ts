@@ -11,7 +11,7 @@ import {
 } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
-import { dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
+import { dispatchOarWorker } from '../src/runtime/oar/oar-worker-dispatch.js';
 import {
   createDueRunner,
   type DueClock,

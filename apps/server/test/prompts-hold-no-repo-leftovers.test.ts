@@ -13,7 +13,7 @@ test('model-facing text names nothing that only exists in our own setup', () => 
       'apps/server/src/prompts/**/*.ts',
       'apps/server/src/services/coordinator/**/*.ts',
       'apps/server/src/runtime/tasks/task-ship.ts',
-      'apps/server/src/services/oar/**/*.ts',
+      'apps/server/src/runtime/oar/**/*.ts',
       'apps/server/src/state/schedules/**/*.ts',
       'apps/daemon/src/engine/cli-worker-tools.ts',
       'apps/daemon/src/engine/machine-oar-runner/**/*.ts',
@@ -41,7 +41,7 @@ const PROMPT_FILES = [
   'apps/server/src/prompts/**/*.ts',
   'apps/server/src/services/coordinator/wake-state.ts',
   'apps/server/src/services/coordinator/delivery-fact.ts',
-  'apps/server/src/services/oar/worker-todo-sync-prompts.ts',
+  'apps/server/src/runtime/oar/worker-todo-sync-prompts.ts',
 ];
 
 const HAN = /\p{Script=Han}/u;

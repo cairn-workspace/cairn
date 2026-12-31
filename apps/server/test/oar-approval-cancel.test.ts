@@ -2,8 +2,8 @@ import { approvalOption } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefMessage, project, session, todo } from '../src/db/schema.js';
+import { oarApprovalCardId } from '../src/runtime/oar/oar-control-plane-hooks.js';
 import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
-import { oarApprovalCardId } from '../src/services/oar/oar-control-plane-hooks.js';
 import { localeOfTeam } from '../src/system/user-locale.js';
 import {
   bootServer,

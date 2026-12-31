@@ -2,7 +2,7 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { chiefMessage, memoryEdit, memoryEditReceipt } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
-import { turnProvenance } from '../services/oar/turn-provenance.js';
+import { turnProvenance } from '../runtime/oar/turn-provenance.js';
 
 const MEMORY_EDIT_PROVENANCE_PREFIX = 'memory-edit:';
 export const MEMORY_EDIT_CLARIFY_PREFIX = 'CLARIFY:';

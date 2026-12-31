@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { team } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
-import { OarStreamStore, oarStreamPath } from '../src/services/oar/oar-stream-store.js';
+import { OarStreamStore, oarStreamPath } from '../src/runtime/oar/oar-stream-store.js';
 import { openMemoryDb } from './test-db.js';
 
 const dirs: string[] = [];

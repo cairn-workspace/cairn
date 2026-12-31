@@ -25,10 +25,10 @@ import {
   composeRoleHandoffBrief,
   decideRoleCompactionRoute,
 } from '../src/runtime/conversations/role-compaction.js';
+import { applyWorkerShadowHandoff } from '../src/runtime/oar/oar-session-handoff.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { applyWorkerShadowHandoff } from '../src/services/oar/oar-session-handoff.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];

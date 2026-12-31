@@ -11,6 +11,7 @@ import { and, eq, inArray, like } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { type build, chiefMessage, machine, session, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
+import { writeSessionStatus } from '../runtime/oar/session-writers.js';
 import type { TodoDeps } from '../runtime/tasks/todo-read.js';
 import { getTodo } from '../runtime/tasks/todo-read.js';
 import {
@@ -18,7 +19,6 @@ import {
   coordinatorThreadRow,
   ensureChief,
 } from '../services/coordinator/service.js';
-import { writeSessionStatus } from '../services/oar/session-writers.js';
 import { machineRowDisplayName } from './machine-display.js';
 
 export const RUNNER_OFFLINE_NOTICE_MS = 2 * 60_000;

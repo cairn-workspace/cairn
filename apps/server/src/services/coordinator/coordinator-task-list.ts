@@ -13,7 +13,7 @@ import {
   coordinatorMachineNames,
   selectActiveTeamMachines,
 } from '../../machines/machine-display.js';
-import type { OarStreamStore } from '../oar/oar-stream-store.js';
+import type { OarStreamStore } from '../../runtime/oar/oar-stream-store.js';
 import { safeTaskLink } from './helpers.js';
 
 export const TASK_LIST_SECTIONS = [

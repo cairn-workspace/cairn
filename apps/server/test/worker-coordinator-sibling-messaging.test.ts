@@ -18,6 +18,7 @@ import { sha256Hex } from '../src/lib/crypto.js';
 import { nowMs } from '../src/lib/ids.js';
 import { memoryScopeRoot } from '../src/memory/memory-files.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { buildOarAppendSystemPrompt } from '../src/runtime/oar/oar-control-plane-hooks.js';
 import { buildDesensitizedAgentSnapshot } from '../src/services/coordinator/agent-settings-control-plane.js';
 import { buildCoordinatorCommunicationTools } from '../src/services/coordinator/communication-tools.js';
 import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
@@ -27,7 +28,6 @@ import {
   recordUserMessagePresence,
   scheduleVoluntaryHoldingRewake,
 } from '../src/services/coordinator/holding-updates.js';
-import { buildOarAppendSystemPrompt } from '../src/services/oar/oar-control-plane-hooks.js';
 import { bootServer } from './helpers.js';
 
 const tempDirs: string[] = [];

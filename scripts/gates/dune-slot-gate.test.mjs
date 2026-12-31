@@ -166,7 +166,7 @@ test('catches external session.status mutation and allows canonical session-writ
     }
   `;
   const findings = analyzeSourceForDuneViolations(
-    'apps/server/src/services/oar/rogue-session.ts',
+    'apps/server/src/runtime/oar/rogue-session.ts',
     rogueSrc,
   );
   assert.equal(findings.length, 1);
@@ -179,7 +179,7 @@ test('catches external session.status mutation and allows canonical session-writ
     }
   `;
   assert.deepEqual(
-    analyzeSourceForDuneViolations('apps/server/src/services/oar/session-writers.ts', ownerSrc),
+    analyzeSourceForDuneViolations('apps/server/src/runtime/oar/session-writers.ts', ownerSrc),
     [],
   );
 });

@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { project, team } from '../db/schema.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { assertDeviceActive } from '../machines/paired-devices.js';
-import { oarWorkerDispatchOf } from '../services/oar/oar-worker-dispatch-context.js';
+import { oarWorkerDispatchOf } from '../runtime/oar/oar-worker-dispatch-context.js';
 import { isPersonalSpace } from '../state/projects/project-scope.js';
 import type { AppContext } from '../system/context.js';
 

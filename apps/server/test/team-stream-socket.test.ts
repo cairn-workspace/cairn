@@ -12,7 +12,7 @@ import { closeUnclaimedUpgrades } from '../src/lib/upgrade-claims.js';
 import { browserScreensOf as computerScreensOf } from '../src/machines/browser-screen.js';
 import { deviceStreamsOf } from '../src/machines/paired-devices.js';
 import { attachTeamStreamSockets } from '../src/runtime/conversations/team-stream-socket.js';
-import { drainThenReleaseStreams } from '../src/services/oar/stream-drain.js';
+import { drainThenReleaseStreams } from '../src/runtime/oar/stream-drain.js';
 import { createHttpDrain } from '../src/system/shutdown-http.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 

@@ -28,6 +28,7 @@ import {
 import { nowMs } from '../src/lib/ids.js';
 import { sweepOfflineRunners } from '../src/machines/runner-offline.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { expireStalledStops } from '../src/runtime/oar/oar-stop-timeout.js';
 import { restartFailedBuild } from '../src/runtime/tasks/build-restart.js';
 import { sendBuildSteer } from '../src/runtime/tasks/build-steer.js';
 import { applyBuildStepAction } from '../src/runtime/tasks/build-step-action.js';
@@ -38,7 +39,6 @@ import { queueTaskMessage } from '../src/runtime/tasks/task-message-queue.js';
 import { getTodo } from '../src/runtime/tasks/todos.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { expireStalledStops } from '../src/services/oar/oar-stop-timeout.js';
 import { createScheduler } from '../src/state/schedules/scheduler.js';
 import { bootServer, insertMachine, machineToken, req, type TestServer } from './helpers.js';
 

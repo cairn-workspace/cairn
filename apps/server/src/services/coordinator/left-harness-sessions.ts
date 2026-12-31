@@ -2,7 +2,7 @@ import { ANTHROPIC_LONG_TTL_MS, parseAcpWireModel } from '@cairn/shared';
 import { and, desc, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefMessage } from '../../db/schema.js';
-import type { OarStreamStore } from '../oar/oar-stream-store.js';
+import type { OarStreamStore } from '../../runtime/oar/oar-stream-store.js';
 
 export function coordinatorHarnessKey(runtime: string, model: string | undefined): string {
   return runtime === 'acp' ? `acp:${parseAcpWireModel(model)?.agentId ?? ''}` : runtime;

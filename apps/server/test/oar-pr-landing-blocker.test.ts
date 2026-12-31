@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { chiefMessage, project, session as sessionTable, todo } from '../src/db/schema.js';
 import type { FetchLike } from '../src/lib/github.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { oarWorkerDispatchOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
 import { createPrAutoFixWatcher } from '../src/runtime/tasks/pr-autofix.js';
 import {
   askQuestionContentOf,
@@ -13,7 +14,6 @@ import {
   coordinatorThreadRow,
   ensureChief,
 } from '../src/services/coordinator/coordinator-store.js';
-import { oarWorkerDispatchOf } from '../src/services/oar/oar-worker-dispatch-context.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 function jsonResponse(body: unknown, status = 200): Response {

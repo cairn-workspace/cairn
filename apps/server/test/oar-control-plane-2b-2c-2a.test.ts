@@ -13,16 +13,16 @@ import {
   session,
   todo,
 } from '../src/db/schema.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
+import {
+  enqueueCoalescedWorkerWake,
+  OAR_COALESCED_WAKE_MAX_CHARS,
+} from '../src/runtime/oar/oar-worker-wake-coalesce.js';
 import { recordClientPresence } from '../src/runtime/tasks/thread-presence.js';
 import { setCoordinatorWake } from '../src/services/coordinator/coordinator-mode.js';
 import type { ChiefDeps } from '../src/services/coordinator/coordinator-store.js';
 import { addChiefWatch, ensureChief } from '../src/services/coordinator/service.js';
 import { renderWakeState } from '../src/services/coordinator/wake-state.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import {
-  enqueueCoalescedWorkerWake,
-  OAR_COALESCED_WAKE_MAX_CHARS,
-} from '../src/services/oar/oar-worker-wake-coalesce.js';
 import { createScheduler } from '../src/state/schedules/scheduler.js';
 import { bootServer, insertMachine, machineToken, type TestServer } from './helpers.js';
 

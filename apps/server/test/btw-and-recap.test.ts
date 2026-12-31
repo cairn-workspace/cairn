@@ -13,7 +13,7 @@ import {
 } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { resolvePendingWorkerControl } from '../src/routes/oar-streams/shared.js';
-import { oarStreamStoreOf } from '../src/services/oar/oar-worker-dispatch-context.js';
+import { oarStreamStoreOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
 import { bootServer } from './helpers.js';
 
 function countWords(text: string): number {

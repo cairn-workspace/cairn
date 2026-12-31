@@ -18,14 +18,14 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
+import { todoPhaseForWorkerSessionStatus } from '../src/runtime/oar/oar-worker-todo-sync.js';
+import { resolveWorkerRouteCandidates } from '../src/runtime/oar/worker-dispatch-routing.js';
+import { DEFAULT_QUOTA_COOLDOWN_MS } from '../src/runtime/oar/worker-dispatch-runner-selection.js';
 import {
   harnessRuntimeForProvider,
   harnessRuntimeForTeamProvider,
   workerToolsRefusal,
 } from '../src/runtime/tasks/dispatch-eligibility.js';
-import { todoPhaseForWorkerSessionStatus } from '../src/services/oar/oar-worker-todo-sync.js';
-import { resolveWorkerRouteCandidates } from '../src/services/oar/worker-dispatch-routing.js';
-import { DEFAULT_QUOTA_COOLDOWN_MS } from '../src/services/oar/worker-dispatch-runner-selection.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
 function activeQuotaCooldownUntil(

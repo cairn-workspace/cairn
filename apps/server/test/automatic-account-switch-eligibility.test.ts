@@ -4,9 +4,8 @@ import { nowMs } from '../src/lib/ids.js';
 
 const mockWorkerDispatchEnv = vi.fn<() => Record<string, string> | undefined>(() => undefined);
 
-vi.mock('../src/services/oar/oar-worker-dispatch.js', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('../src/services/oar/oar-worker-dispatch.js')>();
+vi.mock('../src/runtime/oar/oar-worker-dispatch.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/runtime/oar/oar-worker-dispatch.js')>();
   return {
     ...actual,
     workerDispatchEnv: () => mockWorkerDispatchEnv(),

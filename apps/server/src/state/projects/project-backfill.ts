@@ -1,7 +1,7 @@
 import { and, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { computerCall, machine, project, session } from '../../db/schema.js';
-import type { OarStreamStore } from '../../services/oar/oar-stream-store.js';
+import type { OarStreamStore } from '../../runtime/oar/oar-stream-store.js';
 
 export function backfillLocalProjectMachineIds(
   db: Db,

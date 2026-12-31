@@ -14,6 +14,8 @@ import { chiefMessage, session, todo } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { writeMemoryDocumentAtomic } from '../src/memory/memory-files.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { forwardOarQuestion } from '../src/runtime/oar/oar-control-plane-hooks.js';
+import { relayOarWorkerInput } from '../src/runtime/oar/worker-dispatch-followup-relay.js';
 import { mergeCardOf } from '../src/runtime/tasks/merge-confirm.js';
 import { listTasks } from '../src/runtime/tasks/tasks.js';
 import {
@@ -27,8 +29,6 @@ import {
 } from '../src/services/coordinator/coordinator-store.js';
 import { buildHandoffSummaryForThread } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import { renderWakeState, wakeStateToken } from '../src/services/coordinator/wake-state.js';
-import { forwardOarQuestion } from '../src/services/oar/oar-control-plane-hooks.js';
-import { relayOarWorkerInput } from '../src/services/oar/worker-dispatch-followup-relay.js';
 import { projectTurnContextTraced } from '../src/state/projects/project-instructions.js';
 import { bootServer, req, seedRoute } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';

@@ -8,7 +8,7 @@ import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import {
   compactWorkerStreamRecord,
   WORKER_TOOL_PREVIEW_MAX_STRING_CHARS,
-} from '../src/services/oar/oar-stream-compact.js';
+} from '../src/runtime/oar/oar-stream-compact.js';
 import { bootServer, insertMachine, machineToken, type TestServer } from './helpers.js';
 
 const OWNER_TOKEN = 'owner-token-oar-compact-detail';

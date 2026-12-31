@@ -10,7 +10,7 @@ import {
 } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
 import { deleteMachineRecord } from '../src/machines/machine-revoke.js';
-import { tryWorkerDispatchRunner } from '../src/services/oar/worker-dispatch-runner-selection.js';
+import { tryWorkerDispatchRunner } from '../src/runtime/oar/worker-dispatch-runner-selection.js';
 import { TeamStreamHub } from '../src/system/events.js';
 import { bootServer, insertMachine } from './helpers.js';
 

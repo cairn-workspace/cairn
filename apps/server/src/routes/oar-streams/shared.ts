@@ -16,11 +16,11 @@ import {
   type OarStreamStore,
   StreamSequenceConflictError,
   StreamSequenceGapError,
-} from '../../services/oar/oar-stream-store.js';
+} from '../../runtime/oar/oar-stream-store.js';
 import {
   oarStreamStoreOf,
   oarWorkerDispatchOf,
-} from '../../services/oar/oar-worker-dispatch-context.js';
+} from '../../runtime/oar/oar-worker-dispatch-context.js';
 import type { AppContext } from '../../system/context.js';
 
 export function oarWorkerTodoSyncDepsOf(ctx: AppContext) {

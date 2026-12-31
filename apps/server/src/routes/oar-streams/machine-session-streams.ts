@@ -30,14 +30,13 @@ import {
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { isModelConfirmationMismatchError } from '../../machines/account-model-ineligibility.js';
 import { publishLinkedTodo } from '../../machines/runner-offline.js';
-import { isEndedOarSessionStatus } from '../../runtime/tasks/queued-send.js';
 import {
   notifyHelperSlotChange,
   promoteNextQueuedHelper,
   registerHelperSession,
   resolveHelperInheritedAccountId,
   waitForHelperSlotChange,
-} from '../../services/oar/hierarchical-workers.js';
+} from '../../runtime/oar/hierarchical-workers.js';
 import {
   clearPendingOarWorkerInput,
   confirmPendingOarWorkerInput,
@@ -46,15 +45,16 @@ import {
   markOarFollowupDeliveredFromRecord,
   markOarFollowupInputRejected,
   noteOarFollowupUserEchoFromRecord,
-} from '../../services/oar/oar-worker-dispatch.js';
+} from '../../runtime/oar/oar-worker-dispatch.js';
 import {
   oarStreamStoreOf,
   oarWorkerDispatchOf,
-} from '../../services/oar/oar-worker-dispatch-context.js';
+} from '../../runtime/oar/oar-worker-dispatch-context.js';
 import {
   formatTouchedFileOverlapAlert,
   processWorkerStreamTouchedFiles,
-} from '../../services/oar/worker-scope-stream.js';
+} from '../../runtime/oar/worker-scope-stream.js';
+import { isEndedOarSessionStatus } from '../../runtime/tasks/queued-send.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody } from '../helpers.js';
 import { forwardRuntimeApprovalRecords } from './approval-bridge.js';

@@ -11,12 +11,12 @@ import {
 } from '../../services/coordinator/coordinator-question-store.js';
 import { dropHeldUpdatesForTodos } from '../../services/coordinator/holding-updates.js';
 import { removeChiefWatchesForTodos } from '../../services/coordinator/watch-store.js';
-import { cancelPendingOarSessionFollowups } from '../../services/oar/oar-worker-dispatch.js';
 import {
   ARCHIVED_SCHEDULE_PAUSE_REASON,
   pauseTodoSchedule,
 } from '../../state/schedules/schedules.js';
 import { type ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
+import { cancelPendingOarSessionFollowups } from '../oar/oar-worker-dispatch.js';
 
 export interface TodoArchiveCleanupDeps extends CommitEffects {
   db: Db;

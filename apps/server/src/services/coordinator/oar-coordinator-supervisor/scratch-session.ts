@@ -7,7 +7,7 @@ import {
 import { nowMs } from '../../../lib/ids.js';
 import { isRunnerVendorAccountUsable } from '../../../machines/runner-account-eligibility.js';
 import type { CompactionSummarize } from '../../../runtime/conversations/compaction-summary.js';
-import { uncachedTokenTotals } from '../../oar/oar-token-totals.js';
+import { uncachedTokenTotals } from '../../../runtime/oar/oar-token-totals.js';
 import {
   assertCoordinatorAccountLaunchEnv,
   localMachineRow,

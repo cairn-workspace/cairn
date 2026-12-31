@@ -28,6 +28,7 @@ import {
   freezeSessionMemoryPrefix,
   resolveSessionMemoryPrompt,
 } from '../src/memory/memory-prefix-cache.js';
+import { syncCoordinatorPiAgentDir } from '../src/runtime/oar/oar-pi-agent-dir.js';
 import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
 import {
   classifyTtftBucket,
@@ -36,7 +37,6 @@ import {
   summarizeChiefTurnUsageTtft,
   summarizeTtftSamples,
 } from '../src/services/coordinator/ttft-metrics.js';
-import { syncCoordinatorPiAgentDir } from '../src/services/oar/oar-pi-agent-dir.js';
 
 const tempDirs: string[] = [];
 

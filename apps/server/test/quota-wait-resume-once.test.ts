@@ -9,8 +9,8 @@ import {
 } from '../src/accounts/providers/quota-wait.js';
 import { session } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { relayOarWorkerInput } from '../src/runtime/oar/oar-worker-dispatch.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { relayOarWorkerInput } from '../src/services/oar/oar-worker-dispatch.js';
 import { bootServer, insertMachine, req } from './helpers.js';
 
 const disposables: Array<() => void> = [];

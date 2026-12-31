@@ -14,6 +14,10 @@ import { HttpError } from '../src/lib/errors.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createLocalApiApp } from '../src/routes/local-api.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import {
+  forwardOarApproval,
+  forwardOarQuestion,
+} from '../src/runtime/oar/oar-control-plane-hooks.js';
 import { sweepFailedRetries } from '../src/runtime/tasks/needs-you.js';
 import { automaticRetryOwed } from '../src/runtime/tasks/retry-policy.js';
 import { applyTodoArchiveCleanupInTx } from '../src/runtime/tasks/todo-archive-cleanup.js';
@@ -24,10 +28,6 @@ import {
   pendingTaskCardIds,
 } from '../src/services/coordinator/coordinator-question-store.js';
 import { settleInteractionCard } from '../src/services/coordinator/interaction-card-settlement.js';
-import {
-  forwardOarApproval,
-  forwardOarQuestion,
-} from '../src/services/oar/oar-control-plane-hooks.js';
 import { ownershipOf } from '../src/system/owner-state.js';
 import { bootServer } from './helpers.js';
 

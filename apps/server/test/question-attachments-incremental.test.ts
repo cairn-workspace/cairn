@@ -3,7 +3,7 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { attachment as attachmentTable } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
 import { resolveQuestionAttachments } from '../src/runtime/conversations/question-attachments.js';
-import { forwardOarQuestion } from '../src/services/oar/oar-control-plane-hooks.js';
+import { forwardOarQuestion } from '../src/runtime/oar/oar-control-plane-hooks.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const disposables: (() => void)[] = [];

@@ -20,6 +20,42 @@ import { todo } from '../../db/schema.js';
 import { runReflexionCycle } from '../../integrations/skill-lifecycle.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { publishLinkedTodo } from '../../machines/runner-offline.js';
+import {
+  cascadeStopHelpersForParent,
+  notifyHelperSlotChange,
+  promoteNextQueuedHelper,
+} from '../../runtime/oar/hierarchical-workers.js';
+import {
+  closeOarWorkerCardsForSession,
+  isCoordinatorWatchedWorker,
+  OAR_LIFECYCLE_OUTCOMES,
+  type OarLifecycleOutcome,
+  oarLifecycleTargetOf,
+  routeOarLifecycleOutcome,
+} from '../../runtime/oar/oar-control-plane-hooks.js';
+import { admitOarSessionWrite } from '../../runtime/oar/oar-stream-store.js';
+import {
+  drainOarSessionFollowups,
+  hasPendingQuestionFollowup,
+  isDeterministicDispatchError,
+  listFollowupsWaitingTheirTurn,
+  markOarFollowupsDeliveredForEpoch,
+  recordDeterministicDispatchFailure,
+  resumeRelayedFollowupsOnTerminalStatus,
+} from '../../runtime/oar/oar-worker-dispatch.js';
+import {
+  oarHandoffDepsOf,
+  oarStreamStoreOf,
+  oarWorkerDispatchOf,
+} from '../../runtime/oar/oar-worker-dispatch-context.js';
+import {
+  parkOarWorkerTodoForQuestion,
+  settleOarWorkerTodoStopped,
+  syncOarWorkerTodoStatus,
+  todoPhaseForWorkerSessionStatus,
+  workerTurnNeedsOwner,
+} from '../../runtime/oar/oar-worker-todo-sync.js';
+import { notifyWorkerRoleCompaction } from '../../runtime/oar/worker-compaction.js';
 import { settleFixedTaskApp } from '../../runtime/tasks/task-apps.js';
 import {
   advanceMergeQueueOfSession,
@@ -30,42 +66,6 @@ import {
   hasPendingParkedOarQuestion,
   parkPendingOarQuestionsForSession,
 } from '../../services/coordinator/coordinator-question-store.js';
-import {
-  cascadeStopHelpersForParent,
-  notifyHelperSlotChange,
-  promoteNextQueuedHelper,
-} from '../../services/oar/hierarchical-workers.js';
-import {
-  closeOarWorkerCardsForSession,
-  isCoordinatorWatchedWorker,
-  OAR_LIFECYCLE_OUTCOMES,
-  type OarLifecycleOutcome,
-  oarLifecycleTargetOf,
-  routeOarLifecycleOutcome,
-} from '../../services/oar/oar-control-plane-hooks.js';
-import { admitOarSessionWrite } from '../../services/oar/oar-stream-store.js';
-import {
-  drainOarSessionFollowups,
-  hasPendingQuestionFollowup,
-  isDeterministicDispatchError,
-  listFollowupsWaitingTheirTurn,
-  markOarFollowupsDeliveredForEpoch,
-  recordDeterministicDispatchFailure,
-  resumeRelayedFollowupsOnTerminalStatus,
-} from '../../services/oar/oar-worker-dispatch.js';
-import {
-  oarHandoffDepsOf,
-  oarStreamStoreOf,
-  oarWorkerDispatchOf,
-} from '../../services/oar/oar-worker-dispatch-context.js';
-import {
-  parkOarWorkerTodoForQuestion,
-  settleOarWorkerTodoStopped,
-  syncOarWorkerTodoStatus,
-  todoPhaseForWorkerSessionStatus,
-  workerTurnNeedsOwner,
-} from '../../services/oar/oar-worker-todo-sync.js';
-import { notifyWorkerRoleCompaction } from '../../services/oar/worker-compaction.js';
 import { testWaitingTasksOfProject } from '../../state/projects/main-catch-up.js';
 import { settleAutomationRun } from '../../state/schedules/automation-pipeline.js';
 import {

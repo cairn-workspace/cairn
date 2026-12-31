@@ -4,19 +4,19 @@ import { eq } from 'drizzle-orm';
 import fc from 'fast-check';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefThread, session, todo as todoTable } from '../src/db/schema.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
-import { deliveryFact } from '../src/services/coordinator/delivery-fact.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import {
   markReconciledWorkerTodoFailed,
   reconcileOpeningWorkerSessions,
   syncOarWorkerTodoStatus,
-} from '../src/services/oar/worker-todo-sync-lifecycle.js';
+} from '../src/runtime/oar/worker-todo-sync-lifecycle.js';
 import {
   gitReceiptHasChanges,
   hasUnmergedRepoChanges,
   reconcileLandedWaitingMergeTodos,
-} from '../src/services/oar/worker-todo-sync-state.js';
+} from '../src/runtime/oar/worker-todo-sync-state.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
+import { deliveryFact } from '../src/services/coordinator/delivery-fact.js';
 import { bootServer, seedResearchProject, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

@@ -21,8 +21,8 @@ import {
 } from '../../runtime/conversations/attachment-authorization.js';
 import { requireAttachmentRow } from '../../runtime/conversations/attachments.js';
 import { downscaleImageToJpeg } from '../../runtime/conversations/image-preview.js';
-import { oarQuestionOwnerAnswerTexts } from '../oar/oar-control-plane-hooks.js';
-import type { OarStreamStore } from '../oar/oar-stream-store.js';
+import { oarQuestionOwnerAnswerTexts } from '../../runtime/oar/oar-control-plane-hooks.js';
+import type { OarStreamStore } from '../../runtime/oar/oar-stream-store.js';
 import { askQuestionContentOf } from './coordinator-question-store.js';
 import { notChiefSideThread } from './coordinator-rows.js';
 

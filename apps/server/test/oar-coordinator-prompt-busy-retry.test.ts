@@ -3,9 +3,9 @@ import type { AvailableInstallation, Runtime, SessionOptions } from '@cairn/oar-
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefThread } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import {
   FAKE_ACCEPTED,
   makeFakeRejected,

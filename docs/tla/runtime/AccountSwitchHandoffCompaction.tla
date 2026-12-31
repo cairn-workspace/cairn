@@ -5,8 +5,8 @@
 \*   apps/server/src/runtime/conversations/shadow-compaction.ts
 \*   apps/server/src/runtime/conversations/role-compaction.ts
 \*   apps/server/src/services/coordinator/oar-coordinator-supervisor/compaction.ts
-\*   apps/server/src/services/oar/worker-compaction.ts
-\*   apps/server/src/services/oar/oar-session-handoff.ts
+\*   apps/server/src/runtime/oar/worker-compaction.ts
+\*   apps/server/src/runtime/oar/oar-session-handoff.ts
 \*   packages/oar-runtime/src/adapter.ts
 \*
 \* Coordinator and Worker share one zero-blocking Fork-first shadow compaction model:

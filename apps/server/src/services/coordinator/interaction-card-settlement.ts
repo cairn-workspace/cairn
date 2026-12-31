@@ -22,11 +22,10 @@ import {
   type ProposalStatus,
   proposalCardId,
 } from '../../runtime/actions/action-proposals.js';
-import type { ProjectPatchDeps } from '../../state/projects/project-validation.js';
 import {
   QUESTION_ANSWER_FOLLOWUP_PREFIX,
   QUESTION_CANCEL_FOLLOWUP_PREFIX,
-} from '../oar/oar-card-markers.js';
+} from '../../runtime/oar/oar-card-markers.js';
 import {
   type OarApprovalSettlement,
   oarApprovalRefOf,
@@ -34,15 +33,16 @@ import {
   oarQuestionOwnerAnswerTexts,
   oarQuestionRefOf,
   settleOarApproval,
-} from '../oar/oar-control-plane-hooks.js';
+} from '../../runtime/oar/oar-control-plane-hooks.js';
 import {
   deliverParkedQuestionOutcome,
   grantWorkerAttachments,
   type OarWorkerDispatchDeps,
   relayOarWorkerInput,
   reopenTodoForFollowup,
-} from '../oar/oar-worker-dispatch.js';
-import { writeSessionStatus } from '../oar/session-writers.js';
+} from '../../runtime/oar/oar-worker-dispatch.js';
+import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
+import type { ProjectPatchDeps } from '../../state/projects/project-validation.js';
 import { answerCodeCard } from './code-cards.js';
 import {
   askQuestionContentOf,

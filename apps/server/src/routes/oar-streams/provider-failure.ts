@@ -20,8 +20,8 @@ import {
   createProviderFailureFoldState,
   foldProviderFailureRecord,
   resolveProviderFailurePayload,
-} from '../../services/oar/oar-stream-provider-failure.js';
-import { oarStreamStoreOf } from '../../services/oar/oar-worker-dispatch-context.js';
+} from '../../runtime/oar/oar-stream-provider-failure.js';
+import { oarStreamStoreOf } from '../../runtime/oar/oar-worker-dispatch-context.js';
 import type { AppContext } from '../../system/context.js';
 
 export function providerFailureEvidenceOf(

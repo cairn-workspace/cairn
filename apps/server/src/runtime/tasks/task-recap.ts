@@ -8,7 +8,7 @@ import {
   todo as todoTable,
 } from '../../db/schema.js';
 import { notFound } from '../../lib/errors.js';
-import type { OarStreamStore } from '../../services/oar/oar-stream-store.js';
+import type { OarStreamStore } from '../../runtime/oar/oar-stream-store.js';
 
 export interface TaskThreadRecap {
   readonly todoId: string;

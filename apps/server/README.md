@@ -24,7 +24,7 @@ Skills live beside it in `~/.cairn/skills/` (`CAIRN_SKILLS_DIR` overrides); back
 ## The three key layers
 
 - **At rest**: provider keys and team Secret values are uniformly encrypted with AES-256-GCM before persisting (envelope = `v1` version header + iv + ciphertext + authTag); the key source is the local keyfile, with no external KMS or passphrase derivation introduced.
-- **Runtime**: session credentials and scoped Git tokens are issued per session from the control plane (`apps/server/src/services/oar/oar-git-credential.ts`, `POST /api/machine/oar/credential`) and disposed when the epoch ends; plaintext secrets are never written into docs or ordinary task shell env.
+- **Runtime**: session credentials and scoped Git tokens are issued per session from the control plane (`apps/server/src/runtime/oar/oar-git-credential.ts`, `POST /api/machine/oar/credential`) and disposed when the epoch ends; plaintext secrets are never written into docs or ordinary task shell env.
 - **API surface**: key-class fields are **write-only masked** — GET never returns `apiKey` / secret values; apiKeys are stored as a hash (SHA-256), not a reversible value, and the create response carries the plaintext once as `cairn_<48hex>` ("Please copy the key now; it is shown only once."); after that, list rows show the masked `cairn_afe07565…`.
 
 > **Guardrail: losing the keyfile = all existing provider keys and team Secret values are dead and must be re-entered.**

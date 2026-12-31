@@ -5,7 +5,7 @@ import { upsertTokenUsageWithCost } from '../../../accounts/providers/token-usag
 import { chiefTurnUsage } from '../../../db/schema.js';
 import { nowMs } from '../../../lib/ids.js';
 import { isRunnerVendorAccountUsable } from '../../../machines/runner-account-eligibility.js';
-import { uncachedTokenTotals } from '../../oar/oar-token-totals.js';
+import { uncachedTokenTotals } from '../../../runtime/oar/oar-token-totals.js';
 import { localMachineRow } from '../coordinator-account.js';
 import { openCoordinatorOarSession } from '../oar-coordinator-runtime.js';
 import type { ManagedThreadSession, SupervisorState } from './types.js';

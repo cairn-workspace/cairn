@@ -9,8 +9,8 @@ import {
   recordWorkerProviderFailure,
   workerProviderFailureOf,
 } from '../src/routes/oar-streams/provider-failure.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import { oarStreamStoreOf } from '../src/services/oar/oar-worker-dispatch-context.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
+import { oarStreamStoreOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
 import { bootServer, insertMachine, machineToken, type TestServer } from './helpers.js';
 
 describe('Issue #8184 G6.3 incremental provider failure fold & helper parity', () => {

@@ -7,13 +7,13 @@ import {
   session,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import {
   announceDeliverables,
   parkOarWorkerTodoForQuestion,
   surfaceWorkerDeliverables,
   surfaceWorkerSessionAttachments,
-} from '../src/services/oar/worker-todo-sync-deliverables.js';
+} from '../src/runtime/oar/worker-todo-sync-deliverables.js';
+import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
 import { bootServer, seedResearchProject, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];

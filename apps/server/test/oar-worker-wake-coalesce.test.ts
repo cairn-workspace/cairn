@@ -1,11 +1,11 @@
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefThread, coordinatorInput } from '../src/db/schema.js';
-import { claimPendingChiefStep } from '../src/services/coordinator/coordinator-steps.js';
 import {
   enqueueCoalescedWorkerWake,
   foldWatchWakes,
-} from '../src/services/oar/oar-worker-wake-coalesce.js';
+} from '../src/runtime/oar/oar-worker-wake-coalesce.js';
+import { claimPendingChiefStep } from '../src/services/coordinator/coordinator-steps.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();

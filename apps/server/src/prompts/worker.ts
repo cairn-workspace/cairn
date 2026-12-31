@@ -9,7 +9,7 @@ import {
 import {
   DEFAULT_HELPER_POLICY,
   resolveEffectiveHelperPolicy,
-} from '../services/oar/hierarchical-workers.js';
+} from '../runtime/oar/hierarchical-workers.js';
 import { renderModelNudges } from './model-nudges.js';
 
 export function buildWorkerHelperInstructions(

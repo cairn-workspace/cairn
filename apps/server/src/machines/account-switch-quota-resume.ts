@@ -11,7 +11,7 @@ import { nowMs } from '../lib/ids.js';
 import {
   oarStreamStoreOf,
   quotaWaitDispatchPorts,
-} from '../services/oar/oar-worker-dispatch-context.js';
+} from '../runtime/oar/oar-worker-dispatch-context.js';
 import type { AppContext } from '../system/context.js';
 
 type SessionRuntime = (typeof session.$inferSelect)['runtime'];

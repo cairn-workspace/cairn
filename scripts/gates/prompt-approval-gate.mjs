@@ -28,7 +28,7 @@ const PROTECTED_FILES = [
   'apps/server/src/services/coordinator/oar-coordinator-supervisor/prompts.ts',
   'apps/server/src/services/coordinator/prompt-split.ts',
   'apps/server/src/services/coordinator/coordinator-inputs.ts',
-  'apps/server/src/services/oar/oar-control-plane-hooks.ts',
+  'apps/server/src/runtime/oar/oar-control-plane-hooks.ts',
   'apps/server/src/state/projects/project-instructions.ts',
   'packages/shared/src/protocol/tool-names.ts',
   'packages/shared/src/tools/tool-surface.ts',

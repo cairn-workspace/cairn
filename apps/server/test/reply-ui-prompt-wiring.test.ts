@@ -1,8 +1,8 @@
 import { REPLY_UI_VS_HTML_PROMPT, STEP_DESCRIPTION_PROMPT } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
 import { MARKED_SENTENCE_PROMPT, SUGGESTED_REPLIES_PROMPT } from '../src/prompts/coordinator.js';
+import { buildOarAppendSystemPrompt } from '../src/runtime/oar/oar-control-plane-hooks.js';
 import { defaultAppendSystemPromptLoader } from '../src/services/coordinator/oar-coordinator-supervisor/prompts.js';
-import { buildOarAppendSystemPrompt } from '../src/services/oar/oar-control-plane-hooks.js';
 import { bootServer } from './helpers.js';
 
 describe('ReplyUi vs HTML/SVG system prompt wiring', () => {

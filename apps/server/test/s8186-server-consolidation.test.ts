@@ -25,7 +25,7 @@ const SERVER_SRC = join(import.meta.dirname, '..', 'src');
 describe('Issue #8186 server consolidation invariants', () => {
   test('retires Pre-OAR step-groups/quota.ts stub and removes its import from agent-turn-kernel.ts', () => {
     expect(existsSync(join(SERVER_SRC, 'services/step-groups/quota.ts'))).toBe(false);
-    const kernel = readFileSync(join(SERVER_SRC, 'services/oar/agent-turn-kernel.ts'), 'utf8');
+    const kernel = readFileSync(join(SERVER_SRC, 'runtime/oar/agent-turn-kernel.ts'), 'utf8');
     expect(kernel).not.toContain('step-groups/quota');
   });
 

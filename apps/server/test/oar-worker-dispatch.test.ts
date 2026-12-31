@@ -29,13 +29,13 @@ import {
   WORKER_HAND_BACK_INSTRUCTIONS,
 } from '../src/prompts/worker.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
+import { handoffOarSession } from '../src/runtime/oar/oar-session-handoff.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
+import { buildOarWorkerEvent, dispatchOarWorker } from '../src/runtime/oar/oar-worker-dispatch.js';
 import { ensureCoordinatorWorkspace } from '../src/services/coordinator/coordinator-workspace.js';
 import { buildCoordinatorMcpTools } from '../src/services/coordinator/oar-coordinator-mcp.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { handoffOarSession } from '../src/services/oar/oar-session-handoff.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
-import { buildOarWorkerEvent, dispatchOarWorker } from '../src/services/oar/oar-worker-dispatch.js';
 import {
   bootServer,
   insertMachine,

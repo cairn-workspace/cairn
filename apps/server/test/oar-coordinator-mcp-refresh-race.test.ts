@@ -3,8 +3,8 @@ import { PassThrough } from 'node:stream';
 import { runStdioMcpBridge } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/testing/test-tmpdir.mjs';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { mountCoordinatorMcpServers } from '../src/services/coordinator/oar-coordinator-mcp.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { insertConnector } from './fake-mcp-connector.js';
 import { bootServer, type TestServer } from './helpers.js';
 

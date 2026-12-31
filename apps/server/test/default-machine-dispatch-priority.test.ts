@@ -2,7 +2,7 @@ import type { MachineCapabilities } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { openDbWithHandle } from '../src/db/client.js';
 import { machine, session, team } from '../src/db/schema.js';
-import { tryWorkerDispatchRunner } from '../src/services/oar/worker-dispatch-runner-selection.js';
+import { tryWorkerDispatchRunner } from '../src/runtime/oar/worker-dispatch-runner-selection.js';
 import { TeamStreamHub } from '../src/system/events.js';
 
 const NOW = Date.now() - 10 * 60_000;

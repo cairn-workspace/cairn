@@ -9,7 +9,6 @@ import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chief, chiefMessage, type session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
-import { isEndedOarSessionStatus } from '../../runtime/tasks/queued-send.js';
 import {
   forwardOarApproval,
   type OarApprovalSettlement,
@@ -17,14 +16,15 @@ import {
   oarLifecycleTargetOf,
   routeOarLifecycleOutcome,
   settleOarApproval,
-} from '../../services/oar/oar-control-plane-hooks.js';
-import { reopenTodoForFollowup } from '../../services/oar/oar-worker-dispatch.js';
+} from '../../runtime/oar/oar-control-plane-hooks.js';
+import { reopenTodoForFollowup } from '../../runtime/oar/oar-worker-dispatch.js';
 import {
   oarStreamStoreOf,
   oarWorkerDispatchOf,
-} from '../../services/oar/oar-worker-dispatch-context.js';
-import { parkOarWorkerTodoForQuestion } from '../../services/oar/oar-worker-todo-sync.js';
-import { writeSessionStatus } from '../../services/oar/session-writers.js';
+} from '../../runtime/oar/oar-worker-dispatch-context.js';
+import { parkOarWorkerTodoForQuestion } from '../../runtime/oar/oar-worker-todo-sync.js';
+import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
+import { isEndedOarSessionStatus } from '../../runtime/tasks/queued-send.js';
 import type { AppContext } from '../../system/context.js';
 import { localeOfTeam } from '../../system/user-locale.js';
 import { svcOf } from '../helpers.js';

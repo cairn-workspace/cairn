@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { RestrictedTurnKind } from '../coordinator/report-turn.js';
+import type { RestrictedTurnKind } from '../../services/coordinator/report-turn.js';
 
 export const CAIRN_TURN_LOCK_ENV = 'CAIRN_TURN_LOCK_FILE';
 export const CAIRN_TURN_LOCK_EXTENSION_FILENAME = 'cairn-turn-lock.js';

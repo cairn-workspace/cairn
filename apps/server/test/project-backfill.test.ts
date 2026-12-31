@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { openDbWithHandle } from '../src/db/client.js';
 import { computerCall, machine, project, session, team } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
-import type { OarSessionStreamMetadata } from '../src/services/oar/oar-stream-store.js';
+import type { OarSessionStreamMetadata } from '../src/runtime/oar/oar-stream-store.js';
 import {
   backfillLocalProjectMachineIds,
   backfillWorkerSessionProjectIds,

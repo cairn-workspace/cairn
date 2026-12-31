@@ -19,6 +19,7 @@ import {
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { updateAgentToolGroups } from '../src/services/coordinator/agent-settings-control-plane.js';
 import { setCoordinatorWake } from '../src/services/coordinator/coordinator-context.js';
 import { ensureChief } from '../src/services/coordinator/coordinator-store.js';
@@ -31,7 +32,6 @@ import {
   sendChiefMessageFromComposer,
 } from '../src/services/coordinator/service.js';
 import { wakeProvenance } from '../src/services/coordinator/steps.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import {
   type AssistantFrameEvent,
   createFakeCoordinatorSession,

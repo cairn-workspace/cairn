@@ -72,9 +72,9 @@ const ALLOWED: Record<string, string> = {
     'same teamId+provider-keyed cache invalidation generation counters',
   'apps/server/src/accounts/providers/model-liveness.ts:teamGenerations':
     'same teamId-keyed cache invalidation generation counters',
-  'apps/server/src/services/oar/oar-stream-tail-cache.ts:tailCache':
+  'apps/server/src/runtime/oar/oar-stream-tail-cache.ts:tailCache':
     'bounded LRU stat-validated cache of OAR .jsonl stream tails keyed on resolved filesystem path',
-  'apps/server/src/services/oar/oar-session-meta-cache.ts:metaCache':
+  'apps/server/src/runtime/oar/oar-session-meta-cache.ts:metaCache':
     'bounded LRU stat-validated cache of OAR .meta.json session metadata keyed on resolved filesystem path',
   'apps/server/src/runtime/tasks/todo-read.ts:TERMINAL_SESSION_STATUSES': 'constant lookup table',
   'apps/server/src/integrations/skill-source-store.ts:skillSourcesCache':
@@ -85,16 +85,16 @@ const ALLOWED: Record<string, string> = {
     'bounded LRU stat-validated cache of skill directory content digests keyed on resolved filesystem path',
   'apps/server/src/integrations/notifications/push.ts:GONE_STATUSES': 'constant lookup table',
   'apps/server/src/runtime/tasks/thread-pr.ts:PASSING_CONCLUSIONS': 'constant lookup table',
-  'apps/server/src/services/oar/worker-dispatch-presence-and-quota.ts:lastRunnerBootId':
+  'apps/server/src/runtime/oar/worker-dispatch-presence-and-quota.ts:lastRunnerBootId':
     'per-machine last-seen runner bootId keyed on unique machineId for reconnect reconciliation',
-  'apps/server/src/services/oar/worker-dispatch-followup-store.ts:SETTLED_OAR_FOLLOWUP_STATUSES':
+  'apps/server/src/runtime/oar/worker-dispatch-followup-store.ts:SETTLED_OAR_FOLLOWUP_STATUSES':
     'constant lookup table',
-  'apps/server/src/services/oar/worker-dispatch-followup-store.ts:pendingOarInputs':
+  'apps/server/src/runtime/oar/worker-dispatch-followup-store.ts:pendingOarInputs':
     'in-flight runner input ack waiters keyed on unique inputId; cleared on settle or timeout',
   'apps/server/src/routes/helpers.ts:SINGLETON_INSTANCE_ALIASES': 'constant lookup table',
-  'apps/server/src/services/oar/oar-pi-turn-lock-extension.ts:PASSTHROUGH_TOOLS':
+  'apps/server/src/runtime/oar/oar-pi-turn-lock-extension.ts:PASSTHROUGH_TOOLS':
     'constant lookup table inside the generated extension source',
-  'apps/server/src/services/oar/oar-stream-compact.ts:PRESERVED_METADATA_KEYS':
+  'apps/server/src/runtime/oar/oar-stream-compact.ts:PRESERVED_METADATA_KEYS':
     'constant lookup table',
   'apps/server/src/integrations/connector-url-safety.ts:BLOCKED_HOSTNAMES': 'constant lookup table',
   'apps/server/src/integrations/connector-broker.ts:SENSITIVE_HEADER_NAMES':
@@ -116,14 +116,13 @@ const ALLOWED: Record<string, string> = {
     'per-vendor anti-ping-pong circuit breaker timestamps keyed on unique teamId:vendor:quotaGroup',
   'apps/server/src/machines/account-pool-routing.ts:swrrCursors':
     'in-memory SWRR routing cursors keyed on unique machineId:vendor:quotaGroup; pruned on account deletion',
-  'apps/server/src/services/oar/worker-artifact-check.ts:DIAGRAM_EXTS': 'constant lookup table',
-  'apps/server/src/services/oar/worker-artifact-check.ts:RASTER_IMAGE_EXTS':
-    'constant lookup table',
-  'apps/server/src/services/oar/worker-artifact-check.ts:HTML_EXTS': 'constant lookup table',
-  'apps/server/src/services/oar/worker-artifact-check.ts:SLIDES_EXTS': 'constant lookup table',
-  'apps/server/src/services/oar/worker-artifact-check.ts:SPREADSHEET_EXTS': 'constant lookup table',
-  'apps/server/src/services/oar/worker-artifact-check.ts:DOCUMENT_EXTS': 'constant lookup table',
-  'apps/server/src/services/oar/worker-artifact-check.ts:DATA_EXTS': 'constant lookup table',
+  'apps/server/src/runtime/oar/worker-artifact-check.ts:DIAGRAM_EXTS': 'constant lookup table',
+  'apps/server/src/runtime/oar/worker-artifact-check.ts:RASTER_IMAGE_EXTS': 'constant lookup table',
+  'apps/server/src/runtime/oar/worker-artifact-check.ts:HTML_EXTS': 'constant lookup table',
+  'apps/server/src/runtime/oar/worker-artifact-check.ts:SLIDES_EXTS': 'constant lookup table',
+  'apps/server/src/runtime/oar/worker-artifact-check.ts:SPREADSHEET_EXTS': 'constant lookup table',
+  'apps/server/src/runtime/oar/worker-artifact-check.ts:DOCUMENT_EXTS': 'constant lookup table',
+  'apps/server/src/runtime/oar/worker-artifact-check.ts:DATA_EXTS': 'constant lookup table',
   'apps/server/src/integrations/mcp-http-transport.ts:detectedProtocolByUrl':
     'Bounded (max 256) process-wide cache of detected Streamable HTTP vs legacy SSE protocol per normalized external MCP URL',
   'apps/server/src/machines/machine-account-quota-ensure-fresh.ts:preParkProbeLastAtByKey':

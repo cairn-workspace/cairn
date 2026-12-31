@@ -9,7 +9,7 @@ import {
 import { openDbWithHandle } from '../src/db/client.js';
 import { machine, session, team } from '../src/db/schema.js';
 import { markPresence } from '../src/machines/machine-presence.js';
-import { tryWorkerDispatchRunner } from '../src/services/oar/worker-dispatch-runner-selection.js';
+import { tryWorkerDispatchRunner } from '../src/runtime/oar/worker-dispatch-runner-selection.js';
 import { TeamStreamHub } from '../src/system/events.js';
 
 const NOW = Date.now() - 20 * 60_000;

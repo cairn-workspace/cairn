@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { runListQuerySchema } from '@cairn/shared';
 import { Hono } from 'hono';
 import { attachmentDownloadDisposition } from '../lib/attachment-disposition.js';
-import { listRuns, readRunTrace } from '../services/oar/run-trace.js';
+import { listRuns, readRunTrace } from '../runtime/oar/run-trace.js';
 import type { AppContext } from '../system/context.js';
 import { requireTeam, zodQuery } from './helpers.js';
 

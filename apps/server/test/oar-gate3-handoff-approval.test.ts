@@ -16,14 +16,14 @@ import {
   workPolicy,
 } from '../src/db/schema.js';
 import { createSecret } from '../src/integrations/secrets.js';
-import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
-import { oarApprovalCardId } from '../src/services/oar/oar-control-plane-hooks.js';
+import { oarApprovalCardId } from '../src/runtime/oar/oar-control-plane-hooks.js';
 import {
   deterministicHandoffBrief,
   HANDOFF_BRIEF_MAX_CHARS,
   type HandoffFacts,
-} from '../src/services/oar/oar-session-handoff.js';
-import { readOarStreamFileRecords } from '../src/services/oar/oar-stream-file-io.js';
+} from '../src/runtime/oar/oar-session-handoff.js';
+import { readOarStreamFileRecords } from '../src/runtime/oar/oar-stream-file-io.js';
+import { askQuestionContentOf } from '../src/services/coordinator/coordinator-question-store.js';
 import {
   bootServer,
   insertMachine,

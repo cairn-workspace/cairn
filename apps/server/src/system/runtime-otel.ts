@@ -39,7 +39,7 @@ import {
   extractRecordUsage,
   toolArgumentsOfPayload,
   toolOutputOfPayload,
-} from '../services/oar/run-timeline-shared.js';
+} from '../runtime/oar/run-timeline-shared.js';
 import { langfuseScoresTarget, noteDelivery, runtimeTarget } from './runtime-otel-target.js';
 
 const OTEL_HEALTH_TIMEOUT_MS = 3_000;

@@ -11,10 +11,10 @@ import type {
 } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefThread } from '../src/db/schema.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { ensureCoordinatorWorkspace } from '../src/services/coordinator/coordinator-workspace.js';
 import { createCoordinatorRuntimeRegistry } from '../src/services/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/services/coordinator/oar-coordinator-supervisor.js';
-import { OarStreamStore } from '../src/services/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
 
 const tempDirs: string[] = [];

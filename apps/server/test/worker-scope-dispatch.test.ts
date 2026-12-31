@@ -10,9 +10,9 @@ import { oarWorkerDispatchOf, oarWorkerTodoSyncDepsOf } from '../src/routes/oar-
 import {
   dispatchOarWorker,
   resumeParkedOarWorkersForMachine,
-} from '../src/services/oar/worker-dispatch-core.js';
-import { listActiveWorkerScopeLeases } from '../src/services/oar/worker-scope-leases.js';
-import { syncOarWorkerTodoStatus } from '../src/services/oar/worker-todo-sync-lifecycle.js';
+} from '../src/runtime/oar/worker-dispatch-core.js';
+import { listActiveWorkerScopeLeases } from '../src/runtime/oar/worker-scope-leases.js';
+import { syncOarWorkerTodoStatus } from '../src/runtime/oar/worker-todo-sync-lifecycle.js';
 import { bootServer, insertMachine } from './helpers.js';
 
 const disposables: Array<() => void> = [];
@@ -138,7 +138,7 @@ describe('worker dispatch-time scope reservation (#7064)', () => {
       machineId,
       projectId,
       prompt: 'Refactor server oar',
-      plannedScopes: ['apps/server/src/services/oar'],
+      plannedScopes: ['apps/server/src/runtime/oar'],
     });
     expect(first.status).toBe('opening');
 
@@ -155,7 +155,7 @@ describe('worker dispatch-time scope reservation (#7064)', () => {
       machineId,
       projectId,
       prompt: 'Edit worker-dispatch-core',
-      plannedScopes: ['apps/server/src/services/oar/worker-dispatch-core.ts'],
+      plannedScopes: ['apps/server/src/runtime/oar/worker-dispatch-core.ts'],
     });
     expect(colliding.status).toBe('parked_offline');
     expect(colliding.machineId).toBeNull();

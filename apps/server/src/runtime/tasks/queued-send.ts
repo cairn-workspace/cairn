@@ -21,8 +21,8 @@ import {
   resolveOarWorkerRunner,
   resolveWorkerRoute,
   workerAccountOnRunner,
-} from '../../services/oar/oar-worker-dispatch.js';
-import { writeSessionStatus } from '../../services/oar/session-writers.js';
+} from '../../runtime/oar/oar-worker-dispatch.js';
+import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
 import {
   completeClientMessage,
   findClientMessage,

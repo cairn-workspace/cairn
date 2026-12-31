@@ -9,8 +9,8 @@ import {
   buildOarWorkerEventPlan,
   dispatchOarWorker,
   resolveWorkerRoute,
-} from '../src/services/oar/oar-worker-dispatch.js';
-import { resolveWorkerRouteCandidates } from '../src/services/oar/worker-dispatch-routing.js';
+} from '../src/runtime/oar/oar-worker-dispatch.js';
+import { resolveWorkerRouteCandidates } from '../src/runtime/oar/worker-dispatch-routing.js';
 import { bootServer, insertMachine, postProject, req } from './helpers.js';
 
 const disposables: (() => void)[] = [];

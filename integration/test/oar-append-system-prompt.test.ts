@@ -19,7 +19,7 @@ import {
   buildWorkerHelperInstructions,
   WORKER_HAND_BACK_INSTRUCTIONS,
 } from '../../apps/server/src/prompts/worker.js';
-import { buildOarAppendSystemPrompt } from '../../apps/server/src/services/oar/oar-control-plane-hooks.js';
+import { buildOarAppendSystemPrompt } from '../../apps/server/src/runtime/oar/oar-control-plane-hooks.js';
 import { bootRealServer, type RealServer, waitFor } from './helpers.js';
 
 const ROOT_PROMPT = 'Inspect the repository';
