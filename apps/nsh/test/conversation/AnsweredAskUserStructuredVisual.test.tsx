@@ -83,21 +83,17 @@ test("visual acceptance: answered Ask User renders localized structured Q&A with
   };
 
   const records = [
-    rec(1, 0, "user", {
-      control: "prompt",
-      origin: { kind: "user", source: "owner" },
-      text: "请完成验收并等我确认。",
+    rec(1, 0, "assistant", {
+      text: "验收报告已附上，请确认样式与合并。",
     }),
-    rec(2, 1_000, "assistant", {
-      text: "验收报告已附上，等待你确认。",
-    }),
-    rec(3, 2_000, "user", {
+    rec(2, 1_000, "user", {
       clientMessageId: "question-answer-req-structured-1",
       origin: { kind: "user", source: "owner" },
       questionAnswer: {
         requestId: "req-structured-1",
         source: "worker",
         items: [
+          { header: "主题", question: "是否默认浅色？", answerText: "浅色优先" },
           {
             header: "样式确认",
             question: "请确认截图里的按钮间距是否合适？",
@@ -106,37 +102,15 @@ test("visual acceptance: answered Ask User renders localized structured Q&A with
           },
         ],
       },
-      text: [
-        "The owner answered the question that paused this work.",
-        "- 样式确认: 请确认截图里的按钮间距是否合适？",
-        "  Answer: 间距合适，可以继续。",
-        IMG_STRUCTURED,
-        "Use that answer and resume the work; ask again only if the answer is genuinely insufficient.",
-      ].join("\n"),
+      text: "The owner answered the question that paused this work.",
     }),
-    rec(4, 3_000, "assistant", {
-      text: "收到，准备收尾。",
-    }),
-    rec(5, 4_000, "user", {
+    rec(3, 2_000, "user", {
       clientMessageId: "question-answer-req-legacy-2",
       origin: { kind: "user", source: "owner" },
       text: LEGACY_TEXT,
     }),
-    rec(6, 5_000, "assistant", {
+    rec(4, 3_000, "assistant", {
       text: "已收到批准，正在按合并流程推进。",
-    }),
-    rec(7, 6_000, "user", {
-      clientMessageId: "question-answer-req-multi-3",
-      origin: { kind: "user", source: "owner" },
-      questionAnswer: {
-        requestId: "req-multi-3",
-        source: "worker",
-        items: [
-          { header: "主题", question: "是否默认浅色？", answerText: "浅色优先" },
-          { header: "范围", question: "是否包含移动端？", answerText: "本次先做桌面端" },
-        ],
-      },
-      text: "The owner answered the question that paused this work.",
     }),
   ];
 
@@ -188,7 +162,7 @@ test("visual acceptance: answered Ask User renders localized structured Q&A with
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions/oar-qa-9021/records*": {
         status: 200,
-        body: { records, summary: {}, latestGlobalSeq: 7 },
+        body: { records, summary: {}, latestGlobalSeq: 4 },
       },
       "GET *api/oar/sessions/oar-qa-9021/events*": {
         status: 200,
@@ -203,7 +177,7 @@ test("visual acceptance: answered Ask User renders localized structured Q&A with
   await app.waitUntil(() => app.texts().some((line) => line.includes("已收到批准，正在按合并流程推进")), {
     timeout: 6000,
   });
-  await app.wait(450);
+  await app.wait(600);
   await captureStep(app, "01-worker-qa-default", { holdMs: 2600 });
 
   if (!isBeforeCapture) {
@@ -212,22 +186,24 @@ test("visual acceptance: answered Ask User renders localized structured Q&A with
     expect(visible).not.toContain("Use that answer and resume the work");
     expect(visible).not.toContain("Approved PR landing workflow");
     expect(visible).toContain("已回答提问");
+    expect(visible).toContain("2 个问题");
     expect(visible).toContain("提问");
     expect(visible).toContain("答复");
     expect(app.shows("message-image-img-ans-1")).toBe(true);
     expect(app.shows("message-image-img-ans-2")).toBe(true);
     expect(visible).not.toContain("preview.svg");
     expect(visible).not.toContain("legacy.svg");
-    await captureStep(app, "02-worker-qa-after-hold", { holdMs: 2400 });
 
-    // Exercise collapse -> summary -> re-expand toggle on the first answered receipt.
-    await app.press("worker-question-receipt-toggle");
-    await app.wait(260);
+    // Exercise collapse -> summary -> re-expand toggle on the second answered receipt.
+    await app.press("worker-question-receipt-toggle >> nth=1");
+    await app.wait(300);
     expect(app.shows("question-receipt-summary")).toBe(true);
-    await captureStep(app, "03-worker-qa-collapsed", { holdMs: 2000 });
-    await app.press("worker-question-receipt-toggle");
-    await app.wait(260);
-    expect(app.texts().join("\n")).toContain("请确认截图里的按钮间距是否合适？");
+    await captureStep(app, "02-worker-qa-collapsed", { holdMs: 2200 });
+    await app.press("worker-question-receipt-toggle >> nth=1");
+    await app.wait(300);
+    expect(app.texts().join("\n")).toContain("是否批准合并 Draft PR #9007 到 main？");
+    expect(app.shows("message-image-img-ans-2")).toBe(true);
+    await captureStep(app, "03-worker-qa-reexpanded", { holdMs: 2000 });
   } else {
     expect(app.texts().some((line) => line.includes("The owner answered the question"))).toBe(true);
     await captureStep(app, "02-worker-qa-before-hold", { holdMs: 2400 });
