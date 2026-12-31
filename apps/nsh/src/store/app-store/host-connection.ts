@@ -19,7 +19,7 @@ import { closeWorkerStream, closeHelper, refreshCurrentOarSession, closeCoordina
 import { syncModelChoiceFromBootstrap } from "./models";
 import { refreshPendingMachineEnrollments, resolveDefaultMachineId } from "./machines";
 import { disposeAllTaskThreads } from "./task-threads";
-import { openOnboarding, readOnboardingDue } from "./ui-state";
+import { loadCollapsedQuestions, openOnboarding, readOnboardingDue, resetCollapsedQuestionsState } from "./ui-state";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
 import { onSessionSwitch } from "../../lib/reply-ui/memory";
 import { loadCurrentMessages } from "./session-messages";
@@ -130,6 +130,7 @@ export async function switchToSavedHost(id: string): Promise<boolean> {
       resetLocalHostState();
       void stopThisComputer().catch(() => {});
     }
+    if (prev && !sameHostEntry(prev, toStore)) resetCollapsedQuestionsState();
     needsPairing.set(false);
     await connectAndBootstrap(toStore);
     return true;
@@ -294,6 +295,7 @@ export async function signOutHost() {
   closeHelper();
   disposeAllTaskThreads();
   onSessionSwitch(null);
+  resetCollapsedQuestionsState();
   batch(() => {
     hostConfig.set(null);
     selectedHost.set(null);
@@ -405,7 +407,7 @@ async function hydrateCachedWorkspace(found: SavedHostEntry) {
 export async function connect(chosen?: SavedHostEntry) {
   let reached = false;
   try {
-    const firstRun = await readOnboardingDue();
+    const [firstRun] = await Promise.all([readOnboardingDue(), loadCollapsedQuestions()]);
     const found = chosen ?? (await loadSavedHost()) ?? (await loadLocalHostConfig());
     selectedHost.set(found ?? null);
     if (found && !isReadyHostConfig(found) && hostConfig()?.source === "this-computer") {

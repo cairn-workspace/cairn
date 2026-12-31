@@ -2,6 +2,16 @@ import { INLINE_IMAGE_MIME_BY_EXT, isImageAttachmentExt, parseAttachmentTokenLin
 import type { CairnBootstrap, CairnMessage, CairnTodo } from "../api/types";
 import { mentionPieces, mentionToken } from "./mentions";
 import type { Attachment } from "./message-attachments";
+import {
+  getCollapsedQuestionIds,
+  hydrateCollapsedQuestions,
+  isQuestionCollapsed,
+  MAX_COLLAPSED_QUESTIONS,
+  parseCollapsedQuestionIds,
+  pruneCollapsedQuestionIds,
+  resetCollapsedQuestions,
+  setQuestionCollapsed,
+} from "./collapsed-questions";
 
 const OAR_QUESTION_SESSION_PREFIX = "oar-question-session:";
 
@@ -81,19 +91,45 @@ export interface QuestionCard {
   merge?: QuestionMergeMeta;
 }
 
-const collapsedQuestions = new Map<string, boolean>();
+export {
+  getCollapsedQuestionIds,
+  hydrateCollapsedQuestions,
+  isQuestionCollapsed,
+  MAX_COLLAPSED_QUESTIONS,
+  parseCollapsedQuestionIds,
+  resetCollapsedQuestions,
+  setQuestionCollapsed,
+};
 
-export function isQuestionCollapsed(requestId: string): boolean {
-  return collapsedQuestions.get(requestId) === true;
-}
-
-export function setQuestionCollapsed(requestId: string, next: boolean): void {
-  if (next) collapsedQuestions.set(requestId, true);
-  else collapsedQuestions.delete(requestId);
-}
-
-export function resetCollapsedQuestions(): void {
-  collapsedQuestions.clear();
+export function pruneCollapsedQuestions(
+  messages: readonly CairnMessage[],
+  settled: ReadonlyMap<string, SettledQuestion>,
+  bootstrap?: CairnBootstrap | null,
+): boolean {
+  const settledIds = new Set<string>(settled.keys());
+  for (const message of messages) {
+    const asked = questionCardOf(message.content);
+    if (!asked) continue;
+    const card = settledCard(asked, settled.get(asked.requestId));
+    if (card.status !== "pending") settledIds.add(card.requestId);
+  }
+  const singleThread = bootstrap !== undefined && bootstrap !== null && (bootstrap.chiefThreads?.length ?? 0) <= 1;
+  if (!singleThread) {
+    return pruneCollapsedQuestionIds(settledIds);
+  }
+  const liveIds = new Set<string>();
+  for (const card of pendingQuestions(messages, settled)) {
+    liveIds.add(card.requestId);
+  }
+  for (const entry of bootstrap.tasks?.entries ?? []) {
+    const raw = entry.kind === "question" ? entry.content : entry.kind === "todo" ? entry.question?.content : undefined;
+    if (raw === undefined) continue;
+    const asked = questionCardOf(raw);
+    if (!asked) continue;
+    const card = settledCard(asked, settled.get(asked.requestId));
+    if (card.status === "pending") liveIds.add(card.requestId);
+  }
+  return pruneCollapsedQuestionIds(settledIds, liveIds);
 }
 
 function parseQuestionOrigin(raw: unknown): QuestionOrigin | undefined {

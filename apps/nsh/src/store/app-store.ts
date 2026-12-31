@@ -176,6 +176,7 @@ export {
   type PhoneRootTab,
   applyAppearance,
   applyColorScheme,
+  loadCollapsedQuestions,
   loadLook,
   refreshMacPerms,
   openOnboarding,
