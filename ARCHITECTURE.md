@@ -83,6 +83,34 @@ flowchart TD
 16. [16. Agent Settings Control Plane](./docs/architecture/16-agent-settings-control-plane.md)
 17. [17. Coordination Tool Routing & Cross-Thread Protocols](./docs/architecture/17-coordination-tool-routing.md)
 
+## Directory Topology & Live Ratchets
+
+<!-- BEGIN:DIRECTORY-TOPOLOGY -->
+| Slice | Root | Target Buckets | Root Cap | Ratchet | Responsibility |
+|---|---|---|---|---|---|
+| `shared` (#8199) | `packages/shared/src` | `contracts/`, `tools/`, `roles/`, `models/`, `protocol/`, `prompts/`, `i18n/`, `ui-tokens/`, `node/` | 2 | `scripts/gates/architecture/ratchets/shared.json` | Shared contracts, Dune tool/role slots, model catalogs, wire protocol, prompts, i18n, UI tokens, and Node-only helpers. |
+| `oar-runtime` (#8184) | `packages/oar-runtime/src` | `engine/`, `harnesses/`, `mcp/`, `prompt/`, `quota/`, `compaction/`, `usage/`, `bin/` | 2 | `scripts/gates/architecture/ratchets/oar-runtime.json` | Exclusive @botiverse/oar and @earendil-works/pi-ai adapter seam: unified AgentEngine, defineHarness (with listModels), HostToolsKernel MCP, prompt/quota/compaction/usage. |
+| `server` (#8182) | `apps/server/src` | `db/`, `state/`, `accounts/`, `runtime/`, `memory/`, `search/`, `integrations/`, `machines/`, `system/`, `routes/`, `lib/`, `prompts/` | 2 | `scripts/gates/architecture/ratchets/server.json` | Control-plane API, Drizzle DB, Paseo-style single-writer state/ modules, accounts & system services, AgentEngine runtime, memory/search, integrations, machines, routes, and prompts. |
+| `daemon` (#8186) | `apps/daemon/src` | `engine/`, `inventory/`, `workspace/`, `machine/`, `sync/`, `updater/`, `backend/` | 3 | `scripts/gates/architecture/ratchets/daemon.json` | Outbound-only runner daemon: execution engine, host/account inventory, workspace management, machine capabilities, skills/MCP sync, self-updater, and backend link. |
+| `nsh-src` (#8183) | `apps/nsh/src` | `ui/`, `features/`, `store/`, `api/`, `i18n/`, `lib/` | 0 | `scripts/gates/architecture/ratchets/nsh-src.json` | Native client TSX layers with .desktop.* / .mobile.* suffixes (zero mobile/ silo): UI primitives, feature slices, reactive store, server API client, i18n, and stateless lib. |
+| `nsh-root-tests` (#8200) | `apps/nsh` | `test/` | 0 | `scripts/gates/architecture/ratchets/nsh-root-tests.json` | Eliminates flat root apps/nsh/*.test.ts(x) files by relocating all tests into apps/nsh/test/<feature>/. |
+
+- **Dune Slots (v1.0.0 FROZEN)**: `defineTool` (packages/shared/src/tools), `RoleProfile` (coordinator.ts, worker.ts, helper.ts, side-chat.ts, oneshot.ts), `defineHarness` (id, capabilities, quotaNormalizer, preambleFallback, translator, listModels), single-writer `apps/server/src/state/<entity>/{index.ts,internal/}`.
+
+### Live Ratchet & Baseline Counts
+
+| Source | Remaining | Detail |
+|---|---:|---|
+| `scripts/gates/architecture/ratchets/*.json` | 0 | 6/6 locked |
+| `scripts/gates/api-route-ssot-baseline.json` | 0 | 0 hardcoded routes |
+| `scripts/gates/dune-slot-ratchet.json` | 0 | 0 exceptions (max 0) |
+| `scripts/gates/nsh-motion-baseline.json` | 51 | 19 files |
+| `scripts/gates/nsh-reachable-baseline.json` | 0 | 0 entries |
+| `scripts/gates/nsh-ui-ssot-baseline.json` | 0 | 0 files |
+| `scripts/gates/platform-parity-ratchet.json` | 0 | ts=0, rust=0 |
+| `scripts/gates/type-escape-baseline.json` | 2 | asUnknownAs=1, asAny=0, biomeIgnore=1 |
+<!-- END:DIRECTORY-TOPOLOGY -->
+
 ## Where to read next
 
 - Agent and contributor rules: [`AGENTS.md`](./AGENTS.md), [`CONTRIBUTING.md`](./CONTRIBUTING.md)

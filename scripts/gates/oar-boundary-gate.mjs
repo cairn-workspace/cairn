@@ -316,7 +316,7 @@ if (
       console.error(`  ${v.file}:${v.line} [${v.rule}] ${v.detail} -> ${v.match}`);
     }
     console.error(
-      `[oar-boundary-gate] See apps/daemon/AGENTS.md; re-run \`node scripts/gates/oar-boundary-gate.mjs\``,
+      `[oar-boundary-gate] Route all harness and ACP integrations through packages/oar-runtime/ and apps/daemon/src/engine/oar/ instead of spawning or importing provider harnesses directly (see AGENTS.md; re-run \`node scripts/gates/oar-boundary-gate.mjs\`).`,
     );
   }
   process.exit(result.ok ? 0 : 1);
