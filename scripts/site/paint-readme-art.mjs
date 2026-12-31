@@ -7,19 +7,16 @@ import { INK } from '../../site/src/lib/ink.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const template = readFileSync(resolve(ROOT, 'site/src/components/home-template.html'), 'utf8');
-const signature = template.match(
-  /<svg class="letters signature"[^>]*>\s*(<g[^>]*>.*?<\/g>)\s*<path [^>]* d="([^"]+)"/,
-);
-if (!signature) throw new Error('Missing the homepage signature and underline');
+const signature = template.match(/<svg class="letters signature"[^>]*>\s*(<g[^>]*>.*?<\/g>)/);
+if (!signature) throw new Error('Missing the homepage signature');
 
 function wordmark({ pen, foreground }) {
   const { d, band } = BRAND_GLYPH.large;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 100" width="340" height="100" role="img" aria-label="Cairn">
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 76" width="300" height="76" role="img" aria-label="Cairn">
   <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <path d="${d}" stroke="${pen}" stroke-width="${band}"/>
-    <g transform="translate(107 14)" stroke="${foreground}" stroke-width="4.8">
+    <path transform="translate(0 2) scale(0.7)" d="${d}" stroke="${pen}" stroke-width="${band}"/>
+    <g transform="translate(66 6)" stroke="${foreground}" stroke-width="4.8">
       ${signature[1]}
-      <path d="${signature[2]}" stroke="${pen}" stroke-width="2.6"/>
     </g>
   </g>
 </svg>

@@ -1,19 +1,17 @@
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cairn-wordmark-dark.svg">
-    <img src="docs/assets/readme/cairn-wordmark-light.svg" alt="Cairn" width="246">
+    <img src="docs/assets/readme/cairn-wordmark-light.svg" alt="Cairn" width="232">
   </picture>
 
   <p><strong>一个总管，协调你的编程 Agent。</strong></p>
-
-  <p>Claude Code 改版官网，Codex 给客户端加上离线搜索。<br>各自负责一个项目，你在同一段对话里看进展、审阅改动。</p>
 
   <p>
     <a href="https://cairne.org/zh-cn/"><b>官网</b></a> ·
     <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-stable"><b>下载</b></a> ·
     <a href="https://cairne.org/zh-cn/changelog/"><b>更新日志</b></a> ·
     <a href="./docs/getting-started.md">文档</a> ·
-    <a href="./README.md">English</a> | <b>简体中文</b>
+    <a href="./README.md">English</a>
   </p>
 
   <picture>

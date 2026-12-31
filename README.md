@@ -1,19 +1,17 @@
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cairn-wordmark-dark.svg">
-    <img src="docs/assets/readme/cairn-wordmark-light.svg" alt="Cairn" width="246">
+    <img src="docs/assets/readme/cairn-wordmark-light.svg" alt="Cairn" width="232">
   </picture>
 
   <p><strong>One coordinator for your coding agents.</strong></p>
-
-  <p>Claude Code redesigns your website. Codex adds offline search to your app.<br>Each owns a project. Follow progress and review changes in one conversation.</p>
 
   <p>
     <a href="https://cairne.org"><b>Website</b></a> ·
     <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-stable"><b>Download</b></a> ·
     <a href="https://cairne.org/changelog/"><b>Changelog</b></a> ·
     <a href="./docs/getting-started.md">Docs</a> ·
-    <b>English</b> | <a href="./README.zh.md">简体中文</a>
+    <a href="./README.zh.md">简体中文</a>
   </p>
 
   <picture>

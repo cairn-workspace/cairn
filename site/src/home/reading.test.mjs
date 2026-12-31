@@ -38,17 +38,26 @@ test('reading links use native navigation with short motion only when requested'
   );
 });
 
-test('README keeps a standalone project mark and describes independently owned projects', () => {
+test('README pairs a smaller brand glyph with the signature alone in both themes', () => {
   for (const theme of ['light', 'dark']) {
     const svg = read('docs/assets/readme/cairn-wordmark-' + theme + '.svg');
     assert.ok(svg.includes(BRAND_GLYPH.large.d));
     assert.ok(svg.includes(INK[theme].foreground));
     assert.ok(svg.includes(INK[theme].pen));
+    assert.equal(svg.match(/<path\b/g)?.length, 2);
+    const scale = Number(svg.match(/scale\(([\d.]+)\)/)?.[1]);
+    const weight = scale * BRAND_GLYPH.large.band;
+    const signatureWeight = Number(svg.match(/<g [^>]+stroke-width="([\d.]+)"/)?.[1]);
+    assert.ok(weight > 0 && weight <= signatureWeight * 1.25);
   }
+});
+
+test('both README headers go directly from the tagline to the navigation', () => {
   for (const file of ['README.md', 'README.zh.md']) {
-    const intro = read(file).split('## ')[0];
-    assert.match(intro, /Claude Code.*Codex/);
-    assert.doesNotMatch(intro, /拆成|splits the work/);
+    const banner = read(file).split('</div>')[0];
+    assert.match(banner, /<\/strong><\/p>\s*<p>\s*<a href=/);
+    assert.match(banner, /<a href="\.\/README(?:\.zh)?\.md">/);
+    assert.doesNotMatch(banner, /<b>(?:简体中文|English)<\/b>|拆成|splits the work/);
   }
 });
 
