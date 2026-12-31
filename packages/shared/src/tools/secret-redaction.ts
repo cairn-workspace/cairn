@@ -156,13 +156,12 @@ function applySecretRules(text: string, secrets: readonly string[], onMatch: () 
     return `${prefix}[REDACTED]`;
   });
   for (let pass = 0; pass < 4; pass += 1) {
-    let passMatched = false;
-    text = text.replace(REDACTION_PATTERN, () => {
-      passMatched = true;
+    const next = text.replace(REDACTION_PATTERN, () => {
       onMatch();
       return '[REDACTED]';
     });
-    if (!passMatched) break;
+    if (next === text) break;
+    text = next;
   }
   return redactRegisteredWholeTokens(text, onMatch);
 }
