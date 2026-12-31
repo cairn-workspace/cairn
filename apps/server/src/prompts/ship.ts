@@ -3,7 +3,7 @@ export function renderApprovedPrMergeWorkflowSteps(baseBranch: string): string {
     `Approved PR landing workflow (target \`${baseBranch}\`):`,
     '1. If the PR is still Draft, mark it ready (`gh pr ready <pr>`).',
     '2. If protected-surface gates require owner approval, ensure the `approved` label is present (the server attempts this automatically; otherwise add it with `gh pr edit <pr> --add-label approved`) and re-run required checks.',
-    `3. Follow the repository's own landing script or workflow when present; otherwise enqueue the PR into its merge queue / auto-merge targeting \`${baseBranch}\` (never force-push and never pass \`--admin\`).`,
+    `3. Follow the repository's own landing script or workflow when present; otherwise enqueue the PR into its merge queue / auto-merge targeting \`${baseBranch}\`. Never force-push and never pass \`--admin\`.`,
     `4. Poll until the PR is merged into \`${baseBranch}\` and required CI checks on \`${baseBranch}\` pass green, then report the merged PR URL, merge commit SHA, and CI status. If drift, conflicts, or CI block landing, report the exact failure honestly.`,
   ].join('\n');
 }
