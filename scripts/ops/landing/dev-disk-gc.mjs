@@ -7,15 +7,60 @@ export const DEFAULT_KEEP_PER_CRATE = 2;
 export const DEFAULT_INCREMENTAL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_STALE_PROCESS_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 export const DEFAULT_PREVIEW_MAX_AGE_MS = 48 * 60 * 60 * 1000;
-export const DEFAULT_TEMP_DIR_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_TEMP_DIR_MAX_AGE_MS = 60 * 60 * 1000;
 export const DEFAULT_CARGO_MAX_BYTES = 16 * 1024 * 1024 * 1024;
+export const DEFAULT_CARGO_TARGET_DIR = join(homedir(), '.cache', 'cairn-cargo-target');
+export const DEFAULT_EPHEMERAL_WORKTREE_ROOT = join(homedir(), '.cache', 'cairn-worktrees');
 
 const TEMP_DIR_PREFIXES = [
   'cairn-qa-nsh-verify-',
   'cairn-qa-nsh-',
   'cairn-qa-wt-',
   'cairn-macmini-verify-',
+  'cairn-nsh-slot-',
+  'cairn-native-target',
+  'qa-',
 ];
+
+export function isManagedTempDirName(name) {
+  if (typeof name !== 'string' || name === '' || name === 'cairn-qa-macmini-nsh.lock') {
+    return false;
+  }
+  return TEMP_DIR_PREFIXES.some((prefix) => name.startsWith(prefix));
+}
+
+export function renderSystemdGcUnits({
+  repoRoot,
+  nodePath = process.execPath,
+  intervalMinutes = 30,
+}) {
+  const resolvedRepo = resolve(repoRoot);
+  const scriptPath = join(resolvedRepo, 'scripts', 'ops', 'landing', 'dev-disk-gc.mjs');
+  const service = [
+    '[Unit]',
+    'Description=Cairn dev disk and ephemeral worktree GC',
+    '',
+    '[Service]',
+    'Type=oneshot',
+    `ExecStart=${nodePath} ${scriptPath} --apply --repo-root ${resolvedRepo}`,
+    '',
+  ].join('\n');
+  const timer = [
+    '[Unit]',
+    'Description=Run Cairn dev disk GC periodically',
+    '',
+    '[Timer]',
+    'OnBootSec=5min',
+    `OnUnitActiveSec=${intervalMinutes}min`,
+    'Unit=cairn-dev-disk-gc.service',
+    'Persistent=true',
+    '',
+    '[Install]',
+    'WantedBy=timers.target',
+    '',
+  ].join('\n');
+  return { service, timer };
+}
 
 const BYTES_PER_MB = 1024 * 1024;
 const BYTES_PER_GB = 1024 * 1024 * 1024;
@@ -828,7 +873,7 @@ function parseArgs(argv) {
     keepPerCrate: DEFAULT_KEEP_PER_CRATE,
     maxCargoBytes: DEFAULT_CARGO_MAX_BYTES,
     maxAgeMs: DEFAULT_STALE_PROCESS_MAX_AGE_MS,
-    buildDir: join(homedir(), '.cargo', 'cairn-nsh-build'),
+    buildDir: process.env.CARGO_TARGET_DIR || DEFAULT_CARGO_TARGET_DIR,
     worktreesDir: join(homedir(), 'Code', 'cairn-worktrees'),
     repoRoot: join(homedir(), 'Code', 'cairn'),
     previewsDir: join(homedir(), '.cairn', 'previews'),
@@ -915,12 +960,8 @@ function runCli() {
   const openTmpPaths = [process.cwd(), ...extractTmpPathsFromProcesses(processes)];
   const tempResult = pruneStaleTempDirs(
     [
-      {
-        path: '/tmp',
-        match: (name) =>
-          name !== 'cairn-qa-macmini-nsh.lock' &&
-          TEMP_DIR_PREFIXES.some((prefix) => name.startsWith(prefix)),
-      },
+      { path: '/tmp', match: isManagedTempDirName },
+      { path: DEFAULT_EPHEMERAL_WORKTREE_ROOT, match: isManagedTempDirName },
     ],
     {
       dryRun: args.dryRun,
