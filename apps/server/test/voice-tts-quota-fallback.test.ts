@@ -90,7 +90,7 @@ describe('cloud TTS batching and auto-mode system fallback (#8864)', () => {
         },
       },
       {
-        text: `${'第一段很长的内容。'.repeat(40)}第二段应该触发429并切到系统朗读。`,
+        text: `${'第一段很长的内容，'.repeat(32)}。第二段应该触发429并切到系统朗读。`,
         mode: 'spoken-summary',
         allowLocalFallback: true,
       },
