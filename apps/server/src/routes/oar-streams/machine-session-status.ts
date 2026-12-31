@@ -29,6 +29,7 @@ import {
   notifyHelperSlotChange,
   promoteNextQueuedHelper,
 } from '../../runtime/oar/hierarchical-workers.js';
+import { resumePrerequisiteDeferredTodos } from '../../runtime/oar/memory-deferred-resume.js';
 import {
   closeOarWorkerCardsForSession,
   isCoordinatorWatchedWorker,
@@ -609,6 +610,26 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
           },
           'OAR worker todo sync failed after status committed',
         );
+      }
+      if (updated.status === 'completed') {
+        try {
+          const completedTodo = ctx.db
+            .select({ id: todo.id, phase: todo.phase })
+            .from(todo)
+            .where(eq(todo.latestBuildId, updated.id))
+            .get();
+          if (
+            completedTodo !== undefined &&
+            (completedTodo.phase === 'done' || completedTodo.phase === 'waiting_merge')
+          ) {
+            await resumePrerequisiteDeferredTodos(ctx, updated.teamId, completedTodo.id);
+          }
+        } catch (error) {
+          ctx.logger?.warn(
+            { err: error, sessionId, status: updated.status },
+            'prerequisite deferred todo auto-start failed after completion',
+          );
+        }
       }
     }
     if (updated.kind === 'worker') {

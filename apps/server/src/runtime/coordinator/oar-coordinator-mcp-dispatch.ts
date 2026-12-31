@@ -47,6 +47,7 @@ import {
 import {
   linkWorkerTodoAndWatch,
   recordTodoWithoutStarting,
+  resolvePrerequisiteDeferredStart,
   updateRecordedTodoWithoutStarting,
 } from './oar-coordinator-mcp-todo-link.js';
 import {
@@ -312,6 +313,10 @@ async function dispatchTask(
             explicitThinkingLevel ?? favoriteThinkingLevelForModel(deps, ownerModel) ?? null,
         }
       : null;
+  const rawAutoStartAfterTaskId = str(args, 'autoStartAfterTaskId');
+  if (rawAutoStartAfterTaskId !== undefined && args.start !== false) {
+    throw new HttpError(400, 'autoStartAfterTaskId requires start: false');
+  }
   if (args.start === false) {
     if (supersedesTodoId !== undefined) {
       throw new HttpError(
@@ -319,6 +324,11 @@ async function dispatchTask(
         'start: false records a task without starting it; use sourceTaskId instead of supersedesTaskId.',
       );
     }
+    const deferredStart = resolvePrerequisiteDeferredStart(
+      deps,
+      rawAutoStartAfterTaskId,
+      targetTodoRow?.id,
+    );
     const recordedModel =
       ownerModelWithThinking ??
       (modelArg !== undefined
@@ -366,6 +376,7 @@ async function dispatchTask(
         projectId: str(args, 'projectId'),
         machineId: explicitMachineId,
         model: recordedModel,
+        ...(deferredStart !== undefined ? { deferredStart } : {}),
         turnOrigin,
         extraUserSpecAttachmentIds: explicitOwner.attachmentIds,
         ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
@@ -407,6 +418,7 @@ async function dispatchTask(
         sourceTodoId: lineageTodoRow.id,
         decisions: resolved.inheritedDecisions,
         userSpecAttachmentIds,
+        ...(deferredStart !== undefined ? { deferredStart } : {}),
         ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
       });
     }
@@ -444,6 +456,7 @@ async function dispatchTask(
         projectId: str(args, 'projectId'),
         origin: mergedOrigin,
         userSpecAttachmentIds,
+        ...(deferredStart !== undefined ? { deferredStart } : {}),
         ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
       });
       if (titlePlan.needsModelRefine) {
@@ -474,6 +487,7 @@ async function dispatchTask(
       projectId: str(args, 'projectId'),
       origin: { turnOrigin: turnOrigin.turnOrigin },
       userSpecAttachmentIds,
+      ...(deferredStart !== undefined ? { deferredStart } : {}),
       ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
     });
     if (titlePlan.needsModelRefine) {
