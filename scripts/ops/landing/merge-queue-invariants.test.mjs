@@ -666,3 +666,29 @@ test('efficiency invariant: tla-tlc runs incremental checks on PRs and always fu
   assert.match(tlaBlock, /"\$EVENT_NAME" = "pull_request".*--base-sha "\$BASE_SHA"/s);
   assert.match(tlaBlock, /else[\s\S]*--full/);
 });
+
+test('efficiency invariant: verify-core uses unified blobless checkout and parallel read-only gates without mutators', () => {
+  const ci = read('.github/workflows/ci.yml');
+  const verifyCore = ci.split('\n  verify-core:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(verifyCore, /filter:\s*blob:none/);
+  assert.equal(verifyCore.match(/uses: actions\/checkout@/g)?.length, 1);
+  const warmIdx = verifyCore.indexOf('Warm diff blobs for blobless checkout');
+  const parallelIdx = verifyCore.indexOf('run-parallel-gates.mjs');
+  assert.ok(warmIdx > 0 && parallelIdx > warmIdx, 'blob warm must precede parallel gates');
+
+  const heredocs = [
+    ...verifyCore.matchAll(/run-parallel-gates\.mjs[^\n]*<<'EOF'\n([\s\S]*?)\n\s+EOF/g),
+  ];
+  assert.ok(heredocs.length >= 4, `expected >= 4 parallel gate pools, got ${heredocs.length}`);
+  const parallelBody = heredocs.map((m) => m[1]).join('\n');
+  for (const mutator of ['knip-production-gate.test.mjs', 'run-s175-gates.mjs', 'db:generate']) {
+    assert.equal(
+      parallelBody.includes(mutator),
+      false,
+      `mutating check ${mutator} must stay serial outside run-parallel-gates`,
+    );
+  }
+
+  const opsTests = ci.split('\n  ops-tests:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(opsTests, /scripts\/ops\/ci\/run-parallel-gates\.test\.mjs/);
+});
