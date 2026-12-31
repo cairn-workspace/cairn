@@ -100,6 +100,7 @@ import { LoadingLine, ShimmerText } from "../../ui/loading";
 import { NativeTooltip } from "../../ui/native-tooltip";
 import { rightExpandSlide, rightSlide, sidebarSlide } from "../../ui/panel-slide";
 import { ContextRing } from "../../ui/primitives";
+import { Reveal } from "../../ui/reveal";
 import { FILL, glassOverPage } from "../../ui/surface-tokens";
 import { MEASURE } from "../../ui/typography-tokens";
 import { renderAnnotateGlassPill } from "../preview/AnnotatedPage";
@@ -117,7 +118,6 @@ import { AssistantReply, LiveReply } from "../conversation/ConversationMessagePa
 import { PendingAttachments, UserBubble } from "../conversation/MessageAttachments";
 import { createQuestionSession, QuestionPanel } from "../conversation/QuestionPanel";
 import {
-  ComposerModeHint,
   createQuestionComposerBridge,
   QuestionComposerAttachments,
   QuestionComposerControls,
@@ -353,7 +353,7 @@ export function StageCoordinatorPortal() {
     pickModel: () => stageModelPickerOpen.set(true),
   });
   const questionBridge = createQuestionComposerBridge({
-    activeQuestion: () => (surface() && portalState().dock === "full" ? activeQuestion() : null),
+    question: () => (surface() && portalState().dock === "full" ? question() : null),
     chatEditor: () => composer,
     chatHasDraft: () =>
       draft().trim().length > 0 || pendingAttachments().length > 0 || Boolean(quotedSnippet()),
@@ -378,9 +378,10 @@ export function StageCoordinatorPortal() {
     tailOpen: portalState().tailOpen,
     annotating: isAnnotatingCurrent(),
     running: targetRunning(),
-    needsYou: Boolean(question()),
+    needsYou: Boolean(activeQuestion()),
   });
 
+  const tailMounted = signal(false);
   const dispatch = (action: StagePortalAction, guardsOverride?: StagePinGuards) => {
     const prev = untracked(portalState);
     const next = reduceStagePortal(prev, action, guardsOverride ?? untracked(pinGuards));
@@ -392,6 +393,7 @@ export function StageCoordinatorPortal() {
     ) {
       return;
     }
+    if (next.tailOpen) tailMounted.set(true);
     if (next.dock !== prev.dock || next.tailOpen !== prev.tailOpen) {
       animateLayout("dock");
     }
@@ -583,7 +585,7 @@ export function StageCoordinatorPortal() {
     tailOpen: false,
     annotating: untracked(isAnnotatingCurrent),
     running: untracked(targetRunning),
-    needsYou: Boolean(untracked(question)),
+    needsYou: Boolean(untracked(activeQuestion)),
   });
 
   const portalState = linkedSignal<StagePortalState>(() => {
@@ -867,8 +869,17 @@ export function StageCoordinatorPortal() {
             if (w > 0 && untracked(composerWidth) !== w) composerWidth.set(w);
           }}
         >
-          <If when={portalVisible() && portalState().tailOpen}>
-            <FloatingSurface preset="popover" testID="stage-portal-tail-popover" style={glassOverPage()} class="w-full">
+          <If when={tailMounted() || (portalVisible() && portalState().tailOpen)}>
+            <Reveal
+              open={portalVisible() && portalState().tailOpen}
+              onClosed={() => {
+                if (!untracked(portalState).tailOpen || !untracked(portalVisible)) {
+                  tailMounted.set(false);
+                }
+              }}
+            >
+              <View class="pb-2">
+              <FloatingSurface preset="popover" testID="stage-portal-tail-popover" style={glassOverPage()} class="w-full">
               <View
                 onMouseMove={handleDockSwipeMove}
                 onMouseUp={resetSwipe}
@@ -962,6 +973,8 @@ export function StageCoordinatorPortal() {
                 </View>
               </AppScroll>
             </FloatingSurface>
+            </View>
+            </Reveal>
           </If>
 
           <If when={portalVisible() && !portalState().tailOpen && isAnnotatingCurrent()}>
@@ -985,8 +998,12 @@ export function StageCoordinatorPortal() {
                   session={session()}
                   live={questionBridge.editingQuestion()}
                   composerFocused={questionBridge.editorFocused()}
+                  overPage={activeOrWarmSurface().kind !== "media"}
+                  chatHasDraft={questionBridge.chatHasDraft()}
+                  hasQuestionDraft={questionBridge.hasQuestionDraft()}
                   onReturnToOptions={questionBridge.blurEditor}
                   onActivateQuestionMode={questionBridge.activateQuestionMode}
+                  onToggleCollapse={questionBridge.toggleMode}
                 />
               </View>
             )}
@@ -1247,11 +1264,6 @@ export function StageCoordinatorPortal() {
                   )
                 }
               </Each>
-              <If when={activeQuestion() !== null}>
-                <View class="pt-0.5 pl-1">
-                  <ComposerModeHint bridge={questionBridge} />
-                </View>
-              </If>
             </View>
           </If>
           </View>

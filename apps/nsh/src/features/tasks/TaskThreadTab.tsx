@@ -123,7 +123,6 @@ import { ConversationSurface } from "../conversation/ConversationSurface";
 import { SubDialogComposerDock } from "../conversation/TranscriptOverlays";
 import { createQuestionSession, QuestionPanel, type QuestionSession } from "../conversation/QuestionPanel";
 import {
-  ComposerModeHint,
   createQuestionComposerBridge,
   QuestionComposerAttachments,
   QuestionComposerControls,
@@ -349,7 +348,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     session.submit();
   };
   const questionBridge = createQuestionComposerBridge({
-    activeQuestion: () => (props.active !== false && !archived() ? activeTaskQuestion() : null),
+    question: () => (props.active !== false && !archived() ? taskQuestion() : null),
     chatEditor: () => composer,
     chatHasDraft: () =>
       composer.text().trim().length > 0 || scopedComposer.attachmentsCount() > 0 || Boolean(quoted()),
@@ -892,11 +891,14 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                             session={session()}
                             live={props.active !== false && activeTaskQuestion() !== null && questionBridge.editingQuestion()}
                             composerFocused={questionBridge.editorFocused()}
+                            chatHasDraft={questionBridge.chatHasDraft()}
+                            hasQuestionDraft={questionBridge.hasQuestionDraft()}
                             inTaskView
                             shortcutTargetKind="task-thread"
                             queuedCount={taskQueuedCount()}
                             onReturnToOptions={questionBridge.blurEditor}
                             onActivateQuestionMode={questionBridge.activateQuestionMode}
+                            onToggleCollapse={questionBridge.toggleMode}
                           />
                         </View>
                       </Reveal>
@@ -1056,11 +1058,6 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       </View>
                     </If>
                   </View>
-                  <If when={!archived() && activeTaskQuestion() !== null}>
-                    <View class="pt-0.5 pl-1">
-                      <ComposerModeHint bridge={questionBridge} />
-                    </View>
-                  </If>
                 </SubDialogComposerDock>
               </If>
               <If when={Boolean(helper())}>

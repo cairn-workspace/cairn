@@ -167,7 +167,6 @@ import { drawnPages } from "./ConversationMessageParts";
 import { buildAppsAfterByMessage, buildConversationFindBlocks, buildConversationReadLines, groupModelSwitchMarksByAnchor, placedWorkEqual, placedWorkMapEqual, resolveComposerPlaceholderKey } from "./conversation-timeline";
 import { createQuestionSession, QuestionPanel, type QuestionSession } from "./QuestionPanel";
 import {
-  ComposerModeHint,
   createQuestionComposerBridge,
   QuestionComposerAttachments,
   QuestionComposerControls,
@@ -837,7 +836,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     session.submit();
   };
   const questionBridge = createQuestionComposerBridge({
-    activeQuestion,
+    question,
     chatEditor: () => composer,
     chatHasDraft: () => draft().trim().length > 0 || scopedComposer.attachmentsCount() > 0 || Boolean(quotedSnippet()),
     canBindTab: () => !overlayOpen() && suggestions.activeKey() === null,
@@ -1153,11 +1152,14 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                       session={session()}
                       live={activeQuestion() !== null && questionBridge.editingQuestion()}
                       composerFocused={questionBridge.editorFocused()}
+                      chatHasDraft={questionBridge.chatHasDraft()}
+                      hasQuestionDraft={questionBridge.hasQuestionDraft()}
                       inTaskView={surfaceMode() === "worker"}
                       queuedCount={queuedQuestionCount()}
                       onOpenTask={(todo) => openTask(todo)}
                       onReturnToOptions={questionBridge.blurEditor}
                       onActivateQuestionMode={questionBridge.activateQuestionMode}
+                      onToggleCollapse={questionBridge.toggleMode}
                     />
                   </View>
                 </Reveal>
@@ -1303,11 +1305,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
               }
             >
               <PhoneVoicePanel voice={voice} onSend={() => voice.finishAndSend(() => void sendDraft())} />
-            </If>
-            <If when={activeQuestion() !== null}>
-              <View class="pt-0.5 pl-1">
-                <ComposerModeHint bridge={questionBridge} />
-              </View>
             </If>
           </View>
         </View>

@@ -190,40 +190,43 @@ test("Owner Dec 31 Round 3 motion: AskUser Tab decoupling, HTML hover/drawer ani
     },
   });
 
-  // 1. AskUser one-box dual-slot Tab decoupling
+  // 1. AskUser Tab silent tuck to right-aligned liquid glass mini-pill & expand back
   await app.waitFor("question-panel");
-  await app.waitFor("composer-mode-hint");
+  expect(app.shows("composer-mode-hint")).toBe(false);
   await app.type("question-input", "Q1 草稿");
-  await captureStep(app, "m1-askuser-question-slot", { label: "一框双槽：问题输入态", holdMs: hold(1000) });
+  await captureStep(app, "m1-askuser-question-slot", { label: "问题展开态（右上角 Tab 收起）", holdMs: hold(850) });
 
   await app.keyboard.press("tab");
   await app.waitFor("composer-input");
   await app.type("composer-input", "主对话草稿");
-  await captureStep(app, "m2-askuser-chat-slot", { label: "按 Tab 切到主对话输入态", holdMs: hold(1000) });
+  await app.wait(280);
+  await captureStep(app, "m2-askuser-tab-tucked", { label: "按 Tab 静默收起为右侧玻璃小胶囊", holdMs: hold(950) });
 
-  await app.keyboard.press("tab");
-  await app.waitFor("question-input");
-  expect(app.value("question-input")).toBe("Q1 草稿");
-  await app.keyboard.press("tab");
-  await app.waitFor("composer-input");
-  expect(app.value("composer-input")).toBe("主对话草稿");
   await app.clear("composer-input");
   await app.keyboard.press("tab");
   await app.waitFor("question-input");
+  expect(app.value("question-input")).toBe("Q1 草稿");
   await app.press("question-option-1");
   await app.waitUntil(() => app.shows("2 / 2"));
   await app.press("question-option-1");
   await app.waitUntil(() => !app.shows("question-panel"));
+  await app.waitFor("question-receipt-ask-r3-motion");
+  await app.wait(320);
+  await captureStep(app, "m2b-receipt-collapsed", { label: "回答完成自动折叠为单行摘要回执", holdMs: hold(900) });
+  await app.press("question-receipt-toggle-ask-r3-motion");
+  await app.wait(320);
+  await captureStep(app, "m2c-receipt-expanded", { label: "点击展开已回答回执详情", holdMs: hold(900) });
+  await app.press("question-receipt-toggle-ask-r3-motion");
+  await app.wait(280);
 
-  // 2. HTML preview smart capsule: compact -> hover expand -> leave collapse -> click 对话 · N drawer
-  await app.scroll("conversation-scroll", -2000);
+  // 2. HTML preview smart glass capsule: compact -> hover expand -> mouse-leave collapse -> click 对话 · N smooth drawer
   await app.wait(150);
   await app.waitFor("page-card-spec-1");
   await app.press("page-card-spec-1");
   await app.waitFor("sandbox-webview");
   await app.press("right-expand-btn");
   await app.waitFor("stage-portal-compact-pill");
-  await captureStep(app, "m3-html-compact", { label: "HTML 静默透明玻璃胶囊", holdMs: hold(1000) });
+  await captureStep(app, "m3-html-compact", { label: "HTML 静默透明玻璃胶囊", holdMs: hold(900) });
 
   await app.hover("stage-portal-compact-btn");
   const htmlExpandedByHover = await app
@@ -233,55 +236,61 @@ test("Owner Dec 31 Round 3 motion: AskUser Tab decoupling, HTML hover/drawer ani
   if (!htmlExpandedByHover) {
     await app.press("stage-portal-compact-btn");
     const htmlExpandedByPress = await app
-      .waitFor("stage-portal-composer", { timeout: 1000 })
+      .waitFor("stage-portal-composer", { timeout: 900 })
       .then(() => true, () => false);
     console.log("[motion-probe] htmlExpandedByPress=", htmlExpandedByPress);
     if (!htmlExpandedByPress) await app.keyboard.press("mod+l");
+    await app.waitFor("stage-portal-composer");
   }
-  await app.waitFor("stage-portal-composer");
-  await captureStep(app, "m4-html-hover-expanded", { label: "HTML 悬停展开一体输入框", holdMs: hold(1200) });
+  await app.wait(300);
+  await captureStep(app, "m4-html-hover-expanded", { label: "HTML 悬停展开原生玻璃边框输入框", holdMs: hold(1000) });
 
-  // Move pointer away to collapse back to compact pill
+  // Move pointer away (no focus inside composer when expanded by pure hover) and wait past 180ms leave timer + 320ms dock animation
   await app.hover("right-expand-btn");
-  const htmlCollapsedOnLeave = await app
-    .waitFor("stage-portal-compact-pill", { timeout: 1500 })
+  let htmlCollapsedOnLeave = await app
+    .waitFor("stage-portal-compact-pill", { timeout: 1400 })
     .then(() => true, () => false);
   console.log("[motion-probe] htmlCollapsedOnLeave=", htmlCollapsedOnLeave);
-  await captureStep(app, "m5-html-hover-collapsed", { label: "移开光标平滑收起回静默胶囊", holdMs: hold(1000) });
+  if (!htmlCollapsedOnLeave) {
+    // If expanded via press / mod+l, composer holds focus so press Escape once to release focus & collapse.
+    await app.keyboard.press("escape");
+    htmlCollapsedOnLeave = await app
+      .waitFor("stage-portal-compact-pill", { timeout: 1200 })
+      .then(() => true, () => false);
+    console.log("[motion-probe] htmlCollapsedByEscape=", htmlCollapsedOnLeave);
+  }
+  await app.wait(360);
+  await captureStep(app, "m5-html-hover-collapsed", { label: "移开光标平滑收起回静默胶囊", holdMs: hold(900) });
 
-  // Click 对话 · N to open tail drawer
+  // Re-open tail drawer cleanly: try pressing history button if visible, else fallback to mod+shift+l.
   if (app.shows("stage-portal-history-btn")) {
     await app.press("stage-portal-history-btn");
-    await app.waitFor("stage-portal-tail-popover");
-    await captureStep(app, "m6-html-tail-open", { label: "点开对话抽屉动画", holdMs: hold(1200) });
-    await app.keyboard.press("escape");
-    await app.wait(250);
+  } else {
+    await app.keyboard.press("mod+shift+l");
   }
+  let tailOpened = await app
+    .waitFor("stage-portal-tail-popover", { timeout: 1400 })
+    .then(() => true, () => false);
+  console.log("[motion-probe] tailOpened=", tailOpened);
+  if (!tailOpened && !app.shows("stage-portal-tail-popover")) {
+    await app.keyboard.press("mod+shift+l");
+    await app.waitFor("stage-portal-tail-popover");
+    tailOpened = true;
+  }
+  await app.wait(320);
+  await captureStep(app, "m6-html-tail-open", { label: "点开对话抽屉平滑展开", holdMs: hold(1000) });
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("stage-portal-tail-popover"), { timeout: 1500 });
+  await app.wait(350);
   await app.press("right-close-btn");
-  await app.wait(250);
+  await app.wait(350);
 
-  // 3. Worker origin hover tooltips (briefing & no-briefing) — verify FloatingWindow renders visibly in SCK
+  // 3. Worker resting view — clean final frame with no mid-transition cut-off
   await app.waitFor("worker-row-t1");
   await app.press("worker-row-t1");
   await app.waitFor("task-thread-scroll-t1");
   await app.waitFor("coordinator-message-origin");
-  await app.waitFor("task-origin-link");
   expect(app.count("coordinator-briefing-indicator")).toBe(0);
-  await app.wait(300);
-
-  await app.hover("coordinator-message-origin");
-  const briefingTooltipShown = await app
-    .waitFor("coordinator-briefing-tooltip", { timeout: 1500 })
-    .then(() => true, () => false);
-  console.log("[motion-probe] briefingTooltipShown=", briefingTooltipShown);
-  await app.wait(500);
-  await captureStep(app, "m7-tooltip-briefing", { label: "悬停来源徽标显示 Coordinator 附注气泡", holdMs: hold(1600) });
-
-  await app.hover("task-origin-link");
-  const noBriefingTooltipShown = await app
-    .waitUntil(() => app.texts().join("\n").includes("没有附注"), { timeout: 1500 })
-    .then(() => true, () => false);
-  console.log("[motion-probe] noBriefingTooltipShown=", noBriefingTooltipShown);
-  await app.wait(500);
-  await captureStep(app, "m8-tooltip-nobriefing", { label: "悬停无附注来源徽标显示「没有附注」气泡", holdMs: hold(1600) });
+  await app.wait(900);
+  await captureStep(app, "m7-worker-resting", { label: "Worker 视图（无小黄点）稳定收尾帧", holdMs: hold(1800) });
 }, 90_000);

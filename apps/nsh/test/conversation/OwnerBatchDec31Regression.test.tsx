@@ -412,6 +412,7 @@ test("Round 3: settings subpages deduplicate parent label into top-bar breadcrum
   const skillTitleLayout = app.layout("settings-title")!;
   expect(Math.abs(skillBackLayout.y - skillTitleLayout.y)).toBeLessThanOrEqual(12);
   expect(app.texts().filter((txt) => txt === "技能")).toHaveLength(2); // 1 sidebar + 1 topbar breadcrumb
+  expect(app.texts()).toContain("/");
   await app.press("settings-history-back");
   await app.waitFor("skill-row-sk-1");
 
@@ -626,13 +627,17 @@ test("Round 2: AskUser keeps prev/next replies & shared HTML attachment, hides W
   expect(app.texts().join("\n")).not.toContain("相关文件");
   expect(app.shows("id:question-text >> question-attachment-att-shared")).toBe(true);
 
-  // One shared composer shell: Tab toggles cleanly between decoupled question and chat slots.
-  await app.waitFor("composer-mode-hint");
+  // One shared composer shell: Tab silently tucks AskUser into a right-aligned glass mini-pill with zero bottom hint bar.
+  expect(app.shows("composer-mode-hint")).toBe(false);
   await app.waitFor("question-attach-btn");
   await app.type("question-input", "Q1 草稿");
   await app.keyboard.press("tab");
   await app.waitFor("composer-input");
   expect(app.value("composer-input") ?? "").toBe("");
+  const tuckedBox = app.layout("question-panel")!;
+  const composerBarBox = app.layout("composer-bar")!;
+  expect(tuckedBox.width).toBeLessThan(composerBarBox.width * 0.65);
+  expect(Math.abs((tuckedBox.x + tuckedBox.width) - (composerBarBox.x + composerBarBox.width))).toBeLessThanOrEqual(4);
   await app.type("composer-input", "主对话草稿");
   await app.keyboard.press("tab");
   await app.waitFor("question-input");
@@ -653,13 +658,20 @@ test("Round 2: AskUser keeps prev/next replies & shared HTML attachment, hides W
   expect(app.shows("question-option-picked-1")).toBe(true);
 
   // Open Worker thread and confirm system prompt envelope is hidden behind WorkerQuestionAnswerReceipt,
-  // and Coordinator origin badge has no amber dot while keeping hover tooltips.
+  // which defaults collapsed with an answer summary and expands cleanly on click.
   await app.press("question-origin-badge");
   await app.waitFor("worker-question-receipt");
   expect(app.count("coordinator-briefing-indicator")).toBe(0);
+  const workerCollapsedBox = app.layout("worker-question-receipt")!;
+  expect(workerCollapsedBox.height).toBeLessThanOrEqual(56);
+  expect(app.texts().join("\n")).not.toContain("The owner answered the question that paused this work.");
+  expect(app.texts().join("\n")).not.toContain("Use that answer and resume");
+  expect(app.shows("question-receipt-summary")).toBe(true);
+  await app.press("worker-question-receipt-toggle");
+  await app.wait(260);
+  const workerExpandedBox = app.layout("worker-question-receipt")!;
+  expect(workerExpandedBox.height).toBeGreaterThanOrEqual(140);
   const workerTexts = app.texts().join("\n");
-  expect(workerTexts).not.toContain("The owner answered the question that paused this work.");
-  expect(workerTexts).not.toContain("Use that answer and resume");
   expect(workerTexts).toContain("统一悬浮展开");
   expect(workerTexts).toContain("用原生二级菜单");
 

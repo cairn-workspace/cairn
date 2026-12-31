@@ -42,6 +42,7 @@ import {
 import { AppScroll } from "../../ui/app-scroll";
 import { FloatingSurface } from "../../ui/floating-primitives";
 import { Icon } from "../../ui/icons";
+import { KeyCaps } from "../../ui/key-cap";
 import { NativeTooltip } from "../../ui/native-tooltip";
 import { Tag } from "../../ui/primitives";
 import { openTask } from "../../ui/task-menu";
@@ -50,8 +51,8 @@ import { QuestionReceiptCard } from "./QuestionReceipt";
 import { CardActionPill } from "../../ui/action-card";
 import { SheetButton } from "../../ui/settings-parts";
 import { ReplyChips } from "../../ui/reply-chips";
-import { Reveal } from "../../ui/reveal";
-import { FILL, HOVER_FADE, OPTION_ROW } from "../../ui/surface-tokens";
+import { Reveal, SmoothDockSwitch } from "../../ui/reveal";
+import { FILL, glassOverPage, HOVER_FADE, OPTION_ROW } from "../../ui/surface-tokens";
 import { withLatinSpaces } from "../../lib/task-standing";
 import {
   isOptionVisuallyHighlighted,
@@ -565,12 +566,16 @@ export function QuestionPanel(props: {
   live: boolean;
   composerFocused?: boolean;
   inTaskView?: boolean;
+  overPage?: boolean;
+  chatHasDraft?: boolean;
+  hasQuestionDraft?: boolean;
   shortcutTargetKind?: WindowShortcutTarget["kind"];
   queuedCount?: number;
   onOpenTask?: (todo: CairnTodo) => void;
   onAnswer?: () => void;
   onReturnToOptions?: () => void;
   onActivateQuestionMode?: () => void;
+  onToggleCollapse?: () => void;
 }) {
   const open = () => !props.session.collapsed();
   const card = () => props.session.card;
@@ -648,14 +653,90 @@ export function QuestionPanel(props: {
   const queuedCount = () => Math.max(0, props.queuedCount ?? 0);
   const queuedLabel = () =>
     queuedCount() === 1 ? t("question.moreQueuedOne") : t("question.moreQueued", { count: queuedCount() });
+  const toggleCollapse = () => {
+    if (props.onToggleCollapse) props.onToggleCollapse();
+    else props.session.setCollapsed(open());
+  };
   return (
-    <View
-      class="w-full"
-      onFileDrop={(e) => {
-        if (open() && canAttach()) void uploadDroppedUris(e.uris, askScope());
-      }}
-    >
-    <FloatingSurface preset="question" testID="question-panel" class="w-full px-2 pb-1.5 pt-2">
+    <SmoothDockSwitch stateKey={open()} class="w-full">
+      <View
+        class="w-full"
+        onFileDrop={(e) => {
+          if (open() && canAttach()) void uploadDroppedUris(e.uris, askScope());
+        }}
+      >
+        <If
+          when={open()}
+          else={
+            <View class="w-full items-end">
+              <FloatingSurface
+                preset="pill"
+                testID="question-panel"
+                style={props.overPage ? glassOverPage() : undefined}
+                class="max-w-[380px]"
+              >
+                <Button
+                  testID="question-collapse"
+                  accessibilityLabel={t("question.expand")}
+                  onPress={toggleCollapse}
+                  class="h-8 flex-row items-center gap-1.5 rounded-full pl-2.5 pr-2 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+                >
+                  <Icon name={approval() ? "shield" : card().merge ? "git-merge" : "help"} size={16} tone="fg" />
+                  <Text
+                    testID="question-heading"
+                    class="min-w-0 shrink text-[12px] font-medium text-foreground"
+                    style={{ numberOfLines: 1, maxWidth: 180 }}
+                  >
+                    {withLatinSpaces(mentionsAsText(prompt().question))}
+                  </Text>
+                  <If when={total() > 1}>
+                    <Text
+                      class="shrink-0 text-[11px] text-muted-foreground"
+                      style={{ fontVariant: ["tabular-nums"] }}
+                    >
+                      {`${props.session.step() + 1}/${total()}`}
+                    </Text>
+                  </If>
+                  <If when={card().attachments.length > 0}>
+                    <View testID="question-attachment-count" class="shrink-0 flex-row items-center gap-0.5">
+                      <Icon name="paperclip" size={12} tone="muted" />
+                      <Text class="text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                        {String(card().attachments.length)}
+                      </Text>
+                    </View>
+                  </If>
+                  <If when={Boolean(props.hasQuestionDraft)}>
+                    <View
+                      style={{ borderCurve: "continuous" }}
+                      class="shrink-0 rounded-full bg-foreground/[0.08] px-1.5 py-0.5"
+                    >
+                      <Text class="text-[10px] font-medium text-muted-foreground">{t("question.draftTag")}</Text>
+                    </View>
+                  </If>
+                  <If when={queuedCount() > 0}>
+                    <View
+                      testID="question-queue-count"
+                      accessibilityLabel={queuedLabel()}
+                      class="h-4 min-w-[18px] shrink-0 items-center justify-center rounded-full bg-foreground/[0.08] px-1"
+                    >
+                      <Text class="text-[10px] font-medium text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                        {`+${queuedCount()}`}
+                      </Text>
+                    </View>
+                  </If>
+                  <KeyCaps keys={["Tab"]} />
+                  <Icon name="chevron-up" size={12} tone="muted" />
+                </Button>
+              </FloatingSurface>
+            </View>
+          }
+        >
+        <FloatingSurface
+          preset="question"
+          testID="question-panel"
+          style={props.overPage ? glassOverPage() : undefined}
+          class="w-full px-2 pb-1.5 pt-2"
+        >
       <If when={props.live && open()}>
         <PanelKeys
           session={props.session}
@@ -805,7 +886,20 @@ export function QuestionPanel(props: {
           </Text>
           <PagerButton testID="question-next" icon="chevron-right" label={t("question.next")} disabled={props.session.step() === total() - 1} onPress={() => props.session.goTo(props.session.step() + 1)} />
         </If>
-        <PagerButton testID="question-collapse" icon={open() ? "chevron-down" : "chevron-up"} label={open() ? t("question.collapse") : t("question.expand")} disabled={false} onPress={() => props.session.setCollapsed(open())} />
+        <Button
+          testID="question-collapse"
+          accessibilityLabel={t("question.collapse")}
+          onPress={toggleCollapse}
+          class="h-6 shrink-0 flex-row items-center gap-1 rounded-full pl-2 pr-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+        >
+          <Text class="text-[11px] font-medium text-muted-foreground" style={{ numberOfLines: 1 }}>
+            {props.chatHasDraft
+              ? `${t("question.switchToChat")} · ${t("question.draftTag")}`
+              : t("question.switchToChat")}
+          </Text>
+          <KeyCaps keys={["Tab"]} />
+          <Icon name="chevron-down" size={12} tone="muted" />
+        </Button>
       </View>
       <Reveal open={open()}>
         <AppScroll testID="question-body-scroll" fadeEdges style={{ maxHeight: 200 }}>
@@ -926,7 +1020,9 @@ export function QuestionPanel(props: {
         </AppScroll>
       </Reveal>
     </FloatingSurface>
+        </If>
     </View>
+    </SmoothDockSwitch>
   );
 }
 
@@ -1069,6 +1165,7 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
     >
       <QuestionReceiptCard
         testID={`question-receipt-${props.card.requestId}`}
+        toggleTestID={`question-receipt-toggle-${props.card.requestId}`}
         originLabel={origin().label}
         onOpenOrigin={origin().todo ? () => openTask(origin().todo!) : undefined}
         statusLabel={receiptStatusLabel(props.card)}

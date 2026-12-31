@@ -378,42 +378,48 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
     },
   });
 
-  // 1. Coordinator: Unified Q/A Receipt + AskUser Q1 (no "相关文件" row, inline shared HTML, one composer with Tab toggle)
+  // 1. Coordinator: Collapsed settled receipt + Slim pending receipt + AskUser Q1 (no bottom hint bar)
   await app.waitFor("question-receipt-ask-settled-1");
   await app.waitFor("question-panel");
-  await app.waitFor("composer-mode-hint");
+  expect(app.shows("composer-mode-hint")).toBe(false);
   expect(app.shows("question-card-attachments")).toBe(false);
   expect(app.shows("question-receipt-card-attachments")).toBe(false);
   expect(app.texts().join("\n")).not.toContain("相关文件");
   expect(app.shows("id:question-text >> question-attachment-spec-1")).toBe(true);
   const layoutMetrics = {
-    receiptSettled: app.layout("question-receipt-ask-settled-1") ?? null,
+    receiptSettledCollapsed: app.layout("question-receipt-ask-settled-1") ?? null,
     receiptPending: app.layout("question-receipt-ask-r2-open") ?? null,
-    questionPanel: app.layout("question-panel") ?? null,
+    questionPanelOpen: app.layout("question-panel") ?? null,
     composerBar: app.layout("composer-bar") ?? null,
-    modeHint: app.layout("composer-mode-hint") ?? null,
     conversationPane: app.layout("conversation-pane") ?? null,
   };
-  console.log("[layout-metrics]", JSON.stringify(layoutMetrics));
-  await captureStep(app, "01-askuser-q1-and-receipt", { label: "一框双槽 Q1（去相关文件、全宽待答回执）", holdMs: stepHold(800) });
-  record("Coordinator · AskUser", "Q1 一框双槽与全宽待答回执", "composer-mode-hint", "open", "PASS · 无相关文件独立行、无空灰框、共享 HTML 内联");
+  await captureStep(app, "01-askuser-q1-and-receipt", { label: "一框双槽 Q1（右上 Tab 收起、已答回执默认折叠）", holdMs: stepHold(800) });
+  record("Coordinator · AskUser", "Q1 一框双槽与默认折叠已答回执", "question-collapse", "open", "PASS · 无底部提示条、无相关文件行、已答回执默认单行折叠");
 
   await app.type("question-input", "Q1 独立草稿保留中");
   await app.keyboard.press("tab");
   await app.waitFor("composer-input");
   await app.type("composer-input", "主对话草稿互不干扰");
-  await captureStep(app, "01b-askuser-tab-chat-slot", { label: "按 Tab 切到主对话槽位（与问题草稿解耦）", holdMs: stepHold(800) });
-  record("Coordinator · AskUser", "按 Tab 切到主对话槽位", "composer-mode-hint", "tab", "PASS · 主框切换后可独立编辑");
+  await app.wait(280);
+  const tuckedMetrics = {
+    questionPanelTucked: app.layout("question-panel") ?? null,
+    composerBar: app.layout("composer-bar") ?? null,
+  };
+  console.log("[layout-metrics]", JSON.stringify({ ...layoutMetrics, ...tuckedMetrics }));
+  await captureStep(app, "01b-askuser-tab-tucked", { label: "按 Tab 静默收起为右侧玻璃小胶囊", holdMs: stepHold(800) });
+  record("Coordinator · AskUser", "按 Tab 静默收起为右侧小胶囊", "question-collapse", "tab", "PASS · 右对齐玻璃小胶囊，主输入框无额外撑开");
 
-  await app.keyboard.press("tab");
-  await app.waitFor("question-input");
-  expect(app.value("question-input")).toBe("Q1 独立草稿保留中");
-  await app.keyboard.press("tab");
-  await app.waitFor("composer-input");
-  expect(app.value("composer-input")).toBe("主对话草稿互不干扰");
+  await app.press("question-receipt-toggle-ask-settled-1");
+  await app.wait(280);
+  await captureStep(app, "01c-receipt-expanded", { label: "点击展开已回答回执详情", holdMs: stepHold(750) });
+  record("Coordinator · 回执", "点击单行回执展开完整 Q/A", "question-receipt-toggle-ask-settled-1", "press", "PASS · 丝滑展开并可再收起");
+  await app.press("question-receipt-toggle-ask-settled-1");
+  await app.wait(260);
+
   await app.clear("composer-input");
   await app.keyboard.press("tab");
   await app.waitFor("question-input");
+  expect(app.value("question-input")).toBe("Q1 独立草稿保留中");
   await app.press("question-option-1");
   await app.waitUntil(() => app.shows("2 / 2"));
   await app.press("question-prev");
@@ -421,6 +427,24 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await app.waitFor("question-option-picked-1");
   await captureStep(app, "02-askuser-back-picked", { label: "返回上一题保留「已选」徽标", holdMs: stepHold(750) });
   record("Coordinator · AskUser", "切换下一题后点上一题返回", "question-prev", "press", "PASS · 保留已选徽标与选项高亮");
+
+  // Capture HTML full-screen preview with AskUser tucked to the right-aligned liquid glass mini-pill
+  await app.scroll("conversation-scroll", -2000);
+  await app.wait(150);
+  await app.waitFor("page-card-spec-1");
+  await app.press("page-card-spec-1");
+  await app.waitFor("sandbox-webview");
+  await app.press("right-expand-btn");
+  await app.waitFor("stage-portal-composer");
+  await app.keyboard.press("tab");
+  await app.waitFor("stage-portal-input");
+  await app.wait(280);
+  await captureStep(app, "05c-html-askuser-tucked", { label: "HTML 全屏预览下 AskUser 收起为右侧玻璃小胶囊", holdMs: stepHold(850) });
+  record("HTML 放大预览", "全屏问答下按 Tab 收起子卡片", "question-collapse", "tab", "PASS · 右侧原生玻璃小胶囊浮于 HTML 之上");
+  await app.keyboard.press("tab");
+  await app.waitFor("question-input");
+  await app.press("right-close-btn");
+  await app.wait(220);
 
   // Settle ask-r2-open so needsYou pin guard doesn't lock StageCoordinatorPortal open
   await app.press("question-next");
@@ -572,7 +596,8 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await app.waitFor("skill-reader");
   await app.waitUntil(() => app.texts().join("\n").includes("Snapshot the accessibility tree"));
   expect(app.texts().filter((txt) => txt === "技能")).toHaveLength(2);
-  await captureStep(app, "13-skills-detail", { label: "设置 · 技能顶栏面包屑二级详情页", holdMs: stepHold(850) });
+  expect(app.texts()).toContain("/");
+  await captureStep(app, "13-skills-detail", { label: "设置 · 技能顶栏 / 面包屑二级详情页", holdMs: stepHold(850) });
   record("设置·技能", "点击技能行进入二级详情页", "skill-row-sk-1", "press", "PASS · 顶栏单行面包屑去重，保留开关与 SKILL.md 阅读区");
 
   await app.press("skill-detail-back");

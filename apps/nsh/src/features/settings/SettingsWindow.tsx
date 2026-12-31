@@ -465,7 +465,7 @@ export function SettingsWindow() {
                       >
                         <Text class="text-[15px] font-medium text-muted-foreground">{t("settings.group.advanced")}</Text>
                       </Button>
-                      <Icon name="chevron-right" size={12} tone="muted" />
+                      <Text class="px-0.5 text-[15px] font-normal text-muted-foreground/45" style={{ userSelect: "none" }}>/</Text>
                     </If>
                     <If
                       when={activeSubpage()}
@@ -486,7 +486,7 @@ export function SettingsWindow() {
                               {sub().parentLabel}
                             </Text>
                           </Button>
-                          <Icon name="chevron-right" size={12} tone="muted" />
+                          <Text class="px-0.5 text-[15px] font-normal text-muted-foreground/45" style={{ userSelect: "none" }}>/</Text>
                           <Text testID="settings-title" class="min-w-0 shrink text-[15px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
                             {sub().detailTitle}
                           </Text>

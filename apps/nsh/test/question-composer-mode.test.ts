@@ -1,42 +1,35 @@
 import { expect, test } from "nsh/test";
 import {
-  buildComposerModeHintText,
-  resolveEffectiveComposerTarget,
-  toggleComposerTarget,
+  buildReceiptCollapsedSummary,
+  resolveQuestionComposerTarget,
 } from "../src/lib/question-composer-mode";
 
-test("resolveEffectiveComposerTarget falls back to chat when no active question exists", () => {
-  expect(resolveEffectiveComposerTarget({ hasActiveQuestion: false, preferred: "question" })).toBe("chat");
-  expect(resolveEffectiveComposerTarget({ hasActiveQuestion: false, preferred: "chat" })).toBe("chat");
-  expect(resolveEffectiveComposerTarget({ hasActiveQuestion: true, preferred: "question" })).toBe("question");
-  expect(resolveEffectiveComposerTarget({ hasActiveQuestion: true, preferred: "chat" })).toBe("chat");
+test("resolveQuestionComposerTarget routes to question only when a pending question is expanded", () => {
+  expect(resolveQuestionComposerTarget({ hasQuestion: false, collapsed: false })).toBe("chat");
+  expect(resolveQuestionComposerTarget({ hasQuestion: false, collapsed: true })).toBe("chat");
+  expect(resolveQuestionComposerTarget({ hasQuestion: true, collapsed: true })).toBe("chat");
+  expect(resolveQuestionComposerTarget({ hasQuestion: true, collapsed: false })).toBe("question");
 });
 
-test("toggleComposerTarget flips strictly between question and chat", () => {
-  expect(toggleComposerTarget("question")).toBe("chat");
-  expect(toggleComposerTarget("chat")).toBe("question");
-});
+test("buildReceiptCollapsedSummary joins concise choice and free-text previews cleanly", () => {
+  expect(
+    buildReceiptCollapsedSummary([
+      { choices: ["统一悬浮展开"], answerText: "图片、视频和 HTML 全部统一。" },
+      { choices: undefined, answerText: "放到**行头右侧**\n不要多余标题" },
+      { choices: ["第三项应截断"], answerText: "" },
+    ]),
+  ).toBe("统一悬浮展开 · 放到行头右侧 不要多余标题");
 
-test("buildComposerModeHintText surfaces active mode and saved draft cue for the inactive slot", () => {
-  const ansText = buildComposerModeHintText({
-    target: "question",
-    otherHasDraft: true,
-    answeringLabel: "回答当前问题",
-    chatLabel: "主对话输入",
-    switchToChatLabel: "按 Tab 切换主对话",
-    switchToQuestionLabel: "按 Tab 切回回答",
-    otherDraftLabel: "主对话有草稿",
-  });
-  expect(ansText).toBe("回答当前问题 · 按 Tab 切换主对话 · 主对话有草稿");
+  expect(
+    buildReceiptCollapsedSummary([
+      { choices: [], answerText: "   " },
+      { choices: undefined, answerText: "" },
+    ]),
+  ).toBe("");
 
-  const chatText = buildComposerModeHintText({
-    target: "chat",
-    otherHasDraft: false,
-    answeringLabel: "回答当前问题",
-    chatLabel: "主对话输入",
-    switchToChatLabel: "按 Tab 切换主对话",
-    switchToQuestionLabel: "按 Tab 切回回答",
-    otherDraftLabel: "问题有草稿",
-  });
-  expect(chatText).toBe("主对话输入 · 按 Tab 切回回答");
+  expect(
+    buildReceiptCollapsedSummary([
+      { choices: ["保留"], answerText: "![proto.html](attachment:team/p.html) 说明" },
+    ]),
+  ).toBe("保留");
 });

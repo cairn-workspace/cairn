@@ -1,15 +1,9 @@
-import { cleanup, effect, keymap, signal, Text, untracked, View } from "nsh";
-import { Button } from "nsh/base";
+import { cleanup, effect, keymap, signal, untracked, View } from "nsh";
 import { t } from "../../i18n";
 import { composerNeedsTwoRows } from "../../lib/composer-layout";
 import { composerBottomControlsWidth } from "../../lib/composer-shared-behavior";
 import { askAttachmentScope, asksApproval, needsListedChoice } from "../../lib/pending-question";
-import {
-  buildComposerModeHintText,
-  type ComposerInputTarget,
-  resolveEffectiveComposerTarget,
-  toggleComposerTarget,
-} from "../../lib/question-composer-mode";
+import { resolveQuestionComposerTarget, type ComposerInputTarget } from "../../lib/question-composer-mode";
 import { resolveActiveShortcutTarget, type WindowShortcutTarget } from "../../lib/window-shortcuts";
 import {
   pendingAttachmentsFor,
@@ -26,7 +20,6 @@ export type QuestionPastePayload = Parameters<typeof uploadPastedFiles>[0];
 
 export interface QuestionComposerBridge {
   editor: ComposerEditorSession;
-  mode: () => ComposerInputTarget;
   effectiveTarget: () => ComposerInputTarget;
   editingQuestion: () => boolean;
   editorFocused: () => boolean;
@@ -38,41 +31,43 @@ export interface QuestionComposerBridge {
   askScope: () => string;
   canAttach: () => boolean;
   attachments: () => ReturnType<typeof pendingAttachmentsFor>;
+  hasQuestionDraft: () => boolean;
+  chatHasDraft: () => boolean;
   placeholder: () => string;
   singleRow: (composerWidth: number) => boolean;
-  hintText: () => string;
   submitQuestion: () => void;
   onPasteFiles: (paste: QuestionPastePayload) => void;
   focusActiveEditor: () => void;
 }
 
 export function createQuestionComposerBridge(input: {
-  activeQuestion: () => QuestionSession | null;
+  question: () => QuestionSession | null;
   chatEditor: () => ComposerEditorSession;
   chatHasDraft: () => boolean;
   canBindTab: () => boolean;
   shortcutTargetKind?: WindowShortcutTarget["kind"];
 }): QuestionComposerBridge {
-  const preferredMode = signal<ComposerInputTarget>("question");
   const editorFocused = signal(false);
-  let lastRequestId: string | null = null;
-  let lastStep = -1;
 
   const questionEditor = createComposerEditor(
     () => submitQuestion(),
     (next) => {
-      const q = untracked(input.activeQuestion);
-      if (q) q.setDraft(next);
+      const q = untracked(input.question);
+      if (q && !q.collapsed()) q.setDraft(next);
     },
   );
 
-  const effectiveTarget = (): ComposerInputTarget =>
-    resolveEffectiveComposerTarget({
-      hasActiveQuestion: Boolean(input.activeQuestion()),
-      preferred: preferredMode(),
+  const effectiveTarget = (): ComposerInputTarget => {
+    const q = input.question();
+    return resolveQuestionComposerTarget({
+      hasQuestion: Boolean(q),
+      collapsed: Boolean(q?.collapsed()),
     });
+  };
 
   const editingQuestion = () => effectiveTarget() === "question";
+
+  const activeQuestion = () => (editingQuestion() ? input.question() : null);
 
   const focusActiveEditor = () => {
     queueMicrotask(() => {
@@ -82,15 +77,21 @@ export function createQuestionComposerBridge(input: {
   };
 
   const toggleMode = () => {
-    if (!untracked(input.activeQuestion)) return;
-    preferredMode.set(toggleComposerTarget(untracked(preferredMode)));
+    const q = untracked(input.question);
+    if (!q) return;
+    const nextCollapsed = !untracked(q.collapsed);
+    q.setCollapsed(nextCollapsed);
     editorFocused.set(false);
-    focusActiveEditor();
+    queueMicrotask(() => {
+      if (nextCollapsed) input.chatEditor().editor.focus();
+      else questionEditor.editor.focus();
+    });
   };
 
   const activateQuestionMode = () => {
-    if (!untracked(input.activeQuestion)) return;
-    preferredMode.set("question");
+    const q = untracked(input.question);
+    if (!q) return;
+    if (untracked(q.collapsed)) q.setCollapsed(false);
     queueMicrotask(() => questionEditor.editor.focus());
   };
 
@@ -100,21 +101,10 @@ export function createQuestionComposerBridge(input: {
   };
 
   effect(() => {
-    const q = input.activeQuestion();
-    const requestId = q?.card.requestId ?? null;
+    const q = activeQuestion();
     if (!q) {
-      lastRequestId = null;
-      lastStep = -1;
-      editorFocused.set(false);
+      if (untracked(editorFocused)) queueMicrotask(() => editorFocused.set(false));
       return;
-    }
-    const step = q.step();
-    if (requestId !== lastRequestId) {
-      preferredMode.set("question");
-      lastRequestId = requestId;
-      lastStep = step;
-    } else if (step !== lastStep) {
-      lastStep = step;
     }
     const expected = q.draft();
     if (untracked(questionEditor.text) !== expected) {
@@ -123,7 +113,7 @@ export function createQuestionComposerBridge(input: {
   });
 
   effect(() => {
-    if (!input.activeQuestion() || !input.canBindTab()) return;
+    if (!input.question() || !input.canBindTab()) return;
     cleanup(
       keymap.bind(
         {
@@ -142,12 +132,12 @@ export function createQuestionComposerBridge(input: {
   });
 
   const askScope = () => {
-    const q = input.activeQuestion();
+    const q = activeQuestion();
     return q ? askAttachmentScope(q.card.requestId, q.step()) : "";
   };
 
   const currentPrompt = () => {
-    const q = input.activeQuestion();
+    const q = activeQuestion();
     if (!q) return null;
     const idx = Math.min(q.step(), Math.max(0, q.card.questions.length - 1));
     return q.card.questions[idx] ?? null;
@@ -163,8 +153,15 @@ export function createQuestionComposerBridge(input: {
     return scope ? pendingAttachmentsFor(scope) : [];
   };
 
+  const hasQuestionDraft = () => {
+    const q = input.question();
+    if (!q) return false;
+    const scope = askAttachmentScope(q.card.requestId, q.step());
+    return q.draft().trim().length > 0 || pendingAttachmentsFor(scope).length > 0;
+  };
+
   const placeholder = () => {
-    const q = input.activeQuestion();
+    const q = activeQuestion();
     const p = currentPrompt();
     if (!q || !p) return "";
     if (q.reviseLabel()) return t("convPane.placeholderRevise");
@@ -180,7 +177,7 @@ export function createQuestionComposerBridge(input: {
       controlsWidth: composerBottomControlsWidth({
         hasContextRing: false,
         hasVoiceButton: false,
-        question: input.activeQuestion(),
+        question: activeQuestion(),
         modelLabel: "",
         hasModelChoice: false,
         thinkingLevel: null,
@@ -190,24 +187,9 @@ export function createQuestionComposerBridge(input: {
     });
 
   const submitQuestion = () => {
-    const q = untracked(input.activeQuestion);
+    const q = untracked(activeQuestion);
     if (!q) return;
     q.submit();
-  };
-
-  const hintText = () => {
-    const target = effectiveTarget();
-    const q = input.activeQuestion();
-    const questionHasDraft = Boolean(q && (q.draft().trim().length > 0 || attachments().length > 0));
-    return buildComposerModeHintText({
-      target,
-      otherHasDraft: target === "question" ? input.chatHasDraft() : questionHasDraft,
-      answeringLabel: t("question.modeAnswering"),
-      chatLabel: t("question.modeChat"),
-      switchToChatLabel: t("question.modeSwitchToChat"),
-      switchToQuestionLabel: t("question.modeSwitchToQuestion"),
-      otherDraftLabel: target === "question" ? t("question.modeChatDraftSaved") : t("question.modeQuestionDraftSaved"),
-    });
   };
 
   const onPasteFiles = (paste: QuestionPastePayload) => {
@@ -217,7 +199,6 @@ export function createQuestionComposerBridge(input: {
 
   return {
     editor: questionEditor,
-    mode: preferredMode,
     effectiveTarget,
     editingQuestion,
     editorFocused,
@@ -229,27 +210,14 @@ export function createQuestionComposerBridge(input: {
     askScope,
     canAttach,
     attachments,
+    hasQuestionDraft,
+    chatHasDraft: input.chatHasDraft,
     placeholder,
     singleRow,
-    hintText,
     submitQuestion,
     onPasteFiles,
     focusActiveEditor,
   };
-}
-
-export function ComposerModeHint(props: { bridge: QuestionComposerBridge }) {
-  return (
-    <Button
-      testID="composer-mode-hint"
-      onPress={props.bridge.toggleMode}
-      class="self-start rounded-md px-2 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-    >
-      <Text class="text-[11px] leading-[15px] text-muted-foreground/75" style={{ numberOfLines: 1 }}>
-        {props.bridge.hintText()}
-      </Text>
-    </Button>
-  );
 }
 
 export function QuestionComposerAttachments(props: { bridge: QuestionComposerBridge }) {
@@ -296,5 +264,9 @@ export function QuestionComposerControls(props: {
   question: QuestionSession;
   onAnswer: () => void;
 }) {
-  return <QuestionActions session={props.question} onAnswer={props.onAnswer} />;
+  return (
+    <View class="shrink-0 flex-row items-center">
+      <QuestionActions session={props.question} onAnswer={props.onAnswer} />
+    </View>
+  );
 }
