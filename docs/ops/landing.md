@@ -50,7 +50,7 @@ The label `ready-for-agent` means the owner has agreed to the work and the issue
 | Type Bug: something that worked is broken, CI included | Any agent, at once |
 | Type Feature or Task: a new feature, a change in behaviour, look or prompt text | An agent only when it carries `ready-for-agent`; otherwise it waits for the owner |
 
-- An agent may open an issue with an idea using `node scripts/ops/landing/issue-create.mjs --type <Bug|Feature|Task> --priority <P0|P1|P2|P3> --title "..."`. Missing native `Type` or `Priority` causes `scripts/gates/issue-fields-gate.mjs` to close the issue automatically until both are set (only `cairn-feedback-bot[bot]` `user-feedback` issues without `ready-for-agent` are exempt). Add `ready-for-agent` only after the owner says yes to that issue, and say so in a comment.
+- An agent may open an issue with an idea using `node scripts/ops/landing/issue-create.mjs --type <Bug|Feature|Task> --priority <P0|P1|P2|P3> --title "..."`. Missing native `Type` or `Priority` causes `scripts/gates/issue-fields-gate.mjs` to keep the issue open with a `<!-- issue-fields-gate -->` reminder comment until both are set (only `cairn-feedback-bot[bot]` `user-feedback` issues without `ready-for-agent` are exempt). Add `ready-for-agent` only after the owner says yes to that issue, and say so in a comment.
 - A change people see needs its design agreed first: put the picture or the preview on the issue, then ask.
 - A bug whose fix changes what the product does on purpose is a Feature.
 

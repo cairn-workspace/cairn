@@ -32,7 +32,6 @@ describe('tool-surface classification and allowlists', () => {
       TOOL_NAMES.searchHistory,
       TOOL_NAMES.readHistory,
       TOOL_NAMES.cairnDocsSearch,
-      'get_settings_snapshot',
       'reply',
       TOOL_NAMES.notifyUser,
     ]) {
@@ -71,7 +70,6 @@ describe('tool-surface classification and allowlists', () => {
       TOOL_NAMES.searchHistory,
       TOOL_NAMES.readHistory,
       TOOL_NAMES.cairnDocsSearch,
-      'get_settings_snapshot',
       'reply',
       TOOL_NAMES.notifyUser,
     ]) {
@@ -125,7 +123,7 @@ describe('tool-surface classification and allowlists', () => {
       TOOL_NAMES.archiveTodos,
       TOOL_NAMES.listModels,
       TOOL_NAMES.listMachines,
-      TOOL_NAMES.getRuntimeInfo,
+      TOOL_NAMES.getRuntimeAndQuota,
       TOOL_NAMES.createProject,
       TOOL_NAMES.updateProject,
       TOOL_NAMES.requestSecret,
@@ -134,7 +132,6 @@ describe('tool-surface classification and allowlists', () => {
       TOOL_NAMES.memoryWrite,
       TOOL_NAMES.automations,
       TOOL_NAMES.cairnDocsSearch,
-      'get_settings_snapshot',
       'reply',
       TOOL_NAMES.notifyUser,
       '',

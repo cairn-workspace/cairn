@@ -211,6 +211,7 @@ async function syncOarWorkerTodoStatusInner(
     (options.fromStatus === 'warm_idle' || options.fromStatus === 'completed');
   const isSettledTodoPhase = (phase: string) =>
     isSharedSettledTodoPhase(phase) ||
+    (warmIdleDisposal && phase === 'building') ||
     (phase === 'needs_input' &&
       (warmIdleDisposal || hasPendingParkedOarQuestion(deps.db, sessionRow.id))) ||
     (phase === 'building' && completedIdleDisposal) ||
@@ -226,7 +227,9 @@ async function syncOarWorkerTodoStatusInner(
     disposalAfterSettled ||
     duplicateCompleted ||
     (isSystemFailureStatus(status) && record.phase === 'failed') ||
-    (!resumedFromLive && (record.phase === status || isEndedPhase(record.phase)))
+    (!resumedFromLive &&
+      !(status === 'completed' && record.phase === 'stopped') &&
+      (record.phase === status || isEndedPhase(record.phase)))
   ) {
     return record;
   }
@@ -259,7 +262,9 @@ async function syncOarWorkerTodoStatusInner(
       !resumedFromLive &&
       (latestRecord.phase === 'waiting_merge' || latestRecord.phase === 'needs_input')) ||
     (isSystemFailureStatus(status) && latestRecord.phase === 'failed') ||
-    (!resumedFromLive && (latestRecord.phase === status || isEndedPhase(latestRecord.phase)))
+    (!resumedFromLive &&
+      !(status === 'completed' && latestRecord.phase === 'stopped') &&
+      (latestRecord.phase === status || isEndedPhase(latestRecord.phase)))
   ) {
     return latestRecord;
   }
@@ -383,7 +388,9 @@ async function syncOarWorkerTodoStatusInner(
               ? 'needs_input'
               : currentRecord.phase === 'needs_input'
                 ? 'building'
-                : null;
+                : currentRecord.phase === 'stopped'
+                  ? 'done'
+                  : null;
     let effectiveResult = result;
     let effectiveSurfaced = surfaced;
     let effectiveInspected = inspectedDeliverables;

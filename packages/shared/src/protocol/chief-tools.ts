@@ -571,12 +571,6 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
     ),
   },
   {
-    name: TOOL_NAMES.deleteTodos,
-    description:
-      'Ask the owner to approve deleting todos permanently (builds and transcripts cascade). Use it only when the owner explicitly asks for permanent deletion; to drop, close or delete a todo otherwise, use archive_tasks. Nothing is deleted by this call: the server sends the owner an approval card and deletes only after the owner approves it there. Tell the owner you are waiting for that approval and end the turn.',
-    parameters: obj({ todoIds: idArr('Todo ids to delete.') }, ['todoIds']),
-  },
-  {
     name: TOOL_NAMES.archiveTodos,
     description:
       'Archive todos: stop their running work, pause their schedules and put them away from the task lists. This is the only way to end a todo the user no longer wants: use it when the user says archive, close, drop or delete it. Set supersededBy when another todo replaces them. Reversible with unarchive_tasks.',

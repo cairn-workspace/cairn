@@ -203,7 +203,7 @@ describe('settings-gear canon + id seam (r5 §2/§3.6, AC3 backend half)', () =>
 
     const remoteNames = new Set(CHIEF_REMOTE_TOOLS.map((t) => t.name));
     expect(remoteNames.has('read_attachment')).toBe(true);
-    expect(remoteNames.has('delete_tasks')).toBe(true);
+    expect(remoteNames.has('delete_tasks')).toBe(false);
     expect(remoteNames.has('archive_tasks')).toBe(true);
     expect(remoteNames.has('unarchive_tasks')).toBe(true);
     expect(remoteNames.has('attachment')).toBe(false);

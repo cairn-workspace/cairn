@@ -1,4 +1,4 @@
-import { estimateModelsSplitWidth, modelsSplitLayout, seedSettingsWidth } from "../../lib/window-layout";
+import { estimateModelsSplitWidth, modelsSplitCardHeight, modelsSplitLayout, seedSettingsWidth } from "../../lib/window-layout";
 import { fieldWidth, isPhone } from "../../lib/phone";
 import { cleanup, computed, effect, signal, Text, untracked, View, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
@@ -315,6 +315,7 @@ function AccountRow(props: {
   canReorder: boolean;
   switching: boolean;
   switchDisabled: boolean;
+  barWidth?: number;
   onSwitch: () => void;
   onReorder: (draggedId: string, targetId: string, edge: "before" | "after") => void;
 }) {
@@ -450,7 +451,7 @@ function AccountRow(props: {
           hostName={hostTitle(props.host)}
           hostOnline={props.host.online}
           supportsQuota={info().supportsQuota}
-          barWidth={72}
+          barWidth={props.barWidth ?? 72}
           gapClass="gap-1"
         />
       </View>
@@ -459,7 +460,7 @@ function AccountRow(props: {
   );
 }
 
-function VendorAccounts(props: { vendor: string }) {
+function VendorAccounts(props: { vendor: string; barWidth?: number }) {
   const held = () => accountsOnHosts(accountDisplayHosts(), props.vendor);
   const offers = () => signInItems(props.vendor, "settings");
   const switchAction = useFallibleAction<string>({ resetOn: () => props.vendor });
@@ -501,6 +502,7 @@ function VendorAccounts(props: { vendor: string }) {
                     account={a()}
                     canReorder={h().slot.accounts.length > 1}
                     current={h().slot.activeAccountId === a().id || h().slot.accounts.length === 1}
+                    barWidth={props.barWidth}
                     switching={switchAction.pendingKey() === `${h().host.id}:${a().id}`}
                     switchDisabled={switchAction.pending()}
                     onSwitch={() => {
@@ -721,7 +723,7 @@ function ProjectModelOverrides() {
   );
 }
 
-export function ModelsSection() {
+export function ModelsSection(props: { viewportHeight?: number } = {}) {
   effect(() => {
     requestQuotaEnsureFresh("open", "panel_open");
   });
@@ -813,23 +815,54 @@ export function ModelsSection() {
   const hasSplitContent = () => sources().length > 0 || favorites().length > 0;
   const canReorderProviders = () => !filter() && sources().length > 1;
   const measuredSplitWidth = signal(0);
+  const headerBlockHeight = signal(0);
+  const titleRowHeight = signal(0);
   const splitWidth = () =>
     measuredSplitWidth() > 0
       ? measuredSplitWidth()
       : estimateModelsSplitWidth(seedSettingsWidth(windowSize().width, appZoom()));
   const splitLayout = () => modelsSplitLayout(splitWidth(), isPhone);
+  const measuredTopOffset = () => {
+    const h = headerBlockHeight();
+    const t = titleRowHeight();
+    if (h <= 0 && t <= 0) return undefined;
+    // TopBar (52) + content pt-2 (8) + header + gap-5 (20) + section title + gap-1.5 (6)
+    return 52 + 8 + h + 20 + t + 6;
+  };
+  const cardHeight = () =>
+    modelsSplitCardHeight(props.viewportHeight ?? 0, {
+      stacked: splitLayout().stacked,
+      hasProjectOverrides: projectsWithModelOverride(bootstrapData()?.projects ?? []).length > 0,
+      measuredTopOffset: measuredTopOffset(),
+    });
 
   return (
     <View class="gap-5">
-      <DefaultModel onAddProvider={() => adding.set(true)} />
-      <ProjectModelOverrides />
+      <View
+        class="gap-5"
+        onLayout={(e) => {
+          const next = Math.round(e.bounds.size.height);
+          if (next > 0 && Math.abs(next - untracked(headerBlockHeight)) >= 1) headerBlockHeight.set(next);
+        }}
+      >
+        <DefaultModel onAddProvider={() => adding.set(true)} />
+        <ProjectModelOverrides />
+      </View>
       <View class="gap-1.5">
-        <Text class="px-3.5 text-[13px] font-medium text-foreground">{t("models.title")}</Text>
+        <Text
+          class="px-3.5 text-[13px] font-medium text-foreground"
+          onLayout={(e) => {
+            const next = Math.round(e.bounds.size.height);
+            if (next > 0 && Math.abs(next - untracked(titleRowHeight)) >= 1) titleRowHeight.set(next);
+          }}
+        >
+          {t("models.title")}
+        </Text>
         <View
           testID="models-split-card"
           onLayout={(e) => measuredSplitWidth.set(e.bounds.size.width)}
           class={`${splitLayout().stacked ? "" : "flex-row"} overflow-hidden rounded-[16px] bg-card`}
-          style={{ ...(splitLayout().stacked ? {} : { height: 460 }), borderCurve: "continuous" }}
+          style={{ ...(cardHeight() !== undefined ? { height: cardHeight() } : {}), borderCurve: "continuous" }}
         >
           <If when={modelsCollectionState(hasSplitContent() ? 1 : 0) === "loading"}><ModelsLoadingRows /></If>
           <If when={modelsCollectionState(hasSplitContent() ? 1 : 0) === "empty"}>
@@ -957,7 +990,7 @@ export function ModelsSection() {
                   class="py-8"
                 />
               </If>
-              <If when={current()?.vendor}>{(vendor) => <VendorAccounts vendor={vendor()} />}</If>
+              <If when={current()?.vendor}>{(vendor) => <VendorAccounts vendor={vendor()} barWidth={splitLayout().quotaBarWidth} />}</If>
               <If
                 when={(() => {
                   const src = current();

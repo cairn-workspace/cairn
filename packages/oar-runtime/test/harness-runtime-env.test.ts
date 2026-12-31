@@ -3,15 +3,19 @@ import { describe, expect, test } from 'vitest';
 import { buildHarnessRuntimeEnv, mergeLoopbackNoProxy } from '../src/engine/harness-runtime-env.js';
 
 describe('issue #8184: unified buildHarnessRuntimeEnv', () => {
-  test('applies HARNESS_AUTO_UPDATE_DISABLE_ENV and strips claude secrets', () => {
+  test('applies HARNESS_AUTO_UPDATE_DISABLE_ENV, strips claude secrets, and disables auto-memory', () => {
     const env = buildHarnessRuntimeEnv({ runtime: 'claude' });
     expect(env).toMatchObject(HARNESS_AUTO_UPDATE_DISABLE_ENV);
     expect(env.ANTHROPIC_API_KEY).toBe('');
+    expect(env.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe('1');
   });
 
-  test('strips codebuddy secrets unless explicitly granted in dispatchedEnv (case-insensitive on win32)', () => {
+  test('strips codebuddy secrets unless explicitly granted and disables auto-memory and cron', () => {
     const stripped = buildHarnessRuntimeEnv({ runtime: 'codebuddy', platform: 'linux' });
     expect(stripped.CODEBUDDY_API_KEY).toBe('');
+    expect(stripped.CODEBUDDY_DISABLE_AUTO_MEMORY).toBe('1');
+    expect(stripped.CODEBUDDY_CODE_DISABLE_AUTO_MEMORY).toBe('1');
+    expect(stripped.CODEBUDDY_DISABLE_CRON).toBe('1');
 
     const preserved = buildHarnessRuntimeEnv({
       runtime: 'codebuddy',
@@ -19,6 +23,7 @@ describe('issue #8184: unified buildHarnessRuntimeEnv', () => {
       platform: 'win32',
     });
     expect(preserved.CODEBUDDY_API_KEY).toBeUndefined();
+    expect(preserved.CODEBUDDY_DISABLE_AUTO_MEMORY).toBe('1');
   });
 
   test('configures opencode auth stripping and loopback NO_PROXY merging', () => {

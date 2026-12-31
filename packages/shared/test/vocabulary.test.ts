@@ -316,6 +316,7 @@ describe('worker memory tools (unified memory_search + memory_write SSOT)', () =
       'oldText',
       'path',
       'projectId',
+      'scope',
       'title',
     ]);
   });

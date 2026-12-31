@@ -246,26 +246,31 @@ function followupStartEventPlan(
     typeof priorMetadata?.accountId === 'string' ? priorMetadata.accountId : undefined;
   const priorAccountEligible =
     priorAccountId !== undefined &&
-    input.targetRunner.capabilities !== undefined &&
-    isBoundAccountReusableOnRunner(
-      deps,
-      input.targetRunner as FullMachineRow,
-      effectiveRuntime,
-      effectiveModel,
-      priorAccountId,
-      nowMs(),
-    ).reusable;
-  const effectiveAccountId =
-    runnerChanged || runtimeChanged || priorAccountId === undefined || !priorAccountEligible
-      ? input.targetRunner.capabilities !== undefined
-        ? workerAccountOnRunner(
-            deps,
-            input.targetRunner as FullMachineRow,
-            effectiveRuntime,
-            effectiveModel,
-          )
-        : undefined
-      : priorAccountId;
+    (input.targetRunner.capabilities === undefined ||
+      isBoundAccountReusableOnRunner(
+        deps,
+        input.targetRunner as FullMachineRow,
+        effectiveRuntime,
+        effectiveModel,
+        priorAccountId,
+        nowMs(),
+      ).reusable);
+  const runnerPickedAccountId =
+    input.targetRunner.capabilities !== undefined
+      ? workerAccountOnRunner(
+          deps,
+          input.targetRunner as FullMachineRow,
+          effectiveRuntime,
+          effectiveModel,
+        )
+      : undefined;
+  const effectiveAccountId = runtimeChanged
+    ? runnerPickedAccountId
+    : runnerChanged
+      ? (runnerPickedAccountId ?? priorAccountId)
+      : priorAccountEligible
+        ? priorAccountId
+        : (runnerPickedAccountId ?? priorAccountId);
   const pendingShip = shipSpecForClientMessage(priorMetadata, input.followup.clientMessageId);
   return buildOarWorkerEventPlan(deps, {
     sessionId: row.id,
@@ -277,7 +282,11 @@ function followupStartEventPlan(
     runner: input.targetRunner,
     ...(effectiveModel !== undefined ? { model: effectiveModel } : {}),
     ...(effectiveEffort !== undefined ? { effort: effectiveEffort } : {}),
-    ...(effectiveAccountId !== undefined ? { accountId: effectiveAccountId } : {}),
+    ...(effectiveAccountId !== undefined
+      ? { accountId: effectiveAccountId }
+      : runtimeChanged
+        ? { accountId: null }
+        : {}),
     ...(pendingShip !== undefined ? { ship: pendingShip } : {}),
   });
 }

@@ -131,6 +131,8 @@ export interface HostToolsBridge {
   setTools(nextTools: readonly HostToolDefinition[], options?: SetHostToolsOptions): Promise<void>;
   resetOpenReadiness?(): void;
   lastToolsListCompletedAt?(): number | null;
+  waitForToolsListReady?(timeoutMs: number): Promise<number | null>;
+  lastReadinessFailure?(): string | null;
   close(): Promise<void>;
 }
 
@@ -139,7 +141,13 @@ export interface HostToolsBridge {
  * Runtimes that reject HTTP MCP or bearer headers (antigravity, cursor) stay on the
  * Unix-socket stdio bridge.
  */
-const HTTP_MCP_HOST_TOOLS_RUNTIMES = new Set<string>(['claude', 'codex', 'opencode', 'pi']);
+const HTTP_MCP_HOST_TOOLS_RUNTIMES = new Set<string>([
+  'antigravity',
+  'claude',
+  'codex',
+  'opencode',
+  'pi',
+]);
 
 export function supportsHttpMcpHostTools(runtime: string): boolean {
   return HTTP_MCP_HOST_TOOLS_RUNTIMES.has(runtime);
@@ -609,6 +617,7 @@ export async function startHostToolsBridge(
   const connections = new Set<Socket>();
   const resultGate = new McpResultGate();
   let toolsListCompletedAt: number | null = null;
+  let lastFailureReason: string | null = null;
   let toolsListSeq = 0;
   const toolsListWaiters = new Set<{ readonly targetSeq: number; readonly resolve: () => void }>();
   const flushToolsListWaiters = (force = false): void => {
@@ -759,9 +768,33 @@ export async function startHostToolsBridge(
     },
     resetOpenReadiness(): void {
       toolsListCompletedAt = null;
+      lastFailureReason = null;
     },
     lastToolsListCompletedAt(): number | null {
       return toolsListCompletedAt;
+    },
+    waitForToolsListReady(timeoutMs: number): Promise<number | null> {
+      if (toolsListCompletedAt !== null) return Promise.resolve(toolsListCompletedAt);
+      if (closed || timeoutMs <= 0) return Promise.resolve(null);
+      const targetSeq = toolsListSeq + 1;
+      return new Promise<number | null>((resolve) => {
+        let settled = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const finish = (): void => {
+          if (settled) return;
+          settled = true;
+          if (timer !== undefined) clearTimeout(timer);
+          toolsListWaiters.delete(waiter);
+          resolve(toolsListCompletedAt);
+        };
+        const waiter = { targetSeq, resolve: finish };
+        toolsListWaiters.add(waiter);
+        timer = setTimeout(finish, timeoutMs);
+        timer.unref?.();
+      });
+    },
+    lastReadinessFailure(): string | null {
+      return lastFailureReason;
     },
     async close(): Promise<void> {
       if (closed) return;

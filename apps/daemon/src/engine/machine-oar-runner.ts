@@ -62,6 +62,7 @@ import {
 import { createPreparingStepTracker } from './machine-oar-runner/preparing-step.js';
 import { createPresenceController } from './machine-oar-runner/presence.js';
 import { createRunnerLifecycle } from './machine-oar-runner/shutdown.js';
+import { DEFAULT_MCP_READINESS_GRACE_MS } from './machine-oar-runner/startup-readiness.js';
 import { createRunnerStreamHandlers } from './machine-oar-runner/stream-handlers.js';
 import {
   MERGE_STEP_NOTE,
@@ -294,6 +295,12 @@ export async function connectOarMachineRunner(
     if (runnerDisposeStarted) {
       return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
     }
+    if (!presence.isReadyForDispatch()) {
+      await presence.waitUntilReady({
+        timeoutMs: DEFAULT_MCP_READINESS_GRACE_MS,
+        signal: options.signal,
+      });
+    }
     let boundWorkspace: string | undefined;
     let sessionGitCred: OarSessionGitCredential | null = null;
     let additionalGitCreds: BoundGitCredentials[] = [];
@@ -329,7 +336,7 @@ export async function connectOarMachineRunner(
         ctx.onRawEvent?.(record);
         if (observedVendor === null || event.runtime === undefined) return;
         const targetAccountId = event.accountId ?? accounts.activeAccountId(observedVendor);
-        const observed = extractObservedAccountQuota(event.runtime, record);
+        const observed = extractObservedAccountQuota(event.runtime, record, { model: event.model });
         if (observed !== null) {
           accounts.observeUsage(observedVendor, targetAccountId, observed);
           return;
@@ -407,12 +414,14 @@ export async function connectOarMachineRunner(
           const isLocal = workspace.repoKind === 'local';
           const fetchSessionCredential: FetchOarWorkerCredential =
             options.fetchCredential ??
-            ((req) => authenticated.client.fetchOarWorkerCredential(req, prepareSignal));
+            ((req, signal) => authenticated.client.fetchOarWorkerCredential(req, signal));
           const openedGitCred = await openOarSessionGitCredential({
             home: options.paths.home,
             sessionId: event.sessionId,
             runEpoch: event.runEpoch,
             fetchCredential: fetchSessionCredential,
+            prepareSignal,
+            lifetimeSignal: options.signal,
             log: (line) => options.logger.machine(line),
             onAdditionalGit: (creds) => {
               additionalGitCreds = creds;
@@ -468,7 +477,6 @@ export async function connectOarMachineRunner(
             prompt: event.prompt,
             taskTitle: event.taskTitle,
             commitIdentity: event.commitIdentity,
-            primaryGitCred: openedGitCred,
             additionalGitCreds,
             onPreparingStep: preparing.report,
             signal: prepareSignal,

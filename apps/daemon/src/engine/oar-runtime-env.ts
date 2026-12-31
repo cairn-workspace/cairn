@@ -15,6 +15,7 @@ import { isRunnerAccountVendor, type RunnerAccountsManager } from './oar/runner-
 
 export type FetchOarWorkerCredential = (
   input: MachineOarWorkerCredentialRequest,
+  signal?: AbortSignal,
 ) => Promise<MachineOarWorkerCredentialResponse>;
 
 export interface RuntimeEnvResolverOptions {

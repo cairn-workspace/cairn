@@ -17,6 +17,8 @@ export interface HttpMcpFacade {
   readonly url: string;
   resetOpenReadiness(): void;
   lastToolsListCompletedAt(): number | null;
+  waitForToolsListReady(timeoutMs: number): Promise<number | null>;
+  lastReadinessFailure(): string | null;
   close(): Promise<void>;
 }
 
@@ -247,9 +249,18 @@ export async function startHttpMcpFacade(options: {
   const upstreamUrl = new URL(options.upstreamUrl);
   const hasResources = typeof options.resources === 'function' || options.resources.length > 0;
   let toolsListCompletedAt: number | null = null;
+  let lastFailureReason: string | null = null;
+  const readinessWaiters = new Set<() => void>();
+  const notifyReadinessWaiters = (): void => {
+    for (const notify of [...readinessWaiters]) {
+      readinessWaiters.delete(notify);
+      notify();
+    }
+  };
 
   const server: Server = createServer((req, res) => {
     if (!authMatches(req.headers.authorization, options.expectedAuthorization)) {
+      lastFailureReason = 'HTTP MCP 401 unauthorized';
       res.writeHead(401).end();
       return;
     }
@@ -326,7 +337,12 @@ export async function startHttpMcpFacade(options: {
         body,
         isToolsList
           ? (statusCode) => {
-              if (statusCode >= 200 && statusCode < 300) toolsListCompletedAt = Date.now();
+              if (statusCode >= 200 && statusCode < 300) {
+                toolsListCompletedAt = Date.now();
+                notifyReadinessWaiters();
+              } else {
+                lastFailureReason = `HTTP MCP tools/list returned status ${String(statusCode)}`;
+              }
             }
           : undefined,
       );
@@ -348,13 +364,36 @@ export async function startHttpMcpFacade(options: {
     url: `http://127.0.0.1:${String(addr.port)}${upstreamUrl.pathname}`,
     resetOpenReadiness(): void {
       toolsListCompletedAt = null;
+      lastFailureReason = null;
     },
     lastToolsListCompletedAt(): number | null {
       return toolsListCompletedAt;
     },
+    waitForToolsListReady(timeoutMs: number): Promise<number | null> {
+      if (toolsListCompletedAt !== null) return Promise.resolve(toolsListCompletedAt);
+      if (closed || timeoutMs <= 0) return Promise.resolve(null);
+      return new Promise<number | null>((resolve) => {
+        let settled = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const finish = (): void => {
+          if (settled) return;
+          settled = true;
+          if (timer !== undefined) clearTimeout(timer);
+          readinessWaiters.delete(finish);
+          resolve(toolsListCompletedAt);
+        };
+        readinessWaiters.add(finish);
+        timer = setTimeout(finish, timeoutMs);
+        timer.unref?.();
+      });
+    },
+    lastReadinessFailure(): string | null {
+      return lastFailureReason;
+    },
     async close(): Promise<void> {
       if (closed) return;
       closed = true;
+      notifyReadinessWaiters();
       await new Promise<void>((resolve) => {
         server.close(() => resolve());
         server.closeAllConnections();

@@ -102,13 +102,13 @@ export function buildUiIndex() {
       "apps/nsh/feature-map/map.ts",
       "apps/nsh/src/ui/*.{ts,tsx}",
       "apps/nsh/src/features/**/*.tsx",
-      "apps/nsh/AGENTS.md",
+      "AGENTS.md",
     ],
     tokens: extractTokens(path.join(NSH_DIR, "tokens.json")),
     pages: extractFeaturePages(path.join(NSH_DIR, "feature-map", "map.ts")),
     surfaces: extractSurfaces(path.join(NSH_DIR, "src", "features")),
     uiComponents: extractUiExports(path.join(NSH_DIR, "src", "ui")),
-    ruleSections: extractRuleSections(path.join(NSH_DIR, "AGENTS.md")),
+    ruleSections: extractRuleSections(path.join(NSH_DIR, "..", "..", "AGENTS.md")),
   };
 }
 

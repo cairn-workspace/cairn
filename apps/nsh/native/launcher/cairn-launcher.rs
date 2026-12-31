@@ -516,6 +516,123 @@ fn boot_watch_still_active(root: &Path, candidate: &str) -> bool {
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
+fn read_pointer_generations(install_root: &Path) -> Option<(String, Option<String>)> {
+    let text = read_text_with_retry(&install_root.join("state").join("current.json")).ok()?;
+    let current = read_generation_from_pointer_json(&text).ok()?;
+    let previous = extract_json_string(&text, "previous").filter(|g| is_valid_generation_id(g));
+    Some((current, previous))
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn read_leased_generations(install_root: &Path) -> Vec<String> {
+    let mut leased = Vec::new();
+    let leases_dir = install_root.join("state").join("leases");
+    if let Ok(entries) = fs::read_dir(&leases_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if let Ok(text) = fs::read_to_string(&path) {
+                if let Some(g) = extract_json_string(&text, "generation") {
+                    if is_valid_generation_id(&g) {
+                        leased.push(g);
+                        continue;
+                    }
+                }
+            }
+            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                if is_valid_generation_id(stem) {
+                    leased.push(stem.to_string());
+                }
+            }
+        }
+    }
+    let pending_path = install_root.join("state").join("pending-boot.json");
+    if let Ok(text) = read_text_with_retry(&pending_path) {
+        for key in ["candidate", "rollbackTo"] {
+            if let Some(g) = extract_json_string(&text, key) {
+                if is_valid_generation_id(&g) {
+                    leased.push(g);
+                }
+            }
+        }
+    }
+    leased
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn retire_stale_generations_after_commit(
+    install_root: &Path,
+    running_gen: &str,
+    now_ms: u64,
+) -> usize {
+    let Some((current, previous)) = read_pointer_generations(install_root) else {
+        return 0;
+    };
+    let leased = read_leased_generations(install_root);
+    let versions_dir = install_root.join("versions");
+    let Ok(entries) = fs::read_dir(&versions_dir) else {
+        return 0;
+    };
+    let retired_parent = install_root.join("retired");
+    let mut moved = 0usize;
+    for entry in entries.flatten() {
+        if !entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
+            continue;
+        }
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if !is_valid_generation_id(&name)
+            || name == current
+            || name == running_gen
+            || previous.as_deref() == Some(name.as_str())
+            || leased.iter().any(|g| g == &name)
+        {
+            continue;
+        }
+        if fs::create_dir_all(&retired_parent).is_err() {
+            break;
+        }
+        let target = retired_parent.join(format!("{name}.{now_ms}.{}", next_tmp_seq()));
+        if retry_transient_lock_with(cfg!(windows), 6, 40, || fs::rename(entry.path(), &target))
+            .is_ok()
+        {
+            moved += 1;
+        }
+    }
+    moved
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn sweep_retired_dir(install_root: &Path) -> usize {
+    let retired_dir = install_root.join("retired");
+    let Ok(entries) = fs::read_dir(&retired_dir) else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let ok = if path.is_dir() {
+            fs::remove_dir_all(&path).is_ok()
+        } else {
+            fs::remove_file(&path).is_ok()
+        };
+        if ok {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn trigger_post_commit_gc_async(install_root: &Path, running_gen: &str) {
+    let _ = retire_stale_generations_after_commit(install_root, running_gen, now_unix_ms());
+    let root_owned = install_root.to_path_buf();
+    let _ = std::thread::spawn(move || {
+        let _ = sweep_retired_dir(&root_owned);
+    });
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
 fn rollback_pointer(root: &Path, watch: &BootWatch, reason: &str) -> io::Result<()> {
     let now = now_unix_ms();
     let ptr_json = format_pointer_json(&watch.rollback_to, None, now);
@@ -552,6 +669,16 @@ where
 #[cfg_attr(not(windows), allow(dead_code))]
 fn resolve_launch_generation_or_rollback(install_root: &Path) -> io::Result<String> {
     resolve_launch_generation_or_rollback_with(install_root, read_text_with_retry)
+}
+
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+#[cfg(test)]
+const WS_EX_APPWINDOW: u32 = 0x0004_0000;
+
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn outer_window_ex_style() -> u32 {
+    WS_EX_TOOLWINDOW
 }
 
 #[cfg(windows)]
@@ -735,7 +862,7 @@ mod win {
             wc.lpsz_class_name = class_name.as_ptr();
             RegisterClassW(&wc);
             let hwnd = CreateWindowExW(
-                0,
+                outer_window_ex_style(),
                 class_name.as_ptr(),
                 wide("Cairn").as_ptr(),
                 WS_OVERLAPPEDWINDOW,
@@ -823,6 +950,7 @@ mod win {
                 if let Some(w) = &watch {
                     if !boot_watch_still_active(&root, &w.candidate) {
                         watch = None;
+                        trigger_post_commit_gc_async(&root, &current_gen);
                     }
                 }
                 match child.try_wait()? {
@@ -830,6 +958,7 @@ mod win {
                         if let Some(w) = &watch {
                             if !boot_watch_still_active(&root, &w.candidate) {
                                 watch = None;
+                                trigger_post_commit_gc_async(&root, &current_gen);
                             }
                         }
                         if let Some(w) = &watch {
@@ -1447,5 +1576,49 @@ mod tests {
             .filter(|n| n.contains(".tmp-")).collect();
         assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn post_commit_gc_preserves_current_previous_running_and_leased_and_sweeps_retired() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-launcher-gc-{}-{}",
+            std::process::id(),
+            next_tmp_seq()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        for g in ["0.1.0-aaaa1111", "0.1.1-bbbb2222", "0.1.2-cccc3333", "0.1.3-dddd4444"] {
+            fs::create_dir_all(root.join("versions").join(g)).unwrap();
+            fs::write(root.join("versions").join(g).join("Cairn.exe"), g).unwrap();
+        }
+        fs::create_dir_all(root.join("state").join("leases")).unwrap();
+        fs::write(
+            root.join("state").join("current.json"),
+            "{\"generation\":\"0.1.3-dddd4444\",\"previous\":\"0.1.2-cccc3333\",\"switchedAtUnixMs\":1}",
+        )
+        .unwrap();
+        fs::write(
+            root.join("state").join("leases").join("sidecar.json"),
+            "{\"generation\":\"0.1.1-bbbb2222\"}",
+        )
+        .unwrap();
+
+        let moved = retire_stale_generations_after_commit(&root, "0.1.3-dddd4444", 999);
+        assert_eq!(moved, 1);
+        assert!(!root.join("versions").join("0.1.0-aaaa1111").exists());
+        assert!(root.join("versions").join("0.1.1-bbbb2222").exists());
+        assert!(root.join("versions").join("0.1.2-cccc3333").exists());
+        assert!(root.join("versions").join("0.1.3-dddd4444").exists());
+
+        let swept = sweep_retired_dir(&root);
+        assert_eq!(swept, 1);
+        assert_eq!(fs::read_dir(root.join("retired")).unwrap().count(), 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn outer_window_ex_style_uses_toolwindow_to_stay_off_taskbar() {
+        let ex_style = outer_window_ex_style();
+        assert_ne!(ex_style & WS_EX_TOOLWINDOW, 0);
+        assert_eq!(ex_style & WS_EX_APPWINDOW, 0);
     }
 }

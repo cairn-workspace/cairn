@@ -17,6 +17,7 @@ import type { RightPanelTab, RightPanelTabKind, RightTabId } from "../../api/typ
 import { THUMBNAIL_LIMIT } from "../../lib/message-attachments";
 import { OUTPUT_TYPE_NAMES, type OutputType } from "../../lib/outputs";
 import {
+  browserForMachine,
   isHeadlessDesktop,
   isSelfMachine,
   machineOsSummary,
@@ -25,6 +26,7 @@ import {
 } from "../../lib/machine-surfaces";
 import {
   deviceEntryIconName,
+  eligibleBrowserMachines,
   findConnectedPreset,
   isMobileOrSimulatorMachine,
   localMcpPresetsForOs,
@@ -40,55 +42,20 @@ import { rowDetail, taskTone, withLatinSpaces } from "../../lib/task-standing";
 import { toggleTaskSelection } from "../../lib/task-selection";
 import { TaskSelectionBar } from "../tasks/TaskSelectionBar";
 import {
-  rightTabTitle,
-  annotating,
-  readySurfaces,
-  activeTodos,
-  allTodos,
-  activeView,
-  activeTaskTodo,
-  activateRightTab,
-  activeRightTabId,
-  activeRightTabObj,
-  addRightTab,
-  appZoom,
-  artifactStatus,
-  outputs,
-  bootstrapData,
-  closeRightTab,
-  computers,
-  computersFailed,
-  computersLoading,
-  hostConfig,
-  browserLaunchingMachineIds,
-  launchComputerScreen,
-  openMachineBrowser,
-  loadArtifactsForActiveView,
-  loadComputers,
-  mediaViewer,
-  moveRightTab,
-  openMobileLiveTab,
-  openNativeMenu,
-  openSettings,
-  rightExpanded,
-  rightOpen,
-  rightTabs,
-  rightWidth,
-  selectView,
-  selfMachineId,
-  settingsCache,
-  runTodoAction,
-  setRightTab,
-  sidebarOpen,
-  tasksBySection,
-  toggleRightExpanded,
+  rightTabTitle, annotating, readySurfaces, activeTodos, allTodos, activeView, activeTaskTodo,
+  activateRightTab, activeRightTabId, activeRightTabObj, addRightTab, appZoom, artifactStatus, outputs,
+  bootstrapData, closeRightTab, computers, computersFailed, computersLoading, hostConfig,
+  browserLaunchingMachineIds, launchComputerScreen, openMachineBrowser, loadArtifactsForActiveView,
+  loadComputers, mediaViewer, moveRightTab, openMobileLiveTab, openNativeMenu, openSettings,
+  rightExpanded, rightOpen, rightTabs, rightWidth, selectView, selectedBrowserMachineId, selfMachineId,
+  settingsCache, runTodoAction, setRightTab, sidebarOpen, tasksBySection, toggleRightExpanded,
   toggleRightPanel,
   visitedRightTabIds,
 } from "../../store/app-store";
 import { ComputerLive } from "../preview/ComputerLive";
 import { MobileLiveTab } from "../preview/MobileLiveTab";
 import { OutputCard, OutputFile, quantizeThumbnailWidth } from "../conversation/MessageAttachments";
-import { activeHtmlPreviewTab, outputPreviewMenu, OutputPreviewTab, tabViewportOf, toggleTabViewport } from "../preview/OutputPreview";
+import { activeHtmlPreviewTab, outputPreviewMenu, OutputPreviewTab } from "../preview/OutputPreview";
 import { appMenu, TaskAppCard, TaskAppTab } from "../tasks/TaskApp";
 import { SideChatTab } from "../conversation/SideChatTab";
 import { TaskThreadTab } from "../tasks/TaskThreadTab";
@@ -273,6 +240,7 @@ function TasksTab() {
                       <EntityHover
                         entity={{ kind: "todo", id: t().id, label: t().title }}
                         placement="left"
+                        class="w-full"
                         disabled={selectedTodos().length > 0}
                       >
                         <BranchLineRow
@@ -382,7 +350,26 @@ function OutputsTab() {
 }
 
 function ComputerLiveTab(props: { tab: RightPanelTab; active?: boolean }) {
-  return <ComputerLive computerId={props.tab.computerId ?? ""} initialControl={props.tab.initialControl} active={props.active} />;
+  const computer = () => computers().find((c) => c.id === (props.tab.computerId ?? ""));
+  const availableMachines = () => eligibleBrowserMachines(bootstrapData()?.machines ?? []);
+  const isBrowser = () => computer()?.kind === "browser";
+  const selectMachine = (machineId: string) => {
+    const machine = availableMachines().find((m) => m.id === machineId);
+    if (!machine) return;
+    selectedBrowserMachineId.set(machineId);
+    const existing = browserForMachine(computers(), machineId);
+    void openMachineBrowser({ id: machineId, name: deviceName(machine) }, existing?.id);
+  };
+  return (
+    <ComputerLive
+      computerId={props.tab.computerId ?? ""}
+      initialControl={props.tab.initialControl}
+      active={props.active}
+      machines={isBrowser() ? availableMachines() : undefined}
+      activeMachineId={computer()?.machine?.id ?? null}
+      onSelectMachine={isBrowser() ? selectMachine : undefined}
+    />
+  );
 }
 
 function ComputersTab() {
@@ -849,6 +836,32 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
         : []),
     ];
   };
+  const tabButton = () => (
+    <Button
+      testID={props.tab.todoId ? `right-task-tab-${props.tab.todoId}` : undefined}
+      accessibilityLabel={tabTitle()}
+      onPressDown={() => activateRightTab(props.tab.id)}
+      style={{ cursor: "default" }}
+      class={`h-7 min-w-0 flex-1 flex-row items-center justify-center ${
+        props.iconOnly ? "px-0" : props.compact ? "gap-1 pl-5 pr-3" : "gap-1 px-6"
+      } ${dimmedBehind()}`}
+    >
+      <If when={hasEngineMark(taskRuntime())}>
+        <EngineMark runtime={taskRuntime()} size={14} />
+      </If>
+      <If when={!hasEngineMark(taskRuntime())}>
+        <Icon name={tabIconName(props.tab.kind)} size={16} tone={props.active ? "fg" : "muted"} />
+      </If>
+      <If when={!props.iconOnly}>
+        <Text
+          class={`min-w-0 shrink text-[13px] font-medium ${props.active ? "text-foreground" : "text-muted-foreground"}`}
+          style={{ numberOfLines: 1, cursor: "default" }}
+        >
+          {tabTitle()}
+        </Text>
+      </If>
+    </Button>
+  );
   return (
     <View
       testID={`right-pill-${props.tab.kind}`}
@@ -883,30 +896,20 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
       } ${props.active ? `${surfaceShellClass("thumb")} ${lifecycle() === "active" ? "bg-toolbar-tab" : "bg-toolbar-tab/85"}` : "hover:bg-foreground/[0.055]"}`}
       style={props.active ? { ...SURFACE_PRESETS.thumb, borderCurve: "continuous" } : undefined}
     >
-      <Button
-        testID={props.tab.todoId ? `right-task-tab-${props.tab.todoId}` : undefined}
-        accessibilityLabel={tabTitle()}
-        onPressDown={() => activateRightTab(props.tab.id)}
-        style={{ cursor: "default" }}
-        class={`h-7 min-w-0 flex-1 flex-row items-center justify-center ${
-          props.iconOnly ? "px-0" : props.compact ? "gap-1 pl-5 pr-3" : "gap-1 px-6"
-        } ${dimmedBehind()}`}
+      <If
+        when={props.tab.kind === "task-thread" && props.tab.todoId ? props.tab.todoId : null}
+        else={tabButton()}
       >
-        <If when={hasEngineMark(taskRuntime())}>
-          <EngineMark runtime={taskRuntime()} size={14} />
-        </If>
-        <If when={!hasEngineMark(taskRuntime())}>
-          <Icon name={tabIconName(props.tab.kind)} size={16} tone={props.active ? "fg" : "muted"} />
-        </If>
-        <If when={!props.iconOnly}>
-          <Text
-            class={`min-w-0 shrink text-[13px] font-medium ${props.active ? "text-foreground" : "text-muted-foreground"}`}
-            style={{ numberOfLines: 1, cursor: "default" }}
+        {(todoId) => (
+          <EntityHover
+            entity={{ kind: "todo", id: todoId(), label: tabTitle() }}
+            placement="bottom"
+            class={props.iconOnly ? "h-7 w-8 flex-row" : "min-w-0 flex-1 flex-row"}
           >
-            {tabTitle()}
-          </Text>
-        </If>
-      </Button>
+            {tabButton()}
+          </EntityHover>
+        )}
+      </If>
       <If when={!props.iconOnly}>
         <Button
           testID={`right-close-tab-${props.tab.id}`}
@@ -980,20 +983,6 @@ export function RightToolbar() {
                 tooltipPlacement="bottom"
                 tooltipTestID="tooltip-right-annotate"
                 onPress={() => annotating.set(annotating() === id() ? null : id())}
-              />
-            )}
-          </If>
-          <If when={activeHtmlPreviewTab()}>
-            {(tab) => (
-              <GlassIconButton
-                testID="right-viewport-btn"
-                icon={tabViewportOf(tab().id) === "mobile" ? "monitor" : "smartphone"}
-                active={tabViewportOf(tab().id) === "mobile"}
-                accessibilityLabel={tabViewportOf(tab().id) === "mobile" ? t("outputPreview.toggleDesktop") : t("outputPreview.toggleMobile")}
-                tooltip={tabViewportOf(tab().id) === "mobile" ? t("outputPreview.toggleDesktop") : t("outputPreview.toggleMobile")}
-                tooltipPlacement="bottom"
-                tooltipTestID="tooltip-right-viewport"
-                onPress={() => toggleTabViewport(tab().id)}
               />
             )}
           </If>

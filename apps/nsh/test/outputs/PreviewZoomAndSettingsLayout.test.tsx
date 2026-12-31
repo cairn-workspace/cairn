@@ -182,7 +182,7 @@ describe("A5 Settings adaptive centering and window-local zoom shortcuts", () =>
   test("settingsLayoutMetrics includes self-center across wide, medium, and compact widths", () => {
     for (const width of [1440, 960, 700, 520, 0]) {
       const metrics = settingsLayoutMetrics(width);
-      expect(metrics.contentPaddingClass).toContain("max-w-[820px]");
+      expect(metrics.contentPaddingClass).toContain("max-w-[1600px]");
       expect(metrics.contentPaddingClass).toContain("w-full");
       expect(metrics.contentPaddingClass).toContain("self-center");
     }
@@ -214,7 +214,7 @@ describe("A5 Settings adaptive centering and window-local zoom shortcuts", () =>
     const beforeZoomSurface = app.layout("settings-zoom-surface")!;
     const topbar = app.layout("settings-topbar-content")!;
     const settingsPage = app.layout("settings-page")!;
-    expect(topbar.width).toBeLessThanOrEqual(820.5);
+    expect(topbar.width).toBeLessThanOrEqual(1600.5);
     expect(topbar.x).toBeGreaterThanOrEqual(settingsPage.x - 1);
     expect(topbar.x + topbar.width).toBeLessThanOrEqual(settingsPage.x + settingsPage.width + 1);
 

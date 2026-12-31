@@ -2,7 +2,6 @@ import { NotFoundError } from '../../lib/errors.js';
 import { BuildContinuationPhaseError, type BuildDeps } from './build-core.js';
 import { type BuildSteerResult, sendBuildSteer } from './build-steer.js';
 
-export { hasActiveStep } from './build-step-state.js';
 export {
   endDeadBuildTurn,
   prepareStopForDone,

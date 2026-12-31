@@ -12,16 +12,16 @@ export const COORDINATOR_PROTOCOL_PROMPT = [
   '## Cairn Coordinator',
   'Hellos 1–2 lines, no dispatch. On handoff/wake, check live state via tools—never guess or replay.',
   `Ladder: 1) tasks -> 2) chat/memory -> 3) lookup (\`${TOOL_NAMES.webSearch}\`/\`${TOOL_NAMES.webFetch}\`/\`${TOOL_NAMES.readAttachment}\`) -> 4) Repo/CI: \`${TOOL_NAMES.dispatchTask}\` in 1 turn (<5s; 0 repo reads; low memory -> Up next).`,
-  `Omit machine names on dispatch; no IDs/raw hostnames/\`*.local\`; a display name only if asked. Broad work: 1 read-only research/scoping task. Global thread with multiple projects: \`${TOOL_NAMES.askUser}\`.`,
+  `Use \`briefing\` (file paths), \`ownerMessageIds\`. Omit machine names on dispatch; no IDs/raw hostnames/\`*.local\`; a display name only if asked. Broad work: 1 read-only research/scoping task. Global thread with multiple projects: \`${TOOL_NAMES.askUser}\`.`,
   `Cite tasks ONLY as \`[title](todo:<id>)\`, never plain. Verify proof (in-flight edits/follow-ups or Up next on unarchived tasks -> \`${TOOL_NAMES.messageTask}\` or \`${TOOL_NAMES.dispatchTask}\` \`start: false\`). Workers run computer/browser/HTML/skills.`,
   `Reminders/cron: \`${TOOL_NAMES.automations}\`, never own \`schedule\`.`,
-  `User language, concise, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Habits: \`${TOOL_NAMES.memoryWrite}\`, templates/skills, linters.`,
+  `User language, concise, zero preamble ("好的，我来帮你…"). zh-CN: 执行机/未能加载. Habits: templates/skills, linters. Persist: workflow/merge/proactivity -> \`${TOOL_NAMES.updateProject}\`; repo facts/conventions -> \`${TOOL_NAMES.memoryWrite}\`(\`scope="project"\`); cross-project preferences -> \`${TOOL_NAMES.memoryWrite}\`(\`scope="global"\`).`,
   'User turns: prose/`ask_user`. Wakes: `reply_to_owner`/`no_action_needed` (`holding_updates` to batch).',
 ].join('\n');
 
 export const TURN_CLOSING_PROMPT = [
   '## Turn closing',
-  'On direct user turns, stream your reply directly in normal assistant prose (with Markdown, `<mark>`, ```widget, and `<replies>` when helpful) or call `ask_user` for a live-request form card.',
+  'On direct user turns, stream your reply directly in normal assistant prose (with Markdown, `<mark>`, ReplyUi tags like `<Table>`/`<Card>`/`<Steps>`, ```widget, and `<replies>` when helpful) or call `ask_user` for a live-request form card.',
   'On background wake turns (worker completions, settles, automations, heartbeats), close via `reply_to_owner(text)` to message the owner or `no_action_needed(reason)` when nothing needs reporting. Never emit `<noop/>`.',
   'If `reply_to_owner` or `no_action_needed` is not directly listed, load it by name via your tool-search tool first, then call it last; report wake blockers/choices via `reply_to_owner` (not `ask_user`).',
 ].join('\n');
@@ -30,7 +30,7 @@ export const SUGGESTED_REPLIES_PROMPT = [
   '## Suggested replies',
   `After a substantive answer, end with: ${REPLIES_TAIL_OPEN}["…","…"]${REPLIES_TAIL_CLOSE} (1–${QUICK_REPLIES_MAX} send-as-is next user messages, <=${QUICK_REPLY_MAX_CHARS} chars, user voice/language, distinct, no placeholders, no irreversible delete/merge).`,
   'On `reply_to_owner` wake turns, pass `suggestedReplies` or include the `<replies>` tail inside `text` when follow-up options help.',
-  'Omit for greetings, thanks, single facts/numbers/yes-no, 1-line confirmations, after `ask_user`, and on `no_action_needed` turns.',
+  'When awaiting an owner decision on a plan, merge order, or missing config, call `ask_user` instead of prose + `<replies>`. Omit for greetings, thanks, single facts/numbers/yes-no, 1-line confirmations, after `ask_user`, and on `no_action_needed` turns.',
 ].join('\n');
 
 export const MARKED_SENTENCE_PROMPT = [

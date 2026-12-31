@@ -7,6 +7,7 @@ import {
   type MachineWorkspaceDisk,
   machineCapabilitiesSchema,
   osPlatformOf,
+  parseWindowsMajorVersion,
   RUNNER_PROTOCOL_VERSION,
 } from '@cairn/shared';
 import { probeAvailableMemoryMb } from '../../inventory/memory-probe.js';
@@ -188,7 +189,6 @@ const ROLLING_RELEASE_DISTRIBUTIONS: ReadonlySet<string> = new Set([
   'opensuse-tumbleweed',
 ]);
 const OS_VERSION_ID_PATTERN = /^VERSION_ID=["']?([A-Za-z0-9._-]+)["']?\s*$/m;
-const WINDOWS_11_FIRST_BUILD = 22_000;
 
 export function probeOsVersion(
   platform: string = process.platform,
@@ -197,9 +197,7 @@ export function probeOsVersion(
 ): string | undefined {
   try {
     if (platform === 'win32') {
-      const [major, , build] = readKernelRelease().split('.').map(Number);
-      if (major !== 10 || build === undefined || !Number.isFinite(build)) return undefined;
-      return build >= WINDOWS_11_FIRST_BUILD ? '11' : '10';
+      return parseWindowsMajorVersion(readKernelRelease());
     }
     if (platform !== 'linux') return undefined;
     const text = readRelease();

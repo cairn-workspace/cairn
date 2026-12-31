@@ -1,3 +1,4 @@
+import { stripStandaloneAntigravityQuotaNotice } from "../../../../packages/shared/src/models/runner-accounts";
 import { inputRepeatFilter } from "../../../../packages/shared/src/protocol/input-record";
 import {
   GIT_RECEIPT_STREAM_TYPE,
@@ -21,18 +22,30 @@ import { t } from "../i18n";
 import { type ToolId, undoes } from "../i18n/tools";
 import { questionCardOf } from "./pending-question";
 import { displayRaw, formatToolOutput } from "./tool-payload";
-import { codeCardOf } from "./code-card";
+import { codeCardOf, connectorCardOf } from "./code-card";
 import { secretCardOf } from "./secret-card";
 import { reportedTaskOf } from "./reported-tasks";
 import { ownBrowserSetupCallOf } from "./own-browser-setup";
 import { takeoverCardOf } from "./takeover-card";
-import { describeTool, formatMcpServer, type DescribedTool, parseExternalMcpName, stepMark, taskCheckoutBranch, toolNameInApp } from "./work-trace-tools";
+import {
+  describeTool,
+  formatFileInput,
+  formatMcpServer,
+  type DescribedTool,
+  isQuotaErrorPayload,
+  isSystemContinuationPromptRecord,
+  parseExternalMcpName,
+  stepMark,
+  taskCheckoutBranch,
+  taskReceiptChangedFiles,
+  toolNameInApp,
+  traceItemOfLifecycleNotice,
+} from "./work-trace-tools";
 import { approvalOf } from "./approval";
-export { describeTool, stepMark, taskCheckoutBranch };
+export { describeTool, stepMark, taskCheckoutBranch, taskReceiptChangedFiles };
 
 import {
   type Data,
-  FILE_TOOLS,
   type StepTokenUsage,
   type TraceItem,
   type TruncatedStepRecord,
@@ -59,21 +72,6 @@ export {
   str,
   usageText,
 };
-function fileInput(tool: ToolId | undefined, a: Data): string | undefined {
-  const path = pathOf(a);
-  if (!(path || a.Content || a.content || a.CodeContent) || !FILE_TOOLS.includes(tool)) return undefined;
-  const marked = (mark: string, text: string) =>
-    text ? text.split("\n").map((line) => mark + line) : [];
-  const before = str(a.old_string, a.oldText, a.Target, a.TargetContent);
-  const after = str(a.new_string, a.newText, a.Replacement, a.ReplacementContent);
-  const written = str(a.content, a.CodeContent, a.Content);
-  return [
-    ...(path ? [shortPath(path)] : []),
-    ...marked("- ", before),
-    ...marked("+ ", after),
-    ...(written ? [written] : []),
-  ].join("\n");
-}
 
 const askedQuestions = (a: Data): Data[] =>
   Array.isArray(a.questions) ? a.questions.map(obj) : a.question && a.options ? [a] : [];
@@ -213,7 +211,7 @@ function tool(
   if (input != null && displayRaw(input) !== "{}") {
     const raw = displayRaw(input);
     const formatted =
-      fileInput(s.tool, a) ??
+      formatFileInput(s.tool, a) ??
       askedInput(a) ??
       dispatchInput(s.tool, a) ??
       (server ? mcpInput(a) : undefined);
@@ -353,6 +351,7 @@ function ownerWordsOfReply(text: string, streaming: boolean): string {
           );
     })
     .join("\n")
+    .replace(/^(?:[ \t]*\r?\n)+/, "")
     .replace(/\s+$/, "");
 }
 
@@ -403,6 +402,36 @@ const thoughtText = (p: Data): string =>
 
 export const worthShowing = (step: WorkStep): boolean =>
   step.kind !== "thinking" || step.underway === true || step.detail.trim() !== "" || (step.durationMs ?? 0) >= 1000;
+
+function activeDuration(
+  from: number,
+  to: number,
+  intervals: readonly [number, number][] | undefined,
+): number {
+  if (to <= from) return 0;
+  if (!intervals || intervals.length === 0) return to - from;
+  const clipped: [number, number][] = [];
+  for (const [s, e] of intervals) {
+    const cs = Math.max(from, s);
+    const ce = Math.min(to, e);
+    if (ce > cs) clipped.push([cs, ce]);
+  }
+  if (clipped.length === 0) return to - from;
+  clipped.sort((a, b) => a[0] - b[0]);
+  let waitMs = 0;
+  let [curS, curE] = clipped[0]!;
+  for (let i = 1; i < clipped.length; i++) {
+    const [ns, ne] = clipped[i]!;
+    if (ns <= curE) curE = Math.max(curE, ne);
+    else {
+      waitMs += curE - curS;
+      curS = ns;
+      curE = ne;
+    }
+  }
+  waitMs += curE - curS;
+  return Math.max(0, to - from - waitMs);
+}
 
 function thoughtTracker() {
   let current: { step: WorkStep; startedAt: number } | undefined;
@@ -576,14 +605,36 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
   const calls = new Map<string, WorkStep>();
   const repeatsShownInput = inputRepeatFilter();
   const thoughts = thoughtTracker();
+  const settledAssistantItems = new WeakSet<TraceItem>();
   let epoch = "",
     turn = 0,
     settled = false,
-    startedAt: number | undefined;
+    startedAt: number | undefined,
+    lastShownUserText = "",
+    awaitingSwitchReplay = false;
   let pendingCheckoutStep: WorkStep | null = null;
+  const seenCheckoutBranches = new Set<string>();
   const elapsed = (at: number) => (startedAt === undefined ? undefined : Math.max(0, at - startedAt));
   for (const [recIndex, rec] of records.entries()) {
     if (rec.kind === "user" && repeatsShownInput(rec.payload)) continue;
+    if (rec.kind === "user") {
+      const rp = obj(rec.payload);
+      const rawText = str(rp.text, rp.message, rp.input, displayRaw(rp));
+      const shownText = ownerWordsOfWorkerPrompt(rawText).trim();
+      if (
+        isSystemContinuationPromptRecord(rp, rawText) ||
+        (awaitingSwitchReplay && shownText !== "" && shownText === lastShownUserText)
+      ) {
+        awaitingSwitchReplay = false;
+        const rb = JSON.stringify([rec.sessionId, rec.runEpoch]);
+        calls.clear();
+        turn++;
+        startedAt = rec.at;
+        epoch = rb;
+        settled = false;
+        continue;
+      }
+    }
     if (rec.kind === "tool" && rec.payload?.type === GIT_RECEIPT_STREAM_TYPE) continue;
     if (rec.kind === "tool" && rec.payload?.type === WORKSPACE_CHECKOUT_STREAM_TYPE) {
       const checkout = workspaceCheckoutOfStreamPayload(rec.payload);
@@ -596,12 +647,15 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
           text: checkout.reason || str(rec.payload.text) || "Workspace checkout failed",
         });
       } else if (checkout?.status === "ok" && checkout.branch.trim()) {
+        const normalizedBranch = checkout.branch.trim();
+        if (seenCheckoutBranches.has(normalizedBranch)) continue;
+        seenCheckoutBranches.add(normalizedBranch);
         const checkoutStep: WorkStep = {
           key: checkoutKey,
           kind: "tool",
           icon: "git-branch",
           title: WORKSPACE_CHECKOUT_STEP_TITLE,
-          command: checkout.branch.trim(),
+          command: normalizedBranch,
           ...(checkout.cwd ? { cwd: shortPath(checkout.cwd) } : {}),
           detail: [
             checkout.baseBranch ? `base: ${checkout.baseBranch}` : "",
@@ -618,15 +672,6 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
         ) {
           prevItem.steps!.push(checkoutStep);
           prevItem.durationMs = elapsed(rec.at);
-        } else if (out.some((item) => item.kind === "user")) {
-          out.push({
-            key: checkoutKey,
-            at: startedAt ?? rec.at,
-            kind: "work",
-            text: "",
-            steps: [checkoutStep],
-            durationMs: elapsed(rec.at),
-          });
         } else {
           pendingCheckoutStep = checkoutStep;
         }
@@ -648,10 +693,21 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       settled = false;
     }
     const prev = out.at(-1);
+    if (rec.kind === "lifecycle") {
+      const noticeItem = traceItemOfLifecycleNotice(rec, p, key, out);
+      if (noticeItem) {
+        out.push(noticeItem);
+        awaitingSwitchReplay = true;
+        continue;
+      }
+    }
     if (rec.kind === "lifecycle" && TURN_ENDS.includes(str(p.event))) {
       settled = true;
       const work = out[out.reduce((n, item, i) => (item.kind === "work" ? i : n), -1)];
       if (work && work.at === startedAt) work.durationMs = elapsed(at);
+      if (prev?.kind === "assistant" && !isInternalSteerRestart(p, records, recIndex)) {
+        settledAssistantItems.add(prev);
+      }
     }
     if (rec.kind === "lifecycle" && ["turn_started", "turn_active"].includes(str(p.event))) {
       if (p.event === "turn_started" || settled || startedAt === undefined) startedAt = at;
@@ -698,7 +754,10 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       (rec.kind === "assistant" || rec.kind === "error" || p.event === "turn_ended")
     ) {
       prev.durationMs = elapsed(at);
-      if (rec.kind === "error" && !prev.state) prev.state = "failed";
+      if (rec.kind === "error" && !prev.state) {
+        const errMsg = str(p.text, p.message, p.reason, displayRaw(p));
+        if (!isQuotaErrorPayload(p, errMsg)) prev.state = "failed";
+      }
       if (
         ["cancelled", "canceled", "interrupted", "stopped", "aborted"].includes(str(p.status, p.outcome)) &&
         !isInternalSteerRestart(p, records, recIndex)
@@ -740,6 +799,11 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       rec.kind === "approval"
     ) {
       const text = str(p.text, p.message, p.question, p.input, p.reason, displayRaw(p));
+      if (rec.kind === "user") {
+        const normalized = ownerWordsOfWorkerPrompt(text).trim();
+        awaitingSwitchReplay = false;
+        if (normalized) lastShownUserText = normalized;
+      }
       const sender = rec.kind === "user" ? classifyUserRecordSender(p) : undefined;
       const briefing = rec.kind === "user" ? extractCoordinatorBriefing(text) : undefined;
       out.push({
@@ -750,6 +814,18 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
         ...(sender ? { sender } : {}),
         ...(briefing ? { briefing } : {}),
         ...(rec.kind === "approval" ? { approval: approvalOf(rec.sessionId, p) } : {}),
+        ...(rec.kind === "error"
+          ? {
+              errorInfo: {
+                ...(str(p.failure) ? { failure: str(p.failure) } : {}),
+                ...(str(p.code) ? { code: str(p.code) } : {}),
+                ...(str(p.resetsAt) ? { resetsAt: str(p.resetsAt) } : {}),
+                ...(str(p.provider, p.providerId) ? { provider: str(p.provider, p.providerId) } : {}),
+                ...(str(p.model) ? { model: str(p.model) } : {}),
+                rawMessage: text,
+              },
+            }
+          : {}),
         text: rec.kind === "user" ? ownerWordsOfWorkerPrompt(text) : text,
       });
     }
@@ -759,7 +835,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
   for (const item of out) {
     if (item.kind === "assistant") {
       const liveAssistant = active && !settled && item === out.at(-1);
-      item.text = ownerWordsOfReply(item.text, liveAssistant);
+      item.text = ownerWordsOfReply(stripStandaloneAntigravityQuotaNotice(item.text), liveAssistant);
       if (liveAssistant) item.streaming = true;
       if (!item.text.trim()) continue;
     }
@@ -775,7 +851,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     const closing = out[out.indexOf(item) + 1]?.kind !== "assistant";
     const leftover = closing && previous?.kind === "assistant" && steps.every((s) => s.kind === "thinking");
     if (leftover && !live) continue;
-    if (previous?.kind === "assistant" && !leftover && steps.length > 0) {
+    if (previous?.kind === "assistant" && !settledAssistantItems.has(previous) && !leftover && steps.length > 0) {
       steps.unshift({
         key: previous.key,
         kind: "note",
@@ -966,20 +1042,66 @@ export function placeCoordinatorWork(
     if (!byText.has(key)) byText.set(key, run.startedAt);
   }
   const folded = new Set<string>();
-  const rows: { id: string; at: number }[] = [];
-  for (const m of messages) {
+  const proseFolded = new Set<string>();
+  const msgMeta = messages.map((m) => {
     const at = momentOf(m.createdAt);
-    if (isStoredCall(m) || reportedTaskOf(m.content, m.id) || !Number.isFinite(at)) continue;
-    const words = m.role === "assistant" ? plainWords(m.content) : "";
-    const spokenIn = firstAfter(turnStarts, at);
-    const saidAt = spokenByTurn.get(spokenIn)?.get(words) ?? at;
-    if (words && workFollows(saidAt, spokenIn)) {
-      folded.add(m.id);
+    const skip = isStoredCall(m) || Boolean(reportedTaskOf(m.content, m.id)) || !Number.isFinite(at);
+    const words = !skip && m.role === "assistant" ? plainWords(m.content) : "";
+    const spokenIn = Number.isFinite(at) ? firstAfter(turnStarts, at) : 0;
+    const saidAt = words ? (spokenByTurn.get(spokenIn)?.get(words) ?? at) : at;
+    const isProseFold = Boolean(words && workFollows(saidAt, spokenIn));
+    if (isProseFold) proseFolded.add(m.id);
+    const isQuestion = !skip && m.role === "assistant" && questionCardOf(m.content) !== null;
+    return { m, at, skip, words, spokenIn, saidAt, isProseFold, isQuestion };
+  });
+  const workTurns = new Set<number>();
+  for (const [step, span] of spans) {
+    if (step.kind !== "card" && step.kind !== "note") {
+      workTurns.add(span.turn);
+    }
+  }
+  const isMidTurnCard = (idx: number): boolean => {
+    const cur = msgMeta[idx];
+    if (!cur || !cur.isQuestion) return false;
+    if (!workTurns.has(cur.spokenIn)) return false;
+    const card = questionCardOf(cur.m.content);
+    if (!card || card.status === "cancelled") return false;
+    const turnEnd = turnStarts[cur.spokenIn] ?? Number.POSITIVE_INFINITY;
+    for (let j = idx + 1; j < msgMeta.length; j++) {
+      const nxt = msgMeta[j]!;
+      if (nxt.skip) continue;
+      if (nxt.m.role === "user" || nxt.at >= turnEnd) return false;
+      if (
+        nxt.m.role === "assistant" &&
+        !nxt.isProseFold &&
+        !questionCardOf(nxt.m.content) &&
+        !secretCardOf(nxt.m.content) &&
+        !codeCardOf(nxt.m.content)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const rows: { id: string; at: number }[] = [];
+  for (let i = 0; i < msgMeta.length; i++) {
+    const entry = msgMeta[i]!;
+    if (entry.skip) continue;
+    if (entry.isProseFold) {
+      folded.add(entry.m.id);
       spans.set(
-        { key: m.id, kind: "note", title: "", detail: words, icon: "search" },
-        { turn: spokenIn, startedAt: saidAt, endedAt: saidAt },
+        { key: entry.m.id, kind: "note", title: "", detail: entry.words, icon: "search" },
+        { turn: entry.spokenIn, startedAt: entry.saidAt, endedAt: entry.saidAt },
       );
-    } else rows.push({ id: m.id, at });
+    } else if (isMidTurnCard(i)) {
+      folded.add(entry.m.id);
+      spans.set(
+        { key: entry.m.id, kind: "card", title: "", detail: "", icon: "message", cardMessageId: entry.m.id },
+        { turn: entry.spokenIn, startedAt: entry.at, endedAt: entry.at },
+      );
+    } else {
+      rows.push({ id: entry.m.id, at: entry.at });
+    }
   }
   const rowTimes = rows.map((row) => row.at);
   const answers: { id: string; at: number }[] = [];
@@ -1009,8 +1131,19 @@ export function placeCoordinatorWork(
   let trailing: PlacedWork | undefined;
   let last: { group: PlacedWork; turn: number; endedAt: number } | undefined;
   const cards = new Set<ToolId | undefined>(
-    messages.flatMap((m): ToolId[] => (questionCardOf(m.content) ? ["askUser"] : secretCardOf(m.content) ? ["requestSecret"] : codeCardOf(m.content) ? ["requestCode"] : [])),
+    messages.flatMap((m): ToolId[] => (questionCardOf(m.content) ? ["askUser"] : secretCardOf(m.content) ? ["requestSecret"] : codeCardOf(m.content) ? ["requestCode"] : connectorCardOf(m.content) ? ["requestConnector"] : [])),
   );
+  const waitIntervalsByTurn = new Map<number, [number, number][]>();
+  for (const [step, span] of spans) {
+    if (cards.has(step.tool) && span.endedAt > span.startedAt) {
+      let list = waitIntervalsByTurn.get(span.turn);
+      if (!list) {
+        list = [];
+        waitIntervalsByTurn.set(span.turn, list);
+      }
+      list.push([span.startedAt, span.endedAt]);
+    }
+  }
   const firstShown = rows[0]?.at ?? Number.NEGATIVE_INFINITY;
   const inOrder = [...spans].sort(([, a], [, b]) => a.startedAt - b.startedAt);
   for (const [step, span] of inOrder) {
@@ -1027,12 +1160,16 @@ export function placeCoordinatorWork(
         if (mergedSpan) mergedSpan.endedAt = Math.max(mergedSpan.endedAt, span.endedAt);
       }
       const from = last?.group === group && last.turn === span.turn ? last.endedAt : workBegan(span);
-      group.durationMs += Math.max(0, span.endedAt - from);
+      group.durationMs += activeDuration(from, span.endedAt, waitIntervalsByTurn.get(span.turn));
       last = { group, turn: span.turn, endedAt: Math.max(from, span.endedAt) };
       if (step.status === "stopped") group.state = "stopped";
       continue;
     }
-    const created: PlacedWork = { key: step.key, steps: [step], durationMs: span.endedAt - workBegan(span) };
+    const created: PlacedWork = {
+      key: step.key,
+      steps: [step],
+      durationMs: activeDuration(workBegan(span), span.endedAt, waitIntervalsByTurn.get(span.turn)),
+    };
     last = { group: created, turn: span.turn, endedAt: span.endedAt };
     if (step.status === "stopped") created.state = "stopped";
     if (next) before.set(next.id, created);
@@ -1055,7 +1192,7 @@ export function placeCoordinatorWork(
     const answerAt = answerById.get(id);
     const finalSpan = group.steps.length > 0 ? spans.get(group.steps.at(-1)!) : undefined;
     if (answerAt !== undefined && finalSpan && answerAt < (turnStarts[finalSpan.turn] ?? Number.POSITIVE_INFINITY))
-      group.durationMs += Math.max(0, answerAt - finalSpan.endedAt);
+      group.durationMs += activeDuration(finalSpan.endedAt, answerAt, waitIntervalsByTurn.get(finalSpan.turn));
     applyTurnMetadata(group);
   }
   if (trailing) {

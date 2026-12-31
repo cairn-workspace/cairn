@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { decodePng, encodePng } from '../brand/raster.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..', '..');
@@ -80,12 +81,81 @@ export function assertSafeVersion(version) {
   return v;
 }
 
-export function buildVersionRc(version) {
+function downscaleRgba({ width, height, pixels }, size) {
+  const out = Buffer.alloc(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    const y0 = Math.floor((y * height) / size);
+    const y1 = Math.max(y0 + 1, Math.floor(((y + 1) * height) / size));
+    for (let x = 0; x < size; x += 1) {
+      const x0 = Math.floor((x * width) / size);
+      const x1 = Math.max(x0 + 1, Math.floor(((x + 1) * width) / size));
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let a = 0;
+      let n = 0;
+      for (let sy = y0; sy < y1; sy += 1) {
+        for (let sx = x0; sx < x1; sx += 1) {
+          const i = (sy * width + sx) * 4;
+          r += pixels[i];
+          g += pixels[i + 1];
+          b += pixels[i + 2];
+          a += pixels[i + 3];
+          n += 1;
+        }
+      }
+      const o = (y * size + x) * 4;
+      out[o] = Math.round(r / n);
+      out[o + 1] = Math.round(g / n);
+      out[o + 2] = Math.round(b / n);
+      out[o + 3] = Math.round(a / n);
+    }
+  }
+  return { width: size, height: size, pixels: out };
+}
+
+export function buildIcoFromPng(pngBuffer, sizes = [16, 32, 48, 256]) {
+  const decoded = decodePng(pngBuffer);
+  const frames = sizes.map((size) => {
+    const img =
+      decoded.width === size && decoded.height === size ? decoded : downscaleRgba(decoded, size);
+    return { size, png: encodePng(img) };
+  });
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(frames.length, 4);
+  const entries = Buffer.alloc(16 * frames.length);
+  let offset = 6 + entries.length;
+  for (let i = 0; i < frames.length; i += 1) {
+    const { size, png } = frames[i];
+    const base = i * 16;
+    entries[base] = size >= 256 ? 0 : size;
+    entries[base + 1] = size >= 256 ? 0 : size;
+    entries[base + 2] = 0;
+    entries[base + 3] = 0;
+    entries.writeUInt16LE(1, base + 4);
+    entries.writeUInt16LE(32, base + 6);
+    entries.writeUInt32LE(png.length, base + 8);
+    entries.writeUInt32LE(offset, base + 12);
+    offset += png.length;
+  }
+  return Buffer.concat([header, entries, ...frames.map((f) => f.png)]);
+}
+
+export function buildVersionRc(version, { iconPath = 'icon.ico' } = {}) {
   const v = assertSafeVersion(version);
+  const rawIcon = String(iconPath ?? '').trim();
+  if (!rawIcon || /[\r\n"]/.test(rawIcon)) {
+    throw new Error(`unsafe icon path for rc resource: ${iconPath}`);
+  }
+  const escapedIcon = rawIcon.replaceAll('\\', '\\\\');
   const m = /^(\d+)\.(\d+)\.(\d+)/.exec(v);
   const tuple = `${Number(m[1])},${Number(m[2])},${Number(m[3])},0`;
   return [
     '#include <winver.h>',
+    '#define IDI_ICON1 1',
+    `IDI_ICON1 ICON "${escapedIcon}"`,
     '1 VERSIONINFO',
     `FILEVERSION ${tuple}`,
     `PRODUCTVERSION ${tuple}`,
@@ -243,13 +313,16 @@ function runTool(run, cmd, args) {
   }
 }
 
-export function compileOuterLauncher({ version, outExe, deps = {} } = {}) {
+export function compileOuterLauncher({ version, outExe, iconPngPath, deps = {} } = {}) {
   const launcherSrc = path.join(REPO_ROOT, 'apps/nsh/native/launcher/cairn-launcher.rs');
+  const sourceIconPng = iconPngPath ?? path.join(REPO_ROOT, 'apps/nsh/assets/icon.png');
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cairn-launcher-rc-'));
   try {
     const rcPath = path.join(workDir, 'version.rc');
     const resPath = path.join(workDir, 'version.res');
-    fs.writeFileSync(rcPath, buildVersionRc(version), 'utf8');
+    const icoPath = path.join(workDir, 'icon.ico');
+    fs.writeFileSync(icoPath, buildIcoFromPng(fs.readFileSync(sourceIconPng)));
+    fs.writeFileSync(rcPath, buildVersionRc(version, { iconPath: icoPath }), 'utf8');
     const run = deps.execFileSync ?? execFileSync;
     const rcExe = deps.rcExe ?? findResourceCompiler();
     const rustc = deps.rustc ?? 'rustc';

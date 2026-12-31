@@ -5,7 +5,7 @@
     "apps/nsh/feature-map/map.ts",
     "apps/nsh/src/ui/*.{ts,tsx}",
     "apps/nsh/src/features/**/*.tsx",
-    "apps/nsh/AGENTS.md"
+    "AGENTS.md"
   ],
   "tokens": {
     "cssVars": [
@@ -755,6 +755,7 @@
     "src/ui/floating-primitives.tsx": [
       "FloatingSurface",
       "FloatingWindow",
+      "FrostedScrim",
       "NativePressButton",
       "OnGlass",
       "POPOVER_VIEWPORT_MARGIN",
@@ -812,6 +813,9 @@
     ],
     "src/ui/literal-text.ts": [
       "LITERAL_TEXT"
+    ],
+    "src/ui/loaded-image.tsx": [
+      "LoadedImage"
     ],
     "src/ui/loading.tsx": [
       "LoadingLine",
@@ -918,7 +922,8 @@
     "src/ui/reveal.tsx": [
       "Arriving",
       "REVEAL_MS",
-      "Reveal"
+      "Reveal",
+      "SmoothDockSwitch"
     ],
     "src/ui/round-button.tsx": [
       "RoundButton"
@@ -1027,14 +1032,6 @@
     ]
   },
   "ruleSections": [
-    "Floating Surfaces, Press Feedback & Menus",
-    "Native Controls, Forms & References",
-    "Composer, Attachments & Right Panel",
-    "Icons",
-    "Shared Domain Reuse",
-    "This Computer",
-    "App Updates",
-    "Typography & Gates",
-    "Desktop Visual & Interaction Rules"
+    "Collaboration & Product Policies"
   ]
 }

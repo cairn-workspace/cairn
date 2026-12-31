@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   buildCombinedGitReceipt,
   prepareAdditionalWorkspaces,
@@ -73,7 +73,6 @@ describe('daemon multi-repo preparation and receipts (#6369)', () => {
       ],
       prompt: 'Update both server and website',
       commitIdentity: { name: 'Test', email: 'test@example.com' },
-      primaryGitCred: null,
       additionalGitCreds: [],
       onPreparingStep: (step) => steps.push(step),
     });
@@ -87,6 +86,18 @@ describe('daemon multi-repo preparation and receipts (#6369)', () => {
     writeFileSync(join(primary.cwd, 'server.txt'), 'server change\n');
     writeFileSync(join(extraLanding.cwd, 'site.txt'), 'site change\n');
 
+    const sessionCred = {
+      username: 'x-access-token',
+      password: 'ghs_session_secret',
+      url: 'https://github.com/cairn-workspace/cairn.git',
+      kind: 'app' as const,
+    };
+    const refreshIfNeeded = vi.fn(async () => sessionCred);
+    const activeCred = {
+      current: () => sessionCred,
+      refresh: vi.fn(async () => sessionCred),
+      refreshIfNeeded,
+    };
     const receipt = await buildCombinedGitReceipt({
       primary: {
         repoLabel: primarySource,
@@ -102,9 +113,10 @@ describe('daemon multi-repo preparation and receipts (#6369)', () => {
       extras: preparedExtras.landings,
       sessionId,
       workspaces,
-      activeCred: null,
+      activeCred,
       activeShip: undefined,
     });
+    expect(refreshIfNeeded).toHaveBeenCalledTimes(1);
     expect(receipt.repo).toBe(primarySource);
     expect(receipt.pushed).toBe(true);
     expect(receipt.files).toContain('server.txt');

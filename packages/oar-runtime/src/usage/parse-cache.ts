@@ -107,17 +107,17 @@ export class OutsideUsageCache {
   constructor(path: string) {
     this.isFileBacked = path !== ':memory:';
     if (this.isFileBacked) mkdirSync(dirname(path), { recursive: true });
-    this.db = new DatabaseSync(path);
+    this.db = new DatabaseSync(path, { readBigInts: true });
     this.db.exec('PRAGMA busy_timeout = 5000');
     const row = this.db.prepare('PRAGMA user_version').get() as
-      | { user_version?: number }
+      | { user_version?: number | bigint }
       | undefined;
-    const isCurrentVersion = row?.user_version === OUTSIDE_USAGE_CACHE_VERSION;
+    const isCurrentVersion = Number(row?.user_version) === OUTSIDE_USAGE_CACHE_VERSION;
     if (this.isFileBacked) {
       const avRow = this.db.prepare('PRAGMA auto_vacuum').get() as
-        | { auto_vacuum?: number }
+        | { auto_vacuum?: number | bigint }
         | undefined;
-      if (avRow?.auto_vacuum !== 2) {
+      if (Number(avRow?.auto_vacuum) !== 2) {
         this.db.exec('PRAGMA auto_vacuum = INCREMENTAL');
         if (isCurrentVersion) {
           this.db.exec('VACUUM');

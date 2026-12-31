@@ -560,4 +560,118 @@ describe('worker-todo-sync-lifecycle', () => {
       'resolved',
     );
   });
+
+  test('syncOarWorkerTodoStatus transitions a woken stopped todo out of stopped on completion and preserves building across warm_idle disposal (#9014)', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.dataDir, 'oar-streams') });
+    const threadId = 'thread-sync-woken-stopped';
+    seedThread(s, threadId);
+    const deps = {
+      db: s.db,
+      store,
+      hub: s.hub,
+      user: s.user,
+      machineHub: s.machineHub,
+      convHub: s.convHub,
+    };
+    const now = Date.now();
+    const project = seedResearchProject(s.db, s.team.id);
+
+    const directSessionId = 'sess-woken-stopped-direct';
+    const directTodoId = 'todo-woken-stopped-direct';
+    s.db
+      .insert(session)
+      .values({
+        id: directSessionId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'codex',
+        status: 'completed',
+        parentChiefThreadId: threadId,
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    s.db
+      .insert(todoTable)
+      .values({
+        id: directTodoId,
+        teamId: s.team.id,
+        projectId: project.id,
+        title: 'Woken stopped direct completion',
+        spec: '',
+        phase: 'stopped',
+        phaseAt: now,
+        seqNum: 10,
+        hasChanges: false,
+        latestBuildId: directSessionId,
+      })
+      .run();
+
+    const directRes = await syncOarWorkerTodoStatus(
+      deps,
+      {
+        id: directSessionId,
+        teamId: s.team.id,
+        kind: 'worker',
+        parentChiefThreadId: threadId,
+      },
+      'completed',
+      { fromStatus: 'disposed' },
+    );
+    expect(directRes?.phase).toBe('done');
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, directTodoId)).get()?.phase).toBe(
+      'done',
+    );
+
+    const warmSessionId = 'sess-woken-warm-dispose';
+    const warmTodoId = 'todo-woken-warm-dispose';
+    s.db
+      .insert(session)
+      .values({
+        id: warmSessionId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'codex',
+        status: 'disposed',
+        parentChiefThreadId: threadId,
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    s.db
+      .insert(todoTable)
+      .values({
+        id: warmTodoId,
+        teamId: s.team.id,
+        projectId: project.id,
+        title: 'Building todo survives warm_idle disposal',
+        spec: '',
+        phase: 'building',
+        phaseAt: now,
+        seqNum: 11,
+        hasChanges: false,
+        latestBuildId: warmSessionId,
+      })
+      .run();
+
+    const warmRes = await syncOarWorkerTodoStatus(
+      deps,
+      {
+        id: warmSessionId,
+        teamId: s.team.id,
+        kind: 'worker',
+        parentChiefThreadId: threadId,
+      },
+      'disposed',
+      { fromStatus: 'warm_idle' },
+    );
+    expect(warmRes?.phase).toBe('building');
+    expect(s.db.select().from(todoTable).where(eq(todoTable.id, warmTodoId)).get()?.phase).toBe(
+      'building',
+    );
+  });
 });

@@ -3,6 +3,7 @@ import { Button } from "nsh/base";
 import { FEEDBACK_MAX_ATTACHMENTS } from "../../../../../packages/shared/src/tools/remote-access";
 import { t } from "../../i18n";
 import { Icon } from "../../ui/icons";
+import { openImageContextMenu } from "../../ui/image-menu";
 import { Spinner } from "../../ui/loading";
 import { NativeTooltip } from "../../ui/native-tooltip";
 import { CONTROL_FILL } from "../../ui/primitives";
@@ -45,6 +46,12 @@ export function FeedbackAttachmentsBar(props: {
             {(item) => (
               <View
                 testID={`feedback-attachment-${item().localId}`}
+                onContextMenu={(e) => {
+                  const current = item();
+                  if (current.error || current.kind !== "image") return;
+                  if (current.previewUri) openImageContextMenu({ dataUri: current.previewUri }, e);
+                  else if (current.attachmentId) openImageContextMenu({ attachmentId: current.attachmentId, mime: current.mimeType }, e);
+                }}
                 style={{ borderCurve: "continuous" }}
                 class={`h-[26px] flex-row items-center gap-1.5 rounded-[7px] border-[0.5px] bg-background pl-1.5 pr-1 ${
                   item().error ? "border-status-error/50" : "border-hairline"

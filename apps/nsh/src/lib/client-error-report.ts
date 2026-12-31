@@ -1,4 +1,5 @@
 import { sanitizeFeedbackPii } from "../../../../packages/shared/src/protocol/feedback";
+import { normalizeOsVersion } from "../../../../packages/shared/src/tools/os-version";
 import { platform, signal, Storage } from "nsh";
 import { currentPlatformOs } from "./platform/index";
 import { arch as nativeArch } from "os";
@@ -226,10 +227,11 @@ export function createClientErrorReporter(deps: ClientErrorReporterDeps) {
   const buildClientContext = (appVersion: string, channel: string): FeedbackClientContext | undefined => {
     const nodePlatform = toNodePlatform(deps.platformOs);
     if (nodePlatform === null) return undefined;
+    const osVersion = normalizeOsVersion(deps.platformOs, deps.osVersion);
     return {
       platform: nodePlatform,
       arch: toNodeArch(deps.archName),
-      ...(deps.osVersion ? { osVersion: deps.osVersion.slice(0, 64) } : {}),
+      ...(osVersion ? { osVersion: osVersion.slice(0, 64) } : {}),
       ...(appVersion ? { appVersion: appVersion.slice(0, 64) } : {}),
       ...(channel ? { channel: channel.slice(0, 32) } : {}),
     };
@@ -461,7 +463,7 @@ const defaultReporter = createClientErrorReporter({
   now: () => Date.now(),
   platformOs: currentPlatformOs(),
   archName: nativeArch(),
-  osVersion: platform.version,
+  osVersion: normalizeOsVersion(currentPlatformOs(), platform.version),
   submit: (input) => submitFeedbackToServer(input),
   probe: (reportId) => probeFeedbackAfterFailure(reportId),
   createReportId: defaultCreateReportId,

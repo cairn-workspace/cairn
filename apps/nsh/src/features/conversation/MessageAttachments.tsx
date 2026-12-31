@@ -1,5 +1,5 @@
 import { barTop, isPhone } from "../../lib/phone";
-import { cleanup, computed, createMotion, Easing, effect, Image, keymap, linkedSignal, reduceMotion, type ScrollRef, signal, Text, untracked, Video, View, type ViewRef, WebView } from "nsh";
+import { cleanup, Clipboard, computed, createMotion, Easing, effect, Image, keymap, linkedSignal, reduceMotion, type ScrollRef, signal, Text, untracked, Video, View, type ViewRef, WebView } from "nsh";
 import { Button } from "nsh/base";
 import { attachmentSource } from "../../api/cairn-client";
 import { prefetchAttachmentSource } from "../../api/projects-and-conversations";
@@ -12,7 +12,8 @@ import { type Attachment, fileTypeName, isPageFile, isVideoFile, LOCAL_IMAGE, lo
 import { mentionsAsText } from "../../lib/mentions";
 import { dispatchOpenOutput, type Output } from "../../lib/outputs";
 import { pageThumbnailDocument } from "../../lib/output-preview";
-import { annotating, hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, openInDefaultApp, openReplyFile, openTaskApp, pageHtml, removePendingAttachment, retryPendingAttachment } from "../../store/app-store";
+import { TranscriptQuoteContext } from "../../lib/transcript-quote";
+import { annotating, hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, openInDefaultApp, openNativeMenu, openReplyFile, openTaskApp, pageHtml, quotedSnippet, removePendingAttachment, retryPendingAttachment } from "../../store/app-store";
 import { AppScroll } from "../../ui/app-scroll";
 import { CopyButton, MessageActions } from "../../ui/copy-button";
 import { useFallibleAction } from "../../ui/fallible-action";
@@ -34,8 +35,11 @@ export function quantizeThumbnailWidth(width: number): number {
   return Math.max(16, Math.round(width / 16) * 16);
 }
 
+export const drawnPages = signal<ReadonlySet<string>>(new Set());
+
 export function AttachmentImage(props: {
   image: Extract<Attachment, { kind: "image" }>;
+  among?: readonly Attachment[];
   maxWidth?: number;
   align?: "start" | "end";
 }) {
@@ -43,12 +47,12 @@ export function AttachmentImage(props: {
     <Button
       testID={`message-image-${props.image.attachmentId}`}
       accessibilityLabel={t("attachments.viewNamed", { label: props.image.label })}
-      onPress={() => void openAttachment(props.image)}
+      onPress={() => void openAttachment(props.image, props.among ?? [props.image])}
       onContextMenu={(e) => openImageContextMenu(props.image, e)}
       style={{ cursor: INTERACTION_CURSOR.media }}
       class={`${props.align === "end" ? "self-end" : "self-start"} hover:opacity-90 transition-opacity duration-150`}
     >
-      <LoadedImage outlined cursor={INTERACTION_CURSOR.media} image={props.image} radius={14} box={(size) => fitImage(size, { width: Math.min(420, props.maxWidth ?? 420), height: 320 })} onNatural={notifyTranscriptMediaLoaded} />
+      <LoadedImage outlined cursor={INTERACTION_CURSOR.media} image={props.image} radius={14} box={(size) => fitImage(size, { width: Math.max(120, Math.min(420, props.maxWidth ?? 420)), height: 320 })} onNatural={notifyTranscriptMediaLoaded} />
     </Button>
   );
 }
@@ -246,42 +250,68 @@ const FAN_HOVER_DELTA = [
 
 const STACK_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
 
-function AttachmentStack(props: { items: readonly Attachment[] }) {
+export function AttachmentStack(props: {
+  items: readonly Attachment[];
+  among?: readonly Attachment[];
+  align?: "start" | "end";
+  maxWidth?: number;
+}) {
   const spread = signal(false);
   const hovered = signal(false);
+  const alignStart = () => props.align === "start";
   const fannedCount = () => Math.min(props.items.length, FAN.length);
-  const fanWidth = () => FAN[Math.max(0, fannedCount() - 1)]!.left + CARD.width + 16;
+  const baseFanWidth = () => FAN[Math.max(0, fannedCount() - 1)]!.left + CARD.width + 16;
+  const fanStep = () => {
+    if (fannedCount() <= 1) return 0;
+    const maxW = props.maxWidth;
+    if (maxW === undefined || maxW >= baseFanWidth()) return 92;
+    return Math.max(24, Math.floor((maxW - CARD.width - 16) / (fannedCount() - 1)));
+  };
+  const fanBase = (index: number) => {
+    const template = FAN[index]!;
+    return { left: template.left === 8 ? 8 : 8 + index * fanStep(), top: template.top, angle: template.angle };
+  };
+  const fanWidth = () => fanBase(Math.max(0, fannedCount() - 1)).left + CARD.width + 16;
   const fanHeight = () => CARD.height + 24;
-  const cols = () => Math.min(3, Math.max(1, props.items.length));
-  const rows = () => Math.max(1, Math.ceil(props.items.length / 3));
+  const maxCols = () =>
+    props.maxWidth !== undefined && props.maxWidth > 0
+      ? Math.max(1, Math.min(3, Math.floor((props.maxWidth + CARD_GAP) / (CARD.width + CARD_GAP))))
+      : 3;
+  const cols = () => Math.min(maxCols(), Math.max(1, props.items.length));
+  const rows = () => Math.max(1, Math.ceil(props.items.length / cols()));
   const gridWidth = () => cols() * CARD.width + (cols() - 1) * CARD_GAP;
   const gridHeight = () => rows() * CARD.height + (rows() - 1) * CARD_GAP;
   const canvasWidth = () => (spread() ? gridWidth() : fanWidth());
   const canvasHeight = () => (spread() ? gridHeight() : fanHeight());
+  const narrowHover = () => props.maxWidth !== undefined && props.maxWidth < 340;
 
   const cardPose = (index: number) => {
     if (spread()) {
-      const col = index % 3;
-      const row = Math.floor(index / 3);
-      const rowCount = Math.min(3, props.items.length - row * 3);
+      const perRow = cols();
+      const col = index % perRow;
+      const row = Math.floor(index / perRow);
+      const rowCount = Math.min(perRow, props.items.length - row * perRow);
       const rowWidth = rowCount * CARD.width + (rowCount - 1) * CARD_GAP;
-      const left = gridWidth() - rowWidth + col * (CARD.width + CARD_GAP);
+      const left = alignStart()
+        ? col * (CARD.width + CARD_GAP)
+        : gridWidth() - rowWidth + col * (CARD.width + CARD_GAP);
       const top = row * (CARD.height + CARD_GAP);
       return { left, top, angle: 0, scale: 1, opacity: 1, zIndex: index + 1 };
     }
     if (index < FAN.length) {
-      const base = FAN[index]!;
-      const delta = hovered() ? FAN_HOVER_DELTA[index]! : { dx: 0, dy: 0, angle: base.angle, scale: 1 };
+      const base = fanBase(index);
+      const rawDelta = hovered() ? FAN_HOVER_DELTA[index]! : { dx: 0, dy: 0, angle: base.angle, scale: 1 };
+      const dx = hovered() && narrowHover() ? Math.round(rawDelta.dx * 0.4) : rawDelta.dx;
       return {
-        left: base.left + delta.dx,
-        top: base.top + delta.dy,
-        angle: hovered() ? delta.angle : base.angle,
-        scale: delta.scale,
+        left: base.left + dx,
+        top: base.top + rawDelta.dy,
+        angle: hovered() ? rawDelta.angle : base.angle,
+        scale: rawDelta.scale,
         opacity: 1,
         zIndex: index + 1,
       };
     }
-    const anchor = FAN[FAN.length - 1]!;
+    const anchor = fanBase(FAN.length - 1);
     return {
       left: anchor.left - 10,
       top: anchor.top + 8,
@@ -307,9 +337,9 @@ function AttachmentStack(props: { items: readonly Attachment[] }) {
   const duration = () => (reduceMotion() ? "0ms" : "320ms");
 
   return (
-    <View testID="attachment-stack" class="w-full items-end gap-2">
-      <View class="w-full flex-row justify-end">
-        <View style={{ minWidth: 112 }} class="flex-row justify-end">
+    <View testID="attachment-stack" class={`w-full gap-2 ${alignStart() ? "items-start" : "items-end"}`}>
+      <View class={`w-full flex-row ${alignStart() ? "justify-start" : "justify-end"}`}>
+        <View style={{ minWidth: 112 }} class={`flex-row ${alignStart() ? "justify-start" : "justify-end"}`}>
           <Button
             testID="attachment-stack-toggle"
             onPress={toggle}
@@ -370,7 +400,7 @@ function AttachmentStack(props: { items: readonly Attachment[] }) {
                   raised
                   hovered={!spread() && hovered()}
                   item={item()}
-                  among={props.items}
+                  among={props.among ?? props.items}
                 />
               </View>
             );
@@ -420,6 +450,11 @@ function PendingTile(props: { file: PendingAttachment; scope?: string }) {
     return attachmentId ? { kind: "file", key: attachmentId, attachmentId, label: fileName, ext: ext() } : null;
   };
   const note = () => (props.file.note ? { ...props.file, note: props.file.note } : null);
+  const copyableImage = () =>
+    image() ??
+    (props.file.note && props.file.attachmentId && !failed()
+      ? { attachmentId: props.file.attachmentId, label: props.file.note.body, mime: props.file.mimeType || "image/png" }
+      : null);
   const press = () => {
     if (failed()) return void retryPendingAttachment(props.file.id, props.scope);
     if (props.file.note) return openPendingNote(props.file);
@@ -433,6 +468,10 @@ function PendingTile(props: { file: PendingAttachment; scope?: string }) {
           testID={`pending-${props.file.id}`}
           accessibilityLabel={`${failed() ? t("attachments.reupload") : t("attachments.view")} ${props.file.fileName}`}
           onPress={press}
+          onContextMenu={(e) => {
+            const value = copyableImage();
+            if (value) openImageContextMenu(value, e);
+          }}
           style={{
             height: TILE,
             borderRadius: 12,
@@ -558,7 +597,7 @@ export function FileCard(props: {
         accessibilityLabel={t("attachments.openNamed", { label: props.label })}
         disabled={opening()}
         onPress={() => void open()}
-        style={{ borderRadius: 12, borderCurve: "continuous" }}
+        style={{ borderRadius: 12, borderCurve: "continuous", cursor: INTERACTION_CURSOR.media }}
         class={`max-w-full ${props.align === "fill" ? "w-full" : ""} ${FILE_TILE}`}
       >
         <FileTile name={props.label} ext={props.ext} busy={opening()} detail={opening() ? t("attachments.opening") : (props.detail ?? fileTypeName(props.ext))} />
@@ -582,51 +621,127 @@ export function ReplyFile(props: { part: MessageFile; align?: "start" | "end" })
 
 const PAGE_CARD = { width: 320, picture: 180 };
 
-export function PageCard(props: { part: MessageFile; drawn: boolean }) {
+export function PageCard(props: { part: MessageFile; drawn: boolean; align?: "start" | "end"; maxWidth?: number }) {
   const openAction = useFallibleAction({ resetOn: () => props.part.attachmentId });
   const opening = openAction.pending;
+  const cardWidth = () =>
+    props.maxWidth !== undefined && props.maxWidth > 0
+      ? Math.min(PAGE_CARD.width, Math.max(180, Math.floor(props.maxWidth)))
+      : PAGE_CARD.width;
+  const pictureHeight = () => Math.round((cardWidth() / PAGE_CARD.width) * PAGE_CARD.picture);
+  const alignClass = () => (props.align === "end" ? "self-end" : "self-start");
   const width = signal(PAGE_CARD.width);
   const open = () => openAction.run(() => openAttachment(props.part), { fallbackError: t("attachments.loadFailed", { label: props.part.label }) });
   return (
-    <View class="max-w-full self-start gap-1" style={{ width: PAGE_CARD.width }}>
+    <View class={`max-w-full ${alignClass()} gap-1`} style={{ width: cardWidth() }}>
       <Button
         testID={`page-card-${props.part.attachmentId}`}
-      accessibilityLabel={t("attachments.openNamed", { label: props.part.label })}
-      onPress={() => void open()}
-      onLayout={(e) => {
-        const next = quantizeThumbnailWidth(e.bounds.size.width);
-        if (next > 0 && untracked(width) !== next) width.set(next);
-      }}
-      style={{ width: PAGE_CARD.width, borderRadius: 12, borderCurve: "continuous", cursor: INTERACTION_CURSOR.media }}
-      class={`max-w-full self-start ${FILE_TILE}`}
-    >
-      <View testID="page-card-picture" class="w-full border-b-[0.5px] border-hairline" style={{ height: PAGE_CARD.picture }}>
-        <If when={props.drawn} else={<View class="flex-1 items-center justify-center"><DocumentShape height={56} ext="html" /></View>}>
-          <PageThumbnail attachmentId={props.part.attachmentId} width={width()} />
-        </If>
-      </View>
-      <FileTile name={props.part.label} ext={props.part.ext} busy={opening()} detail={opening() ? t("attachments.opening") : fileTypeName(props.part.ext)} />
+        accessibilityLabel={t("attachments.openNamed", { label: props.part.label })}
+        onPress={() => void open()}
+        onLayout={(e) => {
+          const next = quantizeThumbnailWidth(e.bounds.size.width);
+          if (next > 0 && untracked(width) !== next) width.set(next);
+        }}
+        style={{ width: cardWidth(), borderRadius: 12, borderCurve: "continuous", cursor: INTERACTION_CURSOR.media }}
+        class={`max-w-full ${alignClass()} ${FILE_TILE}`}
+      >
+        <View testID="page-card-picture" class="w-full border-b-[0.5px] border-hairline" style={{ height: pictureHeight() }}>
+          <If when={props.drawn} else={<View class="flex-1 items-center justify-center"><DocumentShape height={56} ext="html" /></View>}>
+            <PageThumbnail attachmentId={props.part.attachmentId} width={width()} />
+          </If>
+        </View>
+        <FileTile name={props.part.label} ext={props.part.ext} busy={opening()} detail={opening() ? t("attachments.opening") : fileTypeName(props.part.ext)} />
       </Button>
       <InlineErrorSlot testID={`page-card-error-${props.part.attachmentId}`} compact message={openAction.error()} onRetry={() => void open()} onDismiss={openAction.clearError} />
     </View>
   );
 }
 
-const BRIEFING_COLLAPSE_LINES = 4;
-const BRIEFING_COLLAPSE_CHARS = 220;
-
-function isLongBriefingText(text: string): boolean {
-  const lines = text.split("\n");
-  return lines.length > BRIEFING_COLLAPSE_LINES || text.length > BRIEFING_COLLAPSE_CHARS;
-}
-
-function previewBriefingText(text: string): string {
-  const lines = text.split("\n");
-  const clippedLines = lines.slice(0, BRIEFING_COLLAPSE_LINES).join("\n");
-  if (clippedLines.length > BRIEFING_COLLAPSE_CHARS) {
-    return `${clippedLines.slice(0, BRIEFING_COLLAPSE_CHARS - 1).trimEnd()}…`;
-  }
-  return lines.length > BRIEFING_COLLAPSE_LINES ? `${clippedLines.trimEnd()}…` : clippedLines;
+export function AttachmentRun(props: {
+  items: readonly Attachment[];
+  among?: readonly Attachment[];
+  align?: "start" | "end";
+  maxWidth?: number;
+  allowPageCard?: boolean;
+  drawnPages?: ReadonlySet<string>;
+  compact?: boolean;
+  maxCompactItems?: number;
+}) {
+  const compactLimit = () => Math.max(1, props.maxCompactItems ?? 3);
+  const compactShown = () => props.items.slice(0, compactLimit());
+  const compactOverflow = () => Math.max(0, props.items.length - compactShown().length);
+  const first = () => (props.items.length === 1 ? props.items[0]! : null);
+  const page = () => {
+    const item = first();
+    if (!item || item.kind !== "file" || props.allowPageCard === false) return null;
+    return isPageFile(item.ext) ? item : null;
+  };
+  const image = () => {
+    const item = first();
+    return item?.kind === "image" ? item : null;
+  };
+  const file = () => {
+    const item = first();
+    if (!item || item.kind !== "file" || page()) return null;
+    return item;
+  };
+  const gallery = () => props.among ?? props.items;
+  const isDrawn = (id: string) => (props.drawnPages ?? drawnPages()).has(id);
+  return (
+    <If
+      when={Boolean(props.compact)}
+      else={
+        <>
+          <If when={image()}>{(value) => <AttachmentImage image={value()} maxWidth={props.maxWidth} align={props.align} among={gallery()} />}</If>
+          <If when={page()}>{(value) => <PageCard part={value()} drawn={isDrawn(value().attachmentId)} align={props.align} maxWidth={props.maxWidth} />}</If>
+          <If when={file()}>{(value) => <ReplyFile part={value()} align={props.align} />}</If>
+          <If when={props.items.length > 1}>
+            <AttachmentStack items={props.items} align={props.align} maxWidth={props.maxWidth} among={gallery()} />
+          </If>
+        </>
+      }
+    >
+      <If when={props.items.length > 0}>
+        <View testID="attachment-compact-run" class="flex-row items-center gap-1">
+          <Each of={compactShown()} key={(item) => item.key}>
+            {(item) => {
+              const img = () => (item().kind === "image" ? item() as Extract<Attachment, { kind: "image" }> : null);
+              const fil = () => (item().kind === "file" ? item() as MessageFile : null);
+              return (
+                <NativeTooltip text={item().label}>
+                  <Button
+                    testID={`${img() ? "compact-attachment-image" : "compact-attachment-file"}-${item().attachmentId}`}
+                    accessibilityLabel={img() ? t("attachments.viewNamed", { label: item().label }) : t("attachments.openNamed", { label: item().label })}
+                    onPress={() => void openAttachment(item(), gallery())}
+                    onContextMenu={(e) => {
+                      const v = img();
+                      if (v) openImageContextMenu(v, e);
+                    }}
+                    style={{ width: 22, height: 22, borderRadius: 5, borderCurve: "continuous", cursor: INTERACTION_CURSOR.media }}
+                    class="shrink-0 overflow-hidden items-center justify-center bg-foreground/[0.07] hover:opacity-85 transition-opacity duration-150"
+                  >
+                    <If when={img()}>{(value) => <LoadedImage outlined cursor={INTERACTION_CURSOR.media} image={value()} radius={5} box={() => ({ width: 22, height: 22 })} />}</If>
+                    <If when={fil()}>{(value) => <DocumentShape height={16} ext={value().ext} />}</If>
+                  </Button>
+                </NativeTooltip>
+              );
+            }}
+          </Each>
+          <If when={compactOverflow() > 0}>
+            <View
+              testID="attachment-compact-overflow"
+              style={{ borderCurve: "continuous" }}
+              class="h-[22px] min-w-[22px] shrink-0 items-center justify-center rounded-[5px] bg-foreground/[0.08] px-1"
+            >
+              <Text class="text-[10px] font-medium text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                {`+${compactOverflow()}`}
+              </Text>
+            </View>
+          </If>
+        </View>
+      </If>
+    </If>
+  );
 }
 
 const wordsOf = (body: string) => body || t("attachments.emptyMessage");
@@ -654,9 +769,9 @@ export function UserBubble(props: {
   const notes = () => splitNotes(split().attachments).notes;
   const parts = () => ({ text: split().text, attachments: splitNotes(split().attachments).rest });
   const quoted = () => splitQuote(parts().text);
+  const quoteHandler = TranscriptQuoteContext();
   const width = signal(520);
-  const briefingExpanded = signal(false);
-  const originFused = () => Boolean(props.briefing && props.origin);
+  const hasBriefing = () => Boolean(props.briefing && props.briefing.trim().length > 0);
   const copyPayload = () => [mentionsAsText(parts().text), props.briefing ?? ""].filter(Boolean).join("\n\n");
   const formattedTime = () => formatMessageTime(props.at);
   const cornerClass = () => {
@@ -665,117 +780,113 @@ export function UserBubble(props: {
     if (props.groupedNext) return "rounded-[14px] rounded-br-[6px]";
     return "rounded-[14px]";
   };
-  const single = () => (parts().attachments.length === 1 ? parts().attachments[0]! : null);
-  const image = () => {
-    const item = single();
-    return item?.kind === "image" ? item : null;
+  const openBubbleMenu = (e: { pagePosition: { x: number; y: number } }) => {
+    const payload = copyPayload();
+    if (!payload) return;
+    openNativeMenu(
+      [
+        {
+          label: traceText().copyMessage,
+          symbol: "doc.on.doc",
+          onSelect: () => {
+            void Clipboard.writeText(payload);
+          },
+        },
+        {
+          label: t("convPane.quoteFollowup"),
+          symbol: "quote.bubble",
+          onSelect: () => {
+            const snippet = { msgId: props.findKey ?? "user", text: payload.slice(0, 200) };
+            if (quoteHandler) quoteHandler.onQuote(snippet);
+            else quotedSnippet.set(snippet);
+          },
+        },
+      ],
+      e.pagePosition,
+    );
   };
-  const file = () => {
-    const item = single();
-    return item?.kind === "file" ? item : null;
-  };
-  const renderOriginBadge = (
-    origin: NonNullable<typeof props.origin>,
-    compact: boolean,
-  ) => (
-    <If
-      when={origin.onPress}
-      else={
-        <View
-          testID={origin.testID ?? "coordinator-message-origin"}
-          class={`shrink-0 flex-row items-center gap-1 ${compact ? "px-1 py-0.5" : "px-1.5 py-0.5"}`}
-        >
-          <If when={!compact}>
-            <Icon name="message" size={12} tone="muted" />
-          </If>
-          <Text class={`${compact ? "text-[11px]" : "text-[12px]"} text-muted-foreground`} style={{ numberOfLines: 1 }}>
-            {origin.label}
-          </Text>
-        </View>
-      }
-    >
-      {(onPress) => (
-        <Button
-          testID={origin.testID ?? "task-origin-link"}
-          onPress={onPress()}
-          style={{ cursor: INTERACTION_CURSOR.link }}
-          class={`shrink-0 flex-row items-center gap-1 rounded-md hover:bg-foreground/[0.055] active:bg-foreground/[0.14] ${
-            compact ? "px-1.5 py-0.5" : "px-1.5 py-0.5"
-          }`}
-        >
-          <If when={!compact}>
-            <Icon name="message" size={12} tone="muted" />
-          </If>
-          <Text class={`${compact ? "text-[11px]" : "text-[12px]"} text-muted-foreground`} style={{ numberOfLines: 1 }}>
-            {origin.label}
-          </Text>
+  const renderOriginBadge = (origin: NonNullable<typeof props.origin>) => {
+    const inner = (
+      <>
+        <Icon name="message" size={12} tone="muted" />
+        <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          {origin.label}
+        </Text>
+        <If when={Boolean(origin.onPress)}>
           <Icon name="chevron-right" size={12} tone="muted" />
-        </Button>
-      )}
-    </If>
-  );
+        </If>
+      </>
+    );
+    const badge = origin.onPress ? (
+      <Button
+        testID={origin.testID ?? "task-origin-link"}
+        onPress={origin.onPress}
+        style={{ cursor: INTERACTION_CURSOR.link }}
+        class="shrink-0 flex-row items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+      >
+        {inner}
+      </Button>
+    ) : (
+      <View
+        testID={origin.testID ?? "coordinator-message-origin"}
+        class="shrink-0 flex-row items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-foreground/[0.055]"
+      >
+        {inner}
+      </View>
+    );
+    const briefingText = props.briefing?.trim();
+    return (
+      <NativeTooltip
+        testID="coordinator-briefing-tooltip"
+        placement="top"
+        delay={160}
+        maxWidth={360}
+        text={briefingText ? undefined : t("attachments.noBriefing")}
+        content={
+          briefingText ? (
+            <View class="max-w-[332px] gap-1.5 py-0.5">
+              <View class="flex-row items-center gap-1">
+                <Icon name="message" size={12} tone="muted" />
+                <Text class="text-[11px] font-medium text-muted-foreground">
+                  {t("attachments.coordinatorBriefing")}
+                </Text>
+              </View>
+              <Text
+                class="text-[12px] leading-[18px] text-popover-foreground"
+                style={{ numberOfLines: 14, userSelect: "text" }}
+              >
+                {briefingText}
+              </Text>
+            </View>
+          ) : undefined
+        }
+      >
+        {badge}
+      </NativeTooltip>
+    );
+  };
   return (
-    <View class="group w-full max-w-[76%] items-end gap-1.5" onLayout={(e) => width.set(e.bounds.size.width)}>
-      <If when={image()}>{(value) => <AttachmentImage image={value()} maxWidth={width()} align="end" />}</If>
-      <If when={file()}>{(value) => <ReplyFile part={value()} align="end" />}</If>
-      <If when={parts().attachments.length > 1}>
-        <AttachmentStack items={parts().attachments} />
-      </If>
-      <If when={parts().text.length > 0 || notes().length > 0 || Boolean(props.briefing) || parts().attachments.length === 0}>
+    <View class="group w-full max-w-[76%] items-end gap-1.5" onLayout={(e) => { if (e.bounds.size.width > 0) width.set(e.bounds.size.width); }}>
+      <AttachmentRun items={parts().attachments} among={parts().attachments} align="end" maxWidth={width()} allowPageCard />
+      <If when={parts().text.length > 0 || notes().length > 0 || hasBriefing() || parts().attachments.length === 0}>
         <View
           testID="user-bubble"
+          onContextMenu={openBubbleMenu}
           class={`max-w-full min-w-0 gap-2 ${cornerClass()} bg-bubble-user px-3 py-1.5 ${props.queued || props.offlineStatus ? "opacity-50" : ""}`}
           style={{ borderCurve: "continuous" }}
         >
           <If when={quoted().quote}>{(quote) => <QuoteBlock text={mentionsAsText(quote())} />}</If>
           <If when={notes().length > 0}>
-            <SentNotes notes={notes()} onOpen={(note) => void openAttachment(note)} />
+            <SentNotes notes={notes()} onOpen={(note) => void openAttachment(note, notes())} />
           </If>
-          <If when={quoted().body.length > 0 || (!quoted().quote && notes().length === 0 && !props.briefing)}>
-            <FindableText findKey={props.findKey} plain={wordsOf(quoted().body)} class={`${READING} ${TEXT_SELECTION_CLASS} text-bubble-user-foreground/85`} />
-          </If>
-          <If when={props.briefing}>
-            {(briefing) => {
-              const longBriefing = () => isLongBriefingText(briefing());
-              const shownBriefing = () =>
-                briefingExpanded() || !longBriefing() ? briefing() : previewBriefingText(briefing());
-              return (
-                <View
-                  testID="coordinator-briefing-block"
-                  style={{ borderCurve: "continuous" }}
-                  class="min-w-0 max-w-full gap-1.5 rounded-[10px] bg-foreground/[0.04] border-[0.5px] border-hairline px-3 py-2 mt-2"
-                >
-                  <View class="flex-row items-center justify-between gap-2">
-                    <View class="min-w-0 shrink flex-row items-center gap-1">
-                      <Icon name="message" size={12} tone="muted" />
-                      <Text class="text-[11px] font-medium text-muted-foreground" style={{ numberOfLines: 1 }}>
-                        {t("attachments.coordinatorBriefing")}
-                      </Text>
-                    </View>
-                    <If when={props.origin}>
-                      {(origin) => renderOriginBadge(origin(), true)}
-                    </If>
-                  </View>
-                  <FindableText
-                    findKey={props.findKey ? `${props.findKey}:briefing` : undefined}
-                    plain={wordsOf(shownBriefing())}
-                    class={`min-w-0 shrink text-[13px] leading-[20px] ${TEXT_SELECTION_CLASS} text-muted-foreground`}
-                  />
-                  <If when={longBriefing()}>
-                    <Button
-                      testID="coordinator-briefing-toggle"
-                      onPress={() => briefingExpanded.update((v) => !v)}
-                      style={{ cursor: INTERACTION_CURSOR.link }}
-                      class="self-start rounded-md px-1 py-0.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-                    >
-                      <Text class="text-[11px] font-medium text-muted-foreground">
-                        {briefingExpanded() ? t("attachments.collapseBriefing") : t("attachments.expandBriefing")}
-                      </Text>
-                    </Button>
-                  </If>
-                </View>
-              );
-            }}
+          <If when={quoted().body.length > 0 || (!quoted().quote && notes().length === 0)}>
+            <View selectable onContextMenu={openBubbleMenu} class="min-w-0 max-w-full">
+              <FindableText
+                findKey={props.findKey}
+                plain={wordsOf(quoted().body || (hasBriefing() ? props.briefing!.trim() : ""))}
+                class={`${READING} ${TEXT_SELECTION_CLASS} text-bubble-user-foreground/85`}
+              />
+            </View>
           </If>
         </View>
       </If>
@@ -796,7 +907,7 @@ export function UserBubble(props: {
           !props.hideFooter &&
           !props.queued &&
           !props.offlineStatus &&
-          (parts().text.length > 0 || Boolean(props.briefing) || Boolean(props.origin))
+          (parts().text.length > 0 || hasBriefing() || Boolean(props.origin))
         }
       >
         <MessageActions
@@ -806,12 +917,12 @@ export function UserBubble(props: {
           copiedLabel={traceText().copied}
           time={formattedTime()}
           trailing={
-            props.origin && !originFused() ? (
+            props.origin ? (
               <View class="flex-row items-center gap-1">
                 <If when={Boolean(formattedTime())}>
                   <Text class="text-[12px] text-muted-foreground/60 opacity-0 group-hover:opacity-100">·</Text>
                 </If>
-                {renderOriginBadge(props.origin, false)}
+                {renderOriginBadge(props.origin)}
               </View>
             ) : undefined
           }

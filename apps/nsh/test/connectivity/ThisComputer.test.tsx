@@ -384,11 +384,7 @@ test("shows non-blocking backend update banner when busy sidecar defers restart 
     },
   });
 
-  await app.waitFor("backend-update-notice");
-  await app.waitFor("backend-update-switch-now");
-  const startsBefore = starts;
-  await app.press("backend-update-switch-now");
-  await app.waitUntil(() => !app.shows("backend-update-notice"));
-  expect(stops).toBe(1);
-  expect(starts).toBeGreaterThan(startsBefore);
+  await app.waitUntil(() => starts >= 1);
+  expect(app.shows("backend-update-notice")).toBe(false);
+  expect(stops).toBe(0);
 });

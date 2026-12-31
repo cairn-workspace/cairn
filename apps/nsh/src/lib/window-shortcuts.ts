@@ -106,30 +106,22 @@ export function resolveActiveShortcutTarget(): WindowShortcutTarget | null {
       return target;
     }
   }
-  for (const target of targets.values()) {
-    if (target.kind === "task-thread" && !target.isOverlayOpen() && target.activeQuestion()) {
-      return target;
-    }
-  }
   const recentId = lastInteractedId();
   if (recentId) {
     const recent = targets.get(recentId);
     if (recent && !recent.isOverlayOpen()) return recent;
   }
   for (const target of targets.values()) {
-    if (target.kind === "side-chat" && !target.isOverlayOpen()) {
+    if (target.kind === "task-thread" && !target.isOverlayOpen() && target.activeQuestion()) {
       return target;
     }
   }
   const main = targets.get("conversation");
-  if (main) return main;
+  if (main && !main.isOverlayOpen()) return main;
   for (const target of targets.values()) {
-    if (target.kind === "task-thread" && !target.isOverlayOpen()) {
-      return target;
-    }
+    if (!target.isOverlayOpen()) return target;
   }
-  for (const target of targets.values()) return target;
-  return null;
+  return main ?? null;
 }
 
 
@@ -339,12 +331,29 @@ export async function pasteClipboardToTarget(
   return "empty";
 }
 
+let activePastePromise: Promise<"files" | "text" | "empty" | "ignored"> | null = null;
+let lastPasteAt = 0;
+const PASTE_DEDUPE_MS = 120;
+
+export function resetPasteDedupeForTest(): void {
+  activePastePromise = null;
+  lastPasteAt = 0;
+}
+
 export async function pasteToActiveShortcutTarget(
   reader: ClipboardReader = Clipboard,
 ): Promise<"files" | "text" | "empty" | "ignored"> {
   const target = resolveActiveShortcutTarget();
   if (!target || target.isOverlayOpen() || target.isComposerFocused()) return "ignored";
-  return pasteClipboardToTarget(target, reader);
+  const now = Date.now();
+  if (activePastePromise) return activePastePromise;
+  if (now - lastPasteAt < PASTE_DEDUPE_MS) return "ignored";
+  lastPasteAt = now;
+  const run = pasteClipboardToTarget(target, reader).finally(() => {
+    if (activePastePromise === run) activePastePromise = null;
+  });
+  activePastePromise = run;
+  return run;
 }
 
 export function handleWindowKeyDown(event: KeyEvent): WindowKeyOutcome {
@@ -361,7 +370,7 @@ export function handleWindowKeyDown(event: KeyEvent): WindowKeyOutcome {
     composerFocused: target.isComposerFocused(),
     focusComposer: target.focusComposer,
     appendText: target.appendText,
-    pasteToComposer: () => void pasteClipboardToTarget(target),
+    pasteToComposer: () => void pasteToActiveShortcutTarget(),
     activeQuestion: target.activeQuestion(),
   });
 }

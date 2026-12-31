@@ -5,16 +5,31 @@ import type {
   UpdateScheduleBody,
   UserRecord,
 } from '@cairn/shared';
-import { AUTOMATION_PRECHECK_DEFAULT_TIMEOUT_MS, isChiefSideThreadId } from '@cairn/shared';
+import {
+  ACTIVE_WORKER_SLOT_STATUSES,
+  AUTOMATION_PRECHECK_DEFAULT_TIMEOUT_MS,
+  chiefAutomationThreadId,
+  isChiefSideThreadId,
+} from '@cairn/shared';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { chiefThread, machine, project, schedule, todo } from '../../db/schema.js';
+import {
+  chiefThread,
+  coordinatorInput,
+  machine,
+  project,
+  schedule,
+  session,
+  todo,
+} from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { newWebhookToken, webhookSecretOf } from '../../lib/webhook-token.js';
+import { liveCoordinatorInputs } from '../../runtime/coordinator/coordinator-inputs.js';
 import { projectOfTodo } from '../../state/projects/git.js';
 import { outsideArchivedProject } from '../../state/projects/project-visibility.js';
 import { assertProjectWritable } from '../../state/projects/project-writable.js';
+import { mergingBuildsOf } from '../builds/merging-builds.js';
 import { clearManualTriggerKeySql } from './automation-pipeline.js';
 
 import {
@@ -47,10 +62,45 @@ type ChiefThreadRow = typeof chiefThread.$inferSelect;
 
 type ProjectRow = typeof project.$inferSelect;
 
+export function isScheduleTargetRunning(
+  db: Db,
+  row: Pick<ScheduleRow, 'id' | 'chiefThreadId' | 'todoId'>,
+): boolean {
+  if (row.chiefThreadId !== null) {
+    const runThreadId = chiefAutomationThreadId(row.id);
+    if (mergingBuildsOf(db).has(runThreadId)) return true;
+    const thread = db
+      .select({ activeRun: chiefThread.activeRun })
+      .from(chiefThread)
+      .where(eq(chiefThread.id, runThreadId))
+      .get();
+    if (thread?.activeRun != null) return true;
+    return liveCoordinatorInputs(db, runThreadId).length > 0;
+  }
+  if (row.todoId === null) return false;
+  const task = db
+    .select({ latestBuildId: todo.latestBuildId })
+    .from(todo)
+    .where(eq(todo.id, row.todoId))
+    .get();
+  if (!task?.latestBuildId) return false;
+  if (mergingBuildsOf(db).has(task.latestBuildId)) return true;
+  const activeWorker = db
+    .select({ status: session.status })
+    .from(session)
+    .where(and(eq(session.id, task.latestBuildId), eq(session.kind, 'worker')))
+    .get();
+  return (
+    activeWorker !== undefined &&
+    (ACTIVE_WORKER_SLOT_STATUSES as readonly string[]).includes(activeWorker.status)
+  );
+}
+
 function buildTodoScheduleRecord(
   row: ScheduleRow,
   todoRow: TodoRow,
   projectRow: ProjectRow | undefined,
+  running?: boolean,
 ): ScheduleRecord {
   return {
     id: row.id,
@@ -76,6 +126,7 @@ function buildTodoScheduleRecord(
     precheckCommand: row.precheckCommand,
     precheckTimeoutMs: row.precheckTimeoutMs,
     skipIfRunning: row.skipIfRunning,
+    ...(running !== undefined ? { running } : {}),
     consecutiveFailures: row.consecutiveFailures,
     retryCount: row.retryCount,
     lastTriggerKey: row.lastTriggerKey,
@@ -103,6 +154,7 @@ function buildThreadScheduleRecord(
   row: ScheduleRow,
   threadRow: ChiefThreadRow,
   projectRow: ProjectRow | undefined,
+  running?: boolean,
 ): ScheduleRecord {
   return {
     id: row.id,
@@ -128,6 +180,7 @@ function buildThreadScheduleRecord(
     precheckCommand: row.precheckCommand,
     precheckTimeoutMs: row.precheckTimeoutMs,
     skipIfRunning: row.skipIfRunning,
+    ...(running !== undefined ? { running } : {}),
     consecutiveFailures: row.consecutiveFailures,
     retryCount: row.retryCount,
     lastTriggerKey: row.lastTriggerKey,
@@ -158,7 +211,7 @@ export function toScheduleRecord(deps: ScheduleDeps, row: ScheduleRow): Schedule
       .get();
     if (!todoRow) return null;
     const projectRow = projectOfTodo(deps.db, todoRow);
-    return buildTodoScheduleRecord(row, todoRow, projectRow);
+    return buildTodoScheduleRecord(row, todoRow, projectRow, isScheduleTargetRunning(deps.db, row));
   }
   if (row.chiefThreadId === null) return null;
   const threadRow = deps.db
@@ -175,7 +228,95 @@ export function toScheduleRecord(deps: ScheduleDeps, row: ScheduleRow): Schedule
           .where(and(eq(project.id, threadRow.projectId), eq(project.teamId, row.teamId)))
           .get()
       : undefined;
-  return buildThreadScheduleRecord(row, threadRow, projectRow);
+  return buildThreadScheduleRecord(
+    row,
+    threadRow,
+    projectRow,
+    isScheduleTargetRunning(deps.db, row),
+  );
+}
+
+function runningScheduleIds(
+  db: Db,
+  rows: readonly ScheduleRow[],
+  todosById: ReadonlyMap<string, TodoRow>,
+): Set<string> {
+  const running = new Set<string>();
+  const merging = mergingBuildsOf(db);
+  const runThreadToScheduleIds = new Map<string, string[]>();
+  const buildIdToScheduleIds = new Map<string, string[]>();
+  for (const row of rows) {
+    if (row.chiefThreadId !== null) {
+      const runThreadId = chiefAutomationThreadId(row.id);
+      if (merging.has(runThreadId)) {
+        running.add(row.id);
+        continue;
+      }
+      const list = runThreadToScheduleIds.get(runThreadId);
+      if (list) list.push(row.id);
+      else runThreadToScheduleIds.set(runThreadId, [row.id]);
+    } else if (row.todoId !== null) {
+      const buildId = todosById.get(row.todoId)?.latestBuildId;
+      if (!buildId) continue;
+      if (merging.has(buildId)) {
+        running.add(row.id);
+        continue;
+      }
+      const list = buildIdToScheduleIds.get(buildId);
+      if (list) list.push(row.id);
+      else buildIdToScheduleIds.set(buildId, [row.id]);
+    }
+  }
+  const runThreadIds = Array.from(runThreadToScheduleIds.keys());
+  if (runThreadIds.length > 0) {
+    const busyThreads = new Set<string>();
+    for (const chunk of chunkIds(runThreadIds)) {
+      const matchedThreads = db
+        .select({ id: chiefThread.id, activeRun: chiefThread.activeRun })
+        .from(chiefThread)
+        .where(inArray(chiefThread.id, chunk))
+        .all();
+      for (const t of matchedThreads) {
+        if (t.activeRun != null) busyThreads.add(t.id);
+      }
+    }
+    const candidateInputThreads = new Set<string>();
+    for (const chunk of chunkIds(runThreadIds.filter((id) => !busyThreads.has(id)))) {
+      const matchedInputs = db
+        .select({ threadId: coordinatorInput.threadId })
+        .from(coordinatorInput)
+        .where(
+          and(
+            inArray(coordinatorInput.threadId, chunk),
+            inArray(coordinatorInput.state, ['pending', 'consumed']),
+          ),
+        )
+        .all();
+      for (const inp of matchedInputs) candidateInputThreads.add(inp.threadId);
+    }
+    for (const tid of candidateInputThreads) {
+      if (liveCoordinatorInputs(db, tid).length > 0) busyThreads.add(tid);
+    }
+    for (const tid of busyThreads) {
+      for (const sid of runThreadToScheduleIds.get(tid) ?? []) running.add(sid);
+    }
+  }
+  const buildIds = Array.from(buildIdToScheduleIds.keys());
+  if (buildIds.length > 0) {
+    for (const chunk of chunkIds(buildIds)) {
+      const workers = db
+        .select({ id: session.id, status: session.status })
+        .from(session)
+        .where(and(inArray(session.id, chunk), eq(session.kind, 'worker')))
+        .all();
+      for (const w of workers) {
+        if ((ACTIVE_WORKER_SLOT_STATUSES as readonly string[]).includes(w.status)) {
+          for (const sid of buildIdToScheduleIds.get(w.id) ?? []) running.add(sid);
+        }
+      }
+    }
+  }
+  return running;
 }
 
 export function listSchedules(deps: ScheduleDeps, teamId: string): ScheduleRecord[] {
@@ -235,6 +376,7 @@ export function listSchedules(deps: ScheduleDeps, teamId: string): ScheduleRecor
     for (const item of matched) projectsById.set(item.id, item);
   }
 
+  const runningIds = runningScheduleIds(deps.db, rows, todosById);
   const records: ScheduleRecord[] = [];
   for (const row of rows) {
     if (row.todoId !== null) {
@@ -242,7 +384,7 @@ export function listSchedules(deps: ScheduleDeps, teamId: string): ScheduleRecor
       if (!todoRow) continue;
       const projectRow =
         todoRow.projectId !== null ? projectsById.get(todoRow.projectId) : undefined;
-      records.push(buildTodoScheduleRecord(row, todoRow, projectRow));
+      records.push(buildTodoScheduleRecord(row, todoRow, projectRow, runningIds.has(row.id)));
       continue;
     }
     if (row.chiefThreadId === null) continue;
@@ -250,7 +392,7 @@ export function listSchedules(deps: ScheduleDeps, teamId: string): ScheduleRecor
     if (!threadRow) continue;
     const projectRow =
       threadRow.projectId !== null ? projectsById.get(threadRow.projectId) : undefined;
-    records.push(buildThreadScheduleRecord(row, threadRow, projectRow));
+    records.push(buildThreadScheduleRecord(row, threadRow, projectRow, runningIds.has(row.id)));
   }
   return records;
 }

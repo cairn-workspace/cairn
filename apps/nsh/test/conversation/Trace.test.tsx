@@ -11,6 +11,7 @@ import {
   groupOarRecords,
   placeCoordinatorWork,
 } from "../../src/lib/work-trace";
+import { createRichTimelineFixture } from "./rich-timeline-fixture";
 
 test("coordinator keeps each parallel result on its own call", () => {
   const steps = extractMessageWorkSteps({
@@ -228,7 +229,7 @@ test("every runtime's file tools name what they did and to which file", () => {
     ["Linear", "list_issues"],
     ["读取", "…/steps/73/media_0.png"],
   ]);
-  expect(steps?.[1].input).toBe("apps/web/src/app.css\n- a\n- b\n+ a\n+ c");
+  expect(steps?.[1].input).toBe("apps/web/src/app.css\n- b\n+ c");
   expect(steps?.[1].detail).toBe("");
   expect(steps?.[2].input).toBe("notes.md\nhello");
   expect(groupTitle(steps ?? [], false, "zh")).toBe("读取 2 个文件、编辑 1 个文件、写入 1 个文件、上传附件和调用 Linear");
@@ -453,6 +454,82 @@ test("a question shown as a card is not repeated among the steps", () => {
   expect(placeCoordinatorWork([user] as never, records, true).trailing?.steps.length).toBe(2);
 });
 
+test("merges pre- and post-ask_user steps into one turn block with the card in chronological middle and excludes ask_user wait time", () => {
+  const at = (globalSeq: number, seconds: number, kind: string, payload: Record<string, unknown>) =>
+    ({ sessionId: "c", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: seconds * 1000, kind, payload }) as never;
+  const call = (n: number, startSec: number, endSec: number, callId: string, tool: string, input: Record<string, unknown> = {}) => [
+    at(n, startSec, "tool", { callId, stage: "started", tool, input }),
+    at(n + 1, endSec, "tool", { callId, stage: "ended", result: "ok" }),
+  ];
+  const card = {
+    kind: "ask_user_question",
+    requestId: "q-g02",
+    status: "answered",
+    questions: [{ header: "离线", question: "等它上线还是改派？", options: [{ label: "等它上线" }] }],
+    answers: [{ header: "离线", choices: ["等它上线"] }],
+  };
+  const records = [
+    at(1, 0.8, "user", { text: "帮我派到 macmini" }),
+    ...call(2, 2.0, 8.0, "pre", "bash", { command: "ls" }),
+    ...call(4, 8.0, 11.0, "ask", "AskUserQuestion"),
+    ...call(6, 13.0, 52.0, "post", "bash", { command: "pwd" }),
+    at(8, 56.0, "lifecycle", { event: "turn_ended" }),
+  ];
+  const messages = [
+    { id: "u", role: "user", content: "帮我派到 macmini", createdAt: 800 },
+    { id: "q", role: "assistant", content: JSON.stringify(card), createdAt: 8900 },
+    { id: "a", role: "assistant", content: "已挂起等待上线。", createdAt: 56_000 },
+  ] as never;
+  const placed = placeCoordinatorWork(messages, records, false);
+  expect(placed.folded.has("q")).toBe(true);
+  expect([...placed.before.keys()]).toEqual(["a"]);
+  const group = placed.before.get("a")!;
+  expect(group.steps.map((s) => (s.kind === "card" ? `card:${s.cardMessageId}` : s.command))).toEqual([
+    "ls",
+    "card:q",
+    "pwd",
+  ]);
+  // Total wall time = 56000 - 800 = 55200ms; minus ask_user wait (11000 - 8000 = 3000ms) = 52200ms
+  expect(group.durationMs).toBe(52_200);
+});
+
+test("excludes long ask_user park wait from elapsed duration when no post-card tools run", () => {
+  const at = (globalSeq: number, seconds: number, kind: string, payload: Record<string, unknown>) =>
+    ({ sessionId: "c", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: seconds * 1000, kind, payload }) as never;
+  const call = (n: number, startSec: number, endSec: number, callId: string, tool: string, input: Record<string, unknown> = {}) => [
+    at(n, startSec, "tool", { callId, stage: "started", tool, input }),
+    at(n + 1, endSec, "tool", { callId, stage: "ended", result: "ok" }),
+  ];
+  const card = {
+    kind: "ask_user_question",
+    requestId: "q-g04",
+    status: "answered",
+    questions: [{ header: "频率", question: "多久查一次？", options: [{ label: "10 分钟" }] }],
+    answers: [{ header: "频率", choices: ["10 分钟"] }],
+  };
+  const records = [
+    at(1, 6.0, "user", { text: "盯着注册接口" }),
+    ...call(2, 12.0, 22.0, "pre", "bash", { command: "ls" }),
+    ...call(4, 22.0, 92.0, "ask", "AskUserQuestion"),
+    at(6, 95.0, "lifecycle", { event: "turn_ended" }),
+  ];
+  const messages = [
+    { id: "u", role: "user", content: "盯着注册接口", createdAt: 6000 },
+    { id: "q", role: "assistant", content: JSON.stringify(card), createdAt: 22_500 },
+    { id: "a", role: "assistant", content: "已按选项设好。", createdAt: 95_000 },
+  ] as never;
+  const placed = placeCoordinatorWork(messages, records, false);
+  expect(placed.folded.has("q")).toBe(true);
+  expect([...placed.before.keys()]).toEqual(["a"]);
+  const group = placed.before.get("a")!;
+  expect(group.steps.map((s) => (s.kind === "card" ? `card:${s.cardMessageId}` : s.command))).toEqual([
+    "ls",
+    "card:q",
+  ]);
+  // Wall time = 95000 - 6000 = 89000ms; minus 70000ms ask_user park wait = 19000ms
+  expect(group.durationMs).toBe(19_000);
+});
+
 test("a message's time names the day once it is no longer today", () => {
   const now = new Date(2026, 11, 22, 20, 0).getTime();
   const shown = [
@@ -523,4 +600,70 @@ test("every tool Cairn has reads as words in both languages", () => {
   expect(unread).toEqual([]);
   expect(activityLabel({ phase: "tool", tool: "open_thread" }, "zh")).toBe("新建对话");
   expect(activityLabel({ phase: "tool", tool: "ask_user" }, "zh")).toBe("");
+});
+
+test("merges rich timeline fixture steps around a mid-turn ask_user card and groups worker records", () => {
+  const fixture = createRichTimelineFixture();
+  const askCard = {
+    kind: "ask_user_question",
+    requestId: fixture.pendingQuestion.id,
+    status: "answered",
+    questions: fixture.pendingQuestion.questions,
+    answers: [{ header: "Visual gate check", choices: ["Approve and capture"] }],
+  };
+  const messages = [
+    fixture.coordinatorMessages[0],
+    { id: "m-rich-ask", role: "assistant", content: JSON.stringify(askCard), createdAt: fixture.now - 117_000 },
+    ...fixture.coordinatorMessages.slice(1),
+  ] as never;
+  const rec = (globalSeq: number, offsetMs: number, kind: string, payload: Record<string, unknown>) =>
+    ({ sessionId: "c1", runEpoch: 1, oarSeq: globalSeq, globalSeq, at: fixture.now - offsetMs, kind, payload }) as never;
+  const records = [
+    rec(1, 120_000, "user", { text: fixture.coordinatorMessages[0].content }),
+    rec(2, 119_000, "tool", { callId: "pre", stage: "started", tool: "bash", input: { command: "ls" } }),
+    rec(3, 118_000, "tool", { callId: "pre", stage: "ended", result: "ok" }),
+    rec(4, 117_500, "tool", { callId: "ask", stage: "started", tool: "AskUserQuestion", input: {} }),
+    rec(5, 116_500, "tool", { callId: "ask", stage: "ended", result: "ok" }),
+    rec(6, 116_000, "tool", { callId: "post", stage: "started", tool: "bash", input: { command: "pwd" } }),
+    rec(7, 115_500, "tool", { callId: "post", stage: "ended", result: "ok" }),
+    rec(8, 115_000, "lifecycle", { event: "turn_ended" }),
+  ];
+  const placed = placeCoordinatorWork(messages, records, false);
+  expect(placed.folded.has("m-rich-ask")).toBe(true);
+  const group = placed.before.get("m-rich-2")!;
+  expect(group.steps.map((s) => (s.kind === "card" ? `card:${s.cardMessageId}` : s.command))).toEqual([
+    "ls",
+    "card:m-rich-ask",
+    "pwd",
+  ]);
+  expect(group.durationMs).toBe(4_000);
+  const workerGroups = groupOarRecords(fixture.workerRecords as never, true);
+  expect(workerGroups.filter((g) => g.kind === "work").map((g) => g.steps?.length)).toEqual([3, 2]);
+});
+
+test("never folds standalone or cancelled ask_user cards when the turn has no work steps", () => {
+  const cancelledCard = {
+    kind: "ask_user_question",
+    requestId: "ask-old-1",
+    status: "cancelled",
+    cancelKind: "superseded_by_message",
+    questions: [{ header: "旧确认", question: "上一版方向是否继续？", options: [{ label: "继续" }] }],
+    answers: null,
+  };
+  const answeredCard = {
+    kind: "ask_user_question",
+    requestId: "ask-standalone-1",
+    status: "answered",
+    questions: [{ header: "合并确认", question: "是否合并改动？", options: [{ label: "合并" }] }],
+    answers: [{ header: "合并确认", text: "合并" }],
+  };
+  const messages = [
+    { id: "m-u", role: "user", content: "核对进度", createdAt: 1_000 },
+    { id: "q-cancel", role: "assistant", content: JSON.stringify(cancelledCard), createdAt: 2_000 },
+    { id: "q-ans", role: "assistant", content: JSON.stringify(answeredCard), createdAt: 3_000 },
+    { id: "m-a", role: "assistant", content: "已收到。", createdAt: 4_000 },
+  ] as never;
+  const placed = placeCoordinatorWork(messages, [], false);
+  expect(placed.folded.size).toBe(0);
+  expect(placed.before.size).toBe(0);
 });

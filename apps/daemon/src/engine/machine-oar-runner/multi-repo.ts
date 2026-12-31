@@ -102,7 +102,6 @@ export async function prepareAdditionalWorkspaces(input: {
   prompt: string;
   taskTitle?: string | undefined;
   commitIdentity: CommitIdentity | undefined;
-  primaryGitCred: OarSessionGitCredential | null;
   additionalGitCreds: readonly BoundGitCredentials[];
   onPreparingStep: (step: OarPreparingStep) => void;
   signal?: AbortSignal;
@@ -127,9 +126,7 @@ export async function prepareAdditionalWorkspaces(input: {
       const branch = extra.branch ?? `${input.primaryBranch}-${extra.slug}`;
       const credentials = isLocal
         ? null
-        : (matchAdditionalCredential(input.additionalGitCreds, extra) ??
-          input.primaryGitCred?.current() ??
-          null);
+        : matchAdditionalCredential(input.additionalGitCreds, extra);
       const cacheProjectId = secondaryRepoCacheId(extra.projectId, extra.repoKey);
       const convName = secondaryWorktreeName(input.sessionId, extra.slug);
       const prepared = await input.workspaces.prepare({
@@ -185,10 +182,13 @@ export async function buildCombinedGitReceipt(input: {
   extras: readonly RepoLandingTarget[];
   sessionId: string;
   workspaces: WorkspaceManager;
-  activeCred: OarSessionGitCredential | null;
+  activeCred: Pick<OarSessionGitCredential, 'current' | 'refresh' | 'refreshIfNeeded'> | null;
   activeShip: ActiveWorkspaceShipContext | undefined;
 }): Promise<GitReceipt> {
   const activeCred = input.activeCred;
+  if (activeCred !== null) {
+    await activeCred.refreshIfNeeded().catch(() => activeCred.current());
+  }
   const primaryReceipt = await workspaceGitReceipt({
     cwd: input.primary.cwd,
     branch: input.primary.branch,

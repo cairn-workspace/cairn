@@ -226,7 +226,7 @@ export function claimAndSendParkedWorker(
     sessionId: row.id,
     status: 'opening',
     allowedFromStatuses: ['parked_offline'],
-    expectedMachineId: null,
+    expectedMachineId: row.machineId,
     updatedAt: now,
     extra: { machineId: runner.id },
   });
@@ -249,7 +249,7 @@ export function claimAndSendParkedWorker(
       sessionId: row.id,
       status: 'parked_offline',
       expectedMachineId: runner.id,
-      extra: { machineId: null },
+      extra: { machineId: row.machineId },
     });
     return 'unsent';
   }

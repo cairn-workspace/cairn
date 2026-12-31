@@ -13,6 +13,7 @@ import {
   isChiefStepReplyId,
   isSilentWakePrompt,
   REQUEST_CODE_TOOL,
+  REQUEST_CONNECTOR_TOOL,
   REQUEST_SECRET_TOOL,
 } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
@@ -73,6 +74,13 @@ export function enqueueChiefStep(
 ): string {
   const threadRow = getChiefThread(deps, threadId);
   if (!threadRow) throw new HttpError(404, `chief thread ${threadId}`);
+  if (
+    opts.trigger !== 'user' &&
+    !opts.provenance.startsWith('im:') &&
+    opts.ownerMessageIds.length > 0
+  ) {
+    throw new HttpError(403, `non-user wake (${opts.provenance}) cannot carry ownerMessageIds`);
+  }
   const id = opts.id ?? newRecordId();
   const wakeDirectNote =
     opts.trigger !== 'user' ? (directThreadMessagesSinceLastTurn(deps.db, threadId) ?? '') : '';
@@ -247,6 +255,7 @@ export function promoteSilentResultReply(
       kind === ASK_USER_QUESTION_KIND ||
       kind === REQUEST_SECRET_TOOL ||
       kind === REQUEST_CODE_TOOL ||
+      kind === REQUEST_CONNECTOR_TOOL ||
       kind === CREATE_PROJECT_TOOL
     );
   });

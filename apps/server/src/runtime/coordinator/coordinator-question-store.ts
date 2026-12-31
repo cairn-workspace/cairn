@@ -65,12 +65,13 @@ function isMergeCard(content: AskUserQuestionContent): boolean {
 }
 
 export function askQuestionContentOf(content: unknown): AskUserQuestionContent | null {
-  if (typeof content !== 'string') return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(content);
-  } catch {
-    return null;
+  let parsed: unknown = content;
+  if (typeof content === 'string') {
+    try {
+      parsed = JSON.parse(content);
+    } catch {
+      return null;
+    }
   }
   if (
     parsed === null ||
@@ -84,11 +85,15 @@ export function askQuestionContentOf(content: unknown): AskUserQuestionContent |
 }
 
 export function pendingChiefQuestionSql(options: { standaloneOnly?: boolean } = {}): SQL {
-  const forwardedClause =
+  const stringForwardedClause =
     options.standaloneOnly === true
       ? sql` and json_type(${chiefMessage.content} ->> '$', '$.forwardedFrom') is null`
       : sql``;
-  return sql`substr(${chiefMessage.content}, 1, 2) = '"{' and instr(${chiefMessage.content}, ${ASK_USER_QUESTION_KIND}) > 0 and instr(${chiefMessage.content}, 'pending') > 0 and (case when json_valid(${chiefMessage.content}) = 1 then case when json_type(${chiefMessage.content}) = 'text' and json_valid(${chiefMessage.content} ->> '$') = 1 then json_extract(${chiefMessage.content} ->> '$', '$.kind') = ${ASK_USER_QUESTION_KIND} and json_extract(${chiefMessage.content} ->> '$', '$.status') = 'pending'${forwardedClause} else 0 end else 0 end)`;
+  const objectForwardedClause =
+    options.standaloneOnly === true
+      ? sql` and json_type(${chiefMessage.content}, '$.forwardedFrom') is null`
+      : sql``;
+  return sql`instr(${chiefMessage.content}, ${ASK_USER_QUESTION_KIND}) > 0 and instr(${chiefMessage.content}, 'pending') > 0 and json_valid(${chiefMessage.content}) = 1 and ((json_type(${chiefMessage.content}) = 'text' and json_valid(${chiefMessage.content} ->> '$') = 1 and json_extract(${chiefMessage.content} ->> '$', '$.kind') = ${ASK_USER_QUESTION_KIND} and json_extract(${chiefMessage.content} ->> '$', '$.status') = 'pending'${stringForwardedClause}) or (json_type(${chiefMessage.content}) = 'object' and json_extract(${chiefMessage.content}, '$.kind') = ${ASK_USER_QUESTION_KIND} and json_extract(${chiefMessage.content}, '$.status') = 'pending'${objectForwardedClause}))`;
 }
 
 export function readQuestion(
@@ -458,6 +463,38 @@ export function pendingTaskCardIds(db: Db, sessionId: string): string[] {
 
 export function hasPendingTaskCard(db: Db, sessionId: string): boolean {
   return pendingTaskCardIds(db, sessionId).length > 0;
+}
+
+export function hasPendingTaskCardInThread(
+  db: Db,
+  threadId: string,
+  sessionIds: readonly string[],
+): boolean {
+  const uniqueIds = [...new Set(sessionIds.filter(Boolean))];
+  if (uniqueIds.length === 0) return false;
+  const sessionIdSet = new Set(uniqueIds);
+  const patterns = uniqueIds.flatMap((id) => oarSessionMarkers(id).map((marker) => `%${marker}%`));
+  const rows = db
+    .select({ id: chiefMessage.id, content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(
+      and(
+        eq(chiefMessage.threadId, threadId),
+        eq(chiefMessage.role, 'assistant'),
+        or(...patterns.map((pattern) => like(chiefMessage.content, pattern))),
+      ),
+    )
+    .all();
+  return rows.some((row) => {
+    const content = askQuestionContentOf(row.content);
+    if (content === null || content.status !== 'pending') return false;
+    const cardSessionId = oarCardSessionIdOf(content);
+    return (
+      cardSessionId !== null &&
+      sessionIdSet.has(cardSessionId) &&
+      !questionAnswerSent(db, cardSessionId, row.id)
+    );
+  });
 }
 
 export function pendingTaskCardIdsBySession(

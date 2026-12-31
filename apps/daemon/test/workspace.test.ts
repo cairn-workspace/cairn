@@ -703,7 +703,7 @@ describe('#1149 environment lifecycle hooks (two prepare mount points)', () => {
     expect(second.hooks![0]!.output).toContain('setup-again-marker');
   }, 30_000);
 
-  test('hooks consume step-level credentials: credentials non-null → GIT_CONFIG_COUNT=2 enters the hook env', async () => {
+  test('hooks consume step-level credentials: credentials non-null → repo-scoped GIT_CONFIG_COUNT=4 enters the hook env', async () => {
     seedHook('setup', '#!/bin/sh\necho "cred=$GIT_CONFIG_COUNT"\n');
     await runGit(['add', '-A'], { cwd: seedDir });
     await runGit(['commit', '-m', 'hooks'], { cwd: seedDir, env: commitEnv(IDENTITY) });
@@ -722,7 +722,7 @@ describe('#1149 environment lifecycle hooks (two prepare mount points)', () => {
     } finally {
       vi.unstubAllEnvs();
     }
-    expect(prepared.hooks![0]!.output).toContain('cred=2');
+    expect(prepared.hooks![0]!.output).toContain('cred=4');
   }, 30_000);
 
   test('hook timeout → fatal on the setup surface (step failure), non-fatal on the resume surface', async () => {

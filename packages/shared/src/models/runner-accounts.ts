@@ -268,10 +268,53 @@ export const accountSwitchRecordSchema = z.object({
   vendor: accountVendorSchema,
   fromAccountId: z.string().min(1).max(64),
   toAccountId: z.string().min(1).max(64).optional(),
+  fromLabel: z.string().min(1).optional(),
+  toLabel: z.string().min(1).optional(),
+  machineName: z.string().min(1).optional(),
+  summary: z.string().min(1).optional(),
+  limitedModel: z.string().min(1).optional(),
+  limitReason: z.string().min(1).optional(),
   automatic: z.boolean(),
   reason: accountSwitchReasonSchema.optional(),
 });
 export type AccountSwitchRecord = z.infer<typeof accountSwitchRecordSchema>;
+
+export const WORKER_COMPACTION_EVENT = 'compaction';
+export const workerCompactionRecordSchema = z.object({
+  event: z.literal(WORKER_COMPACTION_EVENT),
+  trigger: z
+    .enum(['context_threshold', 'idle_pre_ttl', 'account_switch', 'handoff', 'native'])
+    .optional(),
+  summary: z.string().min(1).optional(),
+  entries: z.number().int().nonnegative().optional(),
+  reason: z.string().min(1).optional(),
+});
+export type WorkerCompactionRecord = z.infer<typeof workerCompactionRecordSchema>;
+
+const ANTIGRAVITY_QUOTA_NOTICE_RE =
+  /(Individual|Third-party) quota reached\. Please(?: switch to Gemini models or)? upgrade your subscription to increase your limits\. Resets in (?=\d)(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?\./u;
+
+export function isStandaloneAntigravityQuotaNotice(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('⚠')) return false;
+  const rest = trimmed.slice(1).trimStart();
+  const m = ANTIGRAVITY_QUOTA_NOTICE_RE.exec(rest);
+  return m !== null && m.index === 0 && m[0].length === rest.length;
+}
+
+export function stripStandaloneAntigravityQuotaNotice(text: string): string {
+  if (!text.includes('quota reached.')) return text;
+  const lines = text.split('\n');
+  let changed = false;
+  const kept = lines.filter((line) => {
+    if (isStandaloneAntigravityQuotaNotice(line)) {
+      changed = true;
+      return false;
+    }
+    return true;
+  });
+  return changed ? kept.join('\n').trimEnd() : text;
+}
 
 export const quotaRecapConsumerSchema = z.object({
   kind: z.enum(['task', 'coordinator']),

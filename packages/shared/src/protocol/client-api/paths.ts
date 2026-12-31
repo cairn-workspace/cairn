@@ -31,6 +31,8 @@ export const computerScreenPath = (teamId: string, computerId: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/computers/${enc(computerId, 'computerId')}/screen`;
 export const computerControlPath = (teamId: string, computerId: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/computers/${enc(computerId, 'computerId')}/control`;
+export const computerBrowserActionPath = (teamId: string, computerId: string) =>
+  `/api/teams/${enc(teamId, 'teamId')}/computers/${enc(computerId, 'computerId')}/browser-action`;
 export const transcriptionsSessionPath = (teamId: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/transcriptions/session`;
 export const machineSpeechModelPath = (machineId: string, modelId: string) =>
@@ -60,6 +62,8 @@ export const teamProviderRuntimesCheckUpdatesPath = (teamId: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/providers/runtimes/check-updates`;
 export const teamProviderRuntimeUpdatePath = (teamId: string, runtime: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/providers/runtimes/${enc(runtime, 'runtime')}/update`;
+export const teamHarnessVersionsPath = (teamId: string) =>
+  `/api/teams/${enc(teamId, 'teamId')}/harness-versions`;
 export const teamProvidersPath = (teamId: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/providers`;
 export const teamProviderPath = (teamId: string, providerId: string) =>
@@ -132,6 +136,8 @@ export const schedulesActivityPath = (opts?: {
   ]);
 export const projectTriggersSyncPath = (projectId: string) =>
   `/api/projects/${enc(projectId, 'projectId')}/triggers/sync`;
+export const teamGithubConnectionPath = (teamId: string) =>
+  `/api/teams/${enc(teamId, 'teamId')}/github/connection`;
 export const teamMcpConnectorsPath = (teamId: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/mcp-connectors`;
 export const teamMcpConnectorPath = (teamId: string, connectorId: string) =>

@@ -103,4 +103,22 @@ describe('formatWorkspaceProjectsPromptSection', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('read-only research/scoping task');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('multiple projects');
   });
+
+  test('does not leak localPath for local projects in Coordinator workspace prompt', () => {
+    const secretLocalPath = '/tmp/secret-owner-checkout/my-local-app';
+    s.db
+      .insert(project)
+      .values({
+        id: 'proj-local-secret',
+        teamId: s.team.id,
+        name: 'my-local-app',
+        repoKind: 'local',
+        localPath: secretLocalPath,
+      })
+      .run();
+
+    const section = formatWorkspaceProjectsPromptSection(s.db, s.team.id, null);
+    expect(section).toContain('- `my-local-app` (local)');
+    expect(section).not.toContain(secretLocalPath);
+  });
 });

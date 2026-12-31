@@ -335,5 +335,7 @@ describe('listCoordinatorTasks and handleListTasks visibility scope', () => {
       { projectId: 'web-app', limit: 15 },
     );
     expect(res.tasks.map((t) => t.todoId)).toContain('todo-web-1');
+    expect(res.tasks[0]?.status).toBe('running');
+    expect(JSON.stringify(res)).not.toMatch(/\bbuilding\b/);
   });
 });

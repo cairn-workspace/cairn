@@ -42,6 +42,42 @@ export interface TaskListQuery {
   readonly now?: number;
 }
 
+export type CoordinatorTaskStatus =
+  | 'up_next'
+  | 'starting'
+  | 'running'
+  | 'waiting_for_machine'
+  | 'rate_limited'
+  | 'waiting_input'
+  | 'waiting_merge'
+  | 'done'
+  | 'failed'
+  | 'stopped'
+  | 'closed';
+
+const PHASE_TO_OWNER_STATUS: Readonly<Record<Phase, CoordinatorTaskStatus>> = {
+  todo: 'up_next',
+  queued: 'starting',
+  building: 'running',
+  needs_input: 'waiting_input',
+  waiting_merge: 'waiting_merge',
+  done: 'done',
+  failed: 'failed',
+  stopped: 'stopped',
+  closed: 'closed',
+};
+
+export function ownerFacingTaskStatus(
+  phase: Phase,
+  sessionStatus: string | null,
+): CoordinatorTaskStatus {
+  if (phase === 'building' || phase === 'queued') {
+    if (sessionStatus === 'parked_offline') return 'waiting_for_machine';
+    if (sessionStatus === 'rate_limited') return 'rate_limited';
+  }
+  return PHASE_TO_OWNER_STATUS[phase];
+}
+
 export interface TaskListItem {
   readonly taskId: string;
   readonly todoId: string;
@@ -50,7 +86,7 @@ export interface TaskListItem {
   readonly link: string;
   readonly project: string | null;
   readonly section: TodoContractSection;
-  readonly phase: Phase;
+  readonly status: CoordinatorTaskStatus;
   readonly archived: boolean;
   readonly sessionStatus: string | null;
   readonly machine: { readonly name: string; readonly online: boolean } | null;
@@ -511,7 +547,7 @@ export async function listCoordinatorTasks(
       link: safeTaskLink(row.todo),
       project: row.projectName ?? null,
       section,
-      phase: row.todo.phase,
+      status: ownerFacingTaskStatus(row.todo.phase, row.session?.status ?? null),
       archived: row.todo.archivedAt !== null,
       sessionStatus: row.session?.status ?? null,
       machine: host,
@@ -631,7 +667,7 @@ export function undispatchedTaskView(
     readonly todoId: string;
     readonly title: string;
     readonly link: string;
-    readonly phase: Phase;
+    readonly status: CoordinatorTaskStatus;
     readonly section: TodoContractSection;
     readonly request: string;
   };
@@ -666,7 +702,7 @@ export function undispatchedTaskView(
       todoId: row.id,
       title: row.title,
       link,
-      phase: row.phase,
+      status: ownerFacingTaskStatus(row.phase, null),
       section: sectionOf(row.phase, row.supersededBy),
       request,
     },

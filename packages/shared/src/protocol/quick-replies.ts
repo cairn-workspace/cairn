@@ -38,9 +38,12 @@ export function quickRepliesRowId(stepId: string): string {
   return `${QUICK_REPLIES_ROW_ID_PREFIX}${stepId}`;
 }
 
-const SLOT_PAIRS =
-  /(?<![A-Za-z0-9_])(?:\[[^[\]\n]{1,40}\]|\u3010[^\u3010\u3011\n]{1,40}\u3011|<[^/<>\n][^<>\n]{0,39}>|\{\{?[^{}\n]{1,40}\}?\})/gu;
-const NUMERIC_TAG = /^.[v]?\d[\d.]*.$/i;
+const TEMPLATE_SLOT_PAIRS =
+  /(?<![A-Za-z0-9_])(?:<[^/<>\n][^<>\n]{0,39}>|\{\{?[^{}\n]{1,40}\}?\})/gu;
+const BRACKET_SLOT_PAIRS =
+  /(?<![A-Za-z0-9_])(?:\[([^[\]\n]{1,40})\]|\u3010([^\u3010\u3011\n]{1,40})\u3011)/gu;
+const PLACEHOLDER_BRACKET_INNER =
+  /^(?:x{2,}|\.{2,}|…+|tbd|todo|placeholder|link|url|name|title|path|file|filename|date|time|number|amount|text|content|reason|email|phone|city|user|repo|branch|id|value|(?:your|insert|enter|fill|my)[\s_-]+[a-z0-9_-]+|链接|网址|地址|名字|名称|姓名|项目名|文件名|路径|日期|时间|数字|金额|内容|原因|邮箱|手机号|账号|城市|待填|待定|占位|(?:填写|输入|这里填|你的|某个|具体)[\p{L}\p{N}_\s-]+)$/iu;
 const BARE_X_SLOT = /(?<![\p{L}\p{N}_])x{3,}(?![\p{L}\p{N}_])/iu;
 
 const INLINE_CODE_SPAN = /`[^`\n]+`/g;
@@ -49,18 +52,33 @@ const INVESTIGATIVE_ZH =
   /(?:看看|看下|查看|查一下|检查|排查|分析|解释|说明|列出|了解)(?:一下|下)?(?:为什么|为何|怎么|是不是|是否|哪|谁|.*?(?:原因|冲突|记录|历史|问题))[^，。；,.!?]*/g;
 const INVESTIGATIVE_EN =
   /\b(?:check|inspect|explain|list|show|view|find|diagnose|investigate|see|review)\b(?:\s+(?:why|how|what|whether|the|this|that|recent|latest|any))?[^,.;!?]*/gi;
+const GUARDED_MERGE_CLOSE_ZH =
+  /(?:(?:开启|打开|启用)自动合并|(?:等|待|在|先|帮忙)?(?:CI|检查|测试|验证|评审|审批|审核|确认|绿灯|绿了|通过|没问题|无误)[^，。；,.!?]{0,16}(?:再|后|时|就)?(?:自动)?(?:合并|关闭)|(?:合并|关闭)前先[^，。；,.!?]*)/gi;
+const GUARDED_MERGE_CLOSE_EN =
+  /\b(?:(?:enable|turn\s+on)\s+auto[- ]?merge|auto[- ]?merge|(?:merge|close)\b[^,.;!?]{0,40}\b(?:once|after|when|if)\b[^,.;!?]{0,40}\b(?:ci|checks?|tests?|green|pass(?:es|ed)?|approv(?:al|ed)|review(?:ed)?|verif(?:y|ied)|confirm(?:ed)?)\b|(?:once|after|when|if)\b[^,.;!?]{0,40}\b(?:ci|checks?|tests?|green|pass(?:es|ed)?|approv(?:al|ed)|review(?:ed)?|verif(?:y|ied)|confirm(?:ed)?)\b[^,.;!?]{0,20}\b(?:merge|close)\b)/gi;
 
 function hasFillInSlot(text: string): boolean {
   const unquoted = text.replace(INLINE_CODE_SPAN, ' ');
   if (BARE_X_SLOT.test(unquoted)) return true;
-  return (unquoted.match(SLOT_PAIRS) ?? []).some((slot) => !NUMERIC_TAG.test(slot));
+  if (TEMPLATE_SLOT_PAIRS.test(unquoted)) {
+    TEMPLATE_SLOT_PAIRS.lastIndex = 0;
+    return true;
+  }
+  TEMPLATE_SLOT_PAIRS.lastIndex = 0;
+  for (const match of unquoted.matchAll(BRACKET_SLOT_PAIRS)) {
+    const inner = (match[1] ?? match[2] ?? '').trim();
+    if (PLACEHOLDER_BRACKET_INNER.test(inner)) return true;
+  }
+  return false;
 }
 
 function isIrreversibleReply(text: string): boolean {
   const effective = stripNegatedActions(text)
     .replace(NON_DESTRUCTIVE_COVERAGE_ZH, ' ')
     .replace(INVESTIGATIVE_ZH, ' ')
-    .replace(INVESTIGATIVE_EN, ' ');
+    .replace(INVESTIGATIVE_EN, ' ')
+    .replace(GUARDED_MERGE_CLOSE_ZH, ' ')
+    .replace(GUARDED_MERGE_CLOSE_EN, ' ');
   return IRREVERSIBLE_ACTION.test(effective);
 }
 
@@ -69,18 +87,11 @@ export type QuickRepliesSanitized =
 
 export function sanitizeQuickReplies(raw: unknown): QuickRepliesSanitized {
   if (!Array.isArray(raw)) return { ok: false, problem: 'replies must be an array of strings' };
-  if (raw.length > QUICK_REPLIES_MAX) {
-    return {
-      ok: false,
-      problem: `${raw.length} replies given; offer at most ${QUICK_REPLIES_MAX}`,
-    };
-  }
   const replies: string[] = [];
   const seen = new Set<string>();
-  for (const [index, item] of raw.entries()) {
-    if (typeof item !== 'string') {
-      return { ok: false, problem: `replies[${index}] is not a string` };
-    }
+  for (const item of raw) {
+    if (replies.length >= QUICK_REPLIES_MAX) break;
+    if (typeof item !== 'string') continue;
     const preCode = item
       .replace(/\p{Cc}+/gu, ' ')
       .replace(/^\s*(?:[-*+]|\d+[.)]|#{1,6}|>)\s+/, '')
@@ -93,13 +104,7 @@ export function sanitizeQuickReplies(raw: unknown): QuickRepliesSanitized {
       .replace(/\s+/g, ' ')
       .trim();
     if (!/[\p{L}\p{N}]/u.test(text)) continue;
-    const length = [...text].length;
-    if (length > QUICK_REPLY_MAX_CHARS) {
-      return {
-        ok: false,
-        problem: `replies[${index}] is ${length} characters; keep each under ${QUICK_REPLY_MAX_CHARS + 1}`,
-      };
-    }
+    if ([...text].length > QUICK_REPLY_MAX_CHARS) continue;
     const key = text.toLocaleLowerCase();
     if (seen.has(key) || isIrreversibleReply(text)) continue;
     seen.add(key);

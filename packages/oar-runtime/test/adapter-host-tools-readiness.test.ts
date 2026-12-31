@@ -157,4 +157,72 @@ describe('ensureHostToolsReadyAfterOpen', () => {
     expect(session.id).toBe('rt-plain');
     expect(reopenCount).toBe(0);
   });
+
+  test('waits through bounded post-open grace period when tools/list completes shortly after open', async () => {
+    let toolsReadyAt: number | null = null;
+    let reopenCount = 0;
+    let disposeCount = 0;
+    const readiness: HostToolsReadinessProbe = {
+      resetOpenReadiness: () => {
+        toolsReadyAt = null;
+      },
+      lastToolsListCompletedAt: () => toolsReadyAt,
+      waitForToolsListReady: async (timeoutMs) => {
+        expect(timeoutMs).toBeGreaterThan(0);
+        await new Promise((r) => setTimeout(r, 20));
+        toolsReadyAt = Date.now();
+        return toolsReadyAt;
+      },
+    };
+
+    const session = await ensureHostToolsReadyAfterOpen({
+      readiness,
+      readinessGraceMs: 250,
+      openAttempt: async () => ({ id: 'rt-grace-1' }),
+      reopenAttempt: async () => {
+        reopenCount += 1;
+        return { id: 'rt-grace-2' };
+      },
+      disposeSession: async () => {
+        disposeCount += 1;
+      },
+      onLifecyclePart: () => {},
+    });
+
+    expect(session.id).toBe('rt-grace-1');
+    expect(reopenCount).toBe(0);
+    expect(disposeCount).toBe(0);
+  });
+
+  test('surfaces readiness failure diagnostic and respects maxReopenRetries=0', async () => {
+    const disposed: string[] = [];
+    const lifecycleParts: OarStreamRecordPart[] = [];
+    const readiness: HostToolsReadinessProbe = {
+      resetOpenReadiness: () => {},
+      lastToolsListCompletedAt: () => null,
+      waitForToolsListReady: async () => null,
+      lastReadinessFailure: () => 'upstream HTTP 401 unauthorized',
+    };
+
+    await expect(
+      ensureHostToolsReadyAfterOpen({
+        readiness,
+        readinessGraceMs: 5,
+        maxReopenRetries: 0,
+        openAttempt: async () => ({ id: 'rt-single-1' }),
+        reopenAttempt: async () => ({ id: 'rt-never' }),
+        disposeSession: async (s) => {
+          disposed.push(s.id);
+        },
+        onLifecyclePart: (part) => lifecycleParts.push(part),
+      }),
+    ).rejects.toThrow(/upstream HTTP 401 unauthorized/);
+
+    expect(disposed).toEqual(['rt-single-1']);
+    expect(lifecycleParts).toHaveLength(1);
+    expect(lifecycleParts[0]?.payload).toMatchObject({
+      event: 'host_tools_unavailable',
+      diagnostic: 'upstream HTTP 401 unauthorized',
+    });
+  });
 });

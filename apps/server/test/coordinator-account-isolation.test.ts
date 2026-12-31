@@ -17,7 +17,7 @@ import {
 } from '../src/runtime/coordinator/coordinator-account.js';
 import { startCoordinator } from '../src/runtime/coordinator/index.js';
 import { COORDINATOR_CORE_TOOL_NAMES } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
-import { handleGetRuntimeInfo } from '../src/runtime/coordinator/oar-coordinator-mcp-query.js';
+import { handleGetRuntimeAndQuota } from '../src/runtime/coordinator/oar-coordinator-mcp-query.js';
 import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
 import { defaultAppendSystemPromptLoader } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
@@ -328,14 +328,14 @@ describe('Coordinator account isolation and get_runtime_info (#7260 PR 1)', () =
       activeAccount: 'codex-active@example.test',
     });
 
-    expect(TOOL_NAMES.getRuntimeInfo).toBe('get_runtime_info');
-    expect(COORDINATOR_CORE_TOOL_NAMES).toContain('get_runtime_info');
+    expect(TOOL_NAMES.getRuntimeAndQuota).toBe('get_runtime_and_quota');
+    expect(COORDINATOR_CORE_TOOL_NAMES).toContain('get_runtime_and_quota');
 
-    const toolResult = await handleGetRuntimeInfo({
+    const toolResult = await handleGetRuntimeAndQuota({
       db: s.db,
       teamId: s.team.id,
     });
-    expect(toolResult).toEqual({
+    expect(toolResult).toMatchObject({
       runtime: 'codex',
       harness: 'codex',
       vendor: 'codex',
@@ -343,6 +343,7 @@ describe('Coordinator account isolation and get_runtime_info (#7260 PR 1)', () =
       machine: 'studio-mini',
       accountId: 'acct-codex',
       activeAccount: 'codex-active@example.test',
+      settingsReadAllowed: true,
     });
 
     const loader = defaultAppendSystemPromptLoader(s.db, s.dataDir, undefined);

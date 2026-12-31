@@ -51,6 +51,8 @@ export const zhCNAccounts = {
   "accountParts.removeDescriptionLocal": "只从 {host} 移除，之后要重新登录才能用。",
   "accountParts.remove": "移除",
   "accountParts.quotaLeft": "{left}%",
+  "accountParts.quotaFull": "满额",
+  "accountParts.quotaFullHint": "未使用，开始消耗后计时",
   "accountParts.quotaSyncing": "同步额度中…",
   "accountParts.quotaCooldown": "额度冷却中 · {seconds}s 后重试",
   "accountParts.quotaSyncFailed": "额度同步未成功",

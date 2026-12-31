@@ -129,7 +129,7 @@ describe('spawn sites', () => {
     expect(seen.GH_TOKEN).toBe('host-gh-token');
     expect(seen.CAIRN_TOKEN).toBeUndefined();
     expect(seen.CAIRN_GIT_CRED_PASSWORD).toBe('step-password');
-    expect(seen.GIT_CONFIG_COUNT).toBe('2');
+    expect(seen.GIT_CONFIG_COUNT).toBe('8');
     expect(seen.PATH).toBe(process.env.PATH);
     expect(seen.HOME).toBe(process.env.HOME);
   });

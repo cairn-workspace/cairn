@@ -183,29 +183,37 @@ test('protects newest main nsh-release cache per platform even when older than n
 });
 
 test('nsh release workflows pin rustc cachekey, share cross-tier restore-keys, and parallelize canary Windows upgrade smoke', () => {
-  for (const name of ['nsh-canary.yml', 'nsh-build.yml']) {
+  for (const [name, expectedJobs, minKeyRefs, hasRelease, hasShots] of [
+    ['nsh-canary.yml', 3, 6, true, false],
+    ['nsh-canary-screenshots.yml', 2, 4, false, true],
+    ['nsh-build.yml', 5, 10, true, true],
+  ]) {
     const workflow = readFileSync(
       new URL(`../../../.github/workflows/${name}`, import.meta.url),
       'utf8',
     );
     assert.equal(
       workflow.match(/id: rust-toolchain\n\s+uses: dtolnay\/rust-toolchain@/g)?.length,
-      5,
-      `${name} should expose rust-toolchain cachekey on all 5 Rust jobs`,
+      expectedJobs,
+      `${name} should expose rust-toolchain cachekey on all ${expectedJobs} Rust jobs`,
     );
     assert.equal(
-      workflow.match(/steps\.rust-toolchain\.outputs\.cachekey/g)?.length >= 10,
+      workflow.match(/steps\.rust-toolchain\.outputs\.cachekey/g)?.length >= minKeyRefs,
       true,
       `${name} should include rustc cachekey in release and screenshot cache keys`,
     );
-    assert.match(
-      workflow,
-      /nsh-release-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\n\s+nsh-screenshots-/,
-    );
-    assert.match(
-      workflow,
-      /nsh-screenshots-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\n\s+nsh-release-/,
-    );
+    if (hasRelease) {
+      assert.match(
+        workflow,
+        /nsh-release-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\n\s+nsh-screenshots-/,
+      );
+    }
+    if (hasShots) {
+      assert.match(
+        workflow,
+        /nsh-screenshots-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\n\s+nsh-release-/,
+      );
+    }
     assert.match(workflow, /nsh-cross-os-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-/);
   }
   const canary = readFileSync(
@@ -230,7 +238,7 @@ test('codeql trims superseded caches on main and screenshot jobs use read-only c
   assert.match(trimBlock, /actions:\s*write/);
   assert.match(trimBlock, /node scripts\/ops\/quality\/trim-caches\.mjs --delete/);
 
-  for (const name of ['nsh-canary.yml', 'nsh-build.yml']) {
+  for (const name of ['nsh-canary-screenshots.yml', 'nsh-build.yml']) {
     const workflow = readFileSync(
       new URL(`../../../.github/workflows/${name}`, import.meta.url),
       'utf8',

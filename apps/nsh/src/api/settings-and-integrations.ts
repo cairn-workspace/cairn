@@ -15,6 +15,7 @@ import {
   teamImWechatLoginPath,
   teamMcpComposioKeyPath,
   teamMcpConnectorPath,
+  teamGithubConnectionPath,
   teamMcpConnectorsPath,
   teamMcpGithubDevicePath,
   teamMcpOauthStartPath,
@@ -44,7 +45,18 @@ export async function fetchSettingsSectionData(
   section: "apps" | "secrets" | "remote" | "im",
 ): Promise<unknown> {
   if (section === "apps") {
-    return cairnFetch(host, teamMcpConnectorsPath(teamId));
+    const [connectorsData, githubConnection] = await Promise.all([
+      cairnFetch(host, teamMcpConnectorsPath(teamId)),
+      cairnFetch(host, teamGithubConnectionPath(teamId)).catch(() => null),
+    ]);
+    if (githubConnection === null) return connectorsData;
+    if (Array.isArray(connectorsData)) {
+      return { connectors: connectorsData, githubConnection };
+    }
+    if (connectorsData && typeof connectorsData === "object") {
+      return { ...(connectorsData as Record<string, unknown>), githubConnection };
+    }
+    return connectorsData;
   }
   if (section === "secrets") {
     return cairnFetch(host, teamSecretsPath(teamId));

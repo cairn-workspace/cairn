@@ -19,9 +19,11 @@ import {
   questionTextWithInlineAttachments,
 } from "../../lib/pending-question";
 import { withLatinSpaces } from "../../lib/task-standing";
+import { isAttachmentOnlyParts, splitReply } from "../../lib/message-attachments";
+import { shouldShowTimeDivider } from "../../lib/message-grouping";
 import { type PlacedWork, type TraceItem, visibleReply } from "../../lib/work-trace";
 import { plainFindText } from "./ConversationFind";
-import type { ConversationSurfaceMode } from "./ConversationSurface";
+export type ConversationSurfaceMode = "chief" | "worker";
 import { replyFindBlocks, userFindBlock } from "./ConversationMessageParts";
 
 export function placedWorkEqual(a: PlacedWork, b: PlacedWork): boolean {
@@ -34,6 +36,8 @@ export function placedWorkEqual(a: PlacedWork, b: PlacedWork): boolean {
       const other = b.steps[i];
       return (
         step.key === other.key &&
+        step.kind === other.kind &&
+        step.cardMessageId === other.cardMessageId &&
         step.status === other.status &&
         step.underway === other.underway &&
         step.durationMs === other.durationMs &&
@@ -90,6 +94,24 @@ export function buildConversationFindBlocks(input: {
           ...(item.briefing ? [userFindBlock(`${item.key}:briefing`, item.briefing)] : []),
         ];
       }
+      if (item.kind === "account_switch" && item.accountSwitch) {
+        return replyFindBlocks(
+          item.key,
+          accountSwitchedHeadline({
+            kind: "account_switched",
+            machineId: "",
+            machineName: item.accountSwitch.machineName ?? "",
+            vendor: item.accountSwitch.vendor,
+            fromLabel: item.accountSwitch.fromLabel ?? item.accountSwitch.fromAccountId,
+            toLabel: item.accountSwitch.toLabel ?? item.accountSwitch.toAccountId ?? "",
+            automatic: item.accountSwitch.automatic,
+            moved: 0,
+          }),
+        );
+      }
+      if (item.kind === "compaction") {
+        return replyFindBlocks(item.key, compactionHeadline(item.compaction));
+      }
       return item.kind === "assistant" ? replyFindBlocks(item.key, item.text) : [];
     });
   }
@@ -124,6 +146,26 @@ export function buildConversationReadLines(input: {
       if (item.kind === "user") {
         const body = mentionsAsText(item.text);
         return [{ from: "owner", text: item.briefing ? `${body}\n\n${item.briefing}`.trim() : body }];
+      }
+      if (item.kind === "account_switch" && item.accountSwitch) {
+        return [
+          {
+            from: "agent",
+            text: accountSwitchedHeadline({
+              kind: "account_switched",
+              machineId: "",
+              machineName: item.accountSwitch.machineName ?? "",
+              vendor: item.accountSwitch.vendor,
+              fromLabel: item.accountSwitch.fromLabel ?? item.accountSwitch.fromAccountId,
+              toLabel: item.accountSwitch.toLabel ?? item.accountSwitch.toAccountId ?? "",
+              automatic: item.accountSwitch.automatic,
+              moved: 0,
+            }),
+          },
+        ];
+      }
+      if (item.kind === "compaction") {
+        return [{ from: "agent", text: compactionHeadline(item.compaction) }];
       }
       return item.kind === "assistant" ? [{ from: "agent", text: readableReply(item.text) }] : [];
     });
@@ -175,6 +217,65 @@ export function groupModelSwitchMarksByAnchor<T extends { viewKey: string; after
     else grouped.set(anchor, [mark]);
   }
   return grouped;
+}
+
+export interface CoalescedChiefMessage {
+  key: string;
+  anchorFirst: CairnMessage;
+  anchorLast: CairnMessage;
+  anchorLastId: string;
+  memberIds: string[];
+  text: string;
+  pureAttachments: boolean;
+}
+
+export function coalesceChiefAttachmentMessages(
+  messages: readonly CairnMessage[],
+  options: {
+    hasWorkTrace: (msg: CairnMessage) => boolean;
+    isCardOrNotice: (msg: CairnMessage) => boolean;
+    hasBoundaryBefore: (msgId: string) => boolean;
+    hasBoundaryAfter: (msgId: string) => boolean;
+  },
+): CoalescedChiefMessage[] {
+  const out: CoalescedChiefMessage[] = [];
+  const isMergeable = (msg: CairnMessage): { ok: boolean; text: string } => {
+    if (msg.role !== "assistant") return { ok: false, text: "" };
+    if (msg.tokenUsage) return { ok: false, text: "" };
+    if (options.hasWorkTrace(msg) || options.isCardOrNotice(msg)) return { ok: false, text: "" };
+    const text = extractMessageText(visibleReply(msg.content));
+    const parts = splitReply(text);
+    return { ok: isAttachmentOnlyParts(parts), text };
+  };
+  for (const msg of messages) {
+    const info = isMergeable(msg);
+    const prev = out.at(-1);
+    if (
+      info.ok &&
+      prev &&
+      prev.pureAttachments &&
+      !options.hasBoundaryAfter(prev.anchorLastId) &&
+      !options.hasBoundaryBefore(msg.id) &&
+      !shouldShowTimeDivider(prev.anchorLast.createdAt, msg.createdAt)
+    ) {
+      prev.anchorLast = msg;
+      prev.anchorLastId = msg.id;
+      prev.memberIds.push(msg.id);
+      prev.text = `${prev.text}\n${info.text}`;
+      continue;
+    }
+    const text = info.ok ? info.text : extractMessageText(msg.role === "user" ? msg.content : visibleReply(msg.content));
+    out.push({
+      key: msg.id,
+      anchorFirst: msg,
+      anchorLast: msg,
+      anchorLastId: msg.id,
+      memberIds: [msg.id],
+      text,
+      pureAttachments: info.ok,
+    });
+  }
+  return out;
 }
 
 export function resolveComposerPlaceholderKey(input: {
