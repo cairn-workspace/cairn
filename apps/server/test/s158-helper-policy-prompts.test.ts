@@ -46,41 +46,28 @@ describe('s158 P5 helperPolicy and Worker/Coordinator prompts', () => {
     expect(enabledPrompt).toContain('call_helper');
     expect(enabledPrompt).toContain('list_helper_options');
     expect(enabledPrompt).toContain('shared');
-    expect(enabledPrompt).toContain('own');
     expect(enabledPrompt).toContain('merge_helper');
     expect(enabledPrompt).toContain('answer_helper');
     expect(enabledPrompt).toContain('wait_helpers');
     expect(enabledPrompt).toContain('workspaceMode: "shared"');
     expect(enabledPrompt).toContain('workspaceMode: "worktree"');
-    expect(enabledPrompt).toContain('T0');
-    expect(enabledPrompt).toContain('T1');
-    expect(enabledPrompt).toContain('T2');
-    expect(enabledPrompt).toContain('MAX_HELPER_DEPTH = 1');
+    expect(enabledPrompt).toContain('cannot start helpers');
 
     const disabledPrompt = buildWorkerHelperInstructions('none');
     expect(disabledPrompt).toContain('helperPolicy: none');
     expect(disabledPrompt).toContain('without invoking `call_helper`');
   });
 
-  it('makes T1 review helper optional while keeping T0, T2, and none text unchanged', () => {
-    const enabledLines = buildWorkerHelperInstructions('inherit').split('\n');
-    const t0Line = enabledLines.find((line) => line.startsWith('- **T0'));
-    const t1Line = enabledLines.find((line) => line.startsWith('- **T1'));
-    const t2Line = enabledLines.find((line) => line.startsWith('- **T2'));
-
-    expect(t0Line).toBe(
-      '- **T0 (Trivial / Localized)**: straightforward localized change with zero schema/protocol/UI-layout risk -> implement and verify directly without `call_helper`.',
-    );
-    expect(t2Line).toBe(
-      '- **T2 (Cross-Cutting / Multi-Module)**: spans 2+ independent areas -> split cleanly into parallel isolated helpers using `workspaceMode: "worktree"` (for each helper\'s own git worktree), wait with `wait_helpers`, integrate via `merge_helper`, run combined verification, then do a final check.',
-    );
-    expect(t1Line).toBeDefined();
-    expect(t1Line).not.toContain('then spawn **1 read-only review helper**');
-    expect(t1Line).toContain('prove the change by its behaviour first');
-    expect(t1Line).toContain('optional');
-    expect(t1Line).toContain('migration');
-    expect(t1Line).toContain('permissions');
-    expect(t1Line).toContain('concurrency');
+  it('keeps the work with the Worker and names the two reasons for a helper', () => {
+    const lines = buildWorkerHelperInstructions('inherit').split('\n');
+    expect(lines).toContainEqual(expect.stringContaining('Do the task yourself'));
+    const split = lines.find((line) => line.includes('"worktree"'));
+    expect(split).toMatch(/independent areas.*`wait_helpers`, `merge_helper`/);
+    const secondLook = lines.find((line) => line.includes('"shared"'));
+    expect(secondLook).toMatch(/only reads/);
+    for (const risk of ['migration', 'permissions', 'concurrency']) {
+      expect(secondLook).toContain(risk);
+    }
 
     expect(buildWorkerHelperInstructions('none')).toBe(
       [

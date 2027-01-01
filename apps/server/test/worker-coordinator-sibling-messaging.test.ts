@@ -99,8 +99,8 @@ describe('worker relay tools, holding_updates, proactivity, and shared memory', 
     expect(prompt).toContain('TEAM_RULE_CONCISE_ZH');
     expect(prompt).toContain('PROJ_RULE_NO_PUSH_MAIN');
     expect(prompt).toContain('## Project Proactivity\nLevel: proactive');
-    expect(prompt).toContain('reversible-first');
-    expect(prompt.indexOf('## Autonomous execution')).toBeLessThan(
+    expect(prompt).toContain('Decide what can be undone yourself');
+    expect(prompt.indexOf('## Your task')).toBeLessThan(
       prompt.indexOf('TEAM_RULE_CONCISE_ZH'),
     );
     expect(prompt.indexOf('TEAM_RULE_CONCISE_ZH')).toBeLessThan(
