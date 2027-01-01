@@ -64,6 +64,7 @@ describe('coordinator search_history', () => {
     });
     expect(result.hits).toEqual([]);
     expect(result.summary).toContain('do not guess');
+    expect(result.summary).toContain('`dispatch_task`');
   });
 
   test('never returns another team, and rejects an empty query', () => {

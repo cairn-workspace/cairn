@@ -1,3 +1,4 @@
+import { TOOL_NAMES } from '@cairn/shared';
 import type BetterSqlite3 from 'better-sqlite3';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -288,6 +289,8 @@ function historySnippet(text: string, tokens: readonly string[]): string {
   return `${start > 0 ? '…' : ''}${piece}${start + HISTORY_SNIPPET_CHARS < chars.length ? '…' : ''}`;
 }
 
+const NO_EARLIER_MATCH = `No earlier message matches. A value the owner once gave: it is not on record, do not guess one. A file of a project: it is in the repository, call \`${TOOL_NAMES.dispatchTask}\` now to look there.`;
+
 export function searchCoordinatorHistory(
   db: Db,
   input: {
@@ -310,7 +313,7 @@ export function searchCoordinatorHistory(
       'SELECT threadId, title FROM thread_search_meta WHERE teamId = ? ORDER BY lastUpdatedAt DESC',
     )
     .all(input.teamId) as Array<{ threadId: string; title: string }>;
-  if (metaRows.length === 0) return { summary: 'Nothing earlier matches.', hits: [] };
+  if (metaRows.length === 0) return { summary: NO_EARLIER_MATCH, hits: [] };
 
   const titleOf = new Map(
     metaRows.map((row) => [row.threadId, row.title === '' ? null : row.title]),
@@ -333,10 +336,7 @@ export function searchCoordinatorHistory(
     candidateThreadIds = metaRows.map((row) => row.threadId);
   }
   if (candidateThreadIds.length === 0) {
-    return {
-      summary: 'Nothing earlier matches. Say you do not have it on record; do not guess a value.',
-      hits: [],
-    };
+    return { summary: NO_EARLIER_MATCH, hits: [] };
   }
 
   const rows = db
@@ -381,7 +381,7 @@ export function searchCoordinatorHistory(
   const hits = scored.slice(0, limit).map((entry) => entry.hit);
   const summary =
     hits.length === 0
-      ? 'Nothing earlier matches. Say you do not have it on record; do not guess a value.'
+      ? NO_EARLIER_MATCH
       : `${hits.length} earlier message${hits.length === 1 ? '' : 's'} match. Quote what the owner said; if they disagree, the newest owner message wins.`;
   return { summary, hits };
 }
