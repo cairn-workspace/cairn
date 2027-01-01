@@ -25,7 +25,7 @@ import {
   teamSkillsImportPath,
   teamSkillStatePath,
 } from "../../../../packages/shared/src/protocol/client-api/index";
-import type { AutomationRun } from "../lib/automation-runs";
+import type { AutomationRunRecord } from "../../../../packages/shared/src/protocol/automations";
 import { run } from "process";
 import type {
   CairnArchivedSkill,
@@ -147,7 +147,7 @@ export function runSchedule(host: HostConfig, id: string): Promise<unknown> {
   return cairnFetch(host, scheduleRunPath(id), { method: "POST", body: {} });
 }
 
-export function fetchAutomationRuns(host: HostConfig, scheduleId: string): Promise<{ runs: AutomationRun[] }> {
+export function fetchAutomationRuns(host: HostConfig, scheduleId: string): Promise<{ runs: AutomationRunRecord[] }> {
   return cairnFetch(host, schedulesActivityPath({ scheduleId, limit: 20 }));
 }
 

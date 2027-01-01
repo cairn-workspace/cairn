@@ -1,15 +1,37 @@
 import { effect, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { t } from "../../i18n";
+import type { AutomationRunRecord, AutomationRunStatus } from "../../../../../packages/shared/src/protocol/automations";
+import { t, type I18nKey } from "../../i18n";
 import { momentLabel } from "../../lib/automation-cadence";
-import { type AutomationRun, runOutcome } from "../../lib/automation-runs";
 import { automationRuns, loadAutomationRuns } from "../../store/app-store";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { SkeletonRows } from "../../ui/loading";
 import { StatusDot } from "../../ui/primitives";
 import { SheetCard } from "../../ui/settings-parts";
 
-function RunRow(props: { run: AutomationRun }) {
+type RunTone = "running" | "error" | "done" | "waiting";
+
+const OUTCOMES: Record<AutomationRunStatus, { key: I18nKey; tone: RunTone }> = {
+  accepted: { key: "automations.run.running", tone: "running" },
+  started: { key: "automations.run.running", tone: "running" },
+  completed: { key: "automations.run.completed", tone: "done" },
+  no_update: { key: "automations.run.noUpdate", tone: "done" },
+  failed: { key: "automations.run.failed", tone: "error" },
+  timed_out: { key: "automations.run.timedOut", tone: "error" },
+  paused_retry_cap: { key: "automations.run.failed", tone: "error" },
+  paused_human_takeover: { key: "automations.run.takenOver", tone: "waiting" },
+  skipped_running: { key: "automations.run.skippedRunning", tone: "waiting" },
+  skipped_precheck: { key: "automations.run.skippedCheck", tone: "waiting" },
+  skipped_filter: { key: "automations.run.skippedCheck", tone: "waiting" },
+  duplicate: { key: "automations.run.skippedCheck", tone: "waiting" },
+};
+
+function runOutcome(status: AutomationRunStatus): { text: string; tone: RunTone } {
+  const { key, tone } = OUTCOMES[status];
+  return { text: t(key), tone };
+}
+
+function RunRow(props: { run: AutomationRunRecord }) {
   const open = signal(false);
   const outcome = () => runOutcome(props.run.status);
   const details = () => props.run.error ?? props.run.precheckOutput ?? "";

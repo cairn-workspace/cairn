@@ -4,7 +4,7 @@ import {
   sendWebhookTest,
 } from "../../api/settings-and-integrations";
 import { t } from "../../i18n";
-import type { AutomationRun } from "../../lib/automation-runs";
+import type { AutomationRunRecord } from "../../../../../packages/shared/src/protocol/automations";
 import { showToast } from "../../lib/toast";
 import { errorText, hostConfig } from "./state";
 
@@ -15,7 +15,7 @@ export interface WebhookTestReceipt {
   body: string;
 }
 
-export const automationRuns = signal<{ scheduleId: string | null; runs: AutomationRun[] | null; error: string | null }>({
+export const automationRuns = signal<{ scheduleId: string | null; runs: AutomationRunRecord[] | null; error: string | null }>({
   scheduleId: null,
   runs: null,
   error: null,

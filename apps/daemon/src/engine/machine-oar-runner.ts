@@ -21,8 +21,6 @@ import { loadOptionalRunnerCapabilities } from '../inventory/capabilities/runner
 import { probeDarwinMemoryPressureLevel } from '../inventory/memory-probe.js';
 import { startLocalSessionAutoIndex } from '../inventory/sessions/local-session-auto-index.js';
 import { startOutsideUsageReports } from '../inventory/usage/outside-usage-reports.js';
-import { createMobileBridge } from '../machine/mobile/mobile-bridge.js';
-import { mobileRuntime } from '../machine/mobile/mobile-runtime-adapters.js';
 import { ScriptWatches } from '../machine/script-watches.js';
 import { TaskApps } from '../machine/task-apps.js';
 import { createTaskSleepPrevention } from '../machine/task-sleep-prevention.js';
@@ -153,9 +151,6 @@ export async function connectOarMachineRunner(
   const { desktop, speech } = await loadOptionalRunnerCapabilities(options, () =>
     triggerPresenceIfConnected(),
   );
-  const mobileBridge =
-    options.mobileBridge ??
-    createMobileBridge({ adapters: mobileRuntime.createDefaultMobileAdapters() });
   options.bindDesktopStateChange?.(() => triggerPresenceIfConnected());
 
   const accounts =
@@ -815,7 +810,6 @@ export async function connectOarMachineRunner(
     taskApps,
     scriptWatches,
     desktop,
-    mobileBridge,
     machineTools: options.machineTools,
     ...(options.selfUpdate !== undefined ? { selfUpdate: options.selfUpdate } : {}),
     isRelaysIdle: handlers.isRelaysIdle,

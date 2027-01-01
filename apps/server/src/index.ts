@@ -70,7 +70,6 @@ import { MachineWakeHub } from './machines/machine-wake-hub.js';
 import { demoteMigratedLocalMachines, seedLocalMachine } from './machines/machines.js';
 import { manualShellsOf } from './machines/manual-shell-gateway.js';
 import { type MdnsAdvertiserHandle, startMdnsAdvertiser } from './machines/mdns.js';
-import { createMobileBridgeService } from './machines/mobile-bridge-service.js';
 import { createRunnerBootstrap, spawnRunnerSsh } from './machines/runner-bootstrap.js';
 import {
   registerServerAccountsForDb,
@@ -676,8 +675,6 @@ const transcribeGateway = transcribeGatewayOf({
   trustedProxies: new Set(config.trustedProxies),
 });
 transcribeGateway.attach(server);
-const mobileBridge = createMobileBridgeService();
-ctx.mobileBridge = mobileBridge;
 const relayBridge = createE2eeRelayBridge({
   relayUrl: resolveRelayUrl(),
   roomId: relayRoomIdOf(environmentId),
@@ -686,9 +683,6 @@ const relayBridge = createE2eeRelayBridge({
 });
 ctx.relayBridge = relayBridge;
 relayBridge.start();
-const offMobileMachineDisconnect = machineHub.onDisconnect((machineId) => {
-  mobileBridge.closeMachineSessions(machineId);
-});
 const stopTeamStreams = attachTeamStreamSockets(server, ctx);
 const stopUnclaimedUpgrades = closeUnclaimedUpgrades(server);
 
@@ -770,8 +764,6 @@ async function shutdown(): Promise<void> {
       browserScreens.close();
       manualShells.close();
       transcribeGateway.close();
-      offMobileMachineDisconnect();
-      mobileBridge.close();
       relayBridge.stop();
       stopTeamStreams();
       stopUnclaimedUpgrades();

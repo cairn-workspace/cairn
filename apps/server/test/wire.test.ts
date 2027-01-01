@@ -15,14 +15,6 @@ import { coordinatorToolDefs } from '../src/runtime/coordinator/coordinator-tool
 import { bootServer, postProject, req } from './helpers.js';
 
 const INFERRED_ROUTES = [
-  'GET /api/mobile/sessions',
-  'POST /api/mobile/sessions',
-  'GET /api/mobile/sessions/{sessionId}',
-  'DELETE /api/mobile/sessions/{sessionId}',
-  'POST /api/mobile/sessions/{sessionId}/control',
-  'DELETE /api/mobile/sessions/{sessionId}/control',
-  'POST /api/mobile/sessions/{sessionId}/input',
-  'GET /api/mobile/sessions/{sessionId}/stream',
   'POST /api/teams/{id}/push/apns/devices',
   'DELETE /api/teams/{id}/push/apns/devices',
   'GET /api/instance',
