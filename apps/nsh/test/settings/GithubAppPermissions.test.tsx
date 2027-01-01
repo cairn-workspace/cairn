@@ -86,6 +86,84 @@ test("Settings GitHub row shows one-click Accept new permissions button when ins
   await app.screenshot("dist/nsh-screenshots/8931-github-missing-permissions.png").catch(() => undefined);
   await app.press("github-update-permissions-btn");
   expect(app.openedUrls()).toContain(UPDATE_URL);
+  await app.waitFor("github-permissions-pending");
+  await app.waitFor("github-reopen-permissions-btn");
+  await app.waitFor("github-cancel-permissions-btn");
+  await app.press("github-cancel-permissions-btn");
+  await app.waitUntil(() => !app.shows("github-permissions-pending"));
+  expect(app.shows("github-update-permissions-btn")).toBe(true);
+});
+
+test("Settings GitHub Accept new permissions polls refresh=1 until permissions are granted and clears pending state", async () => {
+  let connectionCalls = 0;
+  let refreshCalls = 0;
+  const app = await open("../../App.tsx", {
+    platform: "macos",
+    width: 1200,
+    height: 820,
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
+    network: {
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen" },
+          githubLogin: "octocat",
+          projects: [{ id: "p1", name: "Cairn", color: "#5e6ad2", icon: "code" }],
+          chiefThreads: [{ id: "c1", projectId: null, title: "Main" }],
+          todos: [],
+          machines: [],
+        },
+      },
+      "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
+      "GET *oar/sessions*": { status: 200, body: { sessions: [] } },
+      "GET *data/composio/toolkits.json": { status: 200, body: { toolkits: [] } },
+      "GET *api/teams/*/mcp-connectors": {
+        status: 200,
+        body: {
+          connectors: [
+            {
+              id: "conn-gh",
+              slug: "github",
+              label: "GitHub",
+              transport: "http",
+              status: "connected",
+            },
+          ],
+        },
+      },
+      "GET *api/teams/*/github/connection*": (req) => {
+        connectionCalls += 1;
+        if (req.url.includes("refresh=1")) {
+          refreshCalls += 1;
+          if (refreshCalls >= 2) {
+            return { status: 200, body: { connected: true, login: "octocat" } };
+          }
+        }
+        return {
+          status: 200,
+          body: {
+            connected: true,
+            login: "octocat",
+            missingPermissions: ["actions:read", "checks:read"],
+            updatePermissionsUrl: UPDATE_URL,
+          },
+        };
+      },
+    },
+  });
+
+  await app.waitFor("Cairn");
+  await app.keyboard.press("mod+,");
+  await app.waitFor("settings-nav-apps");
+  await app.press("settings-nav-apps");
+  await app.waitFor("github-update-permissions-btn");
+  await app.press("github-update-permissions-btn");
+  await app.waitFor("github-permissions-pending");
+  await app.waitUntil(() => refreshCalls >= 2 && !app.shows("github-permissions-pending"), { timeout: 10_000 });
+  expect(connectionCalls).toBeGreaterThanOrEqual(3);
+  expect(app.shows("github-update-permissions-btn")).toBe(false);
+  expect(app.texts().some((line) => line.includes("GitHub 权限已更新") || line.includes("GitHub permissions updated"))).toBe(true);
 });
 
 test("GithubRepoField shows Accept new permissions on 403 and preserves layout stability across retry", async () => {

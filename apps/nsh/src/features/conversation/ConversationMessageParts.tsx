@@ -1,6 +1,8 @@
 import type { OarEntryGroupState } from "../../lib/message-grouping";
 import { Clipboard, computed, type JSX, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { usesPerModelQuotaHolds } from "../../../../../packages/shared/src/models/account-quota-scope";
+import { normalizeModelDisplayName } from "../../../../../packages/shared/src/models/model-display";
 import {
   ACCOUNT_SWITCHED_KIND,
   type AccountSwitchedContent,
@@ -65,7 +67,7 @@ import {
 } from "../../store/app-store";
 import { openTask } from "../../ui/task-menu";
 import { CopyButton, MessageActions } from "../../ui/copy-button";
-import { BrandMark, Icon, ModelMark } from "../../ui/icons";
+import { Icon, ModelMark, SourceMark } from "../../ui/icons";
 import { DividerAction, EventDivider } from "../../ui/event-divider";
 import { NoticeCard } from "../../ui/notice-card";
 import type { FindBlock } from "../../lib/conversation-find";
@@ -473,16 +475,30 @@ export function OarRecordRow(props: {
     if (it().kind !== "error") return null;
     const info = it().errorInfo;
     const provider = info?.provider || props.runtime || undefined;
-    const facts: TurnErrorSource = {
+    const vendor = provider ? accountVendorOfProvider(provider) : null;
+    const rawFacts: TurnErrorSource = {
       message: info?.rawMessage ?? it().text,
       ...(info?.failure || info?.code ? { failureCode: info.failure || info.code } : {}),
       ...(provider ? { provider } : {}),
       ...(info?.model ? { model: info.model } : {}),
     };
+    const baseCopy = turnFailureText(rawFacts, { role: "worker", resetsAt: info?.resetsAt });
+    const perModelLabel =
+      baseCopy.kind === "quota" &&
+      vendor !== null &&
+      usesPerModelQuotaHolds(vendor) &&
+      typeof info?.model === "string" &&
+      info.model.trim() !== ""
+        ? normalizeModelDisplayName(info.model, info.model)
+        : null;
+    const facts: TurnErrorSource =
+      perModelLabel !== null ? { ...rawFacts, provider: perModelLabel } : rawFacts;
     return {
       facts,
-      vendor: provider ? accountVendorOfProvider(provider) : null,
-      ...turnFailureText(facts, { role: "worker", resetsAt: info?.resetsAt }),
+      vendor,
+      ...(perModelLabel !== null
+        ? turnFailureText(facts, { role: "worker", resetsAt: info?.resetsAt })
+        : baseCopy),
     };
   });
   const switchNotice = computed(() =>
@@ -583,7 +599,7 @@ export function OarRecordRow(props: {
             <View class="w-full gap-2">
               <EventDivider testID="oar-error-divider">
                 <If when={v().kind === "quota" && Boolean(v().vendor)}>
-                  <BrandMark vendor={v().vendor ?? ""} size={14} />
+                  <SourceMark provider={v().vendor ?? ""} size={14} />
                 </If>
                 <Text
                   class={`shrink text-[13px] ${v().kind === "quota" ? "font-medium text-status-waiting" : "text-muted-foreground"}`}

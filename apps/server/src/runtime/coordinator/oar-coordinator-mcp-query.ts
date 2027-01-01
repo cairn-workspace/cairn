@@ -46,6 +46,7 @@ import {
   resolveWorkerDeliverablesSince,
 } from '../../runtime/conversations/question-attachments.js';
 import { oarQuestionAnswerText } from '../../runtime/oar/oar-control-plane-hooks.js';
+import { oarStreamPath } from '../../runtime/oar/oar-stream-store.js';
 import type { OarWorkerDispatchDeps } from '../../runtime/oar/oar-worker-dispatch.js';
 import { stopActiveStepsForArchive } from '../../runtime/tasks/build-stop.js';
 import { mergeCardOf } from '../../runtime/tasks/merge-confirm.js';
@@ -514,6 +515,8 @@ export async function handleInspectTask(
     }),
     session: {
       id: row.id,
+      runtimeSessionId: row.runtimeSessionId ?? null,
+      streamPath: oarStreamPath(deps.store.streamsDir(), row.id),
       kind: row.kind,
       runtime: row.runtime,
       status: row.status,

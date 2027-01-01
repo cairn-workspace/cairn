@@ -16,6 +16,8 @@ export const enUSApps: Record<keyof typeof zhCNApps, string> = {
   "apps.relogin": "Sign in again",
   "apps.updateGithubPermissions": "Accept new permissions",
   "apps.missingGithubPermissions": "Missing permissions: {permissions}",
+  "apps.githubPermissionsUpdated": "GitHub permissions updated",
+  "apps.githubPermissionsTimeout": "New permissions were not detected yet; try again or reopen the page",
   "apps.waitingAuth": "Waiting for auth…",
   "apps.reopenAuth": "Re-open",
   "apps.detailStatus": "Status",

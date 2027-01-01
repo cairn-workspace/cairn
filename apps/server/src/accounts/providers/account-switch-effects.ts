@@ -11,6 +11,7 @@ import {
   type QuotaUsageRecap,
   quotaExhaustedContentSchema,
   quotaGroupOfModel,
+  quotaHoldTargetOfModel,
   SSE_EVENT_TYPES,
   type UserRecord,
 } from '@cairn/shared';
@@ -134,7 +135,12 @@ export function retireRunnerAccountOnQuota(
   },
 ): void {
   const { machineRow, caps, vendor, fromAccountId, nextAccount, resetsAt, now } = input;
-  const quotaGroup = input.quotaGroup ?? quotaGroupOfModel(vendor, input.model);
+  const holdTarget =
+    input.quotaGroup !== undefined && input.quotaGroup !== null
+      ? { kind: 'group' as const, group: input.quotaGroup }
+      : quotaHoldTargetOfModel(vendor, input.model);
+  const quotaGroup = holdTarget.kind === 'group' ? holdTarget.group : null;
+  const modelKey = holdTarget.kind === 'model' ? holdTarget.modelKey : null;
   const holdUntil =
     resetsAt !== null && resetsAt > now ? resetsAt : now + DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS;
   const limitedUntil = holdUntil;
@@ -147,6 +153,7 @@ export function retireRunnerAccountOnQuota(
       limitedUntil,
       cooldownUntil,
       ...(quotaGroup !== null ? { quotaGroup } : {}),
+      ...(modelKey !== null ? { model: modelKey } : {}),
     });
   }
   const existingVendor = caps?.accounts?.[vendor];
@@ -164,7 +171,7 @@ export function retireRunnerAccountOnQuota(
       ...(nextAccount !== null ? { activeAccountId: nextAccount.id } : {}),
       accounts: existingVendor.accounts.map((acc) =>
         acc.id === fromAccountId
-          ? applyQuotaHoldToAccount(acc, quotaGroup, limitedUntil, cooldownUntil, now)
+          ? applyQuotaHoldToAccount(acc, quotaGroup, limitedUntil, cooldownUntil, now, modelKey)
           : acc,
       ),
     });
@@ -175,6 +182,7 @@ export function retireRunnerAccountOnQuota(
     machineId: machineRow.id,
     accountId: fromAccountId,
     quotaGroup,
+    modelKey,
   });
   const normalizedIdentity = normalizeAccountIdentity(sourceEntry?.identity);
   if (cooldownKey.startsWith('id:') && normalizedIdentity !== null) {
@@ -184,6 +192,7 @@ export function retireRunnerAccountOnQuota(
       vendor,
       normalizedIdentity,
       quotaGroup,
+      modelKey,
       limitedUntil,
       cooldownUntil,
       now,

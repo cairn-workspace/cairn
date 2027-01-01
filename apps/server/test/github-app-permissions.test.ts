@@ -126,6 +126,15 @@ describe('GitHub App required permissions and on-demand detection (#8931)', () =
       const second = await req(s.app, 'GET', `/api/teams/${s.team.id}/github/connection`);
       expect(second.status).toBe(200);
       expect(installationCalls).toBe(1);
+
+      const refreshed = await req(
+        s.app,
+        'GET',
+        `/api/teams/${s.team.id}/github/connection?refresh=1`,
+      );
+      expect(refreshed.status).toBe(200);
+      expect(refreshed.headers.get('cache-control')).toBe('private, no-cache');
+      expect(installationCalls).toBe(2);
     } finally {
       s.dispose();
     }

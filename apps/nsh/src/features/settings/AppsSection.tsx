@@ -25,9 +25,12 @@ import {
 import {
   addAppResult,
   cancelPendingAppOAuth,
+  cancelPendingGithubPermissions,
   loginAppResult,
+  pendingGithubPermissions,
   pendingOAuthApps,
   removeAppResult,
+  startGithubPermissionsUpdate,
   submitComposioKeyResult,
 } from "../../store/app-store/settings";
 import { type FallibleAction, useFallibleAction } from "../../ui/fallible-action";
@@ -253,13 +256,32 @@ function ConnectedRow(props: {
           />
         </View>
       </If>
-      <If when={githubPerms() !== null && pendingReauth() === null}>
+      <If when={githubPerms() !== null && pendingReauth() === null && pendingGithubPermissions() !== null}>
+        <View testID="github-permissions-pending" class="flex-row items-center gap-1.5">
+          <Spinner size={11} />
+          <Text class="text-[11px] text-muted-foreground">{t("apps.waitingAuth")}</Text>
+          <MacButton
+            testID="github-reopen-permissions-btn"
+            label={t("apps.reopenAuth")}
+            onPress={() => {
+              const url = pendingGithubPermissions()?.url ?? githubPerms()?.url;
+              if (url) void openUrl(url);
+            }}
+          />
+          <MacButton
+            testID="github-cancel-permissions-btn"
+            label={t("apps.cancel")}
+            onPress={() => cancelPendingGithubPermissions()}
+          />
+        </View>
+      </If>
+      <If when={githubPerms() !== null && pendingReauth() === null && pendingGithubPermissions() === null}>
         <MacButton
           testID="github-update-permissions-btn"
           label={t("apps.updateGithubPermissions")}
           onPress={() => {
             const url = githubPerms()?.url;
-            if (url) void openUrl(url);
+            if (url) startGithubPermissionsUpdate(url);
           }}
         />
       </If>

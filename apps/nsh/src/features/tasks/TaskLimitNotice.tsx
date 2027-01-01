@@ -4,7 +4,7 @@ import type { CairnTodo } from "../../api/types";
 import { t } from "../../i18n";
 import { providerName } from "../../lib/format";
 import { accountRemainingSummary, eligibleSpareAccounts } from "../../lib/model-quota";
-import { accountDisplayName, type TaskAccountState } from "../../lib/task-account";
+import { accountDisplayName, canSignInAnotherAccount, type TaskAccountState } from "../../lib/task-account";
 import { quotaResumeArmed, quotaResumeTime } from "../../lib/task-standing";
 import {
   quotaResumeBusyTodoId,
@@ -13,7 +13,7 @@ import {
   switchTaskSessionAccount,
   toggleTodoQuotaResume,
 } from "../../store/app-store";
-import { Icon } from "../../ui/icons";
+import { Icon, SourceMark } from "../../ui/icons";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { Spinner } from "../../ui/loading";
@@ -23,7 +23,11 @@ import { ModelPickerPopover } from "../conversation/ConversationComposer";
 import { triggerTaskAccountLogin } from "./TaskAccountControls";
 
 const limitedAccount = (state: TaskAccountState) =>
-  state.accounts.length > 1 ? state.currentAccountLabel : state.vendorLabel;
+  state.singleModelLimited && state.modelLabel
+    ? state.modelLabel
+    : state.accounts.length > 1
+      ? state.currentAccountLabel
+      : state.vendorLabel;
 
 function LineAction(props: { testID: string; label: string; busy?: boolean; disabled?: boolean; onPress: () => void }) {
   const off = () => Boolean(props.disabled || props.busy);
@@ -45,7 +49,7 @@ function LineAction(props: { testID: string; label: string; busy?: boolean; disa
 }
 
 export function limitSignIn(state: TaskAccountState) {
-  if (!state.rateLimited || state.status !== "no-other-account" || !state.canSignIn) return null;
+  if (!state.rateLimited || state.status !== "no-other-account" || !canSignInAnotherAccount(state)) return null;
   return {
     text: t("taskLimit.quota", { label: limitedAccount(state) }),
     label: t("taskAccount.signInNew"),
@@ -116,7 +120,12 @@ export function TaskLimitNotice(props: {
         testID={nothingToDecide() ? "task-limit-line" : "task-account-limit-notice"}
         class="w-full flex-row items-center gap-2 rounded-[10px] border border-foreground/[0.08] bg-foreground/[0.04] px-3 py-1.5"
       >
-        <Icon name="info" size={15} tone="muted" />
+        <If
+          when={st().vendor || waiting()?.quotaWait?.providerId}
+          else={<Icon name="info" size={15} tone="muted" />}
+        >
+          {(provider) => <SourceMark provider={provider()} size={15} />}
+        </If>
         <Text
           testID="task-account-limit-title"
           class="min-w-0 flex-1 text-[13px] text-foreground"
@@ -161,7 +170,7 @@ export function TaskLimitNotice(props: {
                 <Icon name="chevron-down" size={12} tone="primary-fg" />
               </MenuButton>
             </If>
-            <If when={spares().length === 0 && st().status === "no-other-account" && st().canSignIn}>
+            <If when={spares().length === 0 && st().status === "no-other-account" && canSignInAnotherAccount(st())}>
               <LineAction
                 testID="task-account-limit-login"
                 label={t("taskAccount.signInNew")}

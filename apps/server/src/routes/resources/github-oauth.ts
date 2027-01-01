@@ -155,6 +155,8 @@ export function createGithubOAuthResourceRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const status = readGithubConnectionStatus({ db: ctx.db, box: ctx.secretBox }, teamId);
       if (!status.connected) return c.json(status);
+      const refreshQuery = c.req.query('refresh');
+      const forceRefresh = refreshQuery === '1' || refreshQuery === 'true';
       const app = githubAppOfDeps(
         ctx.mcpGithubApp === undefined ? {} : { githubApp: ctx.mcpGithubApp },
       );
@@ -169,6 +171,7 @@ export function createGithubOAuthResourceRoutes(ctx: AppContext) {
           app,
         },
         teamId,
+        forceRefresh ? { force: true } : undefined,
       );
       return c.json({
         ...status,

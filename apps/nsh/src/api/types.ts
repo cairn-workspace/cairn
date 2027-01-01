@@ -206,6 +206,10 @@ export type MachineAccountEntry = Pick<SharedMachineAccountEntry, "id"> & {
     partial?: boolean;
   } | null;
   limitResets?: LimitResets | null;
+  limitedUntil?: SharedMachineAccountEntry["limitedUntil"];
+  cooldownUntil?: SharedMachineAccountEntry["cooldownUntil"];
+  groupHolds?: SharedMachineAccountEntry["groupHolds"];
+  modelHolds?: SharedMachineAccountEntry["modelHolds"];
 };
 
 export type MachineVendorAccounts = Pick<SharedMachineVendorAccounts, "canSignIn"> & {
@@ -320,6 +324,7 @@ export interface CairnModelSourceModel {
   free?: boolean;
   thinkingDetails?: OptionDetail[];
   serviceTierDetails?: OptionDetail[];
+  runnable?: boolean;
 }
 
 export interface CairnModelSource {
