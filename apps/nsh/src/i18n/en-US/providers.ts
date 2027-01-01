@@ -181,7 +181,6 @@ export const enUSProviders: Record<keyof typeof zhCNProviders, string> = {
   "skills.browse": "Browse",
   "skills.pickFolder": "Choose folder",
   "skills.globalInstructions": "Global instructions",
-  "skills.globalInstructionsDesc": "AGENTS.md, read first by every task",
   "skills.edit": "Edit…",
   "skills.emptyMatch": "No matching skills",
   "skills.empty": "No skills installed yet",

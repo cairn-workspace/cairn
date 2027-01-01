@@ -77,7 +77,7 @@ test("Machines and Connections & Migration stay separate with deduplicated contr
 
   await app.press("settings-nav-advanced");
   await app.press("settings-nav-remote");
-  await app.waitFor("remote-access-subtitle");
+  await app.waitFor("connection-current-server");
   await app.waitFor("remote-add-device-btn");
   await app.waitFor("remote-access-guide-btn");
 
@@ -86,7 +86,7 @@ test("Machines and Connections & Migration stay separate with deduplicated contr
   const foldedTexts = app.texts();
   expect(foldedTexts.filter((line) => line === "本机")).toHaveLength(0);
   expect(foldedTexts.join(" ")).not.toContain("点右上角 + 添加");
-  expect(foldedTexts.join(" ")).toContain("点击上方「生成登录码」在其他电脑登录");
+  expect(foldedTexts.join(" ")).not.toContain("暂无其他设备");
 
   expect(foldedTexts).toContain("https://mac-mini.tail123.ts.net");
   expect(foldedTexts).toContain("http://192.168.1.20:8787");

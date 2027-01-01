@@ -9,11 +9,9 @@ import {
   accountLogin,
   beginAccountLogin,
   type LoginSheetWindow,
-  organizingTopModels,
   renameMachineAccount,
   sendAccountLoginCode,
   stopAccountLogin,
-  triggerOrganizeFavoriteModels,
 } from "../../store/app-store";
 import { CopyButton } from "../../ui/copy-button";
 import { EngineMark, Icon } from "../../ui/icons";
@@ -193,27 +191,6 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
             <Text testID="account-login-quota-note" class="pl-6 text-[12px] text-muted-foreground">
               {t("accountLogin.quotaPending")}
             </Text>
-          </If>
-          <If when={outcome()?.kind === "added"}>
-            <View
-              testID="account-login-organize-row"
-              class="flex-row items-center justify-between gap-2.5 rounded-[10px] border-[0.5px] border-hairline bg-background px-3 py-2"
-              style={{ borderCurve: "continuous" }}
-            >
-              <Text class="min-w-0 flex-1 text-[12px] leading-[17px] text-muted-foreground">
-                {t("accountLogin.organizeHint")}
-              </Text>
-              <MacButton
-                testID="account-login-organize-favorites"
-                busy={organizingTopModels()}
-                disabled={organizingTopModels()}
-                label={organizingTopModels() ? t("models.organizing") : t("accountLogin.organizeCta")}
-                onPress={() => {
-                  void triggerOrganizeFavoriteModels();
-                  close();
-                }}
-              />
-            </View>
           </If>
           <If when={status()?.userCode}>
             {(userCode) => (

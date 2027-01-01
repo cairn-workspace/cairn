@@ -6,7 +6,6 @@ import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 const DARK_STORAGE = {
   ...SIGNED_IN,
   [STORAGE_KEYS.APPEARANCE]: "dark",
-  [STORAGE_KEYS.COLOR_SCHEME]: "dark",
 };
 
 const SHOT_DIR = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";

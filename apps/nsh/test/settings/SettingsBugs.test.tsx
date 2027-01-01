@@ -59,13 +59,14 @@ async function openSettingsApp(
   return app;
 }
 
-test("settings sidebar omits the redundant account profile button while general keeps account info", async () => {
+test("settings sidebar omits the redundant account profile button and general shows a name without picture or GitHub line", async () => {
   const app = await openSettingsApp();
   await app.waitFor("settings-global-search");
   expect(app.shows("settings-account-detail")).toBe(false);
   await app.press("settings-nav-general");
-  await app.waitFor("account-name");
-  expect(app.shows("GitHub · octocat")).toBe(true);
+  await app.waitFor("check-update-btn");
+  expect(app.shows("Ada Lovelace")).toBe(true);
+  expect(app.shows("GitHub · octocat")).toBe(false);
 });
 
 test("projects settings exposes a plus button that opens the create project sheet", async () => {
@@ -150,19 +151,17 @@ test("returning to apps settings within TTL reuses cache without refetching", as
 test("opening settings defaults to the General section without needing a click", async () => {
   const app = await openSettingsApp();
   await app.waitFor("check-update-btn");
-  await app.waitFor("account-name");
-  expect(app.shows("GitHub · octocat")).toBe(true);
 });
 
-test("remote settings explains server vs devices and switches all 4 paths with top segmented tabs", async () => {
+test("remote settings has no helper line and switches all 4 paths with top segmented tabs", async () => {
   const app = await openSettingsApp({
     "GET *api/remote/routes": { status: 200, body: { routes: [{ label: "局域网", url: "http://192.0.2.10:8787" }] } },
     "GET *api/remote/devices": { status: 200, body: [] },
   });
   await app.press("settings-nav-remote");
   await app.waitFor("remote-access-guide-btn");
-  await app.waitFor("remote-access-subtitle");
-  expect(app.texts().join(" ")).toContain("管理服务器位置与登录授权；添加执行机或手机操控请前往「设备」。");
+  await app.waitFor("connection-current-server");
+  expect(app.texts().join(" ")).not.toContain("请前往「设备」");
   expect(app.shows("copy-relay-deploy-cmd")).toBe(false);
   expect(app.shows("copy-remote-access-ai-prompt")).toBe(false);
   expect(app.texts().join(" ")).not.toContain("Cloudflare Workers E2EE 中继");
@@ -308,13 +307,14 @@ test("remote access sheet renders crisp dark mode tabs", async () => {
 
 test("Advanced is one sidebar item whose page lists the lower-frequency pages", async () => {
   const app = await openSettingsApp();
-  const inside = ["web-search", "im", "secrets", "voice", "tracing", "git"];
+  const inside = ["web-search", "im", "secrets", "voice", "git"];
   for (const id of ["general", "projects", "models", "machines", "remote", "apps", "skills", "automations", "usage", "advanced"]) {
     expect(app.shows(`settings-nav-${id}`)).toBe(true);
   }
   for (const id of inside) expect(app.shows(`settings-nav-${id}`)).toBe(false);
   await app.press("settings-nav-advanced");
   for (const id of inside) expect(app.shows(`settings-nav-${id}`)).toBe(true);
+  expect(app.shows("settings-nav-tracing")).toBe(false);
   await app.press("settings-nav-git");
   expect(app.shows("settings-nav-secrets")).toBe(false);
   expect(app.shows("settings-title-advanced")).toBe(true);

@@ -79,7 +79,7 @@ test("resolveStageSurface activates only on eligible expanded Stage surfaces and
     todoId: null,
   });
 
-  for (const kind of ["computer-live", "browser", "mobile-live"] as const) {
+  for (const kind of ["computer-live", "browser"] as const) {
     const res = resolveStageSurface({
       isPhone: false,
       inWorkspace: true,

@@ -78,7 +78,7 @@ export type StageEscapeAction =
   | "exit-annotate"
   | "passthrough";
 
-const COMPACT_PANEL_KINDS = new Set<RightPanelTabKind>(["computer-live", "browser", "mobile-live"]);
+const COMPACT_PANEL_KINDS = new Set<RightPanelTabKind>(["computer-live", "browser"]);
 const FULL_PANEL_KINDS = new Set<RightPanelTabKind>(["outputs", "tasks", "memory", "computers"]);
 
 export function stagePortalOwnsTab(kind: RightPanelTabKind): boolean {

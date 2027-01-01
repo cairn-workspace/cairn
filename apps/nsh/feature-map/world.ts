@@ -379,10 +379,6 @@ export const NETWORK: Network = {
       requiresApiKey: provider !== "searxng", requiresBaseUrl: provider === "searxng", baseUrl: null,
     })),
   }),
-  "GET *api/teams/team-demo/tracing": ok({
-    managedByEnvironment: false, enabled: true, service: "langfuse", address: "https://langfuse.example.com", publicKey: "pk-lf-1f0c2a7e", hasKey: true, headerNames: [],
-    lastDelivery: { at: ago(2 * MIN), error: null },
-  }),
   "GET *api/computers": ok({
     computers: [
       { id: "desk", kind: "desktop", state: "running", machine: { id: "m1", name: "Mac Studio", online: true } },
@@ -390,6 +386,14 @@ export const NETWORK: Network = {
     ],
   }),
   "POST *api/teams/team-demo/computers/*/screen": ok({ path: "wss://cairn.test/screen", wsProtocols: [] }),
+  "GET *api/schedules/activity*": ok({
+    deliveries: [],
+    runs: [
+      { id: "run-3", scheduleId: "auto-1", triggerKind: "schedule", triggerKey: null, status: "completed", error: null, precheckOutput: null, createdAt: ago(10 * HOUR) },
+      { id: "run-2", scheduleId: "auto-1", triggerKind: "schedule", triggerKey: null, status: "failed", error: "Claude session could not start: the computer was offline", precheckOutput: null, createdAt: ago(34 * HOUR) },
+      { id: "run-1", scheduleId: "auto-1", triggerKind: "schedule", triggerKey: null, status: "skipped_running", error: null, precheckOutput: null, createdAt: ago(58 * HOUR) },
+    ],
+  }),
   "GET *api/schedules*": ok([
     { id: "auto-1", projectId: "p1", todoId: null, chiefThreadId: "chief-p1", kind: "cron", cron: "0 9 * * 1-5", prompt: "看一遍昨晚的报错，把新的问题分给助手", enabled: true, at: null, tz: "Asia/Shanghai", nextRunAt: NOW + 14 * HOUR, lastRunAt: ago(10 * HOUR), lastRunStatus: "ok", lastRunError: null, pausedReason: null, todo: null, thread: { title: "小店", projectName: "小店" } },
     { id: "auto-2", projectId: null, todoId: null, chiefThreadId: "coord-1", kind: "cron", cron: "0 18 * * 5", prompt: "汇总这周完成的任务", enabled: false, at: null, tz: "Asia/Shanghai", nextRunAt: null, lastRunAt: ago(5 * DAY), lastRunStatus: "ok", lastRunError: null, pausedReason: null, todo: null, thread: { title: "Coordinator", projectName: "Coordinator" } },

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { parseTriggerYamlFile } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { chiefThread, project, schedule } from '../src/db/schema.js';
+import { automationRun, chiefThread, project, schedule } from '../src/db/schema.js';
 import {
   asRecord,
   asString,
@@ -251,6 +251,42 @@ describe('event triggers: GitHub, Slack, WeChat, Linear routing and filters', ()
       deliveries: Array<{ reason: string | null }>;
     };
     expect(activity.deliveries.length).toBeGreaterThanOrEqual(4);
+  });
+
+  test('the activity of one schedule holds only its own runs', async () => {
+    const s = boot();
+    const { projectId } = await setupProjectAndTodo(s, { githubRepo: 'acme/cairn' });
+    const ids: string[] = [];
+    for (const prompt of ['first', 'second']) {
+      const todo = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
+        title: prompt,
+        spec: prompt,
+      });
+      const { id: todoId } = (await todo.json()) as { id: string };
+      const res = await req(s.app, 'POST', '/api/schedules', {
+        todoId,
+        kind: 'cron',
+        cron: '0 9 * * *',
+        prompt,
+      });
+      expect(res.status).toBe(201);
+      const { id } = (await res.json()) as { id: string };
+      ids.push(id);
+      s.db
+        .insert(automationRun)
+        .values({
+          id: `run-${id}`,
+          scheduleId: id,
+          teamId: s.team.id,
+          triggerKind: 'schedule',
+          status: 'completed',
+          createdAt: Date.now(),
+        })
+        .run();
+    }
+    const res = await req(s.app, 'GET', `/api/schedules/activity?scheduleId=${ids[0]}`);
+    const { runs } = (await res.json()) as { runs: Array<{ scheduleId: string }> };
+    expect(runs.map((run) => run.scheduleId)).toEqual([ids[0]]);
   });
 
   test('routes Slack and WeChat @coordinator mentions and Linear webhooks', async () => {

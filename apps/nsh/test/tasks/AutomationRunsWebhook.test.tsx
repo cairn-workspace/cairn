@@ -2,6 +2,11 @@ import { expect, test } from "nsh/test";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { open } from "../open-app";
 
+const RUNS = [
+  { id: "run-hook", scheduleId: "s-hook", triggerKind: "webhook", status: "failed", error: "HMAC signature mismatch (401)", precheckOutput: null, createdAt: 1_800_000_002_000 },
+  { id: "run-yaml", scheduleId: "s-yaml", triggerKind: "schedule", status: "completed", error: null, precheckOutput: null, createdAt: 1_800_000_001_000 },
+];
+
 async function startAutomationsApp() {
   const app = await open("../../App.tsx", {
     platform: "macos",
@@ -67,37 +72,15 @@ async function startAutomationsApp() {
           },
         ],
       },
-      "GET *api/schedules/activity*": {
-        status: 200,
-        body: {
-          runs: [
-            {
-              id: "run-1",
-              scheduleId: "s-hook",
-              triggerKind: "webhook",
-              triggerKey: "sentry.alert",
-              status: "failed",
-              error: "HMAC signature mismatch (401)",
-              summary: '{"issue":"CAIRN-91"}',
-              createdAt: 1_800_000_002_000,
-            },
-          ],
-          deliveries: [
-            {
-              id: "del-1",
-              source: "github",
-              eventType: "workflow_run.completed",
-              status: "succeeded",
-              scheduleId: "s-yaml",
-              payloadSummary: '{"branch":"main"}',
-              createdAt: 1_800_000_001_000,
-            },
-          ],
-        },
-      },
-      "POST *api/projects/p1/triggers/sync": {
-        status: 200,
-        body: { projectId: "p1", synced: 2, created: 1, updated: 1, disabled: 0, errors: [] },
+      "GET *api/schedules/activity*": (req) => {
+        const scheduleId = new URL(req.url).searchParams.get("scheduleId");
+        return {
+          status: 200,
+          body: {
+            deliveries: [],
+            runs: RUNS.filter((run) => run.scheduleId === scheduleId),
+          },
+        };
       },
       "POST *api/schedules/s-hook/run": {
         status: 200,
@@ -119,37 +102,28 @@ async function startAutomationsApp() {
   return app;
 }
 
-test("automations section displays repo YAML badge, syncs from repo, shows run ledger with retry, and tests webhook", async () => {
+test("the list has no ledger tab and no repo sync, and each automation opens its own runs", async () => {
   const app = await startAutomationsApp();
-  expect(app.shows("automation-yaml-badge-s-yaml")).toBe(true);
-  expect(app.shows("automation-webhook-badge-s-hook")).toBe(true);
+  expect(app.shows("automations-tab-ledger")).toBe(false);
+  expect(app.shows("automations-sync-repo-btn")).toBe(false);
 
-  await app.press("automations-sync-repo-btn");
-  await app.waitUntil(() =>
-    app.requests().some((r) => r.method === "POST" && r.url.includes("/api/projects/p1/triggers/sync")),
-  );
-
-  await app.waitFor("toast-banner").catch(() => undefined);
-  if (app.shows("toast-close")) await app.press("toast-close >> nth=0");
-  await app.waitUntil(() => !app.shows("toast-banner")).catch(() => undefined);
-  await app.press("automations-tab-ledger");
-  await app.waitFor("automations-ledger-panel");
-  await app.waitFor("ledger-row-run-1");
-  await app.press("ledger-toggle-run-1");
-  await app.waitFor("ledger-detail-run-1");
-  await app.screenshot("dist/nsh-screenshots/automations-6830-ledger.png").catch(() => undefined);
-
-  await app.press("ledger-retry-run-1");
-  await app.waitUntil(() =>
-    app.requests().some((r) => r.method === "POST" && r.url.includes("/api/schedules/s-hook/run")),
-  );
-
-  await app.press("automations-tab-rules");
-  await app.waitFor("automation-row-s-hook");
-  await app.press("Triage incoming Sentry alert");
-  await app.waitFor("automation-webhook-editor");
-  expect(app.shows("automation-webhook-url")).toBe(true);
+  await app.press("automation-open-s-hook");
+  await app.press("automation-page-runs");
+  await app.waitFor("automation-run-run-hook");
+  expect(app.shows("automation-run-run-yaml")).toBe(false);
+  await app.press("automation-run-toggle-run-hook");
+  await app.waitFor("automation-run-detail-run-hook");
+  expect(app.texts().join(" ")).toContain("HMAC signature mismatch");
+  await app.press("automation-page-rule");
   await app.press("automation-webhook-test");
   await app.waitFor("automation-webhook-receipt");
-  await app.screenshot("dist/nsh-screenshots/automations-6830-webhook.png").catch(() => undefined);
+});
+
+test("an automation kept in a repository file opens its runs and nothing to edit", async () => {
+  const app = await startAutomationsApp();
+  await app.press("automation-open-s-yaml");
+  await app.waitFor("automation-run-run-yaml");
+  expect(app.shows("automation-run-run-hook")).toBe(false);
+  expect(app.shows("automation-prompt")).toBe(false);
+  expect(app.shows("automation-sheet-confirm")).toBe(false);
 });

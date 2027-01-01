@@ -28,7 +28,6 @@ describe('daemon inventory and machine bucket topology (#8186)', () => {
       'machine/credential.ts',
       'machine/enroll.ts',
       'machine/tools/service.ts',
-      'machine/mobile/mobile-bridge.ts',
       'machine/pty/pty-session-manager.ts',
       'machine/transcribe/transcribe-service.ts',
       'machine/desktop-host/service.ts',

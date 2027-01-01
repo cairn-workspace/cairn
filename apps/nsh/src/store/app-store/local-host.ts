@@ -3,7 +3,6 @@ import { requestQuotaEnsureFresh } from "./quota-ensure";
 import {
   type BootState,
   canUseThisComputer,
-  clearMacosUnlock,
   type DesktopPresenceState,
   type DiscoveredLanHost,
   type DiscoverLanQueryOptions,
@@ -12,14 +11,11 @@ import {
   fetchHostBootState,
   fetchHostLifecycleState,
   fetchHostTrayState,
-  fetchMacosUnlockStatus,
   type HostLifecycleState,
   type HostTrayState,
   type LocalAwakeMode,
   type LocalRunnerState,
-  type MacosUnlockStatus,
   pushHostPresence,
-  saveMacosUnlock,
   setBootStateListener,
   setHostAwake,
   setHostRunnerEnabled,
@@ -30,7 +26,7 @@ import {
 import { postClientPresence } from "../../api/projects-and-conversations";
 import { t } from "../../i18n";
 import { applyKeepAwakeSnapshot, configureKeepAwakeBridge } from "../../lib/keep-awake";
-import { notifyClientTechnicalFailure } from "../../lib/client-error-report";
+import { noteClientFailure } from "../../lib/client-log";
 import { showToast } from "../../lib/toast";
 import {
   activeView,
@@ -89,10 +85,6 @@ function handleBootStateUpdate(boot: BootState): void {
 setBootStateListener(handleBootStateUpdate);
 export const togglingLocalRunner = signal(false);
 export const localRunnerError = signal<string | null>(null);
-
-export const unlockStatus = signal<MacosUnlockStatus | null>(null);
-export const unlockBusy = signal(false);
-export const unlockError = signal<string | null>(null);
 
 export const discoveredLanHosts = signal<DiscoveredLanHost[]>([]);
 export const discoveringLanHosts = signal(false);
@@ -173,17 +165,6 @@ export function runnerStateLabel(state: LocalRunnerState | undefined): string {
   }
 }
 
-export function awakeModeLabel(mode: LocalAwakeMode): string {
-  switch (mode) {
-    case "always":
-      return t("localHost.awake.always");
-    case "when_runner_active":
-      return t("localHost.awake.whenRunnerActive");
-    case "off":
-      return t("localHost.awake.off");
-  }
-}
-
 configureKeepAwakeBridge({
   isActive: () => localHostBridgeActive(),
   setMode: async (mode) => {
@@ -240,71 +221,11 @@ export async function toggleLocalRunner(enabled?: boolean): Promise<boolean> {
     hostTrayState.set(prev);
     const msg = errorText(err);
     localRunnerError.set(msg);
-    if (target) {
-      void notifyClientTechnicalFailure({
-        source: "local-host",
-        errorSummary: `Local host runner failed to start: ${msg}`,
-        technicalDetail: msg,
-      });
-    }
+    if (target) noteClientFailure(`Local host runner failed to start: ${msg}`);
     showToast(t("localHost.toast.toggleRunnerFailed", { message: msg }), { tone: "error" });
     return false;
   } finally {
     togglingLocalRunner.set(false);
-  }
-}
-
-export async function loadUnlockStatus(): Promise<MacosUnlockStatus | null> {
-  if (!canUseThisComputer()) return null;
-  try {
-    const next = await fetchMacosUnlockStatus();
-    unlockStatus.set(next);
-    unlockError.set(null);
-    return next;
-  } catch (err) {
-    unlockError.set(errorText(err));
-    return null;
-  }
-}
-
-export async function saveUnlockCredentials(input: { username?: string; password: string }): Promise<boolean> {
-  if (unlockBusy() || !canUseThisComputer()) return false;
-  unlockBusy.set(true);
-  unlockError.set(null);
-  try {
-    const next = await saveMacosUnlock({
-      ...(input.username?.trim() ? { username: input.username.trim() } : {}),
-      password: input.password,
-    });
-    unlockStatus.set(next);
-    showToast(t("localHost.toast.unlockSaved"), { tone: "ok" });
-    return true;
-  } catch (err) {
-    const msg = errorText(err);
-    unlockError.set(msg);
-    showToast(t("localHost.toast.unlockSaveFailed", { message: msg }), { tone: "error" });
-    return false;
-  } finally {
-    unlockBusy.set(false);
-  }
-}
-
-export async function clearUnlockCredentials(): Promise<boolean> {
-  if (unlockBusy() || !canUseThisComputer()) return false;
-  unlockBusy.set(true);
-  unlockError.set(null);
-  try {
-    const next = await clearMacosUnlock();
-    unlockStatus.set(next);
-    showToast(t("localHost.toast.unlockCleared"), { tone: "ok" });
-    return true;
-  } catch (err) {
-    const msg = errorText(err);
-    unlockError.set(msg);
-    showToast(t("localHost.toast.unlockClearFailed", { message: msg }), { tone: "error" });
-    return false;
-  } finally {
-    unlockBusy.set(false);
   }
 }
 

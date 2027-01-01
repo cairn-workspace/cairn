@@ -298,7 +298,6 @@ export function AddRunnerSheet(props: { open: boolean; onClose: () => void }) {
             <View class="flex-row items-center justify-between gap-3 border-b-[0.5px] border-hairline/70 px-3.5 py-2.5">
               <View class="flex-1 min-w-0 gap-0.5">
                 <Text class="text-[13px] font-medium text-foreground">{t("machinesSec.step1DesktopTitle")}</Text>
-                <Text class="text-[12px] text-muted-foreground">{t("machinesSec.step1DesktopDesc")}</Text>
               </View>
               <MacButton
                 testID="add-machine-download-desktop"
@@ -396,7 +395,6 @@ export function AddRunnerSheet(props: { open: boolean; onClose: () => void }) {
                 </View>
               </View>
             </SheetCard>
-            <Text class="px-1 text-[12px] text-muted-foreground">{t("machinesSec.cliHint")}</Text>
           </View>
         </If>
       </View>
