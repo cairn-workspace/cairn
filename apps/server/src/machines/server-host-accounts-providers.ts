@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { ProviderApi } from '@cairn/shared';
+import { type ProviderApi, storesQuotaHoldsForVendor } from '@cairn/shared';
 import { builtinModelIds } from '../accounts/providers/provider-catalog.js';
 import { isStoredEntryConfigured, parseOverrideModels } from './server-host-accounts-store.js';
 import {
@@ -26,8 +26,10 @@ export function resolveActiveServerPiProviders(args: {
     if (cur.activeAccountId === null) continue;
     const meta = cur.accounts[cur.activeAccountId];
     if (meta === undefined || meta.paused) continue;
-    if (meta.limitedUntil !== undefined && meta.limitedUntil > now) continue;
-    if (meta.cooldownUntil !== undefined && meta.cooldownUntil > now) continue;
+    if (storesQuotaHoldsForVendor(vendor)) {
+      if (meta.limitedUntil !== undefined && meta.limitedUntil > now) continue;
+      if (meta.cooldownUntil !== undefined && meta.cooldownUntil > now) continue;
+    }
     const catalog = SERVER_VENDOR_CATALOG[vendor];
     const paths = accountPaths(vendor, meta.id);
     const authFile = readCachedJsonRecord(paths.authPath);

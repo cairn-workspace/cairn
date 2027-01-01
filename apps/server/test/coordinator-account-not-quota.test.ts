@@ -50,21 +50,44 @@ describe('the Coordinator account pool says exhausted only for quota', () => {
     expect(select(s, 'hy4flash', now).kind).not.toBe('exhausted');
   });
 
-  test('the free model quota hold does not stop the paid model', () => {
+  test('a stored quota hold on codebuddy does not hold a turn back', () => {
     const now = Date.now();
-    const s = seedCodebuddy([
-      codebuddy({ groupHolds: { free: { limitedUntil: now + HOUR_MS, cooldownUntil: now } } }),
-    ]);
+    const s = seedCodebuddy([codebuddy({ state: 'limited', limitedUntil: now + HOUR_MS })]);
     expect(select(s, 'hy4flash', now).kind).toBe('selected');
-    expect(select(s, 'hy4flash-free', now)).toMatchObject({
-      kind: 'exhausted',
-      retryAt: now + HOUR_MS,
-    });
   });
 
-  test('a real account-wide quota hold is still exhausted with its reset time', () => {
+  test('a real account-wide quota hold on codex is still exhausted with its reset time', () => {
     const now = Date.now();
-    const s = seedCodebuddy([codebuddy({ limitedUntil: now + HOUR_MS })]);
-    expect(select(s, 'hy4flash', now)).toMatchObject({ kind: 'exhausted', retryAt: now + HOUR_MS });
+    const s = bootServer({ authToken: 'owner-token-coordinator-not-quota-codex' });
+    disposables.push(() => s.dispose());
+    insertMachine(s, {
+      name: 'tw-dev',
+      kind: 'local',
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        runnerProtocolVersion: 6,
+        accounts: {
+          codex: {
+            activeAccountId: 'acct-codex',
+            accounts: [
+              {
+                id: 'acct-codex',
+                label: 'Codex',
+                state: 'limited',
+                paused: false,
+                limitedUntil: now + HOUR_MS,
+              },
+            ],
+          },
+        },
+      },
+    });
+    expect(
+      selectCoordinatorAccount(
+        { db: s.db, homeDir: undefined },
+        { teamId: s.team.id, runtime: 'codex', model: 'gpt-5.4', now },
+      ),
+    ).toMatchObject({ kind: 'exhausted', retryAt: now + HOUR_MS });
   });
 });

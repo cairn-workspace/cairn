@@ -182,7 +182,7 @@ export function createAccountResourceRoutes(ctx: AppContext) {
       const body = (await jsonBody(c)) as { routingMode?: unknown } | undefined;
       const parsed = accountRoutingModeSchema.safeParse(body?.routingMode);
       if (!parsed.success) {
-        throw new HttpError(400, 'routingMode must be balanced, order, or manual');
+        throw new HttpError(400, 'routingMode must be balanced or manual');
       }
       return c.json(
         await setMachineVendorRoutingMode(ctx, {

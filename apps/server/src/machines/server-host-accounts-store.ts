@@ -9,7 +9,11 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { accountRoutingModeSchema, type ProviderModel } from '@cairn/shared';
+import {
+  accountRoutingModeSchema,
+  normalizeAccountRoutingMode,
+  type ProviderModel,
+} from '@cairn/shared';
 import type {
   ServerHostVendor,
   StoredAccountMeta,
@@ -180,7 +184,11 @@ export function normalizeVendorState(
     typeof rawActive === 'string' && accounts[rawActive] !== undefined
       ? rawActive
       : (order[0] ?? null);
-  const parsedRoutingMode = accountRoutingModeSchema.safeParse(base.routingMode);
+  const rawRoutingMode =
+    typeof base.routingMode === 'string'
+      ? normalizeAccountRoutingMode(base.routingMode)
+      : base.routingMode;
+  const parsedRoutingMode = accountRoutingModeSchema.safeParse(rawRoutingMode);
   return {
     state: {
       activeAccountId,

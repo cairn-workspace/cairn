@@ -17,13 +17,11 @@ import {
   ACCOUNT_VENDOR_NAMES,
   type AccountSuspension,
   accountIdIdentity,
-  type ModelHolds,
-  modelHoldsSchema,
-  normalizeModelHoldKey,
   parseHttpsUrl,
   type QuotaGroup,
   type QuotaGroupHolds,
   quotaGroupHoldsSchema,
+  storesQuotaHoldsForVendor,
 } from '@cairn/shared';
 import { chmodPosixSync } from '@cairn/shared/posix-fs';
 import {
@@ -61,7 +59,10 @@ export function defaultVendorState(): StoredVendorState {
   };
 }
 
-export function normalizeVendorState(raw: StoredVendorState | undefined): {
+export function normalizeVendorState(
+  raw: StoredVendorState | undefined,
+  vendor?: RunnerAccountVendor,
+): {
   state: StoredVendorState;
   migrated: boolean;
 } {
@@ -79,14 +80,18 @@ export function normalizeVendorState(raw: StoredVendorState | undefined): {
       ...(meta.system === true ? { system: true as const } : {}),
       label: typeof meta.label === 'string' && meta.label.trim() !== '' ? meta.label.trim() : id,
       paused: meta.paused === true,
-      ...(typeof meta.limitedUntil === 'number' ? { limitedUntil: meta.limitedUntil } : {}),
-      ...(typeof meta.cooldownUntil === 'number' ? { cooldownUntil: meta.cooldownUntil } : {}),
-      ...(typeof meta.heldAt === 'number' ? { heldAt: meta.heldAt } : {}),
-      ...(quotaGroupHoldsSchema.safeParse(meta.groupHolds).success && meta.groupHolds !== undefined
-        ? { groupHolds: meta.groupHolds }
-        : {}),
-      ...(modelHoldsSchema.safeParse(meta.modelHolds).success && meta.modelHolds !== undefined
-        ? { modelHolds: meta.modelHolds }
+      ...(vendor === undefined || storesQuotaHoldsForVendor(vendor)
+        ? {
+            ...(typeof meta.limitedUntil === 'number' ? { limitedUntil: meta.limitedUntil } : {}),
+            ...(typeof meta.cooldownUntil === 'number'
+              ? { cooldownUntil: meta.cooldownUntil }
+              : {}),
+            ...(typeof meta.heldAt === 'number' ? { heldAt: meta.heldAt } : {}),
+            ...(quotaGroupHoldsSchema.safeParse(meta.groupHolds).success &&
+            meta.groupHolds !== undefined
+              ? { groupHolds: meta.groupHolds }
+              : {}),
+          }
         : {}),
       ...(typeof meta.lastIdentity === 'string' && meta.lastIdentity.trim() !== ''
         ? { lastIdentity: meta.lastIdentity.trim().slice(0, 200) }
@@ -125,57 +130,19 @@ export function normalizeVendorState(raw: StoredVendorState | undefined): {
   };
 }
 
-function pruneExpiredModelHolds(
-  modelHolds: ModelHolds | undefined,
-  now: number,
-): ModelHolds | undefined {
-  if (modelHolds === undefined) return undefined;
-  const next: ModelHolds = {};
-  for (const [key, entry] of Object.entries(modelHolds)) {
-    const lim =
-      typeof entry.limitedUntil === 'number' && entry.limitedUntil > now
-        ? entry.limitedUntil
-        : undefined;
-    const cool =
-      typeof entry.cooldownUntil === 'number' && entry.cooldownUntil > now
-        ? entry.cooldownUntil
-        : undefined;
-    if (lim === undefined && cool === undefined) continue;
-    next[key] = {
-      ...(lim !== undefined ? { limitedUntil: lim } : {}),
-      ...(cool !== undefined ? { cooldownUntil: cool } : {}),
-      ...(entry.heldAt !== undefined ? { heldAt: entry.heldAt } : {}),
-    };
-  }
-  return Object.keys(next).length > 0 ? next : undefined;
-}
-
 export function patchedQuotaHolds(
   existing: StoredAccountMeta,
   patch: {
     limitedUntil?: number | null;
     cooldownUntil?: number | null;
     quotaGroup?: QuotaGroup;
-    model?: string;
   },
   now: number,
-): Pick<
-  StoredAccountMeta,
-  'limitedUntil' | 'cooldownUntil' | 'heldAt' | 'groupHolds' | 'modelHolds'
-> {
+): Pick<StoredAccountMeta, 'limitedUntil' | 'cooldownUntil' | 'heldAt' | 'groupHolds'> {
   const apply = (current: number | undefined, incoming: number | null | undefined) =>
     incoming === null ? undefined : (incoming ?? current);
   const group = patch.quotaGroup;
-  const modelKey =
-    group === undefined && typeof patch.model === 'string' && patch.model.trim() !== ''
-      ? normalizeModelHoldKey(patch.model)
-      : undefined;
-  const target =
-    group !== undefined
-      ? (existing.groupHolds?.[group] ?? {})
-      : modelKey !== undefined
-        ? (existing.modelHolds?.[modelKey] ?? {})
-        : existing;
+  const target = group !== undefined ? (existing.groupHolds?.[group] ?? {}) : existing;
   const limitedUntil = apply(target.limitedUntil, patch.limitedUntil);
   const cooldownUntil = apply(target.cooldownUntil, patch.cooldownUntil);
   const setsHold =
@@ -188,38 +155,20 @@ export function patchedQuotaHolds(
       ? { heldAt }
       : {}),
   };
-  if (group === undefined && modelKey === undefined) {
-    const prunedModels = pruneExpiredModelHolds(existing.modelHolds, now);
+  if (group === undefined) {
     return {
       ...hold,
       ...(existing.groupHolds !== undefined ? { groupHolds: existing.groupHolds } : {}),
-      ...(prunedModels !== undefined ? { modelHolds: prunedModels } : {}),
-    };
-  }
-  if (modelKey !== undefined) {
-    const nextModels: ModelHolds = { ...(pruneExpiredModelHolds(existing.modelHolds, now) ?? {}) };
-    if (Object.keys(hold).length === 0) delete nextModels[modelKey];
-    else nextModels[modelKey] = hold;
-    return {
-      ...(existing.limitedUntil !== undefined ? { limitedUntil: existing.limitedUntil } : {}),
-      ...(existing.cooldownUntil !== undefined ? { cooldownUntil: existing.cooldownUntil } : {}),
-      ...(existing.heldAt !== undefined ? { heldAt: existing.heldAt } : {}),
-      ...(existing.groupHolds !== undefined ? { groupHolds: existing.groupHolds } : {}),
-      ...(Object.keys(nextModels).length > 0 ? { modelHolds: nextModels } : {}),
     };
   }
   const groupHolds: QuotaGroupHolds = { ...existing.groupHolds };
-  if (group !== undefined) {
-    if (Object.keys(hold).length === 0) delete groupHolds[group];
-    else groupHolds[group] = hold;
-  }
-  const prunedModels = pruneExpiredModelHolds(existing.modelHolds, now);
+  if (Object.keys(hold).length === 0) delete groupHolds[group];
+  else groupHolds[group] = hold;
   return {
     ...(existing.limitedUntil !== undefined ? { limitedUntil: existing.limitedUntil } : {}),
     ...(existing.cooldownUntil !== undefined ? { cooldownUntil: existing.cooldownUntil } : {}),
     ...(existing.heldAt !== undefined ? { heldAt: existing.heldAt } : {}),
     ...(Object.keys(groupHolds).length > 0 ? { groupHolds } : {}),
-    ...(prunedModels !== undefined ? { modelHolds: prunedModels } : {}),
   };
 }
 
@@ -410,7 +359,7 @@ export function loadPersistedVendors(statePath: string): {
     }
   }
   for (const vendor of RUNNER_ACCOUNT_VENDORS) {
-    const normalized = normalizeVendorState(parsed.vendors?.[vendor]);
+    const normalized = normalizeVendorState(parsed.vendors?.[vendor], vendor);
     vendors[vendor] = normalized.state;
     if (normalized.migrated) migrated = true;
   }

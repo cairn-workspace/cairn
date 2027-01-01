@@ -4,6 +4,7 @@ import {
   parseStoredCapabilities,
   quotaGroupOfModel,
   type StreamRecord,
+  storesQuotaHoldsForVendor,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { noteModelFailure } from '../../accounts/providers/model-liveness.js';
@@ -151,6 +152,13 @@ export function recordWorkerFailure(
         { machineId: row.machineId, role: 'worker' },
       );
       if (fallback !== null) return;
+    }
+    if (
+      vendor !== null &&
+      !storesQuotaHoldsForVendor(vendor) &&
+      (evidence.failure === 'rate_limit' || evidence.failure === 'quota')
+    ) {
+      return;
     }
     const enriched = {
       ...evidence,

@@ -1,7 +1,5 @@
 import {
-  type ModelHolds,
   machineAccountLimitResetsSchema,
-  modelHoldsSchema,
   type QuotaGroupHold,
   type QuotaGroupHolds,
   quotaGroupHoldsSchema,
@@ -14,6 +12,7 @@ import {
   oarRuntimeInventoryEntrySchema,
   oarRuntimeModelSchema,
 } from '../contracts/oar-harnesses.js';
+import { storesQuotaHoldsForVendor } from '../models/account-quota-scope.js';
 import {
   accountRoutingModeSchema,
   accountWeightSchema,
@@ -450,7 +449,7 @@ export const machineAccountQuotaSyncSchema = z.object({
 });
 export type MachineAccountQuotaSync = z.infer<typeof machineAccountQuotaSyncSchema>;
 
-export const QUOTA_GROUPS = ['gemini', '3p', 'free'] as const;
+export const QUOTA_GROUPS = ['gemini', '3p'] as const;
 export type QuotaGroup = (typeof QUOTA_GROUPS)[number];
 export const quotaGroupSchema = z.enum(QUOTA_GROUPS);
 
@@ -472,10 +471,8 @@ export const machineAccountEntrySchema = z.object({
   cooldownUntil: z.number().int().nonnegative().optional(),
   heldAt: z.number().int().nonnegative().optional(),
   groupHolds: quotaGroupHoldsSchema.optional(),
-  modelHolds: modelHoldsSchema.optional(),
 });
 export type MachineAccountEntry = z.infer<typeof machineAccountEntrySchema>;
-export type { ModelHolds };
 
 export const machineDetectedLoginSchema = z.object({
   identity: z.string().min(1).max(200).optional(),
@@ -659,7 +656,9 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
         }),
       }
     : machineCapabilitiesSchema.shape.runtimes.safeParse(rec.runtimes);
-  const accounts = machineAccountsCapabilitiesSchema.safeParse(rec.accounts);
+  const accounts = machineAccountsCapabilitiesSchema.safeParse(
+    normalizeLegacyAccountsPayload(rec.accounts),
+  );
   const probeSpawnsLastHour = machineCapabilitiesSchema.shape.probeSpawnsLastHour.safeParse(
     rec.probeSpawnsLastHour,
   );
@@ -798,6 +797,47 @@ function everyModelFamilyQuotaGroupHeld(
   );
 }
 
+function normalizeLegacyAccountsPayload(raw: unknown): unknown {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return raw;
+  const out: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
+  for (const [vendor, slot] of Object.entries(out)) {
+    if (typeof slot !== 'object' || slot === null || Array.isArray(slot)) continue;
+    const rec = slot as Record<string, unknown>;
+    let nextSlot: Record<string, unknown> = rec;
+    if (rec.routingMode === 'order') {
+      nextSlot = { ...nextSlot, routingMode: 'balanced' };
+    }
+    const vendorParsed = accountVendorSchema.safeParse(vendor);
+    if (
+      vendorParsed.success &&
+      !storesQuotaHoldsForVendor(vendorParsed.data) &&
+      Array.isArray(rec.accounts)
+    ) {
+      nextSlot = {
+        ...nextSlot,
+        accounts: rec.accounts.map((item) => {
+          if (typeof item !== 'object' || item === null || Array.isArray(item)) return item;
+          const {
+            limitedUntil: _l,
+            cooldownUntil: _c,
+            heldAt: _h,
+            groupHolds: _g,
+            ...rest
+          } = item as Record<string, unknown>;
+          return rest.state === 'limited' ? { ...rest, state: 'signed-in' } : rest;
+        }),
+      };
+    }
+    out[vendor] = nextSlot;
+  }
+  return out;
+}
+
+function stripUnstoredAccountHolds(entry: MachineAccountEntry): MachineAccountEntry {
+  const { limitedUntil: _l, cooldownUntil: _c, heldAt: _h, groupHolds: _g, ...rest } = entry;
+  return rest.state === 'limited' ? { ...rest, state: 'signed-in' } : rest;
+}
+
 function seedInitialAccountWeight(reported: MachineAccountEntry): MachineAccountEntry {
   if (reported.weight !== undefined) return reported;
   return { ...reported, weight: recommendedAccountWeightForPlan(reported.plan) };
@@ -807,26 +847,40 @@ function mergeReportedAccountEntry(
   previous: MachineAccountEntry | undefined,
   reported: MachineAccountEntry,
   now: number,
+  vendor?: AccountVendor,
 ): MachineAccountEntry {
-  if (previous === undefined) return seedInitialAccountWeight(reported);
-  const preservedWeight = reported.weight ?? previous.weight;
-  if (reported.state === 'signed-out' || reported.state === 'expired') {
-    return preservedWeight !== undefined ? { ...reported, weight: preservedWeight } : reported;
+  const keepHolds = vendor === undefined || storesQuotaHoldsForVendor(vendor);
+  const normalizedReported = keepHolds ? reported : stripUnstoredAccountHolds(reported);
+  if (previous === undefined) return seedInitialAccountWeight(normalizedReported);
+  const preservedWeight = normalizedReported.weight ?? previous.weight;
+  if (normalizedReported.state === 'signed-out' || normalizedReported.state === 'expired') {
+    return preservedWeight !== undefined
+      ? { ...normalizedReported, weight: preservedWeight }
+      : normalizedReported;
   }
   const prevIdentity = previous.identity?.trim().toLowerCase() ?? '';
-  const repIdentity = reported.identity?.trim().toLowerCase() ?? '';
+  const repIdentity = normalizedReported.identity?.trim().toLowerCase() ?? '';
   if (prevIdentity !== '' && repIdentity !== '' && prevIdentity !== repIdentity) {
-    return seedInitialAccountWeight(reported);
+    return seedInitialAccountWeight(normalizedReported);
   }
-  const hold = mergeHold(previous, reported, reported.usage, null, now);
-  const groupHolds = mergeGroupHolds(previous.groupHolds, reported.groupHolds, reported.usage, now);
+  const hold = keepHolds
+    ? mergeHold(previous, normalizedReported, normalizedReported.usage, null, now)
+    : {};
+  const groupHolds = keepHolds
+    ? mergeGroupHolds(
+        previous.groupHolds,
+        normalizedReported.groupHolds,
+        normalizedReported.usage,
+        now,
+      )
+    : undefined;
   const {
     limitedUntil: _prevLimited,
     cooldownUntil: _prevCooldown,
     heldAt: _prevHeldAt,
     groupHolds: _prevGroups,
     ...base
-  } = reported;
+  } = normalizedReported;
   const merged: MachineAccountEntry = {
     ...base,
     ...(preservedWeight !== undefined ? { weight: preservedWeight } : {}),
@@ -839,7 +893,7 @@ function mergeReportedAccountEntry(
       ? { models: previous.models }
       : {}),
   };
-  if (merged.state === 'signed-in' && everyModelFamilyQuotaGroupHeld(merged, now)) {
+  if (keepHolds && merged.state === 'signed-in' && everyModelFamilyQuotaGroupHeld(merged, now)) {
     return { ...merged, state: 'limited' };
   }
   return merged;
@@ -862,7 +916,7 @@ function mergeReportedAccounts(
       ...repSlot,
       ...(routingMode !== undefined ? { routingMode } : {}),
       accounts: repSlot.accounts.map((entry) =>
-        mergeReportedAccountEntry(prevById.get(entry.id), entry, now),
+        mergeReportedAccountEntry(prevById.get(entry.id), entry, now, vendor),
       ),
     };
   }

@@ -1,7 +1,6 @@
 import type { OarEntryGroupState } from "../../lib/message-grouping";
 import { Clipboard, computed, type JSX, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { usesPerModelQuotaHolds } from "../../../../../packages/shared/src/models/account-quota-scope";
 import { normalizeModelDisplayName } from "../../../../../packages/shared/src/models/model-display";
 import {
   ACCOUNT_SWITCHED_KIND,
@@ -536,29 +535,16 @@ export function OarRecordRow(props: {
     const info = it().errorInfo;
     const provider = info?.provider || props.runtime || undefined;
     const vendor = provider ? accountVendorOfProvider(provider) : null;
-    const rawFacts: TurnErrorSource = {
+    const facts: TurnErrorSource = {
       message: info?.rawMessage ?? it().text,
       ...(info?.failure || info?.code ? { failureCode: info.failure || info.code } : {}),
       ...(provider ? { provider } : {}),
       ...(info?.model ? { model: info.model } : {}),
     };
-    const baseCopy = turnFailureText(rawFacts, { role: "worker", resetsAt: info?.resetsAt });
-    const perModelLabel =
-      baseCopy.kind === "quota" &&
-      vendor !== null &&
-      usesPerModelQuotaHolds(vendor) &&
-      typeof info?.model === "string" &&
-      info.model.trim() !== ""
-        ? normalizeModelDisplayName(info.model, info.model)
-        : null;
-    const facts: TurnErrorSource =
-      perModelLabel !== null ? { ...rawFacts, provider: perModelLabel } : rawFacts;
     return {
       facts,
       vendor,
-      ...(perModelLabel !== null
-        ? turnFailureText(facts, { role: "worker", resetsAt: info?.resetsAt })
-        : baseCopy),
+      ...turnFailureText(facts, { role: "worker", resetsAt: info?.resetsAt }),
     };
   });
   const switchNotice = computed(() =>

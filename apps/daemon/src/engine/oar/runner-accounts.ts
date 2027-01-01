@@ -29,6 +29,7 @@ import {
   mergeAccountOrder,
   type OarRuntimeModel,
   type QuotaGroup,
+  storesQuotaHoldsForVendor,
 } from '@cairn/shared';
 import type { AccountSyncBundle } from './account-sync-material.js';
 import type { ProviderCatalogCache } from './provider-catalog-cache.js';
@@ -319,7 +320,6 @@ export class RunnerAccountsManager {
       limitedUntil?: number | null;
       cooldownUntil?: number | null;
       quotaGroup?: QuotaGroup;
-      model?: string;
       suspended?: AccountSuspension;
     },
   ): StoredAccountMeta {
@@ -328,7 +328,9 @@ export class RunnerAccountsManager {
     if (existing === undefined) {
       throw new Error(`Account ${accountId} not found for vendor ${vendor}`);
     }
-    const holds = patchedQuotaHolds(existing, patch, Date.now());
+    const holds = storesQuotaHoldsForVendor(vendor)
+      ? patchedQuotaHolds(existing, patch, Date.now())
+      : {};
     const next: StoredAccountMeta = {
       id: existing.id,
       label:

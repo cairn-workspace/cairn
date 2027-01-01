@@ -114,7 +114,6 @@ export function pruneActiveAccountSwitchesForSession(
 }
 
 function focusedLabelOf(state: TaskAccountState): string {
-  if (state.singleModelLimited && state.modelLabel) return state.modelLabel;
   if (state.accounts.length > 1) return state.currentAccountLabel;
   return state.vendorLabel;
 }

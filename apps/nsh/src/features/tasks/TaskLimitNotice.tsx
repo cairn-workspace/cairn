@@ -30,11 +30,7 @@ import { ModelPickerPopover } from "../conversation/ConversationComposer";
 import { triggerTaskAccountLogin } from "./TaskAccountControls";
 
 const limitedAccount = (state: TaskAccountState) =>
-  state.singleModelLimited && state.modelLabel
-    ? state.modelLabel
-    : state.accounts.length > 1
-      ? state.currentAccountLabel
-      : state.vendorLabel;
+  state.accounts.length > 1 ? state.currentAccountLabel : state.vendorLabel;
 
 function LineAction(props: { testID: string; label: string; busy?: boolean; disabled?: boolean; onPress: () => void }) {
   const off = () => Boolean(props.disabled || props.busy);

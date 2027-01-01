@@ -67,7 +67,7 @@ test("shows unified multi-account policy menu row with balanced default and no s
   expect(app.shows("auto-switch-toggle")).toBe(false);
   const allText = app.texts().join(" ");
   expect(allText).toContain("多账号策略");
-  expect(allText).toContain("均衡分配");
+  expect(allText).toContain("智能切换");
   await app.screenshot("dist/nsh-screenshots/7786-01-policy-balanced.png").catch(() => undefined);
 });
 
@@ -91,7 +91,7 @@ test("keeps policy row visible and disabled with single-OS-login hint for cursor
   await app.screenshot("dist/nsh-screenshots/7786-03-policy-single-os-login.png").catch(() => undefined);
 });
 
-test("reflects order and manual routing modes from server state", async () => {
+test("maps legacy order routing mode to smart switching and reflects manual mode", async () => {
   const app = await openModels({
     automaticAccountSwitching: true,
     accounts: {
@@ -100,7 +100,7 @@ test("reflects order and manual routing modes from server state", async () => {
     },
   });
   await app.waitFor("multi-account-policy-menu");
-  expect(app.texts().join(" ")).toContain("顺序用完");
+  expect(app.texts().join(" ")).toContain("智能切换");
   await app.press("source-codex");
   await app.waitUntil(() => app.texts().join(" ").includes("仅用当前号"));
 });

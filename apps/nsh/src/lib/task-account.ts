@@ -12,7 +12,6 @@ import {
   isAccountVendor,
   isQuotaOrRateLimitError,
 } from "../../../../packages/shared/src/models/runner-accounts";
-import { activeQuotaHoldUntil, usesPerModelQuotaHolds } from "../../../../packages/shared/src/models/account-quota-scope";
 import { normalizeModelDisplayName } from "../../../../packages/shared/src/models/model-display";
 import type {
   CairnMachine,
@@ -52,7 +51,6 @@ export interface TaskAccountState {
   latestActiveSwitch: AccountSwitchRecord | null;
   modelId?: string | null;
   modelLabel?: string | null;
-  singleModelLimited?: boolean;
 }
 
 export function canSignInAnotherAccount(state: Pick<TaskAccountState, "vendor" | "accounts" | "canSignIn">): boolean {
@@ -257,15 +255,6 @@ export function resolveTaskAccountState(input: {
   const canSignIn = Boolean(host && online && (slot?.detected || slot?.canSignIn !== false));
   const modelId = input.todo?.execution?.modelId ?? null;
   const modelLabel = modelId ? normalizeModelDisplayName(modelId, modelId) : null;
-  const now = Date.now();
-  const singleModelLimited = Boolean(
-    rateLimited &&
-      modelId &&
-      usesPerModelQuotaHolds(vendor as Parameters<typeof usesPerModelQuotaHolds>[0]) &&
-      currentEntry &&
-      currentEntry.state !== "limited" &&
-      activeQuotaHoldUntil(currentEntry, "limitedUntil", null, now, modelId) !== undefined,
-  );
 
   let status: TaskAccountStatus;
   if (!host || !online) {
@@ -301,7 +290,6 @@ export function resolveTaskAccountState(input: {
     latestActiveSwitch,
     modelId,
     modelLabel,
-    singleModelLimited,
   };
 }
 

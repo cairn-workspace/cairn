@@ -20,14 +20,14 @@ describe('resolveMultiAccountPolicyState', () => {
     });
   });
 
-  it('respects explicit slot routingMode across balanced, order, and manual', () => {
+  it('respects explicit slot routingMode across balanced and manual, and normalizes saved order to balanced', () => {
     expect(
       resolveMultiAccountPolicyState({
         vendor: 'codex',
-        slots: [{ accounts: [{ id: 'a' }, { id: 'b' }], routingMode: 'order' }],
+        slots: [JSON.parse('{"accounts":[{"id":"a"},{"id":"b"}],"routingMode":"order"}')],
         automaticSwitching: true,
       }).mode,
-    ).toBe('order');
+    ).toBe('balanced');
     expect(
       resolveMultiAccountPolicyState({
         vendor: 'codex',

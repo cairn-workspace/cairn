@@ -31,7 +31,7 @@ describe('account-weight normalization and schemas', () => {
 
     expect(normalizeAccountRoutingMode('weight')).toBe('balanced');
     expect(normalizeAccountRoutingMode('balanced')).toBe('balanced');
-    expect(normalizeAccountRoutingMode('order')).toBe('order');
+    expect(normalizeAccountRoutingMode('order')).toBe('balanced');
     expect(normalizeAccountRoutingMode('manual')).toBe('manual');
     expect(normalizeAccountRoutingMode('unknown')).toBe(DEFAULT_ACCOUNT_ROUTING_MODE);
     expect(normalizeAccountRoutingMode(null)).toBe(DEFAULT_ACCOUNT_ROUTING_MODE);

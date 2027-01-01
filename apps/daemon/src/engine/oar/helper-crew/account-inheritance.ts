@@ -5,6 +5,7 @@ import {
   everyQuotaGroupHeld,
   type MachineAccountEntry,
   type MachineAccountsCapabilities,
+  storesQuotaHoldsForVendor,
 } from '@cairn/shared';
 import {
   isRunnerAccountVendor,
@@ -41,28 +42,35 @@ function hasElapsedExhaustedWindow(entry: MachineAccountEntry, now: number): boo
 }
 
 function isStoredAccountUsableForHelper(
+  vendor: RunnerAccountVendor,
   meta: StoredAccountMeta,
   entry: MachineAccountEntry | undefined,
   now: number,
 ): boolean {
   if (meta.paused || meta.suspended !== undefined) return false;
-  if (typeof meta.limitedUntil === 'number' && meta.limitedUntil > now) return false;
-  if (typeof meta.cooldownUntil === 'number' && meta.cooldownUntil > now) return false;
-  if (everyQuotaGroupHeld(meta, now)) return false;
+  const keepHolds = storesQuotaHoldsForVendor(vendor);
+  if (keepHolds) {
+    if (typeof meta.limitedUntil === 'number' && meta.limitedUntil > now) return false;
+    if (typeof meta.cooldownUntil === 'number' && meta.cooldownUntil > now) return false;
+    if (everyQuotaGroupHeld(meta, now)) return false;
+  }
   if (entry === undefined) return true;
   if (entry.paused) return false;
   if (entry.state === 'signed-out' || entry.state === 'expired' || entry.state === 'suspended') {
     return false;
   }
   if (
-    activeQuotaHoldUntil(entry, 'limitedUntil', null, now) !== undefined ||
-    activeQuotaHoldUntil(entry, 'cooldownUntil', null, now) !== undefined
+    keepHolds &&
+    (activeQuotaHoldUntil(entry, 'limitedUntil', null, now) !== undefined ||
+      activeQuotaHoldUntil(entry, 'cooldownUntil', null, now) !== undefined)
   ) {
     return false;
   }
   const hasExhausted = hasUnexpiredExhaustedWindow(entry, now);
   if (hasExhausted) return false;
-  if (entry.state === 'limited' && !hasElapsedExhaustedWindow(entry, now)) return false;
+  if (keepHolds && entry.state === 'limited' && !hasElapsedExhaustedWindow(entry, now)) {
+    return false;
+  }
   return true;
 }
 
@@ -91,7 +99,7 @@ export function resolveHelperRuntimeEnv(input: {
   const isUsable = (accountId: string): boolean => {
     const meta = stored.find((m) => m.id === accountId);
     if (meta === undefined) return false;
-    return isStoredAccountUsableForHelper(meta, entryById.get(accountId), now);
+    return isStoredAccountUsableForHelper(helperVendor, meta, entryById.get(accountId), now);
   };
 
   const parentVendor =

@@ -11,8 +11,8 @@ import {
   type QuotaUsageRecap,
   quotaExhaustedContentSchema,
   quotaGroupOfModel,
-  quotaHoldTargetOfModel,
   SSE_EVENT_TYPES,
+  storesQuotaHoldsForVendor,
   type UserRecord,
 } from '@cairn/shared';
 import { and, desc, eq, gte, isNull } from 'drizzle-orm';
@@ -135,12 +135,27 @@ export function retireRunnerAccountOnQuota(
   },
 ): void {
   const { machineRow, caps, vendor, fromAccountId, nextAccount, resetsAt, now } = input;
-  const holdTarget =
+  const existingVendor = caps?.accounts?.[vendor];
+  if (!storesQuotaHoldsForVendor(vendor)) {
+    if (nextAccount !== null) {
+      ctx.machineHub.sendToMachine(machineRow.id, {
+        type: 'machine.account.set_active',
+        vendor,
+        accountId: nextAccount.id,
+      });
+      if (caps !== undefined && caps !== null && existingVendor !== undefined) {
+        publishRunnerAccounts(ctx, machineRow, caps, vendor, {
+          ...existingVendor,
+          activeAccountId: nextAccount.id,
+        });
+      }
+    }
+    return;
+  }
+  const quotaGroup =
     input.quotaGroup !== undefined && input.quotaGroup !== null
-      ? { kind: 'group' as const, group: input.quotaGroup }
-      : quotaHoldTargetOfModel(vendor, input.model);
-  const quotaGroup = holdTarget.kind === 'group' ? holdTarget.group : null;
-  const modelKey = holdTarget.kind === 'model' ? holdTarget.modelKey : null;
+      ? input.quotaGroup
+      : quotaGroupOfModel(vendor, input.model);
   const holdUntil =
     resetsAt !== null && resetsAt > now ? resetsAt : now + DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS;
   const limitedUntil = holdUntil;
@@ -153,10 +168,8 @@ export function retireRunnerAccountOnQuota(
       limitedUntil,
       cooldownUntil,
       ...(quotaGroup !== null ? { quotaGroup } : {}),
-      ...(modelKey !== null ? { model: modelKey } : {}),
     });
   }
-  const existingVendor = caps?.accounts?.[vendor];
   const sourceEntry = existingVendor?.accounts.find((acc) => acc.id === fromAccountId);
   if (nextAccount !== null) {
     ctx.machineHub.sendToMachine(machineRow.id, {
@@ -171,7 +184,7 @@ export function retireRunnerAccountOnQuota(
       ...(nextAccount !== null ? { activeAccountId: nextAccount.id } : {}),
       accounts: existingVendor.accounts.map((acc) =>
         acc.id === fromAccountId
-          ? applyQuotaHoldToAccount(acc, quotaGroup, limitedUntil, cooldownUntil, now, modelKey)
+          ? applyQuotaHoldToAccount(acc, quotaGroup, limitedUntil, cooldownUntil, now)
           : acc,
       ),
     });
@@ -182,7 +195,6 @@ export function retireRunnerAccountOnQuota(
     machineId: machineRow.id,
     accountId: fromAccountId,
     quotaGroup,
-    modelKey,
   });
   const normalizedIdentity = normalizeAccountIdentity(sourceEntry?.identity);
   if (cooldownKey.startsWith('id:') && normalizedIdentity !== null) {
@@ -192,7 +204,6 @@ export function retireRunnerAccountOnQuota(
       vendor,
       normalizedIdentity,
       quotaGroup,
-      modelKey,
       limitedUntil,
       cooldownUntil,
       now,

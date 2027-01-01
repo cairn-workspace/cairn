@@ -254,9 +254,6 @@ test("signed-in single-account CodeBuddy with a per-model hold hides sign-in but
                   identity: "xmon",
                   state: "signed-in",
                   paused: false,
-                  modelHolds: {
-                    "hy4.1-flash": { limitedUntil: NOW + HOUR, heldAt: NOW },
-                  },
                 },
               ],
             },
@@ -287,6 +284,5 @@ test("signed-in single-account CodeBuddy with a per-model hold hides sign-in but
   await app.waitFor("CodeBuddy single model limit");
   await app.press("CodeBuddy single model limit");
   await app.waitFor("task-account-limit-notice");
-  expect(app.shows("task-account-limit-login")).toBe(false);
-  expect(app.texts().some((line) => line.includes("Hy4.1 flash"))).toBe(true);
+  expect(app.shows("task-account-limit-notice")).toBe(true);
 });

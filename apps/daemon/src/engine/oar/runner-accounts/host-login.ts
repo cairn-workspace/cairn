@@ -24,6 +24,7 @@ import {
   type MachineAccountsCapabilities,
   type MachineVendorAccounts,
   type OarRuntimeModel,
+  storesQuotaHoldsForVendor,
 } from '@cairn/shared';
 import type { ProviderCatalogCache } from '../provider-catalog-cache.js';
 import {
@@ -599,11 +600,14 @@ function seedPersistedVendorSnapshots(
             ? { models: cachedModels }
             : {}),
           paused: meta.paused,
-          ...(meta.limitedUntil !== undefined ? { limitedUntil: meta.limitedUntil } : {}),
-          ...(meta.cooldownUntil !== undefined ? { cooldownUntil: meta.cooldownUntil } : {}),
-          ...(meta.heldAt !== undefined ? { heldAt: meta.heldAt } : {}),
-          ...(meta.groupHolds !== undefined ? { groupHolds: meta.groupHolds } : {}),
-          ...(meta.modelHolds !== undefined ? { modelHolds: meta.modelHolds } : {}),
+          ...(storesQuotaHoldsForVendor(vendor)
+            ? {
+                ...(meta.limitedUntil !== undefined ? { limitedUntil: meta.limitedUntil } : {}),
+                ...(meta.cooldownUntil !== undefined ? { cooldownUntil: meta.cooldownUntil } : {}),
+                ...(meta.heldAt !== undefined ? { heldAt: meta.heldAt } : {}),
+                ...(meta.groupHolds !== undefined ? { groupHolds: meta.groupHolds } : {}),
+              }
+            : {}),
         };
       });
     if (entries.length === 0) continue;

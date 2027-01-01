@@ -2,6 +2,7 @@ import {
   type AccountVendor,
   type MachineAccountEntry,
   parseStoredCapabilities,
+  storesQuotaHoldsForVendor,
 } from '@cairn/shared';
 import { and, eq, notInArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -144,7 +145,10 @@ export function recordVendorRateLimitFailure(input: {
   readonly errorPayload: unknown;
   readonly now: number;
 }): { readonly tripped: boolean; readonly openUntil: number | null } {
-  if (isPersonalAccountQuotaPayload(input.errorPayload)) {
+  if (
+    !storesQuotaHoldsForVendor(input.vendor) ||
+    isPersonalAccountQuotaPayload(input.errorPayload)
+  ) {
     return { tripped: false, openUntil: null };
   }
   const quotaGroup = resolveRoutingQuotaGroup(input.vendor, input.model);
@@ -181,6 +185,7 @@ export function vendorCircuitBreakerOpenUntil(input: {
   readonly model?: string | undefined;
   readonly now: number;
 }): number | null {
+  if (!storesQuotaHoldsForVendor(input.vendor)) return null;
   const quotaGroup = resolveRoutingQuotaGroup(input.vendor, input.model);
   const bucket = vendorBreakers.get(breakerKey(input.teamId, input.vendor, quotaGroup));
   if (bucket === undefined || bucket.openUntil <= input.now) return null;

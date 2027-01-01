@@ -14,6 +14,7 @@ import {
   ACCOUNT_LOGIN_TERMINAL_RETENTION_MS,
   mergeAccountOrder,
   SSE_EVENT_TYPES,
+  storesQuotaHoldsForVendor,
 } from '@cairn/shared';
 import { notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
@@ -297,7 +298,13 @@ export class ServerAccountsManager {
         if (meta === undefined) continue;
         const configured = this.isAccountConfiguredSync(vendor, meta.id, now);
         let state: AccountState = configured ? 'signed-in' : 'signed-out';
-        if (state === 'signed-in' && meta.limitedUntil !== undefined && meta.limitedUntil > now) {
+        const keepHolds = storesQuotaHoldsForVendor(vendor);
+        if (
+          keepHolds &&
+          state === 'signed-in' &&
+          meta.limitedUntil !== undefined &&
+          meta.limitedUntil > now
+        ) {
           state = 'limited';
         }
         entries.push({
@@ -306,8 +313,12 @@ export class ServerAccountsManager {
           ...(meta.identity !== undefined ? { identity: meta.identity } : {}),
           state,
           paused: meta.paused,
-          ...(meta.limitedUntil !== undefined ? { limitedUntil: meta.limitedUntil } : {}),
-          ...(meta.cooldownUntil !== undefined ? { cooldownUntil: meta.cooldownUntil } : {}),
+          ...(keepHolds && meta.limitedUntil !== undefined
+            ? { limitedUntil: meta.limitedUntil }
+            : {}),
+          ...(keepHolds && meta.cooldownUntil !== undefined
+            ? { cooldownUntil: meta.cooldownUntil }
+            : {}),
         });
       }
       out[vendor] = {

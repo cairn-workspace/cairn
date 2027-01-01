@@ -685,7 +685,6 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     limitedUntil: z.number().int().nonnegative().nullable().optional(),
     cooldownUntil: z.number().int().nonnegative().nullable().optional(),
     quotaGroup: quotaGroupSchema.optional(),
-    model: z.string().min(1).max(128).optional(),
     suspended: z.object({ appealUrl: httpsUrlSchema.optional() }).optional(),
     requestId: accountChangeRequestIdSchema.optional(),
   }),

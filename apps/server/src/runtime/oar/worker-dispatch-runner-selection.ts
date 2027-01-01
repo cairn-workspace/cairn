@@ -6,6 +6,7 @@ import {
   DISPATCH_REJECT_CODES,
   type HarnessRuntime,
   type InputOrigin,
+  isAccountVendor,
   type MachineAccountEntry,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
   machineStrain,
@@ -17,6 +18,7 @@ import {
   RUNNER_OUT_OF_WINDOW,
   runnerOutOfWindow,
   runnerProtocolOf,
+  storesQuotaHoldsForVendor,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { isTeamAutomaticAccountSwitchingEnabled } from '../../accounts/providers/account-switch-effects.js';
@@ -271,9 +273,9 @@ function runnerProviderQuotaCooldownUntil(
       : row.updatedAt + DEFAULT_QUOTA_COOLDOWN_MS;
   if (until <= now) return undefined;
   const vendor = accountVendorOfHarnessRuntime(runtime);
+  if (vendor !== null && !storesQuotaHoldsForVendor(vendor)) return undefined;
   const modelGroup = vendor !== null ? quotaGroupOfModel(vendor, model) : null;
   const heldGroup = row.detail?.quotaGroup ?? null;
-  if (heldGroup === 'free' && modelGroup !== 'free') return undefined;
   if (heldGroup !== null && modelGroup !== null && heldGroup !== modelGroup) return undefined;
   const heldAccountId = row.detail?.accountId ?? null;
   if (
@@ -1036,6 +1038,13 @@ export function teamWideProviderQuotaCooldownUntil(
   now = nowMs(),
   runtime?: HarnessRuntime,
 ): number | null {
+  const vendor =
+    runtime !== undefined
+      ? accountVendorOfHarnessRuntime(runtime)
+      : isAccountVendor(providerKey)
+        ? providerKey
+        : null;
+  if (vendor !== null && !storesQuotaHoldsForVendor(vendor)) return null;
   const row = db
     .select()
     .from(providerCredentialState)
