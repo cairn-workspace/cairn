@@ -1,6 +1,6 @@
 import { fetchOarRecords } from "../api/oar-and-streams";
 import type { CairnOarSession, HostConfig, OarStreamRecord } from "../api/types";
-import { mergeRecords } from "./record-stream";
+import { mergeRecords, lastSeqIn } from "./record-stream";
 
 export const OAR_SESSION_CACHE_MAX = 24;
 const INCREMENTAL_PAGE_LIMIT = 1000;
@@ -87,7 +87,7 @@ export async function fetchIncrementalOarRecords(
       return { mode: "delta", records: collected, latestGlobalSeq, nativeAgents };
     }
     collected = collected.length === 0 ? page.records : mergeRecords(collected, page.records);
-    const tailSeq = collected.at(-1)?.globalSeq ?? cursor;
+    const tailSeq = Math.max(cursor, lastSeqIn(collected));
     if (tailSeq >= page.latestGlobalSeq || page.records.length < INCREMENTAL_PAGE_LIMIT) {
       return { mode: "delta", records: collected, latestGlobalSeq: Math.max(latestGlobalSeq, tailSeq), nativeAgents };
     }

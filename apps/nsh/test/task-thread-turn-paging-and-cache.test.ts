@@ -153,7 +153,8 @@ test("task thread uses turn-aware paging without limit=200 and reopens instantly
 
     const immediate = taskThreadOf("todo-9207");
     expect(immediate.recordsLoading).toBe(false);
-    expect(immediate.records.length).toBeGreaterThan(240);
+    const thought = JSON.stringify(immediate.records.filter((r) => r.kind === "thinking"));
+    for (let i = 0; i < 240; i += 1) expect(thought.includes(`thought-${i}`)).toBe(true);
     expect(immediate.records.at(-1)?.globalSeq).toBe(742);
 
     reopenGate.resolve?.();

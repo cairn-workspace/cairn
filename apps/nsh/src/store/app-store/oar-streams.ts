@@ -20,6 +20,8 @@ import {
 } from "../../lib/oar-session-cache";
 import {
   capLiveRecords,
+  cursorAfterCap,
+  lastSeqIn,
   MAX_LIVE_OAR_RECORDS,
   changesSessionStatus,
   createOarRecordBatcher,
@@ -51,7 +53,7 @@ function saveWorkerSnapshot(hostUrl: string): void {
     hostUrl,
     sessionId: workerSessionId,
     records: recs,
-    latestGlobalSeq: Math.max(workerLatestSeq, recs.at(-1)?.globalSeq ?? 0),
+    latestGlobalSeq: Math.max(workerLatestSeq, lastSeqIn(recs)),
     nativeAgents: nativeAgents(),
     session: currentOarSession(),
     earlierNextBeforeSeq: workerEarlierNextBeforeSeq(),
@@ -135,7 +137,7 @@ export async function inspectHelper(session: ChildSession) {
 }
 
 function newestSeq(page: { records: OarStreamRecord[]; latestGlobalSeq: number }) {
-  return Math.max(page.latestGlobalSeq, page.records.at(-1)?.globalSeq ?? 0);
+  return Math.max(page.latestGlobalSeq, lastSeqIn(page.records));
 }
 
 function dropEchoedInputs(records: OarStreamRecord[]) {
@@ -178,10 +180,14 @@ function receiveWorkerRecords(host: HostConfig, records: OarStreamRecord[]) {
     if (Array.isArray(path) && path.length > 0) agents.set(path.join("\n"), path.map(String));
   }
   batch(() => {
-    oarRecords.update((prev) => {
-      const merged = mergeRecords(prev, records);
-      return workerLoadedEarlier ? merged : capLiveRecords(merged, workerLiveCap);
-    });
+    const merged = mergeRecords(oarRecords(), records);
+    const shown = workerLoadedEarlier ? merged : capLiveRecords(merged, workerLiveCap);
+    const cut = cursorAfterCap(merged, shown);
+    oarRecords.set(shown);
+    if (cut) {
+      workerEarlierNextBeforeSeq.set(cut.nextBeforeSeq);
+      workerEarlierExhausted.set(cut.exhausted);
+    }
     if (agents.size !== nativeAgents().length) nativeAgents.set([...agents.values()]);
     dropEchoedInputs(records);
   });

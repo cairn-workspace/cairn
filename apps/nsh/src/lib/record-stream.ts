@@ -1,4 +1,5 @@
 import type { HostConfig, OarStreamRecord } from "../api/types";
+import { foldRecords, lastSeqOf } from "../../../../packages/shared/src/protocol/stream-fold";
 import { type RecordStreamHandlers, subscribeHostOarRecordStream } from "./oar-ws-multiplexer";
 
 export type { RecordStreamHandlers };
@@ -12,6 +13,15 @@ export function capLiveRecords(
   max = MAX_LIVE_OAR_RECORDS,
 ): OarStreamRecord[] {
   return records.length > max ? records.slice(-max) : records;
+}
+
+/** Where the earlier part begins once the cap has cut `records` to `shown`, so that what was dropped can be loaded again. */
+export function cursorAfterCap(
+  records: OarStreamRecord[],
+  shown: OarStreamRecord[],
+): { nextBeforeSeq: number; exhausted: false } | null {
+  const first = shown[0];
+  return shown.length < records.length && first ? { nextBeforeSeq: first.globalSeq, exhausted: false } : null;
 }
 
 export function isBatchableStreamRecord(rec: OarStreamRecord): boolean {
@@ -63,18 +73,36 @@ export function createOarRecordBatcher(
   };
 }
 
+/** The number of the newest record a list holds or stands for. */
+export function lastSeqIn(records: OarStreamRecord[]): number {
+  const last = records.at(-1);
+  return last ? lastSeqOf(last) : 0;
+}
+
+/** Both lists in order, each word once: a folded record stands for every record of its run. */
 export function mergeRecords(existing: OarStreamRecord[], incoming: OarStreamRecord[]): OarStreamRecord[] {
-  const last = existing.at(-1)?.globalSeq ?? 0;
-  if (incoming.every((r, i) => r.globalSeq > (i ? incoming[i - 1].globalSeq : last)))
-    return [...existing, ...incoming];
-  const bySeq = new Map([...existing, ...incoming].map((r) => [r.globalSeq, r]));
-  return [...bySeq.values()].sort((a, b) => a.globalSeq - b.globalSeq);
+  const last = existing.at(-1);
+  const end = last ? lastSeqOf(last) : 0;
+  if (incoming.every((r, i) => r.globalSeq > (i ? lastSeqOf(incoming[i - 1]) : end)))
+    return [...existing.slice(0, -1), ...foldRecords(last ? [last, ...incoming] : incoming)];
+  const sorted = [...existing, ...incoming].sort(
+    (a, b) => a.globalSeq - b.globalSeq || lastSeqOf(a) - lastSeqOf(b),
+  );
+  const out: OarStreamRecord[] = [];
+  let covered = 0;
+  for (const record of sorted) {
+    if (out.at(-1)?.globalSeq === record.globalSeq) out.pop();
+    else if (lastSeqOf(record) <= covered) continue;
+    out.push(record);
+    covered = lastSeqOf(record);
+  }
+  return foldRecords(out);
 }
 
 export function joinNewestPage(existing: OarStreamRecord[], page: OarStreamRecord[]): OarStreamRecord[] {
   const start = page[0]?.globalSeq ?? 0;
-  const end = existing.at(-1)?.globalSeq ?? 0;
-  return end >= start - 1 ? mergeRecords(existing, page) : page;
+  const last = existing.at(-1);
+  return last && lastSeqOf(last) >= start - 1 ? mergeRecords(existing, page) : page;
 }
 
 export function changesSessionStatus(records: OarStreamRecord[]): boolean {

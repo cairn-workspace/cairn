@@ -38,6 +38,8 @@ import {
 } from "../../lib/oar-session-cache";
 import {
   capLiveRecords,
+  cursorAfterCap,
+  lastSeqIn,
   MAX_LIVE_OAR_RECORDS,
   changesSessionStatus,
   createOarRecordBatcher,
@@ -177,7 +179,7 @@ function saveThreadSnapshot(hostUrl: string, todoId: string, cur: TaskThreadStat
     hostUrl,
     sessionId: cur.sessionId,
     records: cur.records,
-    latestGlobalSeq: Math.max(threadLatestSeqs.get(todoId) ?? 0, cur.records.at(-1)?.globalSeq ?? 0),
+    latestGlobalSeq: Math.max(threadLatestSeqs.get(todoId) ?? 0, lastSeqIn(cur.records)),
     nativeAgents: cur.nativeAgents,
     session: cur.session,
     earlierNextBeforeSeq: cur.earlierNextBeforeSeq,
@@ -239,7 +241,7 @@ function currentThreadState(todoId: string): TaskThreadState | undefined {
 }
 
 function newestSeq(page: { records: OarStreamRecord[]; latestGlobalSeq: number }) {
-  return Math.max(page.latestGlobalSeq, page.records.at(-1)?.globalSeq ?? 0);
+  return Math.max(page.latestGlobalSeq, lastSeqIn(page.records));
 }
 
 function closeThreadStream(todoId: string) {
@@ -319,10 +321,13 @@ function receiveThreadRecords(host: HostConfig, todoId: string, sessionId: strin
         ? { ...prev.session, queuedInputs: prev.session.queuedInputs.filter((q) => !echoed.has(q.clientMessageId)) }
         : prev.session;
     const merged = mergeRecords(prev.records, records);
+    const shown = threadLoadedEarlier.has(todoId) ? merged : capLiveRecords(merged, Math.max(MAX_LIVE_OAR_RECORDS, threadLiveCaps.get(todoId) ?? MAX_LIVE_OAR_RECORDS));
+    const cut = cursorAfterCap(merged, shown);
     return {
       ...prev,
       session: nextSession,
-      records: threadLoadedEarlier.has(todoId) ? merged : capLiveRecords(merged, Math.max(MAX_LIVE_OAR_RECORDS, threadLiveCaps.get(todoId) ?? MAX_LIVE_OAR_RECORDS)),
+      records: shown,
+      ...(cut ? { earlierNextBeforeSeq: cut.nextBeforeSeq, earlierExhausted: cut.exhausted } : {}),
       nativeAgents: agents.size !== prev.nativeAgents.length ? [...agents.values()] : prev.nativeAgents,
       pendingInputs: nextPending,
     };
