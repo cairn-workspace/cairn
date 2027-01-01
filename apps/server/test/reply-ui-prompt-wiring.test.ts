@@ -20,7 +20,7 @@ describe('ReplyUi vs HTML/SVG system prompt wiring', () => {
     }
   });
 
-  it('wires REPLY_UI_VS_HTML_PROMPT into Worker appendSystemPrompt', () => {
+  it('omits REPLY_UI_VS_HTML_PROMPT from Worker appendSystemPrompt so only Coordinator renders ReplyUi', () => {
     const s = bootServer();
     try {
       const built = buildOarAppendSystemPrompt(s.db, {
@@ -29,7 +29,7 @@ describe('ReplyUi vs HTML/SVG system prompt wiring', () => {
         projectId: null,
         helperPolicy: 'inherit',
       });
-      expect(built.appendSystemPrompt).toContain(REPLY_UI_VS_HTML_PROMPT);
+      expect(built.appendSystemPrompt).not.toContain(REPLY_UI_VS_HTML_PROMPT);
       expect(built.appendSystemPrompt).toContain(STEP_DESCRIPTION_PROMPT);
     } finally {
       s.dispose();
