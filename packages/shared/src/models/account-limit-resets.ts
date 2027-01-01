@@ -14,6 +14,14 @@ export const quotaGroupHoldsSchema = z.object({
 });
 export type QuotaGroupHolds = z.infer<typeof quotaGroupHoldsSchema>;
 
+export const MAX_MODEL_HOLDS = 128;
+export const modelHoldsSchema = z
+  .record(z.string().min(1).max(128), quotaGroupHoldSchema)
+  .refine((value) => Object.keys(value).length <= MAX_MODEL_HOLDS, {
+    message: `modelHolds supports at most ${MAX_MODEL_HOLDS} entries`,
+  });
+export type ModelHolds = z.infer<typeof modelHoldsSchema>;
+
 export const ACCOUNT_LIMIT_RESET_STATUSES = [
   'available',
   'redeeming',

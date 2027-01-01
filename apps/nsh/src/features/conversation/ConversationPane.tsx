@@ -295,7 +295,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     quiet: () => false,
     pickModel: () => modelPickerOpen.set(true),
   });
-  const composerWidth = signal(720);
+  const composerWidth = signal(0);
   const scopedComposer = createScopedComposer({ fileDropSignal: fileDropActive });
   followArtifactNotes();
   followTaskApps();
@@ -326,10 +326,12 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const composerSingleRow = () =>
     !composerNeedsTwoRows({
       draft: mentionsAsText(draft()),
-      placeholder: composerPlaceholder(),
+      placeholder: t(
+        activeView().kind === "worker" ? "convPane.placeholderWorker" : "convPane.placeholderDefault",
+      ),
       composerWidth: composerWidth(),
       controlsWidth: composerBottomControlsWidth({
-        hasContextRing: Boolean(conversationContext()),
+        hasContextRing: Boolean(conversationContext()) || !starting(),
         hasVoiceButton: voice.available(),
         question: null,
         modelLabel: selectedModelLabel() || t("modelPicker.emptyDefault"),

@@ -8,6 +8,7 @@ import {
   type MachineVendorAccounts,
   MODEL_FAMILY_QUOTA_GROUPS,
   normalizeAccountRoutingMode,
+  normalizeModelHoldKey,
   quotaGroupOfModel,
   quotaRenewedSinceHold,
   quotaWindowMetersModel,
@@ -93,14 +94,29 @@ function hasElapsedQuotaHoldFor(
   }
   const group = scope !== undefined ? quotaGroupOfModel(scope.vendor, scope.model) : null;
   const keys = group === null ? MODEL_FAMILY_QUOTA_GROUPS : [group];
-  return keys.some((key) => {
-    const hold = entry.groupHolds?.[key];
-    return (
-      hold !== undefined &&
-      (isElapsedHoldTimestamp(hold.limitedUntil, now) ||
-        isElapsedHoldTimestamp(hold.cooldownUntil, now))
-    );
-  });
+  if (
+    keys.some((key) => {
+      const hold = entry.groupHolds?.[key];
+      return (
+        hold !== undefined &&
+        (isElapsedHoldTimestamp(hold.limitedUntil, now) ||
+          isElapsedHoldTimestamp(hold.cooldownUntil, now))
+      );
+    })
+  ) {
+    return true;
+  }
+  if (scope?.model !== undefined && scope.model.trim() !== '') {
+    const modelHold = entry.modelHolds?.[normalizeModelHoldKey(scope.model)];
+    if (
+      modelHold !== undefined &&
+      (isElapsedHoldTimestamp(modelHold.limitedUntil, now) ||
+        isElapsedHoldTimestamp(modelHold.cooldownUntil, now))
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function limitedStateElapsed(
@@ -129,10 +145,15 @@ function effectiveQuotaHoldUntil(
   kind: 'cooldownUntil' | 'limitedUntil',
   group: ReturnType<typeof quotaGroupOfModel>,
   now: number,
+  model?: string | undefined,
 ): number | undefined {
-  const raw = activeQuotaHoldUntil(entry, kind, group, now);
+  const raw = activeQuotaHoldUntil(entry, kind, group, now, model);
   if (raw === undefined) return undefined;
-  if (group !== null) {
+  const modelHeld =
+    model !== undefined && model.trim() !== ''
+      ? entry.modelHolds?.[normalizeModelHoldKey(model)]?.[kind]
+      : undefined;
+  if (group !== null && !(typeof modelHeld === 'number' && modelHeld > now)) {
     const hold = entry.groupHolds?.[group];
     const wide = entry[kind];
     const wideActive = typeof wide === 'number' && wide > now;
@@ -151,8 +172,12 @@ function limitedByAnotherQuotaGroup(
 ): boolean {
   if (entry.state !== 'limited' || scope === undefined || group === null) return false;
   if (hasExhaustedQuotaWindowFor(entry, scope, now)) return false;
-  if (effectiveQuotaHoldUntil(entry, 'cooldownUntil', group, now) !== undefined) return false;
-  if (effectiveQuotaHoldUntil(entry, 'limitedUntil', group, now) !== undefined) return false;
+  if (effectiveQuotaHoldUntil(entry, 'cooldownUntil', group, now, scope.model) !== undefined) {
+    return false;
+  }
+  if (effectiveQuotaHoldUntil(entry, 'limitedUntil', group, now, scope.model) !== undefined) {
+    return false;
+  }
   const windows = entry.usage?.windows ?? [];
   const otherWindowExhausted = windows.some((w) => {
     if (w.usedPercent < 100) return false;
@@ -188,8 +213,8 @@ export function isRunnerVendorAccountQuotaBlocked(
   const elapsed = limitedStateElapsed(entry, scope, now);
   const isolatedFromOtherGroup = limitedByAnotherQuotaGroup(entry, scope, group, now);
   return (
-    effectiveQuotaHoldUntil(entry, 'cooldownUntil', group, now) !== undefined ||
-    effectiveQuotaHoldUntil(entry, 'limitedUntil', group, now) !== undefined ||
+    effectiveQuotaHoldUntil(entry, 'cooldownUntil', group, now, scope?.model) !== undefined ||
+    effectiveQuotaHoldUntil(entry, 'limitedUntil', group, now, scope?.model) !== undefined ||
     hasExhausted ||
     (entry.state === 'limited' && !elapsed && !isolatedFromOtherGroup)
   );

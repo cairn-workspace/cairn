@@ -10,8 +10,8 @@ export interface IconSpec {
 const RAW_SPECS: ReadonlyArray<readonly [string, IconSource, string, { filled?: boolean; thin?: boolean }?]> = [
   ["clear", "raycast", "XMarkCircleFilled"], ["back", "raycast", "ChevronLeft"], ["forward", "raycast", "ChevronRight"],
   ["bar-chart", "raycast", "BarChart"], ["chart-column", "raycast", "BarChart"], ["sidebar-left", "raycast", "AppWindowSidebarLeft"],
-  ["panel-right", "raycast", "AppWindowSidebarRight"], ["search", "raycast", "MagnifyingGlass"], ["chevron-down", "raycast", "ChevronDown"],
-  ["chevron-right", "raycast", "ChevronRight"], ["chevron-up", "raycast", "ChevronUp"], ["chevron-left", "raycast", "ChevronLeft"],
+  ["panel-right", "raycast", "AppWindowSidebarRight"], ["search", "raycast", "MagnifyingGlass"], ["chevron-down", "raycast", "ChevronDownSmall"],
+  ["chevron-right", "raycast", "ChevronRightSmall"], ["chevron-up", "raycast", "ChevronUpSmall"], ["chevron-left", "raycast", "ChevronLeftSmall"],
   ["chevrons-up-down", "raycast", "ChevronUpDown"], ["folder", "raycast", "Folder"], ["layers", "raycast", "Layers"],
   ["monitor", "raycast", "Desktop"], ["settings", "raycast", "Cog"], ["plus", "raycast", "Plus"],
   ["plus-20", "raycast", "Plus", { thin: true }], ["minus", "raycast", "Minus"], ["arrow-up", "raycast", "ArrowUp"],

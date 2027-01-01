@@ -10,6 +10,7 @@ import { showToast } from "../../lib/toast";
 import {
   accountVendorOf,
   configuredProviderKeySet,
+  connectedAccountsOnHosts,
   isNonRunnableModelSource,
   isUnconnectedVendorSource,
 } from "../../lib/accounts";
@@ -322,7 +323,7 @@ export function modelCatalog(): ProviderModelGroup[] {
           ...(free ? { free: true } : {}),
           thinkingDetails: m.thinkingDetails,
           serviceTierDetails: m.serviceTierDetails,
-          runnable: m.liveness === "dead" || m.updateRequired ? false : src.runnable,
+          runnable: m.liveness === "dead" || m.updateRequired || m.runnable === false ? false : src.runnable,
           source: src.hostname,
         },
         true,
@@ -678,6 +679,27 @@ export function pickableModelGroups(): ProviderModelGroup[] {
     .filter((g) => g.key !== "favorites" && g.key !== "auto" && g.runnable === true)
     .filter((g) => !isUnconnectedVendorSource(g.key, configuredKeys, hosts))
     .map((g) => ({ ...g, models: g.models.filter((m) => m.runnable !== false) }))
+    .filter((g) => g.models.length > 0);
+}
+
+export function modelPickerGroups(): ProviderModelGroup[] {
+  const boot = bootstrapData();
+  const configuredKeys = configuredProviderKeySet(boot?.providers?.providers);
+  const hosts = hostsForBootstrap(boot);
+  const hasConnectedAccount = (sourceKey: string): boolean => {
+    const vendor = accountVendorOf(sourceKey);
+    if (!vendor) return false;
+    return connectedAccountsOnHosts(hosts, vendor).length > 0;
+  };
+  return modelCatalog()
+    .filter((g) => g.key !== "favorites" && g.key !== "auto")
+    .filter((g) => !isUnconnectedVendorSource(g.key, configuredKeys, hosts))
+    .filter((g) => g.runnable === true || hasConnectedAccount(g.key))
+    .map((g) => {
+      const available = g.models.filter((m) => m.runnable !== false);
+      const unavailable = g.models.filter((m) => m.runnable === false);
+      return { ...g, models: [...available, ...unavailable] };
+    })
     .filter((g) => g.models.length > 0);
 }
 

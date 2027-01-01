@@ -314,6 +314,75 @@ function listVendorModelSources(
       quotaAvailable: sourceHasUsableQuota(row, vendor, source.models) === true,
     };
   };
+  const evaluateSource = (
+    listed: ModelSource,
+    vendor: AccountVendor | null,
+  ): { vendor: AccountVendor | null; source: ModelSource } => {
+    const source = offerChosenModels(listed, vendor);
+    const account = sourceAccount(source);
+    const baseRunnable = (() => {
+      if (source.runtime === 'pi') {
+        return source.provider !== undefined && stepRuntimeFor(source.provider) === 'pi';
+      }
+      const row = source.machineId !== undefined ? machinesById.get(source.machineId) : undefined;
+      if (row === undefined) return false;
+      if (source.runtime === 'acp') {
+        if (!row.online) return false;
+        const acpAgentId = acpAgentIdFromProvider(source.provider);
+        if (acpAgentId === null) return false;
+        const agent = row.capabilities?.acp?.agents.find(
+          (entry) => entry.id === acpAgentId && entry.status === 'available',
+        );
+        if (agent === undefined) return false;
+        return acpAgentAccountReady(row, acpAgentId, agent.source);
+      }
+      if (!source.installed) return false;
+      return true;
+    })();
+    const row = source.machineId !== undefined ? machinesById.get(source.machineId) : undefined;
+    const invRuntimeId = source.runtime === 'claude-code' ? 'claude' : source.runtime;
+    const hasConfiguredProvider =
+      (source.provider !== undefined && configuredHarnessProviderIds.has(source.provider)) ||
+      configuredHarnessProviderIds.has(source.runtime) ||
+      configuredHarnessProviderIds.has(invRuntimeId);
+    const isVendorModelScoped = source.runtime !== 'pi' && vendor !== null;
+    const models = source.models.map((m) => {
+      if (m.liveness === 'dead' || m.updateRequired !== undefined) {
+        return { ...m, runnable: false };
+      }
+      if (!baseRunnable) {
+        return { ...m, runnable: false };
+      }
+      if (!isVendorModelScoped) {
+        return source.runtime === 'pi' || hasConfiguredProvider
+          ? { ...m, runnable: true }
+          : { ...m, runnable: false };
+      }
+      if (hasConfiguredProvider) {
+        return { ...m, runnable: true };
+      }
+      if (row === undefined) {
+        return { ...m, runnable: false };
+      }
+      const usable = runnerHasUsableVendorAccount(row.capabilities?.accounts, vendor, {
+        switchesAccounts,
+        model: m.id,
+        now,
+      });
+      return { ...m, runnable: usable === true };
+    });
+    const sourceRunnable =
+      models.length > 0 ? models.some((m) => m.runnable === true) : runnable(source);
+    return {
+      vendor,
+      source: {
+        ...source,
+        models,
+        runnable: sourceRunnable,
+        ...(account !== undefined ? { account } : {}),
+      },
+    };
+  };
   return orderByKeys(
     [
       ...(piSources.length > 0
@@ -332,16 +401,7 @@ function listVendorModelSources(
       : readProviderOrder(deps.db, teamId),
   ).map((listed) => {
     const vendor = serverAccountVendors.get(listed) ?? modelSourceVendor(listed);
-    const source = offerChosenModels(listed, vendor);
-    const account = sourceAccount(source);
-    return {
-      vendor,
-      source: {
-        ...source,
-        runnable: runnable(source),
-        ...(account !== undefined ? { account } : {}),
-      },
-    };
+    return evaluateSource(listed, vendor);
   });
 }
 

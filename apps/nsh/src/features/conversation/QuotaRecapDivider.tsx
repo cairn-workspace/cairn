@@ -20,7 +20,7 @@ import { getLocale, t } from "../../i18n";
 import { bootstrapData, openSettings } from "../../store/app-store";
 import { CopyButton } from "../../ui/copy-button";
 import { EventDivider } from "../../ui/event-divider";
-import { BrandMark, Icon } from "../../ui/icons";
+import { Icon, SourceMark } from "../../ui/icons";
 import { StatusDot } from "../../ui/primitives";
 import { FILL, HOVER_FADE } from "../../ui/surface-tokens";
 import { openTask } from "../../ui/task-menu";
@@ -285,7 +285,7 @@ function UsageRecapCard(props: {
       <View class="gap-1.5">
         <View class="flex-row items-center justify-between gap-2">
           <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-            <BrandMark vendor={props.vendor} size={14} />
+            <SourceMark provider={props.vendor} size={14} />
             <Text
               class="shrink text-[13px] font-semibold text-foreground"
               style={{ numberOfLines: 1 }}
@@ -414,7 +414,7 @@ export function AccountSwitchedDivider(props: { id: string; notice: AccountSwitc
           open={open()}
           trigger={
             <EventDivider testID={`account-switched-${props.id}`}>
-              <BrandMark vendor={props.notice.vendor} size={14} />
+              <SourceMark provider={props.notice.vendor} size={14} />
               <Text testID={`recap-headline-${props.id}`} class="shrink text-[13px] text-muted-foreground">
                 {headline()}
               </Text>
@@ -438,7 +438,7 @@ export function AccountSwitchedDivider(props: { id: string; notice: AccountSwitc
       </If>
       <If when={!hasSummary()}>
         <EventDivider testID={`account-switched-${props.id}`}>
-          <BrandMark vendor={props.notice.vendor} size={14} />
+          <SourceMark provider={props.notice.vendor} size={14} />
           <Text testID={`recap-headline-${props.id}`} class="shrink text-[13px] text-muted-foreground">
             {headline()}
           </Text>
@@ -457,7 +457,7 @@ export function QuotaExhaustedDivider(props: { id: string; notice: QuotaExhauste
         open={open()}
         trigger={
           <EventDivider testID={`quota-exhausted-${props.id}`}>
-            <BrandMark vendor={props.notice.vendor} size={14} />
+            <SourceMark provider={props.notice.vendor} size={14} />
             <Text testID={`recap-headline-${props.id}`} class="shrink text-[13px] font-medium text-status-waiting">
               {headline()}
             </Text>
