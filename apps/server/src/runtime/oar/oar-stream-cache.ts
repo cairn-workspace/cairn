@@ -45,7 +45,6 @@ export class OarStreamCache {
   private readonly readCache = new Map<string, CachedStreamEntry>();
   private readonly maxCachedSessions: number;
   private readonly maxCachedRecords: number;
-  private totalCachedRecords = 0;
   private readonly stats = { hits: 0, coldReads: 0, incrementalReads: 0, evictions: 0 };
   constructor(
     private readonly streamsDir: string,
@@ -55,7 +54,11 @@ export class OarStreamCache {
     this.maxCachedRecords = options?.maxCachedRecords ?? DEFAULT_MAX_CACHED_RECORDS;
   }
   cacheStats() {
-    return { sessions: this.readCache.size, records: this.totalCachedRecords, ...this.stats };
+    return {
+      sessions: this.readCache.size,
+      records: this.cachedRecords(() => true),
+      ...this.stats,
+    };
   }
   /** True when the stream JSONL already carries a complete record for this session. */
   hasDurableRecords(sessionId: string): boolean {
@@ -194,7 +197,6 @@ export class OarStreamCache {
           const parsed = parseStreamBytes(sessionId, deltaBytes, cached.records.length + 1);
           if (parsed.records.length > 0) {
             for (const record of parsed.records) cached.records.push(record);
-            this.totalCachedRecords += parsed.records.length;
           }
           cached.validBytes += parsed.consumedBytes;
           cached.fingerprint = fp;
@@ -346,7 +348,6 @@ export class OarStreamCache {
       for (const record of accepted) existing.records.push(record);
       existing.fingerprint = fp;
       existing.validBytes = fp.fileSize;
-      this.totalCachedRecords += accepted.length;
       this.touchCacheEntry(sessionId, existing);
       this.evictCacheOverBudget(sessionId);
       recordOarStreamTailAppend(path, sessionId, accepted, writtenBytes, existing.records);
@@ -374,54 +375,41 @@ export class OarStreamCache {
   }
 
   private deleteCacheEntry(sessionId: string): void {
-    const existing = this.readCache.get(sessionId);
-    if (existing === undefined) return;
     this.readCache.delete(sessionId);
-    this.totalCachedRecords -= existing.records.length;
   }
 
   private storeCacheEntry(sessionId: string, entry: CachedStreamEntry): void {
     this.deleteCacheEntry(sessionId);
-    if (
-      this.maxCachedSessions <= 0 ||
-      this.maxCachedRecords <= 0 ||
-      entry.records.length > this.maxCachedRecords
-    ) {
-      return;
-    }
-    while (
-      this.readCache.size >= this.maxCachedSessions ||
-      this.totalCachedRecords + entry.records.length > this.maxCachedRecords
-    ) {
-      const oldest = this.readCache.keys().next().value;
-      if (oldest === undefined) break;
-      this.deleteCacheEntry(oldest);
-      this.stats.evictions += 1;
-    }
+    if (this.maxCachedSessions <= 0 || this.maxCachedRecords <= 0) return;
     this.readCache.set(sessionId, entry);
-    this.totalCachedRecords += entry.records.length;
+    this.evictCacheOverBudget(sessionId);
   }
 
+  private cachedRecords(counts: (entry: CachedStreamEntry) => boolean): number {
+    let total = 0;
+    for (const entry of this.readCache.values()) if (counts(entry)) total += entry.records.length;
+    return total;
+  }
+
+  /**
+   * One stream longer than the whole budget is kept beside the others: reading it again for every
+   * request costs several times the memory of keeping it.
+   */
   private evictCacheOverBudget(keepSessionId: string): void {
-    const kept = this.readCache.get(keepSessionId);
-    if (kept !== undefined && kept.records.length > this.maxCachedRecords) {
-      this.deleteCacheEntry(keepSessionId);
-      this.stats.evictions += 1;
-      return;
-    }
-    while (
-      this.readCache.size > this.maxCachedSessions ||
-      this.totalCachedRecords > this.maxCachedRecords
-    ) {
-      let evicted = false;
-      for (const candidate of this.readCache.keys()) {
-        if (candidate === keepSessionId) continue;
+    const isLong = (entry: CachedStreamEntry): boolean =>
+      entry.records.length > this.maxCachedRecords;
+    const evictOldest = (counts: (entry: CachedStreamEntry) => boolean): boolean => {
+      for (const [candidate, entry] of this.readCache) {
+        if (candidate === keepSessionId || !counts(entry)) continue;
         this.deleteCacheEntry(candidate);
         this.stats.evictions += 1;
-        evicted = true;
-        break;
+        return true;
       }
-      if (!evicted) break;
-    }
+      return false;
+    };
+    while ([...this.readCache.values()].filter(isLong).length > 1 && evictOldest(isLong));
+    while (this.readCache.size > this.maxCachedSessions && evictOldest(() => true));
+    const isShort = (entry: CachedStreamEntry): boolean => !isLong(entry);
+    while (this.cachedRecords(isShort) > this.maxCachedRecords && evictOldest(isShort));
   }
 }

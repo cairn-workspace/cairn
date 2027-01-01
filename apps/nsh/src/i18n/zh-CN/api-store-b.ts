@@ -18,9 +18,9 @@ export const zhCNApiStoreB = {
   "storeModels.subscriptionConn": "订阅连接",
   "storeModels.switchFailed": "模型切换失败：{message}",
 
-  "storeOar.helperLoadFailed": "读取助手会话失败",
+  "storeOar.helperLoadFailed": "读取子任务失败",
   "storeOar.stepsLoadFailed": "读取主对话的步骤失败",
-  "storeOar.helpersListFailed": "读取助手列表失败",
+  "storeOar.helpersListFailed": "读取子任务列表失败",
   "storeOar.handoffTargetsFailed": "读取可用执行机失败：{message}",
   "storeOar.handoffPrefix": "已换到",
   "storeOar.handoffSuffix": "继续",
