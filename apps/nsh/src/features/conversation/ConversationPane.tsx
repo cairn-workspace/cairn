@@ -48,8 +48,6 @@ import {
   pendingQuestions,
   pendingQuestionsForTask,
   questionCardOf,
-  quickAnswersOf,
-  sameQuestionCard,
 } from "../../lib/pending-question";
 import { type ThreadLine, threadTranscript } from "../../lib/thread-steps";
 import { placeReportedTasks } from "../../lib/reported-tasks";
@@ -92,7 +90,6 @@ import {
   activeRun,
   activeTodos,
   activeView,
-  answerQuestion,
   bootstrapData,
   connectionState,
   conversationContext,
@@ -102,7 +99,6 @@ import {
   currentOarSession,
   currentProject,
   currentTodo,
-  dismissQuestion,
   earlierError,
   earlierLoading,
   ensureTodoDetail,
@@ -166,7 +162,8 @@ import { createComposerSuggestions, ComposerSuggestionPanel} from "./ComposerSug
 import { ConversationFind, findBarRoom, isFindOpen, LatestButton } from "./ConversationFind";
 import { drawnPages } from "./ConversationMessageParts";
 import { buildAppsAfterByMessage, buildConversationFindBlocks, buildConversationReadLines, groupModelSwitchMarksByAnchor, placedWorkEqual, placedWorkMapEqual, resolveComposerPlaceholderKey } from "./conversation-timeline";
-import { createQuestionSession, QuestionPanel, type QuestionSession } from "./QuestionPanel";
+import { createConversationFoot } from "./conversation-foot";
+import { QuestionPanel, type QuestionSession } from "./QuestionPanel";
 import {
   createQuestionComposerBridge,
   QuestionComposerAttachments,
@@ -511,13 +508,9 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       ? (run as { stepId: string }).stepId
       : null;
   };
-  const suggestedReplies = computed(
-    () => (activeView().kind === "worker" ? [] : liveQuickReplies(messages(), { running: isRunningNow(), runningStepId: runningStepId() })),
-    { equals: (a, b) => a.join("\n") === b.join("\n") },
-  );
   const sendSuggested = async (index: number) => {
     if (evalReadOnly()) return;
-    const text = suggestedReplies()[index];
+    const text = foot.replies()[index];
     if (!text || replyAction.pending()) return;
     lastSuggestedIndex = index;
     const deferQuestions = Boolean(question()?.collapsed());
@@ -715,45 +708,25 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   );
   const canSend = () => scopedComposer.canSend(draft());
 
-  const pendingQueue = computed(() => {
+  const waitingQuestions = () => {
     if (surfaceMode() === "worker") {
       const todo = currentTodo();
-      if (!todo) return [];
-      return pendingQuestionsForTask({
-        todo,
-        messages: messages(),
-        bootstrap: bootstrapData(),
-        settled: settledQuestions(),
-      });
+      return todo
+        ? pendingQuestionsForTask({ todo, messages: messages(), bootstrap: bootstrapData(), settled: settledQuestions() })
+        : [];
     }
     const threadId = currentConversationId();
-    if (!threadId) return [];
-    return pendingQuestions(messages(), settledQuestions()).map((card) => ({ card, threadId }));
-  });
-  const pendingCard = computed(() => pendingQueue()[0] ?? null, {
-    equals: (a, b) => a?.card.requestId === b?.card.requestId && a?.threadId === b?.threadId,
-  });
-  const livePendingCard = computed(() => pendingQueue()[0]?.card ?? null, {
-    equals: sameQuestionCard,
-  });
-  const queuedQuestionCount = () => Math.max(0, pendingQueue().length - 1);
-  const asked = computed(() => {
-    const found = pendingCard();
-    if (!found) return null;
-    const readCard = () => {
-      const current = livePendingCard();
-      return current && current.requestId === found.card.requestId ? current : found.card;
-    };
-    const quick = surfaceMode() === "chief" && !found.card.merge && quickAnswersOf(found.card) !== null;
-    return {
-      session: createQuestionSession(
-        readCard,
-        (answers) => answerQuestion(found.card.requestId, answers, found.threadId),
-        () => dismissQuestion(found.card.requestId, found.threadId),
-      ),
-      quick,
-    };
-  });
+    return threadId ? pendingQuestions(messages(), settledQuestions()).map((card) => ({ card, threadId })) : [];
+  };
+  const foot = createConversationFoot(() => ({
+    waiting: waitingQuestions(),
+    quick: surfaceMode() === "chief",
+    replies:
+      activeView().kind === "worker"
+        ? []
+        : liveQuickReplies(messages(), { running: isRunningNow(), runningStepId: runningStepId() }),
+  }));
+  const { asked, question, activeQuestion } = foot;
   const secretWanted = computed(() => (surfaceMode() === "worker" ? null : waitingSecret(messages())), {
     equals: (a, b) => a?.requestId === b?.requestId,
   });
@@ -815,11 +788,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     if (pasted) queueMicrotask(keptFromSending);
   });
   const thinkingAloud = () => liveStreamThinking() && !asked();
-  const question = () => (asked()?.quick ? null : (asked()?.session ?? null));
-  const activeQuestion = () => {
-    const session = question();
-    return session && !session.collapsed() ? session : null;
-  };
   const cardShown = signal<QuestionSession | null>(null);
   const starting = () =>
     !messagesLoading() && (!messagesError() || messagesKept()) && visibleMessages().length === 0 && (connectionState() === "connected" || bootstrapData() !== null) && activeView().kind !== "worker";
@@ -1131,7 +1099,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
             offlineConversationMessages,
             thinkingAloud,
             holdStill,
-            suggestedReplies,
+            suggestedReplies: foot.replies,
             sendingReply: replyAction.pending,
             onPickSuggested: (index) => void sendSuggested(index),
           }}
@@ -1230,7 +1198,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                       chatHasDraft={questionBridge.chatHasDraft()}
                       hasQuestionDraft={questionBridge.hasQuestionDraft()}
                       inTaskView={surfaceMode() === "worker"}
-                      queuedCount={queuedQuestionCount()}
+                      queuedCount={foot.questionsBehind()}
                       onOpenTask={(todo) => openTask(todo)}
                       onReturnToOptions={questionBridge.blurEditor}
                       onActivateQuestionMode={questionBridge.activateQuestionMode}

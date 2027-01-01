@@ -28,7 +28,7 @@ import { extractMessageText, isPureSystemNoise, phaseTone } from "../../lib/form
 import { mentionsAsText } from "../../lib/mentions";
 import { resolveRunningArrival } from "../../lib/running-arrival";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../../lib/window-shortcuts";
-import { answerFor, askAttachmentScope, pendingQuestionsForTask, sameQuestionCard } from "../../lib/pending-question";
+import { answerFor, askAttachmentScope, pendingQuestionsForTask } from "../../lib/pending-question";
 import { approvalCard } from "../../lib/approval";
 import { drawnPagesOf } from "../../lib/message-attachments";
 import { t as tr } from "../../i18n";
@@ -66,11 +66,9 @@ import {
 } from "../../lib/work-trace";
 import {
   allTodos,
-  answerQuestion,
   answerTaskApproval,
   appZoom,
   bootstrapData,
-  dismissQuestion,
   ensureTodoDetail,
   traceLocale,
   hostConfig,
@@ -123,7 +121,8 @@ import {
 import { LatestButton } from "../conversation/ConversationFind";
 import { ConversationSurface } from "../conversation/ConversationSurface";
 import { SubDialogComposerDock } from "../conversation/TranscriptOverlays";
-import { createQuestionSession, QuestionPanel, type QuestionSession } from "../conversation/QuestionPanel";
+import { createConversationFoot } from "../conversation/conversation-foot";
+import { QuestionPanel, type QuestionSession } from "../conversation/QuestionPanel";
 import {
   createQuestionComposerBridge,
   QuestionComposerShell,
@@ -255,80 +254,33 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
             : [],
         ),
   );
-  const askedApproval = computed(() => pendingApprovals().at(-1) ?? null, {
-    equals: (a, b) => a?.requestId === b?.requestId,
-  });
-  const liveTaskApprovalCard = computed(
-    () => {
-      const ask = askedApproval();
-      return ask ? approvalCard(ask, tr("approval.title")) : null;
-    },
-    { equals: sameQuestionCard },
-  );
-  const pendingTaskQueue = computed(() => {
-    const current = todo();
-    if (helper() || !current) return [];
-    return pendingQuestionsForTask({
-      todo: current,
-      messages: messages(),
-      bootstrap: bootstrapData(),
-      settled: settledQuestions(),
-    });
-  });
-  const pendingTaskCard = computed(() => pendingTaskQueue()[0] ?? null, {
-    equals: (a, b) => a?.card.requestId === b?.card.requestId && a?.threadId === b?.threadId,
-  });
-  const livePendingTaskCard = computed(() => pendingTaskQueue()[0]?.card ?? null, {
-    equals: sameQuestionCard,
-  });
-  const taskQueuedCount = () => {
-    const ask = askedApproval();
-    if (ask) {
-      const seen = new Set<string>([ask.requestId]);
-      for (const one of pendingApprovals()) seen.add(one.requestId);
-      for (const item of pendingTaskQueue()) seen.add(item.card.requestId);
-      return Math.max(0, seen.size - 1);
-    }
-    return Math.max(0, pendingTaskQueue().length - 1);
-  };
   const sendAction = useFallibleAction<"send" | "quote" | "approval">({ resetOn: () => props.todoId });
   let lastFailedSend: { body: string; arrival?: MessageArrival; sideChat?: string; key: "send" | "quote" } | null = null;
 
-  const taskQuestion = computed<QuestionSession | null>(() => {
-    const ask = askedApproval();
-    if (ask) {
-      const initial = untracked(liveTaskApprovalCard) ?? approvalCard(ask, tr("approval.title"));
-      const readCard = () => {
-        const cur = liveTaskApprovalCard();
-        return cur && cur.requestId === ask.requestId ? cur : initial;
-      };
-      return createQuestionSession(readCard, async (answers) => {
-        const latest = untracked(askedApproval);
-        if (!latest || latest.requestId !== ask.requestId) return;
-        const option = latest.options.find((one) => one.label === answers[0]?.choices?.[0]);
-        if (!option) return;
-        await sendAction.run(
-          () => answerTaskApproval(latest.sessionId, latest.requestId, option.optionId, answers),
-          { key: "approval", fallbackError: tr("taskThread.messagesError") },
-        );
-      });
-    }
-    const pending = pendingTaskCard();
-    if (!pending) return null;
-    const readCard = () => {
-      const cur = livePendingTaskCard();
-      return cur && cur.requestId === pending.card.requestId ? cur : pending.card;
-    };
-    return createQuestionSession(
-      readCard,
-      (answers) => answerQuestion(pending.card.requestId, answers, pending.threadId),
-      () => dismissQuestion(pending.card.requestId, pending.threadId),
-    );
-  });
-  const activeTaskQuestion = () => {
-    const session = taskQuestion();
-    return session && !session.collapsed() ? session : null;
+  const waitingQuestions = () => {
+    const current = todo();
+    if (helper() || !current) return [];
+    const approvals = pendingApprovals();
+    const latest = approvals.at(-1);
+    const waiting = [
+      ...(latest ? [latest, ...approvals.slice(0, -1)] : []).map((ask) => ({ card: approvalCard(ask, tr("approval.title")), threadId: null })),
+      ...pendingQuestionsForTask({ todo: current, messages: messages(), bootstrap: bootstrapData(), settled: settledQuestions() }),
+    ];
+    return waiting.filter((one, at) => waiting.findIndex((other) => other.card.requestId === one.card.requestId) === at);
   };
+  const foot = createConversationFoot(
+    () => ({ waiting: waitingQuestions(), quick: false, replies: [] }),
+    async (requestId, answers) => {
+      const ask = untracked(pendingApprovals).find((one) => one.requestId === requestId);
+      const option = ask?.options.find((one) => one.label === answers[0]?.choices?.[0]);
+      if (!ask || !option) return;
+      await sendAction.run(() => answerTaskApproval(ask.sessionId, ask.requestId, option.optionId, answers), {
+        key: "approval",
+        fallbackError: tr("taskThread.messagesError"),
+      });
+    },
+  );
+  const { question: taskQuestion, activeQuestion: activeTaskQuestion } = foot;
   let prevTaskQuestionId: string | null = null;
   let prevTaskCollapsed = false;
   effect(() => {
@@ -924,7 +876,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                             hasQuestionDraft={questionBridge.hasQuestionDraft()}
                             inTaskView
                             shortcutTargetKind="task-thread"
-                            queuedCount={taskQueuedCount()}
+                            queuedCount={foot.questionsBehind()}
                             onReturnToOptions={questionBridge.blurEditor}
                             onActivateQuestionMode={questionBridge.activateQuestionMode}
                             onToggleCollapse={questionBridge.toggleMode}

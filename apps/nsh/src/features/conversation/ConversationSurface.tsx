@@ -1,5 +1,4 @@
 import { cleanup, computed, type JSX, Text, View, type ViewRef } from "nsh";
-import { liveQuickReplies } from "../../../../../packages/shared/src/protocol/quick-replies";
 import type { CairnArtifact, CairnTodo, OarStreamRecord } from "../../api/types";
 import { t } from "../../i18n";
 import { evalReadOnly } from "../../lib/eval-readonly";
@@ -519,7 +518,7 @@ export interface ConversationChiefTranscriptProps {
   offlineConversationMessages: () => ReturnType<typeof outboxForConversation>;
   thinkingAloud: () => boolean;
   holdStill: () => void;
-  suggestedReplies: () => ReturnType<typeof liveQuickReplies>;
+  suggestedReplies: () => string[];
   sendingReply: () => boolean;
   onPickSuggested: (index: number) => void;
 }
@@ -905,7 +904,7 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
         </Each>
         </View>
 
-        <If when={props.suggestedReplies().length > 0 && !props.question()}>
+        <If when={props.suggestedReplies().length > 0}>
           <ReplyChips
             testID="quick-replies"
             itemID="quick-reply"
