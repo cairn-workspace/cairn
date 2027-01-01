@@ -68,14 +68,20 @@ function withPictures(input, prompt) {
   );
 }
 
-async function runCalls(calls, servers, prompt) {
+let calledTools = 0;
+
+async function runCalls(calls, { sessionId, servers, prompt }) {
   const connections = [];
   try {
     for (const server of servers) if (server.command) connections.push(await connectTools(server));
     for (const { tool, input: written } of calls) {
       const input = withPictures(written, prompt);
+      const toolCallId = `call-${(calledTools += 1)}`;
+      const tell = (update) => send({ method: 'session/update', params: { sessionId, update: { toolCallId, ...update } } });
+      tell({ sessionUpdate: 'tool_call', title: tool, kind: 'other', status: 'in_progress', rawInput: input });
       const owner = connections.find((connection) => connection.tools.includes(tool));
       const answer = owner ? await owner.call(tool, input) : { error: { message: `no tool ${tool}` } };
+      tell({ sessionUpdate: 'tool_call_update', status: owner ? 'completed' : 'failed' });
       log({ called: tool, input, answer: answer.result ?? answer.error });
     }
   } finally {
@@ -101,14 +107,18 @@ function serveAcp() {
   const prompt = async ({ sessionId, prompt: blocks = [] }) => {
     const session = sessions.get(sessionId);
     const text = blocks.map((block) => block.text ?? `[${block.type}]`).join('\n');
-    log({ sessionId, model: session.model, text });
-    const rule = config().rules.find((candidate) => text.includes(candidate.match ?? '')) ?? {};
+    // Cairn asks a Coordinator that used no tool yet to call one, as proof that it can.
+    const proof = /^Call the (\w+) tool once/.exec(text)?.[1];
+    if (!proof) log({ sessionId, model: session.model, text });
+    const rule = proof
+      ? { calls: [{ tool: proof, input: {} }], say: 'OK' }
+      : (config().rules.find((candidate) => text.includes(candidate.match ?? '')) ?? {});
     if (rule.fail) throw new Error(rule.fail);
     if (rule.hold) {
       await new Promise((resolve) => holding.set(sessionId, resolve));
       return { stopReason: 'cancelled' };
     }
-    if (rule.calls) await runCalls(rule.calls, session.servers, text);
+    if (rule.calls) await runCalls(rule.calls, { sessionId, servers: session.servers, prompt: text });
     send({
       method: 'session/update',
       params: {

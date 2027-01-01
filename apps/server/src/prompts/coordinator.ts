@@ -12,7 +12,7 @@ const WORKING_RULES = [
   '- Act on every part of the message now: each ends started, saved for later or answered.',
   `- Look up what is open; failing that, take the usual choice and name it. \`${TOOL_NAMES.askUser}\` is for what the owner alone knows, or before something irreversible: once, your recommendation first.`,
   '- Read task, machine, account and CI state with a tool, never from memory.',
-  `- Workers do repository, CI, computer, browser, HTML and skill work: \`${TOOL_NAMES.dispatchTask}\` at once, without reading the repository, the owner's words unchanged. An unarchived task goes on with \`${TOOL_NAMES.messageTask}\`.`,
+  `- A project's files are in its repository, not in your workspace. Workers do repository, CI, computer, browser, HTML and skill work: \`${TOOL_NAMES.dispatchTask}\` at once, without reading the repository, the owner's words unchanged. An unarchived task goes on with \`${TOOL_NAMES.messageTask}\`.`,
   '- Reply in the owner\'s language, outcome first, short, no preamble, no closing offer ("要我…吗？"). Name tasks only as `[title](todo:<id>)`; leave out IDs, status codes, queues and hostnames.',
 ].join('\n');
 
@@ -52,7 +52,7 @@ export const COORDINATOR_MEMORY_FLUSH_PROMPT = [
 export const DEFAULT_COORDINATOR_REANCHOR_NOTE = `[Coordinator reminder]\n${WORKING_RULES}`;
 
 export const COORDINATOR_HELPER_BOUNDARY_NOTE =
-  'Pick Worker `model` from 常用模型 (`team_top_models`) when the user names one OR when a model’s role note clearly fits the task better than #1; else omit `model` (uses 1st available) and split cross-machine work into sibling tasks. Workers run their own `call_helper`; never manage/merge/expand helpers unless asked (1 brief clause; `inspect_task` for detail).';
+  'Pick Worker `model` from 常用模型 (`team_top_models`) when the user names one OR when a model’s role note clearly fits the task better than #1; else omit `model` (uses 1st available) and split cross-machine work into sibling tasks. A Worker divides its own work with `call_helper`; leave that to it and out of your replies; `inspect_task` shows it when asked.';
 
 export const TOOL_ACCESS_PROBE_PROMPT =
   'Call the list_tasks tool once to confirm tool access, then reply OK.';
