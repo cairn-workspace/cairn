@@ -67,49 +67,13 @@ export const activeRun = signal<unknown>(null);
 
 export const traceLocale = () => resolveTraceLocale(getLocale());
 
-export const helperSessions = signal<ChildSession[]>([]);
-
-export const nativeAgents = signal<string[][]>([]);
-
-export const helperView = signal<{
-  session: ChildSession;
-  records: OarStreamRecord[];
-  loading: boolean;
-  reconnecting?: boolean;
-  error?: string;
-} | null>(null);
-
 export const liveActivity = signal("");
 
-export const oarReconnecting = signal(false);
-
 export const pendingInputs = signal<{ sessionId: string; id: string; text: string }[]>([]);
-
-export const currentOarSession = signal<CairnOarSession | null>(null);
 
 export const switchingSessionAccount = signal<string | null>(null);
 
 export const activeAccountSwitches = signal<readonly ActiveAccountSwitchEntry[]>([]);
-
-export const oarRecords = signal<OarStreamRecord[]>([]);
-
-export const oarLoading = signal(false);
-
-export const oarError = signal<string | null>(null);
-
-export const earlierLoading = signal(false);
-
-export const earlierError = signal<string | null>(null);
-
-export const handoffTargets = signal<OarHandoffTarget[]>([]);
-
-export const handoffTargetsLoading = signal(false);
-
-export const handoffTargetsError = signal<string | null>(null);
-
-export const handoffBusyMachineId = signal<string | null>(null);
-
-export const handoffError = signal<string | null>(null);
 
 export const liveStreamText = signal("");
 

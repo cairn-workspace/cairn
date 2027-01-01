@@ -8,9 +8,10 @@ import { batch } from "nsh";
 import { ensureProjectChannel, fetchMessages, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, withdrawChiefMessage } from "../../api/cairn-client";
 import type { ActiveView, CairnChiefThread, CairnMessage, MessageArrival } from "../../api/types";
 import { appendOptimisticMessage, LOCAL_PARTIAL_PREFIX, reconcileFetchedSnapshot, reconcileServerAck } from "../../lib/thread-ledger";
-import { hostConfig, bootstrapData, activeView, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, liveActivity, pendingInputs, oarRecords, oarLoading, liveStreamText, liveStreamThinking, streamConnected, MAIN_ATTACHMENT_SCOPE, pendingAttachments, prepareScopedAttachmentsForSend, settingsOpen, activeTodos, conversationIdForView, currentConversationId, sameView, retryingTurn, errorText, coordinatorDraft, settledQuestions, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, activeView, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, liveActivity, liveStreamText, liveStreamThinking, streamConnected, MAIN_ATTACHMENT_SCOPE, pendingAttachments, prepareScopedAttachmentsForSend, settingsOpen, activeTodos, conversationIdForView, currentConversationId, sameView, retryingTurn, errorText, coordinatorDraft, settledQuestions, sessionBridge } from "./state";
 import { notePresenceActivity } from "./local-host";
-import { refreshCurrentOarSession, loadWorkerRecords, loadCoordinatorRecords, patchCurrentOarQueued } from "./oar-streams";
+import { loadCoordinatorRecords } from "./oar-streams";
+import { clearTaskThreadRecords, ensureTaskThreadLoaded, sendToTask } from "./task-threads";
 import { loadConversationModel } from "./models";
 import { loadArtifactsForActiveView } from "./settings";
 import { notesLeft } from "./artifact-notes";
@@ -34,13 +35,10 @@ export async function loadCurrentMessages() {
       messages.set([]);
       messagesLoading.set(false);
       void loadArtifactsForActiveView();
-      await loadWorkerRecords(host, todo.oarSessionId);
+      await ensureTaskThreadLoaded(todo.id, { force: true });
       return;
     }
-    oarRecords.set([]);
-    oarLoading.set(false);
-  } else {
-    oarRecords.set([]);
+    clearTaskThreadRecords(v.todoId);
   }
 
   let convId = currentConversationId();
@@ -218,56 +216,9 @@ async function deliverMessage(
   try {
     if (v.kind === "worker") {
       const todo = activeTodos().find((t) => t.id === v.todoId);
-      const workerScope = { kind: "worker" as const, todoId: v.todoId, oarSessionId: todo?.oarSessionId ?? null };
-      if (hasPendingOutboxForScope(host, workerScope)) {
-        enqueueOfflineMessage({ host, clientMessageId: newClientMessageId(), scope: workerScope, content, arrival, noteIds });
-        void flushOfflineOutboxForHost(host);
-        return true;
-      }
-      if (todo?.oarSessionId) {
-        const cid = newClientMessageId();
-        const sessionId = todo.oarSessionId;
-        if (arrival === "queue") {
-          patchCurrentOarQueued(sessionId, (prev) =>
-            prev.some((q) => q.clientMessageId === cid) ? prev : [...prev, { clientMessageId: cid, text: content, at: Date.now() }],
-          );
-          try {
-            await sendOarInput(host, sessionId, content, cid, arrival);
-          } catch (err) {
-            patchCurrentOarQueued(sessionId, (prev) => prev.filter((q) => q.clientMessageId !== cid));
-            if (isOfflineRetryableError(err)) {
-              enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: sessionId }, content, arrival, noteIds, error: errorText(err) });
-              return true;
-            }
-            throw err;
-          }
-          refreshCurrentOarSession(host);
-          return true;
-        }
-        pendingInputs.update((prev) => [...prev, { sessionId, id: cid, text: content }]);
-        try {
-          await sendOarInput(host, sessionId, content, cid, arrival);
-        } catch (err) {
-          pendingInputs.update((prev) => prev.filter((p) => p.id !== cid));
-          if (isOfflineRetryableError(err)) {
-            enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: sessionId }, content, arrival, noteIds, error: errorText(err) });
-            return true;
-          }
-          throw err;
-        }
-        return true;
-      }
-      const fallbackCid = newClientMessageId();
-      try {
-        await sendTodoMessage(host, v.todoId, content, fallbackCid);
-      } catch (err) {
-        if (isOfflineRetryableError(err)) {
-          enqueueOfflineMessage({ host, clientMessageId: fallbackCid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: null }, content, arrival, noteIds, error: errorText(err) });
-          return true;
-        }
-        throw err;
-      }
-      if (isActiveView) setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_SLOW_MS);
+      const outcome = await sendToTask(host, v.todoId, todo, content, arrival, noteIds);
+      if (outcome === "sent" && !todo?.oarSessionId && isActiveView)
+        setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_SLOW_MS);
       return true;
     }
 

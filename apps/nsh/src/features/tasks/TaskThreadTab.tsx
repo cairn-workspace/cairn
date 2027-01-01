@@ -103,6 +103,7 @@ import {
   withdrawOfflineMessage,
   withdrawQueuedTaskThreadInput,
   taskAttachmentScope,
+  pendingInputs,
   taskThreadOf,
   uploadPastedFiles,
 } from "../../store/app-store";
@@ -133,10 +134,8 @@ import { FileDropOverlay } from "../conversation/FileDropOverlay";
 import { PendingAttachments } from "../conversation/MessageAttachments";
 import { SharedComposerShell } from "../conversation/SharedComposerShell";
 import { limitSignIn } from "./TaskLimitNotice";
-import {
-  TaskThreadHandoffBanner,
-  TaskThreadHelperTrace,
-} from "./TaskThreadBanners";
+import { MachineHandoffBanner } from "../shell/MachineHandoffBanner";
+import { HelperTrace } from "../conversation/ConversationMenus";
 import { taskOriginConversation } from "../../lib/task-origin";
 import { LegacyTaskMessagesBody, TranscriptList } from "../conversation/TranscriptList";
 
@@ -170,7 +169,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const checkoutBranch = computed(() => taskCheckoutBranch(thread().records));
   const taskOrigin = computed(() => taskOriginConversation(todo(), bootstrapData(), traceLocale()));
   const unechoedInputs = computed(() =>
-    thread().pendingInputs.filter((p) => p.sessionId === todo()?.oarSessionId),
+    pendingInputs().filter((p) => p.sessionId === todo()?.oarSessionId),
   );
   const offlineWorkerMessages = computed(() => outboxForWorker(hostConfig(), props.todoId));
   const queuedOarInputs = computed(() => {
@@ -850,15 +849,15 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     },
                     helperShown: () => Boolean(helper()),
                     helperNode: () => (
-                      <TaskThreadHelperTrace
-                        todoId={props.todoId}
+                      <HelperTrace
+                        todo={todo}
                         onAssistantView={(key, view) => {
                           if (view) assistantViews.set(key, view);
                           else assistantViews.delete(key);
                         }}
                       />
                     ),
-                    handoffNode: () => <TaskThreadHandoffBanner todoId={props.todoId} todo={todo} />,
+                    handoffNode: () => <MachineHandoffBanner todo={todo} />,
                     onSendQueued: (q) => void sendQueuedTaskThreadInput(props.todoId, q),
                     onWithdrawQueued: (id) => void withdrawQueuedTaskThreadInput(props.todoId, id),
                   }}

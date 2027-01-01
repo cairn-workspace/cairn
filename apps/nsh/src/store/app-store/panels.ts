@@ -15,12 +15,13 @@ import { type Attachment, isMarkdownFile, isPageFile, isTextFile, opensInViewer,
 import { type ComputerConnectSource, createComputerControlCoordinator, isLeaseRequiredError } from "../../lib/computer-control";
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
 import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelMobileDevice, RightPanelTab, RightTabId } from "../../api/types";
-import { hostConfig, bootstrapData, activeView, activeTodos, allTodos, messages, oarRecords, rightOpen, rightExpanded, rightWidth, rightTabs, activeRightTabId, visitedRightTabIds, computerScreenSessions, artifacts, artifactStatus, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
+import { hostConfig, bootstrapData, activeView, activeTodos, allTodos, messages, rightOpen, rightExpanded, rightWidth, rightTabs, activeRightTabId, visitedRightTabIds, computerScreenSessions, artifacts, artifactStatus, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
 import { reportedTaskOf } from "../../lib/reported-tasks";
 import { startedIn } from "../../lib/started-tasks";
 import { draftScopeForView } from "../../lib/composer-drafts";
 import { loadMemories, loadArtifactsForActiveView } from "./settings";
 import { askBtwForScope, openSideChat } from "./btw-and-recap";
+import { oarRecords } from "./main-task";
 import { disposeTaskThread, ensureTaskThreadLoaded } from "./task-threads";
 
 export function activeRightTabObj(): RightPanelTab | null {
@@ -31,6 +32,15 @@ export function activeRightTabObj(): RightPanelTab | null {
 
 export function openTaskTabIds(): string[] {
   return rightTabs().flatMap((t) => (t.kind === "task-thread" && t.todoId ? [t.todoId] : []));
+}
+
+export function shownTaskIds(): string[] {
+  const view = activeView();
+  return [...new Set([...(view.kind === "worker" ? [view.todoId] : []), ...openTaskTabIds()])];
+}
+
+export function releaseTaskThread(todoId: string): void {
+  if (!shownTaskIds().includes(todoId)) disposeTaskThread(todoId);
 }
 
 export function activeTaskTodo(): CairnTodo | null {
@@ -385,9 +395,6 @@ export function closeRightTab(tabId: string, opts?: { recordClosed?: boolean }) 
   }
   if (recentlyClosed.length > 25) recentlyClosed.shift();
   const nextList = list.filter((t) => t.id !== tabId);
-  if (closing.kind === "task-thread" && closing.todoId) {
-    disposeTaskThread(closing.todoId);
-  }
   let nextActive: RightPanelTab | null = null;
   batch(() => {
     if (nextList.length === 0) {
@@ -407,6 +414,7 @@ export function closeRightTab(tabId: string, opts?: { recordClosed?: boolean }) 
         nextActive = activeRightTabObj();
       }
     }
+    if (closing.kind === "task-thread" && closing.todoId) releaseTaskThread(closing.todoId);
   });
   syncRightTabShortcutTarget(nextActive);
 }
