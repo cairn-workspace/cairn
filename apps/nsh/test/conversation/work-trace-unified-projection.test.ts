@@ -7,6 +7,7 @@ import {
 import type { CairnMessage, OarStreamRecord } from "../../src/api/types";
 import {
   groupOarRecords,
+  interleaveCoordinatorWork,
   placeCoordinatorWork,
   projectConversationTimeline,
   projectWorkTrace,
@@ -255,4 +256,57 @@ test("keeps prior turn non-stopped across Coordinator and Worker on internal ACP
   expect(workerWork.some((w) => w.state === "stopped")).toBe(false);
   expect(coord.trailing?.state).not.toBe("stopped");
   expect([...coord.before.values()].some((w) => w.state === "stopped")).toBe(false);
+});
+
+test("interleaveCoordinatorWork keeps the same keyed work row across trailing -> before handoff", () => {
+  const userMsg = msg("m-u1", "user", 1000, "check repo");
+  const replyMsg = msg("m-a1", "assistant", 3000, "all green");
+  const records: OarStreamRecord[] = [
+    rec(1, "user", 1000, { text: "check repo" }),
+    rec(2, "tool", 1200, {
+      toolCallId: "c1",
+      toolName: "read",
+      arguments: { path: "README.md" },
+      status: "completed",
+      output: "hello",
+    }),
+  ];
+
+  const live = placeCoordinatorWork([userMsg], records, true);
+  const liveRows = interleaveCoordinatorWork([userMsg], live.before, live.trailing);
+  const liveWorkRow = liveRows.find((r) => r.kind === "work");
+
+  const settled = placeCoordinatorWork([userMsg, replyMsg], [...records, rec(3, "assistant", 3000, { text: "all green" })], false);
+  const settledRows = interleaveCoordinatorWork([userMsg, replyMsg], settled.before, settled.trailing);
+  const settledWorkRow = settledRows.find((r) => r.kind === "work");
+
+  expect(liveWorkRow).toBeDefined();
+  expect(settledWorkRow).toBeDefined();
+  expect(settledWorkRow?.key).toBe(liveWorkRow?.key);
+  expect(settledRows.map((r) => r.kind)).toEqual(["message", "work", "message"]);
+});
+
+test("placeCoordinatorWork keeps a stable PlacedWork key when a leading empty thinking step is filtered on settle", () => {
+  const userMsg = msg("m-u1", "user", 1000, "inspect");
+  const replyMsg = msg("m-a1", "assistant", 2200, "done");
+  const liveRecords: OarStreamRecord[] = [
+    rec(1, "user", 1000, { text: "inspect" }),
+    rec(2, "thinking", 1050, { text: "" }),
+  ];
+  const live = placeCoordinatorWork([userMsg], liveRecords, true);
+  expect(live.trailing?.key).toBe("sess-1-1-2");
+
+  const settledRecords: OarStreamRecord[] = [
+    ...liveRecords,
+    rec(3, "tool", 1300, {
+      toolCallId: "c1",
+      toolName: "read",
+      arguments: { path: "AGENTS.md" },
+      status: "completed",
+      output: "ok",
+    }),
+    rec(4, "assistant", 2200, { text: "done" }),
+  ];
+  const settled = placeCoordinatorWork([userMsg, replyMsg], settledRecords, false);
+  expect(settled.before.get("m-a1")?.key).toBe("sess-1-1-2");
 });
