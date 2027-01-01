@@ -1,4 +1,5 @@
 import { INLINE_IMAGE_MIME_BY_EXT, isImageAttachmentExt, parseAttachmentTokenLines } from "../../../../packages/shared/src/protocol/attachment-token";
+import { parseLegacyQuestionAnswerPrompt } from "../../../../packages/shared/src/protocol/question-answer-record";
 import type { CairnBootstrap, CairnMessage, CairnTodo } from "../api/types";
 import { mentionPieces, mentionToken } from "./mentions";
 import type { Attachment } from "./message-attachments";
@@ -709,55 +710,14 @@ export interface ParsedWorkerQuestionAnswer {
   items: ParsedWorkerQuestionAnswerItem[];
 }
 
-const WORKER_QA_OPEN = "The owner answered the question that paused this work.";
-const WORKER_QA_CLOSE = "Use that answer and resume the work; ask again only if the answer is genuinely insufficient.";
-
 export function parseWorkerQuestionAnswer(rawText: string): ParsedWorkerQuestionAnswer | null {
-  const trimmed = rawText.trim();
-  if (!trimmed.startsWith(WORKER_QA_OPEN) || !trimmed.endsWith(WORKER_QA_CLOSE)) return null;
-  const lines = trimmed.split(/\r?\n/);
-  if (lines.length < 3) return null;
-  const body = lines.slice(1, -1);
-  const items: ParsedWorkerQuestionAnswerItem[] = [];
-  let current: { header: string; questionLines: string[]; answerLines: string[]; inAnswer: boolean } | null = null;
-  const flush = () => {
-    if (!current) return;
-    items.push({
-      header: current.header.trim(),
-      question: current.questionLines.join("\n").trim(),
-      answer: current.answerLines.join("\n").trim(),
-    });
-    current = null;
+  const payload = parseLegacyQuestionAnswerPrompt(rawText);
+  if (!payload) return null;
+  return {
+    items: payload.items.map((item) => ({
+      header: item.header,
+      question: item.question,
+      answer: [item.answerText, ...(item.attachments ?? [])].filter(Boolean).join("\n"),
+    })),
   };
-  for (const line of body) {
-    if (line.startsWith("- ")) {
-      flush();
-      const rest = line.slice(2);
-      const colonIdx = rest.indexOf(": ");
-      if (colonIdx <= 0) return null;
-      current = {
-        header: rest.slice(0, colonIdx),
-        questionLines: [rest.slice(colonIdx + 2)],
-        answerLines: [],
-        inAnswer: false,
-      };
-      continue;
-    }
-    if (!current) return null;
-    if (!current.inAnswer && line.startsWith("  Answer: ")) {
-      current.inAnswer = true;
-      current.answerLines.push(line.slice("  Answer: ".length));
-      continue;
-    }
-    if (!current.inAnswer && line === "  Answer:") {
-      current.inAnswer = true;
-      current.answerLines.push("");
-      continue;
-    }
-    const stripped = line.startsWith("  ") ? line.slice(2) : line;
-    if (current.inAnswer) current.answerLines.push(stripped);
-    else current.questionLines.push(stripped);
-  }
-  flush();
-  return items.length > 0 ? { items } : null;
 }

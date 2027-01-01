@@ -479,13 +479,13 @@ export const FEATURES: readonly Feature[] = [
     id: "connect-wechat", title: "连接微信", given: "nothing-connected", after: "settings-im", window: "settings", enter: [{ press: "im-connect-wechat" }], shows: "wechat-sheet",
     use: "Scan the code with WeChat; an expired one is replaced with a button.", code: ["src/features/settings/ConnectSheets.tsx"],
   },
-  settings("remote", "连接与迁移", "pairing-new", "Unified server connection, migration wizard with target discovery, reachable addresses, and paired devices.", ["src/features/settings/RemoteSection.tsx", "src/features/settings/ServerConnectionSheet.tsx", "src/lib/paired-devices.ts"]),
+  settings("remote", "连接与迁移", "remote-add-device-btn", "Unified server connection, migration wizard with target discovery, reachable addresses, and paired devices.", ["src/features/settings/RemoteSection.tsx", "src/features/settings/ServerConnectionSheet.tsx", "src/lib/paired-devices.ts"]),
   {
-    id: "pair-device", title: "配对新设备", after: "settings-remote", window: "settings", enter: [{ press: "pairing-new" }, { choose: "配对新设备" }], shows: "pairing-sheet",
+    id: "pair-device", title: "配对新设备", after: "settings-remote", window: "settings", enter: [{ press: "remote-add-device-btn" }], shows: "pairing-sheet",
     use: "A one-time code for the other device.", code: ["src/features/settings/ConnectSheets.tsx"],
   },
   {
-    id: "self-host-relay", title: "远程接入方式", after: "settings-remote", window: "settings", enter: [{ press: "pairing-new" }, { choose: "远程接入方式…" }], shows: "relay-guide-sheet",
+    id: "self-host-relay", title: "远程接入方式", after: "settings-remote", window: "settings", enter: [{ press: "remote-access-guide-btn" }], shows: "relay-guide-sheet",
     use: "Top SegmentedControl switcher for 4 remote access paths (Tailscale, NAT VPS frp relay, SSH reverse tunnel, Cloudflare Workers E2EE relay), per-tab Copy for AI prompt, and docs link.", code: ["src/features/settings/SettingsWindow.tsx", "src/features/settings/RemoteAccessGuideSheet.tsx"],
   },
   settings("secrets", "密钥", "secret-row-sec-1", "Names of the secrets agents may use; values are never shown.", ["src/features/settings/SettingsWindow.tsx"]),

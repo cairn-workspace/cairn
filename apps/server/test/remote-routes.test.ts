@@ -22,6 +22,29 @@ function ipv4(address: string, internal = false): NetworkInterfaceInfo {
 }
 
 describe('buildRemoteRoutes', () => {
+  it('excludes Parallels and VirtualBox hypervisor subnets and virtual bridge interfaces', () => {
+    const res = buildRemoteRoutes('env-1', {
+      listenHost: '0.0.0.0',
+      listenPort: 8787,
+      interfaces: {
+        en0: [ipv4('192.168.1.5')],
+        vnic0: [ipv4('10.211.55.2')],
+        vnic1: [ipv4('10.37.129.2')],
+        en5: [ipv4('10.211.55.9'), ipv4('10.37.129.9')],
+        bridge100: [ipv4('192.168.64.1')],
+        vmnet8: [ipv4('172.16.42.1')],
+        vboxnet0: [ipv4('192.168.56.1')],
+        virbr0: [ipv4('192.168.122.1')],
+        'br-a1b2c3d4': [ipv4('172.18.0.1')],
+        utun4: [ipv4('100.64.0.10')],
+      },
+    });
+    expect(res.routes).toEqual([
+      { kind: 'tailnet', url: 'http://100.64.0.10:8787' },
+      { kind: 'lan', url: 'http://192.168.1.5:8787' },
+    ]);
+  });
+
   it('excludes proxy fake-IP addresses in 198.18.0.0/15, link-local, and docker bridge', () => {
     const res = buildRemoteRoutes('env-1', {
       listenHost: '0.0.0.0',
@@ -51,11 +74,11 @@ describe('buildRemoteRoutes', () => {
       },
     });
     expect(res.routes).toEqual([
-      { kind: 'lan', url: 'http://10.140.0.3:8787' },
-      { kind: 'lan', url: 'http://100.128.0.1:8787' },
       { kind: 'tailnet', url: 'http://100.127.255.254:8787' },
       { kind: 'tailnet', url: 'http://100.64.0.10:8787' },
       { kind: 'tailnet', url: 'http://100.64.0.12:8787' },
+      { kind: 'lan', url: 'http://10.140.0.3:8787' },
+      { kind: 'lan', url: 'http://100.128.0.1:8787' },
     ]);
   });
 
@@ -96,8 +119,8 @@ describe('buildRemoteRoutes', () => {
     });
     expect(res.routes).toEqual([
       { kind: 'tailnet', url: 'https://gcloud-devbox.tailac09a9.ts.net:10000' },
-      { kind: 'lan', url: 'http://10.140.0.3:8787' },
       { kind: 'tailnet', url: 'http://100.64.0.10:8787' },
+      { kind: 'lan', url: 'http://10.140.0.3:8787' },
     ]);
   });
 

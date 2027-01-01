@@ -26,7 +26,7 @@ import {
 } from "../../store/app-store";
 import { AppScroll } from "../../ui/app-scroll";
 import { SHEET_INPUT } from "../../ui/fields";
-import { BrandMark, SourceMark } from "../../ui/icons";
+import { SourceMark } from "../../ui/icons";
 import { LoadingLine } from "../../ui/loading";
 import { MacButton, SegmentedControl } from "../../ui/primitives";
 import { SearchField } from "../../ui/search-field";
@@ -613,7 +613,7 @@ function LocalModelsTab(props: {
               <View class="flex-row items-center justify-between gap-2">
                 <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
                   <If when={presetId() === "ollama"}>
-                    <BrandMark vendor="ollama" size={15} />
+                    <SourceMark provider="ollama" size={15} />
                   </If>
                   <Text class="min-w-0 flex-1 text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
                     {t("providerChoices.foundModels", { count: result().models.length, extra: result().embeddings > 0 ? t("providerChoices.foundEmbeddings", { count: result().embeddings }) : "" })}

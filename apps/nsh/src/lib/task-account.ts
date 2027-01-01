@@ -7,6 +7,8 @@ import {
   accountSwitchRecordSchema,
   isQuotaOrRateLimitError,
 } from "../../../../packages/shared/src/models/runner-accounts";
+import { activeQuotaHoldUntil, usesPerModelQuotaHolds } from "../../../../packages/shared/src/models/account-quota-scope";
+import { normalizeModelDisplayName } from "../../../../packages/shared/src/models/model-display";
 import type {
   CairnMachine,
   CairnOarSession,
@@ -38,6 +40,17 @@ export interface TaskAccountState {
   rateLimited: boolean;
   switching: boolean;
   latestSwitch: AccountSwitchRecord | null;
+  modelId?: string | null;
+  modelLabel?: string | null;
+  singleModelLimited?: boolean;
+}
+
+export function canSignInAnotherAccount(state: Pick<TaskAccountState, "vendor" | "accounts" | "canSignIn">): boolean {
+  if (!state.canSignIn) return false;
+  if (state.vendor && accountVendorSignsInOncePerRunner(state.vendor) && state.accounts.length > 0) {
+    return false;
+  }
+  return true;
 }
 
 
@@ -157,6 +170,17 @@ export function resolveTaskAccountState(input: {
   const currentAccountLabel = accountDisplayName(currentEntry, currentAccountId) || vendorLabel;
   const otherAccounts = accounts.filter((a) => a.id !== currentAccountId);
   const canSignIn = Boolean(host && online && (slot?.detected || slot?.canSignIn !== false));
+  const modelId = input.todo?.execution?.modelId ?? null;
+  const modelLabel = modelId ? normalizeModelDisplayName(modelId, modelId) : null;
+  const now = Date.now();
+  const singleModelLimited = Boolean(
+    rateLimited &&
+      modelId &&
+      usesPerModelQuotaHolds(vendor as Parameters<typeof usesPerModelQuotaHolds>[0]) &&
+      currentEntry &&
+      currentEntry.state !== "limited" &&
+      activeQuotaHoldUntil(currentEntry, "limitedUntil", null, now, modelId) !== undefined,
+  );
 
   let status: TaskAccountStatus;
   if (!host || !online) {
@@ -185,6 +209,9 @@ export function resolveTaskAccountState(input: {
     rateLimited,
     switching,
     latestSwitch,
+    modelId,
+    modelLabel,
+    singleModelLimited,
   };
 }
 

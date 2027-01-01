@@ -311,7 +311,7 @@ export function buildIsolationPaths(tag, options = {}) {
     lockDir: DEFAULT_LOCK_DIR,
     slotLockDir: `${worktreeDir}.lock`,
     worktreeDir,
-    tarPath: `/tmp/cairn-qa-nsh-verify-src-${safeTag}.tar`,
+    tarPath: `/tmp/cairn-qa-nsh-verify-src-${safeTag}.tar.gz`,
     shotDir: `/tmp/cairn-qa-nsh-verify-shots-${safeTag}`,
     logPath: `/tmp/cairn-qa-nsh-verify-log-${safeTag}.txt`,
     gcScriptPath: `/tmp/cairn-qa-nsh-verify-gc-${safeTag}.mjs`,
@@ -485,7 +485,7 @@ prepare_worktree_from_tar() {
   git -C "$REPO_DIR" worktree prune >/dev/null 2>&1 || true
   git -C "$REPO_DIR" worktree add --detach "$WORKTREE" HEAD --quiet
   find "$WORKTREE" -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
-  tar -xf "$SRC_TAR" -C "$WORKTREE"
+  tar -xzf "$SRC_TAR" -C "$WORKTREE"
   rm -f "$SRC_TAR"
   (cd "$WORKTREE" && pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --silent)
 }
@@ -917,10 +917,10 @@ exit "$TEST_EXIT"
 `;
 }
 
-function createSourceArchive(repoRoot, ref, archivePath, overlayPaths = []) {
+export function createSourceArchive(repoRoot, ref, archivePath, overlayPaths = []) {
   if (ref !== null) {
     if (!overlayPaths || overlayPaths.length === 0) {
-      execFileSync('git', ['archive', '--format=tar', '-o', archivePath, ref], {
+      execFileSync('git', ['archive', '--format=tar.gz', '-o', archivePath, ref], {
         cwd: repoRoot,
         stdio: ['ignore', 'pipe', 'inherit'],
       });
@@ -945,7 +945,7 @@ function createSourceArchive(repoRoot, ref, archivePath, overlayPaths = []) {
         mkdirSync(dirname(dst), { recursive: true });
         copyFileSync(src, dst);
       }
-      execFileSync('tar', ['-cf', archivePath, '-C', extractDir, '.'], {
+      execFileSync('tar', ['-czf', archivePath, '-C', extractDir, '.'], {
         stdio: ['ignore', 'pipe', 'inherit'],
       });
       return;
@@ -965,7 +965,7 @@ function createSourceArchive(repoRoot, ref, archivePath, overlayPaths = []) {
   const listPath = `${archivePath}.list`;
   writeFileSync(listPath, `${files.join('\0')}\0`);
   try {
-    execFileSync('tar', ['--null', '-T', listPath, '-cf', archivePath], {
+    execFileSync('tar', ['--null', '-T', listPath, '-czf', archivePath], {
       cwd: repoRoot,
       stdio: ['ignore', 'pipe', 'inherit'],
     });
@@ -1061,7 +1061,7 @@ function runCompare(options, { repoRoot, localMode, repoDirExpr, sshOpts }) {
   let beforeFlicker = null;
   try {
     if (!options.newSurface) {
-      const beforeArchive = join(localTmp, 'before.tar');
+      const beforeArchive = join(localTmp, 'before.tar.gz');
       const beforePaths = buildIsolationPaths(baseTag);
       const beforeScript = buildRemoteRecordScript({
         tag: baseTag,
@@ -1094,7 +1094,7 @@ function runCompare(options, { repoRoot, localMode, repoDirExpr, sshOpts }) {
       if (localMode) rmSync(beforePaths.tarPath, { force: true });
     }
 
-    const afterArchive = join(localTmp, 'after.tar');
+    const afterArchive = join(localTmp, 'after.tar.gz');
     const afterPaths = buildIsolationPaths(afterTag);
     const afterScript = buildRemoteRecordScript({
       tag: afterTag,
@@ -1246,7 +1246,7 @@ export function runVerify(options, env = process.env) {
   const tag = `${options.mode}-${slugify(basename(options.testRelpath))}-${process.pid}-${Date.now().toString(36)}`;
   const paths = buildIsolationPaths(tag);
   const localTmp = mkdtempSync(join(tmpdir(), 'cairn-macmini-verify-'));
-  const localArchive = join(localTmp, 'src.tar');
+  const localArchive = join(localTmp, 'src.tar.gz');
   const script =
     options.mode === 'screenshot'
       ? buildRemoteScreenshotScript({ tag, testRelpath: options.testRelpath, repoDirExpr })

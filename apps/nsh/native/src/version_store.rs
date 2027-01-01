@@ -574,7 +574,11 @@ pub fn move_to_retired(
     let source = generation_dir(install_root, generation)?;
     let retired_parent = install_root.join("retired");
     fs::create_dir_all(&retired_parent)?;
-    let target = retired_parent.join(format!("{generation}.{now_unix_ms}"));
+    let mut target = retired_parent.join(format!("{generation}.{now_unix_ms}"));
+    while target.exists() {
+        let seq = NEXT_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        target = retired_parent.join(format!("{generation}.{now_unix_ms}.{seq}"));
+    }
     retry_on_windows_lock(|| fs::rename(&source, &target))?;
     Ok(target)
 }
@@ -603,26 +607,46 @@ pub fn list_generations(install_root: &Path) -> io::Result<Vec<String>> {
     Ok(gens)
 }
 
+fn read_lease_generation_with<F>(
+    path: &Path,
+    should_retry: bool,
+    mut read_fn: F,
+) -> Option<String>
+where
+    F: FnMut() -> io::Result<String>,
+{
+    if let Ok(text) = retry_on_transient_lock_with(
+        should_retry,
+        WINDOWS_LOCK_RETRY_ATTEMPTS,
+        Duration::from_millis(WINDOWS_LOCK_RETRY_BASE_MS),
+        Duration::from_millis(WINDOWS_LOCK_RETRY_MAX_MS),
+        || read_fn(),
+    ) {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+            if let Some(g) = v.get("generation").and_then(|x| x.as_str()) {
+                if is_valid_generation_id(g) {
+                    return Some(g.to_string());
+                }
+            }
+        }
+    }
+    path.file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|stem| is_valid_generation_id(stem))
+        .map(ToString::to_string)
+}
+
 pub fn read_leased_generations(install_root: &Path) -> BTreeSet<String> {
     let mut leased = BTreeSet::new();
+    let should_retry = crate::platform::current_bridge().uses_windows_lock_retry();
     let leases_dir = install_root.join("state").join("leases");
     if let Ok(entries) = fs::read_dir(&leases_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if let Ok(text) = fs::read_to_string(&path) {
-                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-                    if let Some(g) = v.get("generation").and_then(|x| x.as_str()) {
-                        if is_valid_generation_id(g) {
-                            leased.insert(g.to_string());
-                            continue;
-                        }
-                    }
-                }
-            }
-            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                if is_valid_generation_id(stem) {
-                    leased.insert(stem.to_string());
-                }
+            if let Some(gen_id) =
+                read_lease_generation_with(&path, should_retry, || fs::read_to_string(&path))
+            {
+                leased.insert(gen_id);
             }
         }
     }
@@ -1168,5 +1192,49 @@ mod tests {
         let removed = sweep_retired(root);
         assert_eq!(removed, 1);
         assert!(!moved[0].exists());
+    }
+
+    #[test]
+    fn retire_stale_generations_handles_preexisting_retired_target_collision() {
+        let tmp = TempRoot::new("retire-collision");
+        let root = tmp.path();
+        let g0 = make_published_gen(root, "0.1.0", "000000000000", "zero");
+        let g1 = make_published_gen(root, "0.1.1", "111111111111", "one");
+        let g2 = make_published_gen(root, "0.1.2", "222222222222", "two");
+        let g3 = make_published_gen(root, "0.1.3", "333333333333", "three");
+
+        let colliding = root.join("retired").join(format!("{g0}.12345"));
+        fs::create_dir_all(&colliding).unwrap();
+        fs::write(colliding.join("locked.txt"), "still-busy").unwrap();
+
+        let moved = retire_stale_generations(root, &g3, &g2, &BTreeSet::new(), 12345).unwrap();
+        assert_eq!(moved.len(), 2);
+        assert!(colliding.join("locked.txt").is_file());
+        assert!(!generation_dir(root, &g0).unwrap().exists());
+        assert!(!generation_dir(root, &g1).unwrap().exists());
+        assert!(generation_dir(root, &g2).unwrap().exists());
+        assert!(generation_dir(root, &g3).unwrap().exists());
+        for dst in &moved {
+            assert!(dst.starts_with(root.join("retired")));
+            assert!(dst.is_dir());
+        }
+    }
+
+    #[test]
+    fn read_lease_generation_retries_transient_windows_lock_for_non_gen_filename() {
+        let lease_path = Path::new("worker.json");
+        let gen_id = format_generation_id("0.1.9", "abcdef123456").unwrap();
+        let payload = format!("{{\"generation\":\"{gen_id}\"}}");
+        let mut attempts = 0usize;
+        let recovered = read_lease_generation_with(lease_path, true, || {
+            attempts += 1;
+            if attempts < 3 {
+                Err(io::Error::from_raw_os_error(32))
+            } else {
+                Ok(payload.clone())
+            }
+        });
+        assert_eq!(recovered.as_deref(), Some(gen_id.as_str()));
+        assert_eq!(attempts, 3);
     }
 }

@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { isChiefSideThreadId, redactSecrets } from '@cairn/shared';
+import { formatAttachmentToken, isChiefSideThreadId, redactSecrets } from '@cairn/shared';
 import {
   type PromptCacheAuditEntry,
   type PromptCacheAuditSummary,
@@ -7,7 +7,14 @@ import {
 } from '@cairn/shared/prompt-cache-audit';
 import { and, desc, eq, inArray, isNull, notLike } from 'drizzle-orm';
 import { ProviderCredentialStateMachine } from '../../accounts/providers/provider-state-machine.js';
-import { chiefThread, coordinatorInput, project, todo } from '../../db/schema.js';
+import {
+  attachment,
+  chiefMessage,
+  chiefThread,
+  coordinatorInput,
+  project,
+  todo,
+} from '../../db/schema.js';
 import {
   CONNECTOR_TOOL_HYDRATE_BOUND_MS,
   hydrateMissingConnectorTools,
@@ -26,6 +33,7 @@ import { fallbackUnresolvedWakeTodosToConfirm } from '../../runtime/tasks/todos.
 import { stepScopeProjectId } from '../../state/projects/picked-project.js';
 import { relayAutomationResultToTarget } from '../../state/schedules/automation-conversation.js';
 import { readDeployLease } from '../../system/deploy-lease.js';
+import { isThreadAuthorizedAttachment } from './coordinator-attachment-tool.js';
 import {
   consumeCoordinatorInput,
   promoteOrphanedPendingSteers,
@@ -34,6 +42,7 @@ import {
   steerQueuedCoordinatorTurns,
 } from './coordinator-inputs.js';
 import {
+  askQuestionContentOf,
   hasPendingTaskCardInThread,
   pendingQuestionInThread,
 } from './coordinator-question-store.js';
@@ -324,7 +333,66 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
               resultStatus: result.status,
             },
           );
-          const { answerText } = processedReply;
+          const { answerText: rawAnswerText } = processedReply;
+          let answerText = rawAnswerText;
+          if (plan.fromClosingTool) {
+            const explicitAttIds = processedReply.attachmentIds ?? [];
+            const wakeAttIds =
+              kind === 'worker_completion' && !hasQuestionCard
+                ? [...renderedWakePrompt.matchAll(/\[attachmentId=([A-Za-z0-9_-]+)\]/g)]
+                    .map((m) => m[1] ?? '')
+                    .filter(Boolean)
+                : [];
+            const candidateIds = [...new Set([...explicitAttIds, ...wakeAttIds])];
+            if (candidateIds.length > 0) {
+              const explicitSet = new Set(explicitAttIds);
+              const attRows = txDeps.db
+                .select({
+                  id: attachment.id,
+                  teamId: attachment.teamId,
+                  fileName: attachment.fileName,
+                  mimeType: attachment.mimeType,
+                  storageKey: attachment.storageKey,
+                  status: attachment.status,
+                })
+                .from(attachment)
+                .where(inArray(attachment.id, candidateIds))
+                .all();
+              const rowById = new Map(attRows.map((attRow) => [attRow.id, attRow]));
+              const appendedTokens: string[] = [];
+              for (const attId of candidateIds) {
+                const attRow = rowById.get(attId);
+                if (!attRow || attRow.teamId !== teamId || attRow.status !== 'ready') continue;
+                if (
+                  !explicitSet.has(attId) &&
+                  attRow.mimeType !== 'text/html' &&
+                  !/\.html?$/i.test(attRow.fileName)
+                ) {
+                  continue;
+                }
+                if (
+                  !isThreadAuthorizedAttachment(
+                    { db: txDeps.db, teamId, sessionId: '' },
+                    row.buildId,
+                    attId,
+                  )
+                ) {
+                  continue;
+                }
+                if (answerText.includes(attRow.storageKey) || answerText.includes(attRow.id)) {
+                  continue;
+                }
+                const safeName = String(redactSecrets(attRow.fileName).value)
+                  .replace(/\[REDACTED\]/g, 'REDACTED')
+                  .replace(/[[\]\r\n]/g, ' ');
+                appendedTokens.push(formatAttachmentToken(safeName, attRow.storageKey));
+                if (appendedTokens.length >= 8) break;
+              }
+              if (appendedTokens.length > 0) {
+                answerText = `${answerText}\n\n${appendedTokens.join('\n')}`;
+              }
+            }
+          }
           combinedAssistantText =
             plan.fromClosingTool || plan.fallbackFailClosed || sealedSegments.length === 0
               ? answerText
@@ -370,19 +438,43 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
                 .filter(Boolean),
             ),
           ];
-          const needsInputSessionIds =
+          const needsInputTodos =
             referencedTodoIds.length > 0
               ? txDeps.db
-                  .select({ latestBuildId: todo.latestBuildId })
+                  .select({ id: todo.id, latestBuildId: todo.latestBuildId })
                   .from(todo)
                   .where(and(inArray(todo.id, referencedTodoIds), eq(todo.phase, 'needs_input')))
                   .all()
-                  .map((item) => item.latestBuildId)
-                  .filter((id): id is string => typeof id === 'string' && id.length > 0)
               : [];
+          const needsInputSessionIds = needsInputTodos
+            .map((item) => item.latestBuildId)
+            .filter((id): id is string => typeof id === 'string' && id.length > 0);
           const relaysNeedsInputDecision =
-            needsInputSessionIds.length > 0 &&
-            hasPendingTaskCardInThread(txDeps.db, row.buildId, needsInputSessionIds);
+            needsInputTodos.length > 0 &&
+            (() => {
+              if (
+                needsInputSessionIds.length > 0 &&
+                hasPendingTaskCardInThread(txDeps.db, row.buildId, needsInputSessionIds)
+              ) {
+                return true;
+              }
+              const needIds = new Set(needsInputTodos.map((t) => t.id));
+              return txDeps.db
+                .select({ content: chiefMessage.content })
+                .from(chiefMessage)
+                .where(
+                  and(eq(chiefMessage.threadId, row.buildId), eq(chiefMessage.role, 'assistant')),
+                )
+                .all()
+                .some((msgRow) => {
+                  const card = askQuestionContentOf(msgRow.content);
+                  if (card === null || card.status !== 'pending') return false;
+                  return (
+                    (card.todoId !== undefined && needIds.has(card.todoId)) ||
+                    (card.origin?.kind === 'worker' && needIds.has(card.origin.todoId))
+                  );
+                });
+            })();
           processedReply.persistQuickReplies(
             replyCreatedAt,
             !explicitNotifyOnly &&

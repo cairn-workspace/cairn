@@ -4,7 +4,9 @@ import {
   accountSwitchRecordSchema,
   isStandaloneAntigravityQuotaNotice,
   QUOTA_PATTERN,
+  SYSTEM_INPUT,
   stripStandaloneAntigravityQuotaNotice,
+  systemInputSourceOf,
   turnErrorKind,
   WORKER_COMPACTION_EVENT,
   workerCompactionRecordSchema,
@@ -85,5 +87,12 @@ describe('quota detection and worker stream record schemas', () => {
     });
     expect(parsed.event).toBe('compaction');
     expect(parsed.entries).toBe(12);
+  });
+
+  test('systemInputSourceOf recognizes SYSTEM_INPUT.mainCatchUp as main-catch-up', () => {
+    expect(systemInputSourceOf({ origin: SYSTEM_INPUT.mainCatchUp })).toBe('main-catch-up');
+    expect(systemInputSourceOf({ origin: { kind: 'automation', source: 'main-catch-up' } })).toBe(
+      'main-catch-up',
+    );
   });
 });

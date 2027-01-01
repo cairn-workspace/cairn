@@ -3,7 +3,7 @@ import type { CairnTodo } from "../src/api/types";
 import { mergeState, rowDetail, taskStanding, taskTone } from "../src/lib/task-standing";
 import { signOf } from "../src/ui/state-sign";
 import { bootstrapData } from "../src/store/app-store/state";
-import { tasksBySection } from "../src/store/app-store/projects";
+import { tasksBySection, tasksUnderWay } from "../src/store/app-store/projects";
 
 const todo = (over: Partial<CairnTodo>): CairnTodo => ({ id: "t", title: "修复登录", ...over }) as CairnTodo;
 
@@ -27,6 +27,40 @@ test("a row in the task list names its project and leaves out what its heading a
   expect(rowDetail(todo({ phase: "failed", section: "failed", lastRunAt: hourAgo }), "cairn")).toBe("cairn · 1 小时前");
   expect(rowDetail(todo({ phase: "done", section: "resolved", lastRunAt: hourAgo }), "")).toBe("1 小时前");
   expect(rowDetail(todo({ phase: "building", section: "working" }), "")).toBe("运行中");
+  expect(rowDetail(todo({ phase: "done", section: "resolved", hasChanges: true, lastRunAt: hourAgo }), "cairn")).toBe("cairn · 有改动 · 1 小时前");
+  expect(rowDetail(todo({ phase: "stopped", section: "stopped", lastRunAt: hourAgo }), "cairn")).toBe("cairn · 1 小时前");
+});
+
+test("waiting_merge renders git-merge sign, stuck conflict renders x-circle, and stopped is separated from resolved (#8959)", () => {
+  expect(signOf(todo({ phase: "waiting_merge", section: "needs_input" }))).toEqual({ state: "git-merge", tone: "waiting" });
+  expect(signOf(todo({ phase: "needs_input", section: "needs_input" }))).toEqual({ state: "help", tone: "waiting" });
+  expect(signOf(todo({ phase: "waiting_merge", section: "needs_input", ship: { state: "shipping", at: 1 } }))).toEqual({ state: "turning", tone: "muted" });
+  expect(signOf(todo({ phase: "waiting_merge", section: "needs_input", mergeConflict: { state: "stuck", files: [], reason: "conflict" } }))).toEqual({ state: "x-circle", tone: "error" });
+
+  const counts = tasksUnderWay([
+    todo({ id: "w1", phase: "building", section: "working" }),
+    todo({ id: "n1", phase: "needs_input", section: "needs_input" }),
+    todo({ id: "f1", phase: "failed", section: "failed" }),
+    todo({ id: "u1", phase: "todo", section: "up_next" }),
+  ]);
+  expect(counts).toEqual({ working: 1, waiting: 1, failed: 1, upNext: 1 });
+
+  const prev = bootstrapData();
+  try {
+    bootstrapData.set({
+      projects: [],
+      todos: [
+        todo({ id: "done-1", phase: "done", section: "resolved", lastRunAt: 200 }),
+        todo({ id: "stop-1", phase: "stopped", section: "stopped", lastRunAt: 300 }),
+      ],
+      archivedTodos: [],
+    } as never);
+    const sections = tasksBySection();
+    expect(sections.find((s) => s.id === "resolved")?.items.map((x) => x.id)).toEqual(["done-1"]);
+    expect(sections.find((s) => s.id === "stopped")?.items.map((x) => x.id)).toEqual(["stop-1"]);
+  } finally {
+    bootstrapData.set(prev);
+  }
 });
 
 test("archived todos use done tone, closed standing, omit redundant standing, and age from archivedAt", () => {
@@ -102,7 +136,7 @@ test("retired queued ship state is ignored while shipping and failed remain acti
   expect(mergeState(legacyQueued)).toBe(null);
   expect(taskTone(legacyQueued)).toBe("waiting");
   expect(taskStanding(legacyQueued)).toBe("待合并");
-  expect(signOf(legacyQueued)).toEqual({ state: "help", tone: "waiting" });
+  expect(signOf(legacyQueued)).toEqual({ state: "git-merge", tone: "waiting" });
 
   const shipping = todo({
     phase: "waiting_merge",

@@ -96,13 +96,13 @@ import {
   toggleRightExpanded,
 } from "../../store/app-store";
 import { AppScroll } from "../../ui/app-scroll";
-import { FloatingSurface } from "../../ui/floating-primitives";
+import { FloatingSurface, OnDarkBackdrop } from "../../ui/floating-primitives";
 import { LoadingLine, ShimmerText } from "../../ui/loading";
 import { NativeTooltip } from "../../ui/native-tooltip";
 import { rightExpandSlide, rightSlide, sidebarSlide } from "../../ui/panel-slide";
 import { ContextRing } from "../../ui/primitives";
 import { Reveal } from "../../ui/reveal";
-import { FILL, glassOverPage } from "../../ui/surface-tokens";
+import { FILL, glassOverPage, mediaOverlayGlassStyle } from "../../ui/surface-tokens";
 import { MEASURE } from "../../ui/typography-tokens";
 import { renderAnnotateGlassPill } from "../preview/AnnotatedPage";
 import { ComposerSuggestionPanel, createComposerSuggestions } from "../conversation/ComposerSuggestions";
@@ -373,8 +373,8 @@ export function StageCoordinatorPortal() {
 
   const pinGuards = (): StagePinGuards => ({
     inputFocused: isEditorFocusedInFullDock(),
-    hasDraft: draft().trim().length > 0,
-    hasAttachments: pendingAttachments().length > 0,
+    hasDraft: draft().trim().length > 0 || questionBridge.hasQuestionDraft(),
+    hasAttachments: pendingAttachments().length > 0 || questionBridge.attachments().length > 0,
     hasQuote: Boolean(quotedSnippet()),
     popoverOpen: popoverOpen(),
     hoveringDock: hoveringDock(),
@@ -733,7 +733,7 @@ export function StageCoordinatorPortal() {
           const atts = session
             ? readyAttachmentTokensFor(pendingAttachmentsFor(askAttachmentScope(session.card.requestId, session.step())))
             : [];
-          return toWindowQuestionControls(session, session?.draft() ?? "", () => composer.editor.blur(), (s) => {
+          return toWindowQuestionControls(session, session?.draft() ?? "", questionBridge.blurEditor, (s) => {
             s.submit();
           }, atts);
         },
@@ -756,6 +756,7 @@ export function StageCoordinatorPortal() {
       keymap.bind(
         {
           "/": () => {
+            if (untracked(questionBridge.editingQuestion)) return;
             expandAndFocus();
             const current = untracked(composer.text);
             if (!current.startsWith("/")) composer.setText(`/${current}`);
@@ -850,7 +851,12 @@ export function StageCoordinatorPortal() {
           if (h > 0 && untracked(portalHeight) !== h) portalHeight.set(h);
         }}
         onFileDrop={(e) => {
-          if (untracked(surface)) uploadStageDroppedUris(e.uris);
+          if (!untracked(surface)) return;
+          if (untracked(questionBridge.editingQuestion)) {
+            questionBridge.onDropUris(e.uris);
+            return;
+          }
+          uploadStageDroppedUris(e.uris);
         }}
         style={{
           position: "absolute",
@@ -882,7 +888,12 @@ export function StageCoordinatorPortal() {
               }}
             >
               <View class="pb-2">
-              <FloatingSurface preset="popover" testID="stage-portal-tail-popover" style={glassOverPage()} class="w-full">
+              <FloatingSurface
+                preset="popover"
+                testID="stage-portal-tail-popover"
+                style={activeOrWarmSurface().kind === "media" ? mediaOverlayGlassStyle() : glassOverPage()}
+                class="w-full"
+              >
               <View
                 onMouseMove={handleDockSwipeMove}
                 onMouseUp={resetSwipe}
@@ -994,6 +1005,7 @@ export function StageCoordinatorPortal() {
             </View>
           </If>
 
+          <OnDarkBackdrop.Provider value={activeOrWarmSurface().kind === "media"}>
           <If when={portalVisible() && portalState().dock === "full" ? question() : null}>
             {(session) => (
               <View class="pb-1.5">
@@ -1020,6 +1032,7 @@ export function StageCoordinatorPortal() {
               room={portalHeight()}
             />
           </If>
+          </OnDarkBackdrop.Provider>
 
           <View
             class="min-h-11 justify-end"
@@ -1135,6 +1148,7 @@ export function StageCoordinatorPortal() {
               </If>
             }
           >
+            <OnDarkBackdrop.Provider value={activeOrWarmSurface().kind === "media"}>
             <View
               onFocus={() => {
                 if (untracked(surface)) inputFocused.set(true);
@@ -1262,6 +1276,7 @@ export function StageCoordinatorPortal() {
                 }
               </Each>
             </View>
+            </OnDarkBackdrop.Provider>
           </If>
           </View>
         </View>

@@ -1,6 +1,7 @@
 import { cleanup, createMotion, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../../i18n";
+import { evalReadOnly } from "../../lib/eval-readonly";
 import type { CairnTodo } from "../../api/types";
 import { mentionsAsText } from "../../lib/mentions";
 import {
@@ -1058,8 +1059,8 @@ function SuggestedAnswers(props: { card: QuestionCard; session: QuestionSession 
       itemID="suggested-answer"
       label={t("question.suggested")}
       replies={answers().map((answer) => answer.label)}
-      disabled={!props.session || props.session.busy()}
-      keyed={!props.typing}
+      disabled={evalReadOnly() || !props.session || props.session.busy()}
+      keyed={!evalReadOnly() && !props.typing}
       onPick={(index) => props.session?.pick(answers()[index]?.index ?? 0)}
     />
   );

@@ -23,6 +23,7 @@ import {
   withOptionalQuote,
 } from "../../lib/composer-shared-behavior";
 import { lastSentConversationText, lastSentOarText } from "../../lib/composer-recall";
+import { evalReadOnly } from "../../lib/eval-readonly";
 import { defaultEffortFor, extractMessageText, isPureSystemNoise, phaseTone } from "../../lib/format";
 import { mentionsAsText } from "../../lib/mentions";
 import { resolveRunningArrival } from "../../lib/running-arrival";
@@ -59,6 +60,7 @@ import {
 import { createVoiceSounds } from "../../lib/voice-sounds";
 import {
   projectConversationTimeline,
+  type TraceItem,
   taskCheckoutBranch,
   visibleReply,
 } from "../../lib/work-trace";
@@ -157,7 +159,16 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const helper = () => thread().helperView;
   const isOar = () => Boolean(todo()?.oarSessionId);
   const running = () => Boolean(todo()?.oarSessionId) && phaseTone(todo()?.phase) === "running";
-  const groupedOar = computed(() => projectConversationTimeline({ mode: "worker", records: thread().records, active: running() }).items);
+  let prevGroupedOar: TraceItem[] | undefined;
+  const groupedOar = computed(() => {
+    prevGroupedOar = projectConversationTimeline({
+      mode: "worker",
+      records: thread().records,
+      active: running(),
+      previous: prevGroupedOar,
+    }).items;
+    return prevGroupedOar;
+  });
   const checkoutBranch = computed(() => taskCheckoutBranch(thread().records));
   const taskOrigin = computed(() => taskOriginConversation(todo(), bootstrapData(), traceLocale()));
   const unechoedInputs = computed(() =>
@@ -703,13 +714,30 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       clearTextSelection: () => {
         if (selectionQuote()?.source === selectionSource) selectionQuote.set(null);
       },
-      isComposerFocused: () => composer.editor.isFocused,
-      focusComposer: focusTaskComposer,
-      appendText: appendTaskComposer,
-      pasteFiles: (paste) => uploadPastedFiles(paste, attachmentScope()),
+      isComposerFocused: () =>
+        questionBridge.editingQuestion()
+          ? Boolean(questionBridge.editor.editor.isFocused)
+          : Boolean(composer.editor.isFocused),
+      focusComposer: () => {
+        if (questionBridge.editingQuestion()) questionBridge.editor.editor.focus();
+        else focusTaskComposer();
+      },
+      appendText: (text) => {
+        if (questionBridge.editingQuestion()) {
+          const existing = questionBridge.editor.text();
+          questionBridge.editor.setText(`${existing}${text}`);
+          questionBridge.editor.editor.focus();
+        } else {
+          appendTaskComposer(text);
+        }
+      },
+      pasteFiles: (paste) =>
+        questionBridge.editingQuestion()
+          ? questionBridge.onPasteFiles(paste)
+          : uploadPastedFiles(paste, attachmentScope()),
       activeQuestion: () => {
         if (props.active === false) return null;
-        const session = activeTaskQuestion();
+        const session = questionBridge.editingQuestion() ? activeTaskQuestion() : null;
         if (!session) return null;
         const prompt = session.card.questions[session.step()]!;
         const typed = session.draft();
@@ -731,11 +759,11 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
           answer: () => answerTaskQuestion(session),
           dismiss: () => session.dismiss(),
           move: (by) => {
-            composer.editor.blur();
+            questionBridge.blurEditor();
             session.move(by);
           },
           pick: (idx) => {
-            composer.editor.blur();
+            questionBridge.blurEditor();
             session.pick(idx);
           },
         };
@@ -755,7 +783,14 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
         onTouchStartCapture={() => markActiveShortcutTarget(shortcutTargetId)}
         onFileDragEnter={scopedComposer.onFileDragEnter}
         onFileDragLeave={scopedComposer.onFileDragLeave}
-        onFileDrop={scopedComposer.onFileDrop}
+        onFileDrop={(e) => {
+          if (questionBridge.editingQuestion()) {
+            scopedComposer.onFileDragLeave();
+            questionBridge.onDropUris(e.uris);
+            return;
+          }
+          scopedComposer.onFileDrop(e);
+        }}
         onLayout={(e) => {
           const w = Math.round(e.bounds.size.width);
           const h = Math.round(e.bounds.size.height);
@@ -859,7 +894,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
               </TranscriptList>
 
               <If when={!helper()}>
-                <If when={!archived()}>
+                <If when={!archived() && !evalReadOnly()}>
                 <SelectionCommentOverlay
                   testID="task-thread-selection-comment"
                   source={selectionSource}
@@ -885,7 +920,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                   <If when={archived() ? null : taskQuestion()}>
                     {(session) => (
                       <Reveal open>
-                        <View class="pb-2">
+                        <View class="pb-2" style={evalReadOnly() ? { pointerEvents: "none" } : undefined}>
                           <QuestionPanel
                             session={session()}
                             live={props.active !== false && activeTaskQuestion() !== null && questionBridge.editingQuestion()}
@@ -914,6 +949,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       sendAction.clearError();
                     }}
                   />
+                  <If when={!evalReadOnly()}>
                   <View class="relative">
                     <View style={archived() ? { opacity: 0.42, pointerEvents: "none" } : undefined}>
                       <Each of={[questionBridge.editingQuestion() ? "question" : "chat"]} key={(slot) => slot}>
@@ -1055,6 +1091,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       </View>
                     </If>
                   </View>
+                  </If>
                 </SubDialogComposerDock>
               </If>
               <If when={Boolean(helper())}>

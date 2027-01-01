@@ -1,5 +1,6 @@
-import { cleanup, colorScheme, createMotion, Easing, effect, Image, reduceMotion, signal, Text, type TextStyle, token, untracked, View } from "nsh";
+import { cleanup, colorScheme, computed, createMotion, Easing, effect, Image, signal, Text, type TextStyle, token, untracked, View } from "nsh";
 import { isWindowsDesktop } from "../lib/platform/index";
+import { motionActive } from "./app-focus";
 import { hasNativeControls, NativeSpinner } from "./native-controls";
 import { SHIMMER_MASK } from "./surface-tokens";
 
@@ -24,7 +25,7 @@ export function Spinner(props: { size?: number; tone?: SpinnerTone }) {
       style={{
         width: side(),
         height: side(),
-        animationName: "spin",
+        animationName: motionActive() ? "spin" : "none",
         animationDuration: "800ms",
         animationTimingFunction: "linear",
         animationIterationCount: "infinite",
@@ -48,10 +49,12 @@ export function ShimmerText(props: { children: string; class: string; style?: Te
     );
   }
   const width = signal(0);
+  const measured = computed(() => width() > 0);
+  const active = computed(() => measured() && motionActive());
   const glint = createMotion({ initial: { translateX: -GLINT } });
   const words = createMotion({ initial: { translateX: GLINT } });
   effect(() => {
-    if (width() === 0 || reduceMotion()) return;
+    if (!active()) return;
     const across = GLINT_TRAVEL - GLINT;
     const timing = { duration: GLINT_MS, easing: Easing.linear, iterations: "infinite", frameRate: 30 } as const;
     void glint.play({ ...timing, keyframes: { translateX: [-GLINT, across] } });
@@ -63,10 +66,10 @@ export function ShimmerText(props: { children: string; class: string; style?: Te
   });
   return (
     <View class="relative overflow-hidden" onLayout={(e) => { const next = e.bounds.size.width; if (untracked(width) !== next) width.set(next); }}>
-      <Text testID={props.testID} class={`${props.class} text-foreground/45`} style={props.style}>
+      <Text testID={props.testID} class={`${props.class} ${active() ? "text-foreground/45" : "text-foreground/65"}`} style={props.style}>
         {props.children}
       </Text>
-      <If when={width() > 0 && !reduceMotion()}>
+      <If when={active()}>
         <View
           testID="shimmer-overlay"
           accessibilityElementsHidden
@@ -102,7 +105,7 @@ export function Skeleton(props: { width: number | `${number}%`; height: number; 
         width: props.width,
         height: props.height,
         borderRadius: props.radius ?? 6,
-        animationName: "pulse",
+        animationName: motionActive() ? "pulse" : "none",
         animationDuration: "1600ms",
         animationIterationCount: "infinite",
       }}
@@ -174,7 +177,7 @@ export function TaskSkeletonRows(props: { count?: number; label: string }) {
                 height: 32,
                 borderRadius: 9,
                 backgroundColor: iconBg(),
-                animationName: "pulse",
+                animationName: motionActive() ? "pulse" : "none",
                 animationDuration: "1800ms",
                 animationIterationCount: "infinite",
               }}
@@ -186,7 +189,7 @@ export function TaskSkeletonRows(props: { count?: number; label: string }) {
                   height: 11,
                   borderRadius: 5,
                   backgroundColor: titleBg(),
-                  animationName: "pulse",
+                  animationName: motionActive() ? "pulse" : "none",
                   animationDuration: "1800ms",
                   animationIterationCount: "infinite",
                 }}
@@ -197,7 +200,7 @@ export function TaskSkeletonRows(props: { count?: number; label: string }) {
                   height: 9,
                   borderRadius: 4,
                   backgroundColor: detailBg(),
-                  animationName: "pulse",
+                  animationName: motionActive() ? "pulse" : "none",
                   animationDuration: "1800ms",
                   animationIterationCount: "infinite",
                 }}

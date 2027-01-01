@@ -325,4 +325,130 @@ describe('Coordinator local-host CLI eligibility and prewarm suppression (#7049)
       await coordinator.close();
     }
   });
+
+  test('does not block single-OS-user runner runtimes when host login is detected or runtime authState is logged_in', () => {
+    const s = bootServer({ claimHoldMs: 50 });
+    servers.push(s);
+
+    const machineId = insertMachine(s, {
+      name: 'host-doubao',
+      kind: 'local',
+      capabilities: {
+        osPlatform: 'linux',
+        mcpServers: [],
+        skills: [],
+        accounts: {
+          doubao: {
+            activeAccountId: null,
+            accounts: [],
+            canSignIn: true,
+            detected: { identity: 'ID 1014187177031284' },
+          },
+        },
+      },
+    });
+
+    expect(coordinatorRuntimeBlock(s.db, s.team.id, 'acp:doubao')).toBeNull();
+
+    s.db
+      .update(machineTable)
+      .set({
+        capabilities: {
+          osPlatform: 'linux',
+          mcpServers: [],
+          skills: [],
+          runtimes: [
+            {
+              runtime: 'doubao',
+              installState: 'available',
+              version: '2.43.1',
+              installable: true,
+              authState: 'logged_in',
+              probedAt: 1,
+            },
+          ],
+          accounts: {
+            doubao: {
+              activeAccountId: null,
+              accounts: [],
+              canSignIn: true,
+            },
+          },
+        },
+      })
+      .run();
+
+    expect(coordinatorRuntimeBlock(s.db, s.team.id, 'acp:doubao')).toBeNull();
+
+    s.db
+      .update(machineTable)
+      .set({
+        capabilities: {
+          osPlatform: 'linux',
+          mcpServers: [],
+          skills: [],
+          runtimes: [
+            {
+              runtime: 'doubao',
+              installState: 'available',
+              version: '2.43.1',
+              installable: true,
+              authState: 'logged_out',
+              probedAt: 1,
+            },
+          ],
+          accounts: {
+            doubao: {
+              activeAccountId: null,
+              accounts: [],
+              canSignIn: true,
+            },
+          },
+        },
+      })
+      .run();
+
+    expect(coordinatorRuntimeBlock(s.db, s.team.id, 'acp:doubao')).toEqual({
+      reason: 'signed_out',
+      machineId,
+      machineName: 'host-doubao',
+      vendor: 'doubao',
+    });
+
+    s.db
+      .update(machineTable)
+      .set({
+        capabilities: {
+          osPlatform: 'linux',
+          mcpServers: [],
+          skills: [],
+          runtimes: [
+            {
+              runtime: 'doubao',
+              installState: 'available',
+              version: '2.43.1',
+              installable: true,
+              authState: 'logged_in',
+              probedAt: 1,
+            },
+          ],
+          accounts: {
+            doubao: {
+              activeAccountId: 'db-1',
+              accounts: [{ id: 'db-1', label: 'Doubao', state: 'signed-out', paused: false }],
+              canSignIn: true,
+            },
+          },
+        },
+      })
+      .run();
+
+    expect(coordinatorRuntimeBlock(s.db, s.team.id, 'acp:doubao')).toEqual({
+      reason: 'signed_out',
+      machineId,
+      machineName: 'host-doubao',
+      vendor: 'doubao',
+      signInAgainAccountId: 'db-1',
+    });
+  });
 });

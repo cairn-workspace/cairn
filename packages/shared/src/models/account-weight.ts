@@ -66,6 +66,8 @@ export function effectiveRemainingCapacity(
 
 export const WEEKLY_QUOTA_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 export const MIN_WEEKLY_PACING_REMAINING_MS = 6 * 60 * 60 * 1000;
+const WEEKLY_URGENCY_MAX_BONUS = 3.0;
+const WEEKLY_PACING_SURPLUS_HALF_SATURATION = 2.0;
 
 export function weeklyTimePacingMultiplier(remainingMs: number | null | undefined): number {
   if (remainingMs === null || remainingMs === undefined || !Number.isFinite(remainingMs)) {
@@ -91,9 +93,25 @@ export function effectivePacedRemainingCapacity(params: {
   ) {
     return effectiveRemainingCapacity(params.planWeight, params.shortUsedPercent);
   }
-  const weeklyCap =
-    effectiveRemainingCapacity(params.planWeight, params.weeklyUsedPercent) *
-    weeklyTimePacingMultiplier(params.weeklyRemainingMs);
+  const weeklyRemainingFraction = Math.max(0, Math.min(1, (100 - params.weeklyUsedPercent) / 100));
+  const hasWeeklyReset =
+    params.weeklyRemainingMs !== null &&
+    params.weeklyRemainingMs !== undefined &&
+    Number.isFinite(params.weeklyRemainingMs);
+  const weeklyCap = hasWeeklyReset
+    ? (() => {
+        const paceRatio =
+          weeklyRemainingFraction * weeklyTimePacingMultiplier(params.weeklyRemainingMs);
+        const surplus = paceRatio - 1;
+        const pacedWeekly =
+          paceRatio < 1
+            ? paceRatio ** 2
+            : 1 +
+              (WEEKLY_URGENCY_MAX_BONUS * surplus) /
+                (surplus + WEEKLY_PACING_SURPLUS_HALF_SATURATION);
+        return params.planWeight * pacedWeekly;
+      })()
+    : params.planWeight * weeklyRemainingFraction;
   if (
     params.shortUsedPercent === null ||
     params.shortUsedPercent === undefined ||
@@ -116,7 +134,6 @@ const SHORT_WINDOW_DEFAULT_DURATION_MS = 5 * 3_600_000;
 const WEEKLY_WINDOW_DEFAULT_DURATION_MS = 7 * 24 * 3_600_000;
 const SHORT_CAPACITY_EXPONENT = 0.35;
 const WEEKLY_CAPACITY_EXPONENT = 0.65;
-const WEEKLY_URGENCY_MAX_BONUS = 3.0;
 const WEEKLY_URGENCY_SCALE = 0.55;
 const WEEKLY_URGENCY_SOFTENING = 0.12;
 const SHORT_URGENCY_MAX_BONUS = 1.0;

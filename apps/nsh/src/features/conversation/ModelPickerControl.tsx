@@ -1,7 +1,7 @@
 import { isPhone } from "../../lib/phone";
 import { computed, effect, type JSX, signal, Text, untracked, View } from "nsh";
 import { modelQuotaBadgeText } from "../../lib/model-quota";
-import type { OptionDetail as Described } from "../../api/types";
+import type { OptionDetail as Described, ProviderModelGroup } from "../../api/types";
 import { t } from "../../i18n";
 import { defaultEffortFor, effortDisplayLabel } from "../../lib/format";
 import { isModelUnavailable, pickFallbackAvailableModel } from "../../lib/model-settings";
@@ -13,9 +13,9 @@ import {
   localRunnerState,
   modelCatalog,
   modelMetaOf,
+  modelPickerGroups,
   openSettings,
   organizingTopModels,
-  pickableModelGroups,
   triggerOrganizeFavoriteModels,
 } from "../../store/app-store";
 import { AppScroll } from "../../ui/app-scroll";
@@ -243,7 +243,7 @@ export function ModelPickerControl(props: {
 }) {
   const query = signal("");
   const activeKey = signal<string>("__favorites__");
-  const groups = () => pickableModelGroups();
+  const groups = () => modelPickerGroups();
   const chosen = () => ({ provider: props.selectedProvider, modelId: props.selectedModelId });
   const fast = () => (props.onChooseTier ? fastTierOf(chosen()) : null);
   const details = () =>
@@ -330,15 +330,27 @@ export function ModelPickerControl(props: {
 
   const currentGroup = () => groups().find((g) => g.key === resolvedKey()) ?? null;
 
+  const toPicked = (m: ProviderModelGroup["models"][number]): PickedModelOption => ({
+    provider: m.provider,
+    modelId: m.modelId,
+    label: m.label,
+    free: m.free,
+    available: m.runnable !== false,
+    thinkingLevels: m.thinkingLevels,
+    thinkingDefault: m.thinkingDefault,
+  });
+
   const rightModels = (): PickedModelOption[] => {
     const q = query().trim().toLowerCase();
     if (q) {
       return groups().flatMap((g) =>
-        g.models.filter((m) => `${m.label} ${m.modelId} ${g.label}`.toLowerCase().includes(q)),
+        g.models
+          .filter((m) => `${m.label} ${m.modelId} ${g.label}`.toLowerCase().includes(q))
+          .map(toPicked),
       );
     }
     if (resolvedKey() === "__favorites__") return kept() ?? favorites();
-    return currentGroup()?.models ?? [];
+    return (currentGroup()?.models ?? []).map(toPicked);
   };
 
   const searching = () => query().trim().length > 0;
@@ -445,7 +457,6 @@ export function ModelPickerControl(props: {
                   provider={props.selectedProvider}
                   modelId={props.selectedModelId ?? props.selectedLabel}
                   size={props.iconOnly ? 17 : 15}
-                  ink="fg"
                 />
                 <If when={!props.iconOnly}>
                   <Text

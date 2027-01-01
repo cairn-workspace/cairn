@@ -123,6 +123,24 @@ describe('coordinator create_project owner confirmation card', () => {
     }
   });
 
+  test('several approvals of one card at the same time create one project', async () => {
+    connectGithub();
+    const beforeCount = H.s.db.select().from(project).all().length;
+    const asked = await ask({ name: 'Twice' });
+    const approve = () =>
+      answer({
+        decision: 'create',
+        requestId: asked.requestId,
+        name: 'Twice',
+        repository: { repoKind: 'github', githubRepo: 'acme/shop' },
+      });
+    const codes = (await Promise.all([approve(), approve(), approve()]))
+      .map((res) => res.status)
+      .sort();
+    expect(H.s.db.select().from(project).all().length).toBe(beforeCount + 1);
+    expect(codes).toEqual([200, 409, 409]);
+  });
+
   test('owner approval with optional GitHub repository links repo on creation', async () => {
     connectGithub();
     const asked = await ask({ name: 'Shop' });

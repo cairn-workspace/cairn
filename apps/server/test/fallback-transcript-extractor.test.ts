@@ -51,7 +51,10 @@ describe('Unified Path 2 fallback transcript extractor (#8576)', () => {
       readSessionMetadata: () => ({ prompt: 'PRIMARY-GOAL-ANCHOR migrate worker pipeline' }),
     };
 
-    const facts = await collectHandoffFacts({ store }, { sessionId: 's-120k' });
+    const facts = await collectHandoffFacts(
+      { store },
+      { sessionId: 's-120k', reason: 'rate_limited' },
+    );
     const tail = facts.summaryTail ?? '';
     expect(tail.length).toBeGreaterThan(24_000);
     expect(tail.length).toBeLessThanOrEqual(120_000);
@@ -76,7 +79,10 @@ describe('Unified Path 2 fallback transcript extractor (#8576)', () => {
       readSessionMetadata: () => ({ prompt: `Deploy with ${leakedToken}` }),
     };
 
-    const facts = await collectHandoffFacts({ store }, { sessionId: 's-secret' });
+    const facts = await collectHandoffFacts(
+      { store },
+      { sessionId: 's-secret', reason: 'rate_limited' },
+    );
     expect(facts.goal).not.toContain(leakedToken);
     expect(facts.stepLines.join('\n')).not.toContain(leakedToken);
     expect(facts.summaryTail ?? '').not.toContain(leakedToken);
@@ -93,7 +99,10 @@ describe('Unified Path 2 fallback transcript extractor (#8576)', () => {
       readSessionMetadata: () => ({ prompt: 'ORIGINAL-GOAL-MUST-SURVIVE-OVERFLOW' }),
     };
 
-    const facts = await collectHandoffFacts({ store }, { sessionId: 's-overflow' });
+    const facts = await collectHandoffFacts(
+      { store },
+      { sessionId: 's-overflow', reason: 'rate_limited' },
+    );
     const tail = facts.summaryTail ?? '';
     expect(tail.length).toBeLessThanOrEqual(120_000);
     expect(tail).toContain('ORIGINAL-GOAL-MUST-SURVIVE-OVERFLOW');

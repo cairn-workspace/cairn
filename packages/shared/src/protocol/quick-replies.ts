@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { SKILL_INJECTION_CHECK_KIND } from '../contracts/skill-injection-check.js';
-import { IRREVERSIBLE_ACTION, stripNegatedActions } from '../tools/chinese-detection-patterns.js';
+import {
+  QUICK_REPLY_DESTRUCTIVE_ACTION,
+  stripNegatedActions,
+} from '../tools/chinese-detection-patterns.js';
 import { isChiefReplyId, isChiefStepReplyId } from './chief-reply-ids.js';
 import {
   ASK_USER_QUESTION_KIND,
@@ -38,12 +41,10 @@ export function quickRepliesRowId(stepId: string): string {
   return `${QUICK_REPLIES_ROW_ID_PREFIX}${stepId}`;
 }
 
-const TEMPLATE_SLOT_PAIRS =
-  /(?<![A-Za-z0-9_])(?:<[^/<>\n][^<>\n]{0,39}>|\{\{?[^{}\n]{1,40}\}?\})/gu;
-const BRACKET_SLOT_PAIRS =
-  /(?<![A-Za-z0-9_])(?:\[([^[\]\n]{1,40})\]|\u3010([^\u3010\u3011\n]{1,40})\u3011)/gu;
-const PLACEHOLDER_BRACKET_INNER =
-  /^(?:x{2,}|\.{2,}|…+|tbd|todo|placeholder|link|url|name|title|path|file|filename|date|time|number|amount|text|content|reason|email|phone|city|user|repo|branch|id|value|(?:your|insert|enter|fill|my)[\s_-]+[a-z0-9_-]+|链接|网址|地址|名字|名称|姓名|项目名|文件名|路径|日期|时间|数字|金额|内容|原因|邮箱|手机号|账号|城市|待填|待定|占位|(?:填写|输入|这里填|你的|某个|具体)[\p{L}\p{N}_\s-]+)$/iu;
+const SLOT_PAIRS =
+  /(?:(?<![\p{L}\p{N}_])(?:\[[^[\]\n]{1,40}\]|<[^/<>\n][^<>\n]{0,39}>|\{\{?[^{}\n]{1,40}\}?\})|\u3010[^\u3010\u3011\n]{1,40}\u3011)/gu;
+const BRACKET_PLACEHOLDER_RE =
+  /^(?:x{2,}|\.{2,}|…+|tbd|todo|待填|待定|占位|填入|填写|输入|请填写|替换|链接|网址|地址|名字|名称|姓名|收件人|路径|文件|文件名|内容|正文|文本|日期|时间|城市|账号|邮箱|手机号|电话|分支|原因|数字|数量|金额|项目名|任务名|参数|密钥|令牌|link|url|name|title|path|file|filename|text|content|date|time|city|account|user|repo|email|phone|branch|reason|number|amount|count|project|task|param|key|token|value|id|placeholder|(?:your|insert|enter|fill|my)[\s_-]+[\p{L}\p{N}_-]+|(?:填写|输入|这里填|你的|某个|具体)[\p{L}\p{N}_\s-]+|[\p{L}])$/iu;
 const BARE_X_SLOT = /(?<![\p{L}\p{N}_])x{3,}(?![\p{L}\p{N}_])/iu;
 
 const INLINE_CODE_SPAN = /`[^`\n]+`/g;
@@ -52,34 +53,28 @@ const INVESTIGATIVE_ZH =
   /(?:看看|看下|查看|查一下|检查|排查|分析|解释|说明|列出|了解)(?:一下|下)?(?:为什么|为何|怎么|是不是|是否|哪|谁|.*?(?:原因|冲突|记录|历史|问题))[^，。；,.!?]*/g;
 const INVESTIGATIVE_EN =
   /\b(?:check|inspect|explain|list|show|view|find|diagnose|investigate|see|review)\b(?:\s+(?:why|how|what|whether|the|this|that|recent|latest|any))?[^,.;!?]*/gi;
-const GUARDED_MERGE_CLOSE_ZH =
-  /(?:(?:开启|打开|启用)自动合并|(?:等|待|在|先|帮忙)?(?:CI|检查|测试|验证|评审|审批|审核|确认|绿灯|绿了|通过|没问题|无误)[^，。；,.!?]{0,16}(?:再|后|时|就)?(?:自动)?(?:合并|关闭)|(?:合并|关闭)前先[^，。；,.!?]*)/gi;
-const GUARDED_MERGE_CLOSE_EN =
-  /\b(?:(?:enable|turn\s+on)\s+auto[- ]?merge|auto[- ]?merge|(?:merge|close)\b[^,.;!?]{0,40}\b(?:once|after|when|if)\b[^,.;!?]{0,40}\b(?:ci|checks?|tests?|green|pass(?:es|ed)?|approv(?:al|ed)|review(?:ed)?|verif(?:y|ied)|confirm(?:ed)?)\b|(?:once|after|when|if)\b[^,.;!?]{0,40}\b(?:ci|checks?|tests?|green|pass(?:es|ed)?|approv(?:al|ed)|review(?:ed)?|verif(?:y|ied)|confirm(?:ed)?)\b[^,.;!?]{0,20}\b(?:merge|close)\b)/gi;
+
+function isBracketPlaceholder(slot: string): boolean {
+  const open = slot[0];
+  if (open === '{') return true;
+  if (open === '<') return true;
+  const inner = slot.slice(1, -1).trim();
+  if (inner === '') return false;
+  return BRACKET_PLACEHOLDER_RE.test(inner);
+}
 
 function hasFillInSlot(text: string): boolean {
   const unquoted = text.replace(INLINE_CODE_SPAN, ' ');
   if (BARE_X_SLOT.test(unquoted)) return true;
-  if (TEMPLATE_SLOT_PAIRS.test(unquoted)) {
-    TEMPLATE_SLOT_PAIRS.lastIndex = 0;
-    return true;
-  }
-  TEMPLATE_SLOT_PAIRS.lastIndex = 0;
-  for (const match of unquoted.matchAll(BRACKET_SLOT_PAIRS)) {
-    const inner = (match[1] ?? match[2] ?? '').trim();
-    if (PLACEHOLDER_BRACKET_INNER.test(inner)) return true;
-  }
-  return false;
+  return (unquoted.match(SLOT_PAIRS) ?? []).some(isBracketPlaceholder);
 }
 
 function isIrreversibleReply(text: string): boolean {
   const effective = stripNegatedActions(text)
     .replace(NON_DESTRUCTIVE_COVERAGE_ZH, ' ')
     .replace(INVESTIGATIVE_ZH, ' ')
-    .replace(INVESTIGATIVE_EN, ' ')
-    .replace(GUARDED_MERGE_CLOSE_ZH, ' ')
-    .replace(GUARDED_MERGE_CLOSE_EN, ' ');
-  return IRREVERSIBLE_ACTION.test(effective);
+    .replace(INVESTIGATIVE_EN, ' ');
+  return QUICK_REPLY_DESTRUCTIVE_ACTION.test(effective);
 }
 
 export type QuickRepliesSanitized =
@@ -89,6 +84,7 @@ export function sanitizeQuickReplies(raw: unknown): QuickRepliesSanitized {
   if (!Array.isArray(raw)) return { ok: false, problem: 'replies must be an array of strings' };
   const replies: string[] = [];
   const seen = new Set<string>();
+  let droppedLong = 0;
   for (const item of raw) {
     if (replies.length >= QUICK_REPLIES_MAX) break;
     if (typeof item !== 'string') continue;
@@ -104,13 +100,24 @@ export function sanitizeQuickReplies(raw: unknown): QuickRepliesSanitized {
       .replace(/\s+/g, ' ')
       .trim();
     if (!/[\p{L}\p{N}]/u.test(text)) continue;
-    if ([...text].length > QUICK_REPLY_MAX_CHARS) continue;
+    if ([...text].length > QUICK_REPLY_MAX_CHARS) {
+      droppedLong += 1;
+      continue;
+    }
     const key = text.toLocaleLowerCase();
     if (seen.has(key) || isIrreversibleReply(text)) continue;
     seen.add(key);
     replies.push(text);
   }
-  if (replies.length === 0) return { ok: false, problem: 'no reply text left after cleaning' };
+  if (replies.length === 0) {
+    return {
+      ok: false,
+      problem:
+        droppedLong > 0
+          ? `keep each reply under ${QUICK_REPLY_MAX_CHARS + 1} characters`
+          : 'no reply text left after cleaning',
+    };
+  }
   return { ok: true, replies };
 }
 

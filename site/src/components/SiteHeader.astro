@@ -1,5 +1,6 @@
 ---
 import { controlSymbols, searchMasks } from '../lib/site-icons.mjs';
+import LanguageLink from './LanguageLink.astro';
 import config from 'virtual:starlight/user-config';
 import Search from 'virtual:starlight/components/Search';
 import '../styles/site-header.css';
@@ -18,14 +19,10 @@ const shouldRenderSearch =
 const homeHref = zh ? '/zh-cn/' : '/';
 const docsHref = zh ? '/zh-cn/docs/intro/' : '/docs/intro/';
 
-const logHref = zh ? '/zh-cn/changelog/' : '/changelog/';
 const evalHref = homeHref + 'eval/';
+const logHref = zh ? '/zh-cn/changelog/' : '/changelog/';
 const isLog = pathname === logHref;
 const isDocs = pathname.includes('/docs/') || pathname.includes('/guides/');
-const altLang = zh ? 'en' : 'zh';
-const altLabel = zh ? 'EN' : '中文';
-const route = pathname.slice(homeHref.length);
-const altHref = (zh ? '/' : '/zh-cn/') + (route.startsWith('guides/') ? 'guides/' : route);
 ---
 
 <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs set:html={controlSymbols(home)} /></svg>
@@ -38,6 +35,7 @@ const altHref = (zh ? '/' : '/zh-cn/') + (route.startsWith('guides/') ? 'guides/
   <nav id="nav" aria-label={zh ? '网站导航' : 'Site navigation'}>
     <a href={docsHref} aria-current={isDocs ? 'location' : undefined}>{zh ? '文档' : 'Docs'}</a>
     <a href={logHref} aria-current={isLog ? 'page' : undefined}>{zh ? '更新日志' : 'Changelog'}</a>
+    <a href={(home ? '' : homeHref) + '#demo'}>{zh ? '演示' : 'Demo'}</a>
     <a href={evalHref} aria-current={pathname === evalHref ? 'page' : undefined}>{zh ? '评测集' : 'Evals'}</a>
   </nav>
   <a class="nav-download" href={(home ? '' : homeHref) + '#download'} aria-label={zh?'下载 Cairn':'Download Cairn'}>
@@ -51,17 +49,7 @@ const altHref = (zh ? '/' : '/zh-cn/') + (route.startsWith('guides/') ? 'guides/
       </svg>
       <span class="gh-label">GitHub</span>
     </a>
-    <a
-      id="lang"
-      class="hdr-btn"
-      href={altHref}
-      data-lang={altLang}
-      hreflang={zh ? 'en' : 'zh-CN'}
-      title={zh ? 'Switch to English' : '切换到中文'}
-    >
-      <svg class="i" aria-hidden="true" viewBox="0 0 16 16"><use href="#ui-globe"/></svg>
-      <span>{altLabel}</span>
-    </a>
+    <LanguageLink header />
     <button
       id="theme"
       type="button"
@@ -107,19 +95,22 @@ const altHref = (zh ? '/' : '/zh-cn/') + (route.startsWith('guides/') ? 'guides/
   bar.addEventListener('focusout', (e) => {
     if (!bar.contains(e.relatedTarget as Node | null)) setMenu(false);
   });
-  const lang = bar.querySelector<HTMLAnchorElement>('#lang')!;
-  lang.addEventListener('click', () => {
-    const next = lang.dataset.lang!;
-    try {
-      localStorage.setItem('cairn-lang', next);
-    } catch {}
-    if (home) {
-      const url = new URL(lang.href);
-      url.search = location.search;
-      url.searchParams.set('lang', next);
-      url.hash = location.hash;
-      lang.href = url.href;
-    }
+  document.querySelectorAll<HTMLAnchorElement>('a[data-site-lang]').forEach((lang) => {
+    lang.addEventListener('click', () => {
+      const next = lang.dataset.siteLang!;
+      try {
+        localStorage.setItem('cairn-lang', next);
+      } catch {}
+      if (home) {
+        const url = new URL(lang.href);
+        const channel = url.searchParams.get('channel');
+        url.search = location.search;
+        if (channel) url.searchParams.set('channel', channel);
+        url.searchParams.set('lang', next);
+        url.hash = location.hash;
+        lang.href = url.href;
+      }
+    });
   });
   bar.querySelector('#theme')!.addEventListener('click', () => {
     const update = () => {
@@ -128,8 +119,11 @@ const altHref = (zh ? '/' : '/zh-cn/') + (route.startsWith('guides/') ? 'guides/
       try {
         localStorage.setItem('starlight-theme', next);
       } catch {}
-      if (home) {
-        root.classList.toggle('light', next === 'light');
+      root.classList.toggle('light', next === 'light');
+      document.querySelectorAll<HTMLSelectElement>('starlight-theme-select select').forEach((select) => {
+        select.value = next;
+      });
+      if (new URLSearchParams(location.search).has('theme')) {
         const url = new URL(location.href);
         url.searchParams.set('theme', next);
         history.replaceState(history.state, '', url);

@@ -21,7 +21,6 @@ import {
   appZoom,
   appsCategory,
   bootstrapData,
-  hostConfig,
   refreshAllAccountLogins,
   resetZoom,
   settingsMachineId,
@@ -33,7 +32,6 @@ import {
   setSettingsSection,
   shortcutsOpen,
   stepZoom,
-  createPairingCode,
   secretFormOpen,
 } from "../../store/app-store";
 import { deviceName } from "../../lib/format";
@@ -78,8 +76,7 @@ import { TracingSection } from "./TracingSection";
 import { WebSearchSection } from "./WebSearchSection";
 import { accountDetail, GeneralSection } from "./GeneralSection";
 import { ImSection } from "./ImSection";
-import { RemoteSection, relayGuideOpen } from "./RemoteSection";
-import { openServerConnectionSheet } from "./ServerConnectionSheet";
+import { RemoteSection } from "./RemoteSection";
 import { SecretsSection } from "./SecretsSection";
 
 export { accountDetail };
@@ -152,22 +149,6 @@ export function PageActions(props: { section: SettingsSectionId }) {
       </If>
       <If when={props.section === "secrets"}>
         <GlassCircleButton testID="secret-new" icon="plus" accessibilityLabel={t("settings.action.newSecret")} onPress={() => secretFormOpen.set(true)} />
-      </If>
-      <If when={props.section === "remote"}>
-        <GlassCircleButton
-          testID="pairing-new"
-          icon="plus"
-          accessibilityLabel={t("settings.action.addDevice")}
-          menu={() => [
-            { label: t("settings.remote.pairMenuLabel"), symbol: "plus", onSelect: () => void createPairingCode() },
-            {
-              label: hostConfig()?.source === "this-computer" ? t("settings.account.moveBtn") : t("settings.account.switchBtn"),
-              symbol: "server.rack",
-              onSelect: () => openServerConnectionSheet(hostConfig()?.source === "this-computer" ? "move" : "switch"),
-            },
-            { label: t("settings.remote.relayMenuLabel"), symbol: "globe", onSelect: () => relayGuideOpen.set(true) },
-          ]}
-        />
       </If>
       <If when={props.section === "skills" && !inSkillDetail()}>
         <GlassCircleButton testID="skill-import" icon="plus" accessibilityLabel={t("settings.action.importSkill")} onPress={() => importSkillOpen.set(true)} />

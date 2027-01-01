@@ -13,6 +13,7 @@ import {
   type MachineAccountLoginEventBody,
   type MachineAccountUsage,
   type MachineAccountUsageWindow,
+  type ModelHolds,
   OAR_RUNNER_ACCOUNT_VENDORS,
   type OarRunnerAccountVendor,
   type QuotaGroupHolds,
@@ -52,6 +53,7 @@ export interface StoredAccountMeta {
   readonly cooldownUntil?: number;
   readonly heldAt?: number;
   readonly groupHolds?: QuotaGroupHolds;
+  readonly modelHolds?: ModelHolds;
   readonly lastIdentity?: string;
   readonly lastPlan?: string;
   readonly system?: true;

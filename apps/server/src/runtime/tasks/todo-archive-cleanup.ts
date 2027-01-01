@@ -24,19 +24,38 @@ export interface TodoArchiveCleanupDeps extends CommitEffects {
   convHub?: ConversationStreamHub;
 }
 
-export function cancelPendingOarFollowupsForTodo(
-  db: Db,
-  todoId: string,
-  latestBuildId: string | null,
-): number {
+export function todoSessionIds(db: Db, todoId: string, latestBuildId: string | null): string[] {
   const runIds = db
     .select({ id: todoRun.runId })
     .from(todoRun)
     .where(eq(todoRun.todoId, todoId))
     .all()
     .map((run) => run.id);
-  const sessionIds = latestBuildId !== null ? [...new Set([...runIds, latestBuildId])] : runIds;
-  return cancelPendingOarSessionFollowups(db, sessionIds);
+  return latestBuildId !== null ? [...new Set([...runIds, latestBuildId])] : [...new Set(runIds)];
+}
+
+export function closeSessionCardsForCleanup(
+  deps: Pick<TodoArchiveCleanupDeps, 'db' | 'convHub'>,
+  sessionIds: readonly string[],
+  reason: string = OAR_TASK_ENDED_REASON,
+): number {
+  let closed = 0;
+  for (const sessionId of new Set(sessionIds)) {
+    closed += closeTaskCardsForSession(deps, sessionId, reason, {
+      includeParked: true,
+      cancelKind: 'task_ended',
+    });
+    closed += closeMergeCardsForSession(deps, sessionId, reason, 'task_ended');
+  }
+  return closed;
+}
+
+export function cancelPendingOarFollowupsForTodo(
+  db: Db,
+  todoId: string,
+  latestBuildId: string | null,
+): number {
+  return cancelPendingOarSessionFollowups(db, todoSessionIds(db, todoId, latestBuildId));
 }
 
 export function applyTodoArchiveCleanupInTx(
@@ -54,14 +73,9 @@ export function applyTodoArchiveCleanupInTx(
     ARCHIVED_SCHEDULE_PAUSE_REASON,
   );
   cancelQuotaWaitControlsForTodo(deps.db, row.id, [row.latestBuildId], at);
-  cancelPendingOarFollowupsForTodo(deps.db, row.id, row.latestBuildId);
-  if (row.latestBuildId !== null) {
-    closeTaskCardsForSession(deps, row.latestBuildId, OAR_TASK_ENDED_REASON, {
-      includeParked: true,
-      cancelKind: 'task_ended',
-    });
-    closeMergeCardsForSession(deps, row.latestBuildId, OAR_TASK_ENDED_REASON, 'task_ended');
-  }
+  const sessionIds = todoSessionIds(deps.db, row.id, row.latestBuildId);
+  cancelPendingOarSessionFollowups(deps.db, sessionIds);
+  closeSessionCardsForCleanup(deps, sessionIds);
   removeChiefWatchesForTodos(deps.db, row.teamId, [row.id]);
 }
 

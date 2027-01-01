@@ -101,11 +101,11 @@ export const DEFAULT_UNAUTHORIZED_RETRY_DELAYS_MS: readonly number[] = [
 
 export const DEFAULT_TRANSIENT_RETRY_DELAYS_MS: readonly number[] = [250, 1_000, 3_000];
 
-const TRANSIENT_MACHINE_HTTP_STATUSES: readonly number[] = [502, 503, 504];
+export const TRANSIENT_MACHINE_HTTP_STATUSES: readonly number[] = [502, 503, 504];
 const TRANSIENT_MACHINE_ERROR_RE =
   /\b(?:connection closed|econnreset|econnrefused|epipe|socket hang up|other side closed|fetch failed|und_err_socket)\b/i;
 
-function isTransientMachineFetchError(error: unknown): boolean {
+export function isTransientMachineFetchError(error: unknown): boolean {
   if (error instanceof Error && error.name === 'AbortError') return false;
   const msg = error instanceof Error ? error.message : String(error);
   if (TRANSIENT_MACHINE_ERROR_RE.test(msg)) return true;
@@ -126,7 +126,7 @@ export interface MachineClientOpts {
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
-function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+export function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal?.aborted) {
       resolve();

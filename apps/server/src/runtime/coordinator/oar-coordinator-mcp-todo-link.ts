@@ -307,6 +307,7 @@ export function recordTodoWithoutStarting(
     title: string | undefined;
     projectId: string | undefined;
     machineId?: string | undefined;
+    accountId?: string | undefined;
     requiredCapabilities?: RouteOverride['requiredCapabilities'] | undefined;
     deferredStart?: RouteOverride['deferredStart'] | undefined;
     publish?: boolean | undefined;
@@ -338,10 +339,12 @@ export function recordTodoWithoutStarting(
   const routeOverride: RouteOverride | undefined =
     args.model ||
     args.machineId !== undefined ||
+    args.accountId !== undefined ||
     args.requiredCapabilities !== undefined ||
     args.deferredStart !== undefined
       ? {
           ...(args.machineId !== undefined ? { machineId: args.machineId } : {}),
+          ...(args.accountId !== undefined ? { accountId: args.accountId } : {}),
           ...(args.requiredCapabilities !== undefined
             ? { requiredCapabilities: args.requiredCapabilities }
             : {}),
@@ -425,6 +428,7 @@ export function updateRecordedTodoWithoutStarting(
     title?: string | undefined;
     projectId?: string | undefined;
     machineId?: string | undefined;
+    accountId?: string | undefined;
     model?:
       | {
           provider: string;
@@ -539,6 +543,7 @@ export function updateRecordedTodoWithoutStarting(
   const nextRoute: RouteOverride = {
     ...baseRoute,
     ...(args.machineId !== undefined ? { machineId: args.machineId } : {}),
+    ...(args.accountId !== undefined ? { accountId: args.accountId } : {}),
     ...(args.model
       ? {
           model: {

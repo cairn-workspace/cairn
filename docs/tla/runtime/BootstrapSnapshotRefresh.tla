@@ -42,8 +42,8 @@ AnswerPayload(r, v) ==
   /\ v \in r.floor..serverVer
   /\ r.tag # v
   /\ pending' = pending \ {r}
-  /\ clientVer' = v
-  /\ clientTag' = v
+  /\ clientVer' = IF Mut = "advanceClientAhead" /\ serverVer < MaxVer THEN serverVer + 1 ELSE v
+  /\ clientTag' = IF Mut = "advanceClientAhead" /\ serverVer < MaxVer THEN serverVer + 1 ELSE v
   /\ staleApplied' = (staleApplied \/ v < clientVer)
   /\ UNCHANGED <<serverVer, wrongUnchanged>>
 
@@ -55,7 +55,10 @@ AnswerUnchanged(r, v) ==
   /\ IF Mut = "storeTagOn304"
        THEN /\ clientTag' = v
             /\ wrongUnchanged' = (wrongUnchanged \/ v # clientVer)
-       ELSE UNCHANGED <<clientTag, wrongUnchanged>>
+       ELSE IF Mut = "acceptStale304"
+            THEN /\ UNCHANGED clientTag
+                 /\ wrongUnchanged' = (wrongUnchanged \/ v # clientVer)
+            ELSE UNCHANGED <<clientTag, wrongUnchanged>>
   /\ UNCHANGED <<serverVer, clientVer, staleApplied>>
 
 Next ==

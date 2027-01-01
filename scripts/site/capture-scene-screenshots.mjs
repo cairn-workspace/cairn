@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
+import { enUSScene } from '../../apps/nsh/src/i18n/en-US/scene.ts';
+import { zhCNScene } from '../../apps/nsh/src/i18n/zh-CN/scene.ts';
 import { buildProductScene } from './build-product-scene.mjs';
-
-import { registrationBrief } from './registration-story.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const SITE_FONTS_DIR = join(REPO_ROOT, 'site/public/fonts');
@@ -180,7 +180,7 @@ export async function captureSceneScreenshots({
             });
             if (await status.isVisible())
               throw new Error(`ProductScene failed to open: ${await status.innerText()}`);
-            const brief = registrationBrief[target.lang === 'zh' ? 0 : 1];
+            const brief = (target.lang === 'zh' ? zhCNScene : enUSScene)['scene.ask'];
             await frame.getByText(brief, { exact: true }).first().waitFor();
             await page.evaluate(async () => {
               const iframe = document.querySelector('#scene');

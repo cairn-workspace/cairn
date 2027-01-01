@@ -1,13 +1,10 @@
 import {
   AGENT_TURN_END_REASON,
-  classifyRetryFailureWithCode,
-  isAcpHistoryOnlySessionError,
+  type InputOrigin,
   type MachineOarWorkerEvent,
   machineOarWorkerDisposeEventSchema,
   machineOarWorkerInputEventSchema,
   type OarWorkerInputRequest,
-  RETRY_PARKED_MARK,
-  RETRY_STREAK_LIMIT,
   type StreamRecord,
   shipClientMessageId,
   type TodoRecord,
@@ -25,7 +22,6 @@ import {
 } from '../coordinator/coordinator-question-store.js';
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
 import { collectHandoffFacts, deterministicHandoffBrief } from './oar-handoff-facts.js';
-import type { OarStreamStore } from './oar-stream-store.js';
 import type {
   OarWorkerDispatchDeps,
   OarWorkerSessionHub as SessionHub,
@@ -40,16 +36,19 @@ import {
 import {
   buildOarWorkerEventPlan,
   grantWorkerAttachments,
-  preserveContinuationPrompt,
   runnerRef,
   sessionWorkspaceOnRunner,
 } from './worker-dispatch-event-plan.js';
+import {
+  epochFailure,
+  failedEpochRetryStopped,
+  planTerminalFollowups,
+} from './worker-dispatch-followup-epoch.js';
 import {
   appendFollowupUserRecord,
   appendServerOarRecords,
   clearPendingOarWorkerInput,
   disposeWarmIdleForShip,
-  epochHasExecutionEvidence,
   epochHasRecords,
   type FollowupDrainOptions,
   type FollowupRow,
@@ -97,9 +96,15 @@ const SETTLED_OAR_INPUT_STATUSES: readonly string[] = [
 export async function resendUnconfirmedOarWorkerInputsForMachine(
   deps: OarWorkerDispatchDeps,
   machineId: string,
+  options?: { immediate?: boolean },
 ): Promise<void> {
   const now = nowMs();
-  for (const item of listUnconfirmedOarWorkerInputsForMachine(machineId, now)) {
+  const minAgeMs = options?.immediate === true ? 0 : undefined;
+  for (const item of listUnconfirmedOarWorkerInputsForMachine(
+    machineId,
+    now,
+    minAgeMs !== undefined ? { minAgeMs } : undefined,
+  )) {
     const row = sessionRow(deps.db, item.sessionId);
     if (!row || row.teamId !== item.teamId || row.machineId !== machineId) {
       clearPendingOarWorkerInput(item.sessionId, item.runEpoch, item.clientMessageId);
@@ -139,7 +144,10 @@ export async function resendUnconfirmedOarWorkerInputsForMachine(
 
     try {
       trackPendingOarWorkerInput({ ...item, sentAt: nowMs() });
-      relayOarWorkerInputSync(deps, row, item.text, item.clientMessageId);
+      relayOarWorkerInputSync(deps, row, item.text, item.clientMessageId, {
+        ...(item.origin !== undefined ? { origin: item.origin } : {}),
+        ...(item.interrupt !== undefined ? { interrupt: item.interrupt } : {}),
+      });
     } catch (err) {
       deps.logger?.warn(
         { err, sessionId: row.id, clientMessageId: item.clientMessageId },
@@ -278,6 +286,7 @@ function followupStartEventPlan(
     runEpoch: input.runEpoch,
     clientMessageId: input.followup.clientMessageId,
     prompt: input.followup.text,
+    promptOrigin: resolveFollowupInputOrigin(deps.db, row.id, input.followup),
     projectId: priorMetadata?.projectId ?? linkedTodo?.projectId ?? null,
     runner: input.targetRunner,
     ...(effectiveModel !== undefined ? { model: effectiveModel } : {}),
@@ -437,7 +446,17 @@ async function resumeSettledSessionWithFollowup(
       fresh.runtimeSessionId === null);
   let dispatchEvent = plan.event;
   if (needsContinuationHandoff) {
-    const facts = await collectHandoffFacts({ store: deps.store }, { sessionId: fresh.id });
+    const linkedTodoRow = deps.db.select().from(todo).where(eq(todo.latestBuildId, fresh.id)).get();
+    const resumeReason =
+      fresh.status === 'rate_limited'
+        ? 'rate_limited'
+        : accountChanged
+          ? 'account_changed'
+          : 'followup_resume';
+    const facts = await collectHandoffFacts(
+      { store: deps.store },
+      { sessionId: fresh.id, linkedTodoRow, reason: resumeReason },
+    );
     const brief = deterministicHandoffBrief(facts);
     dispatchEvent = {
       ...plan.event,
@@ -487,7 +506,6 @@ async function resumeSettledSessionWithFollowup(
     restoreChiefWatchForWorkerSession(deps, { teamId: deps.teamId, sessionId: fresh.id });
   }
   plan.recordMetadata();
-  preserveContinuationPrompt(deps, fresh.id, priorMetaForShip?.prompt);
   deps.machineHub.sendToMachine(runner, dispatchEvent);
   return { ok: true };
 }
@@ -544,14 +562,16 @@ async function relayFollowupToLiveSession(
     targetEpoch: row.runEpoch,
     machineId,
   });
+  const origin = resolveFollowupInputOrigin(deps.db, row.id, followup);
+  const interrupt = options.interruptWith === followup.clientMessageId ? true : undefined;
   const event = machineOarWorkerInputEventSchema.parse({
     type: 'oar.worker.input',
     sessionId: row.id,
     runEpoch: row.runEpoch,
     text: followup.text,
     clientMessageId: followup.clientMessageId,
-    origin: resolveFollowupInputOrigin(deps.db, row.id, followup),
-    ...(options.interruptWith === followup.clientMessageId ? { interrupt: true } : {}),
+    origin,
+    ...(interrupt === true ? { interrupt: true } : {}),
   });
   if (!deps.machineHub.sendToMachine(machineId, event)) {
     updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
@@ -564,6 +584,8 @@ async function relayFollowupToLiveSession(
     runEpoch: row.runEpoch,
     clientMessageId: followup.clientMessageId,
     text: followup.text,
+    origin,
+    ...(interrupt === true ? { interrupt: true } : {}),
   });
   if (row.status !== 'active' && row.status !== 'opening') {
     const promoted = writeSessionStatus(deps.db, {
@@ -658,11 +680,7 @@ export async function drainOarSessionFollowups(
         }
         continue;
       }
-      if (
-        followup.state === 'relayed' &&
-        followup.targetEpoch === row.runEpoch &&
-        options.resendInFlight !== true
-      ) {
+      if (followup.state === 'relayed' && followup.targetEpoch === row.runEpoch) {
         continue;
       }
       if (followup.state === 'queued_offline' && followup.targetEpoch === row.runEpoch) {
@@ -747,115 +765,6 @@ export function markOarFollowupDeliveredFromRecord(db: Db, record: StreamRecord)
   }
 }
 
-const TERMINAL_NON_RETRIABLE_PREPARE_FAILURES: readonly string[] = [
-  'invalid_request',
-  'auth',
-  'billing',
-  'model_unavailable',
-];
-
-interface EpochFailure {
-  deterministic: boolean;
-  historyOnly: boolean;
-  cause: string;
-}
-
-function epochFailure(store: OarStreamStore, sessionId: string, runEpoch: number): EpochFailure {
-  let deterministic = false;
-  let historyOnly = false;
-  let text = '';
-  for (const record of store.readAll(sessionId)) {
-    if (record.runEpoch !== runEpoch || record.kind !== 'error') continue;
-    if (
-      typeof record.payload !== 'object' ||
-      record.payload === null ||
-      Array.isArray(record.payload)
-    ) {
-      continue;
-    }
-    const payload = record.payload as Record<string, unknown>;
-    const reason =
-      typeof payload.reason === 'string'
-        ? payload.reason
-        : typeof payload.message === 'string'
-          ? payload.message
-          : typeof payload.detail === 'string'
-            ? payload.detail
-            : '';
-    if (reason !== '') {
-      text = reason;
-      if (isAcpHistoryOnlySessionError(reason)) historyOnly = true;
-    }
-    if (
-      payload.code === 'workspace_prepare_failed' ||
-      reason.includes(RETRY_PARKED_MARK) ||
-      (payload.event === 'runner_refused' &&
-        typeof payload.failure === 'string' &&
-        TERMINAL_NON_RETRIABLE_PREPARE_FAILURES.includes(payload.failure))
-    ) {
-      deterministic = true;
-    }
-  }
-  const classified = classifyRetryFailureWithCode(text, null);
-  return {
-    deterministic: deterministic || (text !== '' && classified.failureClass === 'permanent'),
-    historyOnly,
-    cause:
-      classified.reasonCode === 'unknown' ? `unknown:${text.slice(0, 80)}` : classified.reasonCode,
-  };
-}
-
-function failedEpochRetryStopped(deps: OarWorkerDispatchDeps, row: SessionRow): boolean {
-  if (row.status !== 'failed') return false;
-  return (
-    listPendingFollowupsForSession(deps.db, row.id).some(
-      (followup) => followup.failureStreak >= RETRY_STREAK_LIMIT,
-    ) || epochFailure(deps.store, row.id, row.runEpoch).deterministic
-  );
-}
-
-interface TerminalFollowupPlan {
-  followup: FollowupRow;
-  delivered: boolean;
-  streak?: { failureStreak: number; failureCause: string | null };
-  retry: boolean;
-}
-
-function planTerminalFollowups(
-  deps: OarWorkerDispatchDeps,
-  input: { sessionId: string; runEpoch: number; status: string },
-): TerminalFollowupPlan[] {
-  const hadProgress = epochHasExecutionEvidence(deps.store, input.sessionId, input.runEpoch);
-  const failure =
-    input.status === 'failed' && !hadProgress
-      ? epochFailure(deps.store, input.sessionId, input.runEpoch)
-      : null;
-  const plans: TerminalFollowupPlan[] = [];
-  for (const followup of listPendingFollowupsForSession(deps.db, input.sessionId)) {
-    if (followup.targetEpoch !== input.runEpoch) continue;
-    if (followup.state === 'resuming' && hadProgress) {
-      plans.push({ followup, delivered: true, retry: false });
-    } else if (failure === null) {
-      plans.push({
-        followup,
-        delivered: false,
-        ...(input.status === 'failed' ? { streak: { failureStreak: 0, failureCause: null } } : {}),
-        retry: true,
-      });
-    } else {
-      const failureStreak =
-        followup.failureCause === failure.cause ? followup.failureStreak + 1 : 1;
-      plans.push({
-        followup,
-        delivered: false,
-        streak: { failureStreak, failureCause: failure.cause },
-        retry: !failure.deterministic && failureStreak < RETRY_STREAK_LIMIT,
-      });
-    }
-  }
-  return plans;
-}
-
 export function failedEpochRetryOwed(
   deps: OarWorkerDispatchDeps,
   input: { sessionId: string; runEpoch: number },
@@ -900,6 +809,10 @@ export function relayOarWorkerInputSync(
   row: { id: string; machineId: string | null; status: string; runEpoch: number },
   text: string,
   clientMessageId?: string,
+  options?: {
+    origin?: InputOrigin | undefined;
+    interrupt?: boolean | undefined;
+  },
 ): void {
   if (
     row.machineId === null ||
@@ -914,6 +827,8 @@ export function relayOarWorkerInputSync(
     runEpoch: row.runEpoch,
     text,
     ...(clientMessageId !== undefined ? { clientMessageId } : {}),
+    ...(options?.origin !== undefined ? { origin: options.origin } : {}),
+    ...(options?.interrupt === true ? { interrupt: true } : {}),
   });
   if (!deps.machineHub.sendToMachine(row.machineId, event)) {
     throw new HttpError(409, 'Runner is offline.');
@@ -925,7 +840,7 @@ export async function appendFollowupToParkedOfflineSession(
   row: SessionRow,
   body: { text: string; clientMessageId?: string; attachmentIds?: readonly string[] },
   opts?: {
-    origin?: 'user' | 'coordinator';
+    origin?: 'user' | 'coordinator' | 'system';
     grantAttachmentIds?: readonly string[];
     grantAttachmentTexts?: readonly string[];
   },
@@ -1011,7 +926,7 @@ export async function relayOarWorkerInput(
   sessionId: string,
   body: OarWorkerInputRequest,
   opts?: {
-    origin?: 'user' | 'coordinator';
+    origin?: 'user' | 'coordinator' | 'system';
     grantAttachmentIds?: readonly string[];
     grantAttachmentTexts?: readonly string[];
   },

@@ -129,4 +129,38 @@ describe('task-cli target and auto-ops --data validation', () => {
     expect(sshNoUser.transport).toBe('ssh');
     expect(sshNoUser.ssh?.user).toBeNull();
   });
+
+  test('rejects empty or whitespace-only --host and --home flags instead of silently falling back', async () => {
+    for (const args of [
+      ['ls', '--host', '', '--json'],
+      ['ls', '--host', '   ', '--json'],
+      ['ls', '--host=', '--json'],
+      ['ls', '--home', '', '--json'],
+      ['ls', '--home', '   ', '--json'],
+      ['ls', '--home=', '--json'],
+      ['skills', 'ls', '--host', '', '--json'],
+    ]) {
+      const cap = captureIo({ CAIRN_HOME: '/tmp/cairn-fuzz-home' });
+      const code = await runTaskCliCommand(args, cap.io, { ops: CAIRN_API_OPS });
+      expect(code).toBe(TASK_CLI_EXIT.usage);
+      expect(JSON.parse(cap.out.join(''))).toMatchObject({
+        ok: false,
+        exitCode: TASK_CLI_EXIT.usage,
+        code: 'INVALID_TARGET',
+      });
+    }
+  });
+
+  test('rejects bare host:port targets with invalid ports or malformed hostnames', () => {
+    for (const hostFlag of ['foo:999999', 'a:b:80', 'bad host:8787', ':::80']) {
+      expect(() => resolveTaskTarget({ hostFlag, env: {} })).toThrowError(TaskCliError);
+      try {
+        resolveTaskTarget({ hostFlag, env: {} });
+      } catch (err) {
+        expect(err).toBeInstanceOf(TaskCliError);
+        expect((err as TaskCliError).exitCode).toBe(TASK_CLI_EXIT.usage);
+        expect((err as TaskCliError).code).toBe('INVALID_TARGET');
+      }
+    }
+  });
 });

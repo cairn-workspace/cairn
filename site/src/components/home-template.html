@@ -29,12 +29,14 @@
 <main><div class="hero"><section class="intro" id="intro">
 <div class="intro-copy">
 <h1>
-<b class="stanza"><span lang="en">One assistant.</span><span lang="zh-CN">一个助手，</span></b>
+<b class="stanza"><span lang="en">One assistant.</span><span lang="zh-CN">一个总管，</span></b>
 <b class="stanza"><span lang="en">All your </span><span lang="zh-CN">调度所有</span><em><span class="set-type">agents</span><svg class="letters word-art" aria-hidden="true" viewBox="11.1 3.2 251.5 81.2"><g transform="translate(23 0) skewX(-16)">
 <path d="M34 28C31 12 7 22 4 42C1 63 23 54 34 25L32 43Q30 66 51 37M84 29C77 11 51 23 51 43C51 63 75 50 84 24L80 58C76 94 41 84 56 68C64 58 99 50 108 34M108 39C135 34 129 13 115 22C100 31 98 56 118 54Q129 54 143 31L148 21L142 53C152 29 174 5 170 36L169 44Q167 65 190 36L203 5L191 38C182 66 207 54 223 28C233 13 251 20 241 25C230 31 222 13 227 34C230 44 243 51 230 55Q220 58 214 51M181 23Q203 20 218 21"/>
 </g></svg></em></b>
 </h1>
-<p><span lang="en"><mark>One chat</mark> to put your coding agents to work.<br>Your computers, your subscriptions, your call on what ships.</span><span lang="zh-CN"><mark>告诉 Cairn</mark> 你想做什么，Agent 分头完成。<br>沿用你的订阅和电脑，改动由你审阅。</span></p><div class="cta"><a class="get" href="#download"><svg class="i download" aria-hidden="true" viewBox="0 0 16 16"><use href="#ui-download"/></svg><span><span lang="en">Download Cairn</span><span lang="zh-CN">下载 Cairn</span></span></a><a class="all-downloads" href="#download" hidden><span>Other versions</span><svg class="i down" aria-hidden="true" viewBox="0 0 16 16"><use href="#ui-chevron-down"/></svg></a>
+<p><span lang="zh-CN">每个 Agent 负责<mark>一件事</mark>。Cairn 跟进进度，把结果带回同一段对话。</span><span lang="en">Give each agent <mark>a job</mark>. Follow every project in one conversation with Cairn.</span></p>
+<div class="assignment-slot"></div>
+<div class="cta"><a class="get" href="#download"><svg class="i download" aria-hidden="true" viewBox="0 0 16 16"><use href="#ui-download"/></svg><span><span lang="en">Download Cairn</span><span lang="zh-CN">下载 Cairn</span></span></a><a class="all-downloads" href="#download" hidden><span>Other versions</span><svg class="i down" aria-hidden="true" viewBox="0 0 16 16"><use href="#ui-chevron-down"/></svg></a>
 <a class="skip-demo" href="#demo"><span lang="zh-CN">查看 Cairn 演示</span><span lang="en">See Cairn in action</span></a></div>
 </div>
 </section></div>
@@ -45,26 +47,27 @@
 <div class="stories wrap">
 <section class="story" id="parallel">
 <div class="scene-slot" data-scene="parallel"></div>
-<h2><span lang="en">Run tasks in parallel</span><span lang="zh-CN">分头解决同一个问题</span></h2>
-<p><span lang="en">Claude Code fixes the sign-up button on phones while Codex adds a regression test. Each works in its own Git worktree.</span><span lang="zh-CN">Claude Code 修复手机上的注册按钮，Codex 补上回归测试。各有各的工作区，互不干扰。</span></p>
+<h2><span lang="en">One owner per project</span><span lang="zh-CN">一个项目，一个负责人</span></h2>
+<p><span lang="en">Claude Code owns the website. Codex builds offline search in the app. Each works in a separate workspace and brings back a change you can <mark>review</mark>.</span><span lang="zh-CN">官网改版交给 Claude Code，客户端的离线搜索交给 Codex。两边各有自己的工作区，改动可以<mark>分别审阅</mark>。</span></p>
 <a class="learn" href="/guides/run-parallel-claude-code-agents-mac/" data-cn="/zh-cn/guides/mac-duo-claude-code-bingxing-worktree/"><span lang="en">How parallel tasks work</span><span lang="zh-CN">了解并行任务</span> <span aria-hidden="true">→</span></a>
 </section>
 <section class="story" id="routine">
 <div class="scene-slot" data-scene="routine"></div>
-<h2><span lang="en">Schedule recurring work</span><span lang="zh-CN">每天早上，自动复查</span></h2>
-<p><span lang="en">“Check sign-up every morning at eight.” Cairn runs the check on schedule and <mark>asks only when you need to decide</mark>.</span><span lang="zh-CN">“每天早上八点，检查一下注册流程。”Cairn 会按时复查，<mark>需要你决定时才会问你</mark>。</span></p>
+<h2><span lang="en">Start Monday with a draft</span><span lang="zh-CN">周一早上，周报已经写好</span></h2>
+<p><span lang="en">Ask OpenCode once to draft a weekly report. At eight every Monday, it runs on your connected machine while the server is online.</span><span lang="zh-CN">告诉总管「每周一早上八点，让 OpenCode 整理上周进展」。只要服务端和执行机在线，到点就能自动开始。</span></p>
 <a class="learn" href="/guides/schedule-recurring-agent-tasks-cron/" data-cn="/zh-cn/docs/schedules/"><span lang="en">Schedule a task</span><span lang="zh-CN">设置定时任务</span> <span aria-hidden="true">→</span></a>
 </section>
 <section class="story" id="machines">
 <div class="scene-slot" data-scene="machines"></div>
 <h2><span lang="en">See every computer at once</span><span lang="zh-CN">多台电脑，一处跟进</span></h2>
-<p><span lang="en">Run tests on your office Mac and sort feedback on your home computer. Follow both in Cairn.</span><span lang="zh-CN">办公室的 Mac 跑测试，家里的电脑整理用户反馈。打开 Cairn，就能看到两边的进度。</span></p>
+<p><span lang="en">Build the app on your office Mac and sort feedback at home. Check progress and review changes from your paired phone.</span><span lang="zh-CN">办公室的 Mac 构建客户端，家里的电脑整理用户反馈。出门后，在配对的手机上就能查看进度、批准改动。</span></p>
 <a class="learn" href="/docs/runner/" data-cn="/zh-cn/docs/runner/"><span lang="en">Connect a computer</span><span lang="zh-CN">连接另一台电脑</span> <span aria-hidden="true">→</span></a>
 </section>
 </div>
 <div class="band"><section id="agents" class="chapter wrap"><div class="office"><div class="pitch"><div>
-<h2><span lang="en">See who’s doing what.</span><span lang="zh-CN">谁在做什么，一目了然</span></h2>
-<p><span lang="en">Cairn assigns each task to one of your agents as a Worker. When needed, the Worker can ask a Helper to research a question or run tests.</span><span lang="zh-CN">你选用的 Agent 以 Worker 的身份接手任务。需要时，Worker 可以请另一个 Agent 作为 Helper，帮忙跑测试或查资料。</span></p>
+<h2><span lang="en">Keep the tools you pay for.</span><span lang="zh-CN">已有的订阅，接着用</span></h2>
+<p><span lang="en">Sign in with an existing subscription or use your own API key. Cairn runs agents on your computers.</span><span lang="zh-CN">用已有的订阅登录，或接入自己的 API 密钥。Agent 在你的电脑上工作。</span></p>
+<div class="provider-links"><a href="/docs/models/#chatgpt-subscription" data-cn="/zh-cn/docs/models/#chatgpt-订阅">ChatGPT ↗</a><a href="/docs/models/#claude-and-other-subscriptions" data-cn="/zh-cn/docs/models/#claude-和其他订阅">Claude ↗</a><a href="/docs/models/#provider-api-key" data-cn="/zh-cn/docs/models/#服务商-api-key">API Key ↗</a></div>
 </div><div class="boss"><span class="monitor" aria-hidden="true"><span class="agent-monitor"></span><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="8.2"><path d="M13 52C16 23 38 9 48 23C58 37 28 53 33 71C38 89 66 93 84 60 M16 77C26 62 52 25 74 23C96 21 82 50 57 61"/></svg></span><div class="desk"><p class="tally" aria-hidden="true"><b>0</b> <span lang="en">agents working in total</span><span lang="zh-CN">个 Agent 正在工作</span></p><ul class="notes"><li class="tip"><span lang="en">Select an agent to see its task</span><span lang="zh-CN">选择 Agent，查看任务进度</span></li></ul></div></div>
 </div><div class="agent-directory"></div>
 <svg class="errands" aria-hidden="true"></svg></div>
@@ -78,7 +81,8 @@
 <div id="channel-status" class="channel-status" aria-live="polite" hidden></div>
 <p id="hint"><span lang="zh-CN">从苹果菜单打开“关于本机”，查看芯片型号。</span><span lang="en">See About This Mac in the Apple menu to check your chip.</span></p>
 <div id="packages"></div>
-<details class="install-options"><summary><span lang="en">Installation help &amp; Mac terminal command</span><span lang="zh-CN">安装帮助与 Mac 终端命令</span></summary><div id="terminal-install" class="terminal-install">
+<button type="button" id="other-platforms" aria-controls="packages" aria-expanded="false" hidden><span lang="en">Other systems and chips</span><span lang="zh-CN">其他系统和芯片</span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><use href="#ui-chevron-down"/></svg></button>
+<details class="install-options"><summary><span lang="en">Installation help</span><span lang="zh-CN">安装帮助</span></summary><div id="terminal-install" class="terminal-install">
 <div class="term-row"><span class="term-os">macOS</span><code id="term-cmd-mac">curl -fsSL https://cairne.org/install.sh | sh</code><button type="button" class="term-copy" data-copy-target="term-cmd-mac" aria-label="Copy macOS command · 复制 macOS 命令"><span lang="en">Copy</span><span lang="zh-CN">复制</span></button></div>
 </div>
 <div class="sheet-foot"><a class="link-plain" href="/docs/install/" data-cn="/zh-cn/docs/install/"><span lang="en">Installation guide</span><span lang="zh-CN">安装指南</span> ↗</a><a class="link-plain" href="/changelog/" data-cn="/zh-cn/changelog/"><span lang="en">What’s new</span><span lang="zh-CN">更新日志</span> →</a></div></details>
@@ -90,7 +94,7 @@
  <path d="M32 13Q32 6 38 6L56 6Q62 6 62 12L61 57Q61 63 55 63L37 63Q31 63 31 57ZM43 11h7M42 58h9"/>
  <path class="pink" d="M38 34l6 6Q48 31 56 26M69 19l8-5M70 26l6 1"/>
  </g><path class="pencil" d="M26 15L24 44M23 26l-1 12"/></svg>
-<span><strong>iPhone</strong><small><span lang="zh-CN">用 SideStore 安装 IPA 包，配对后可查看进度、审批更改。</span><span lang="en">Already have the IPA? Install it with SideStore, then pair to review tasks.</span></small>
+<span><strong>iPhone</strong><small><span lang="zh-CN">已有 IPA 安装包？用 SideStore 安装，配对后可查看进度、审批更改。</span><span lang="en">Already have the IPA? Install it with SideStore, then pair to review tasks.</span></small>
 <b><span lang="zh-CN">安装与配对</span><span lang="en">Set up your iPhone</span> ↗</b></span></a>
 <a class="linux" href="/guides/run-cairn-headless-linux-server-docker/" data-cn="/zh-cn/guides/linux-fuwuqi-docker-zituoguan-jinjie/">
 <svg class="device" viewBox="0 0 94 74" aria-hidden="true"><path class="shade" d="M6 62Q52 58 86 63Q68 69 6 62"/>
@@ -102,12 +106,33 @@
 </div></div></section>
 <section id="start" class="chapter center start">
 <div class="invitation">
-<h2><span class="phrase"><span lang="en">Say what you need.</span><span lang="zh-CN">你说一句，</span></span><span class="phrase"><span lang="en">Leave it to </span><span lang="zh-CN">其余交给 </span><span class="set-type">Cairn</span><svg class="letters signature" viewBox="0 0 224 76" aria-hidden="true">
+<h2><span class="phrase"><span lang="en">Set the direction.</span><span lang="zh-CN">你定方向，</span></span><span class="phrase"><span lang="en">Leave it to </span><span lang="zh-CN">其余交给 </span><span class="set-type">Cairn</span><svg class="letters signature" viewBox="0 0 224 76" aria-hidden="true">
 <g transform="translate(21 1) skewX(-16)"><path d="M49 21C64-5 18 1 7 31C-5 65 32 65 53 39M85 31C82 15 58 25 55 45C52 66 74 57 85 28L83 46Q81 68 104 30L101 46Q98 69 125 31M106 14l1-2M121 38C124 33 131 17 132 24C134 31 149 24 143 34C130 58 146 68 164 33L167 25L161 56C171 32 193 8 189 39L188 47Q186 67 210 36"/></g>
 <path data-after="600" d="M9 72Q104 57 217 66Q198 65 177 70" stroke-width="2.2"/>
 </svg><span lang="en">.</span><span lang="zh-CN">。</span></span></h2>
 </div>
 </section>
+<svg class="worktable" viewBox="0 0 1200 204" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round">
+  <path d="M-800 181Q266 178 635 181T2000 180"/>
+  <path class="table-shadows" d="M89 185q110 9 218 2m94 0q205 6 413-1m100-1q100 7 184-1"/>
+  <g transform="translate(70 0)">
+    <path d="M26 179l6-9 49-1 8 10M49 169l-12-92L136 24l8 8-96 53 11 83M141 28l29 13M139 36l23 12"/>
+    <path fill="var(--desk-paper)" d="M159 45q26-30 58 4l-52 41q-15-14-6-45Z"/>
+    <path d="M173 85q18 11 29-3 7-10 1-21M163 47l12-11m-15 19 19-19m-20 26 8-8"/>
+    <circle cx="43" cy="80" r="8" fill="var(--desk-paper)"/>
+    <path class="lamp-rays" d="M195 99l6 14m15-32 21 8m-28 7 11 13"/>
+    <path d="M132 178l-2-15 117-4 2 19m-112-16 1-16 102-4-1 16m-92-8 25-1m25 19h42m-95 2 4-5m1 8 6-9"/>
+  </g>
+  <use href="#desk-fern" transform="translate(408 88) scale(.69)" stroke-width="3.3"/>
+  <use href="#device-mac-arm64" width="292" height="190" x="455" y="18" stroke-width="1.6"/>
+  <use href="#desk-coffee" transform="translate(748 113) scale(.68)" stroke-width="3.3"/>
+  <g transform="translate(912 32)">
+    <path d="M2 146l16-86 145 3-12 84m-106-85-4-12m21 12-4-12m23 12-4-12m24 12-4-12m24 12-4-12m23 12-4-12m-120 32 142 3m4-20 16 82h-27"/>
+    <path opacity=".52" d="M30 94l109 2m-112 19 108 1M50 87l-8 47m39-47-7 48m35-46-6 44"/>
+    <path class="lamp-rays" d="M77 107q-9-13-20-4t4 15q20 2 17-11m15 15 4 5 11-13"/>
+  </g>
+  <path d="M832 172l43-8 15 2-12 6-44 7zm9-1 1 5m-478 3q5-22 20-20t14 20m-17-17v8"/>
+</svg>
 </main><footer id="guides"><div class="wrap">
 <div class="library"><div class="manual-directory"></div></div>
 <div class="colophon"><a class="brand" href="#top" aria-label="Cairn"><span class="mark" aria-hidden="true"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="8.2"><path pathLength="1" d="M13 52C16 23 38 9 48 23C58 37 28 53 33 71C38 89 66 93 84 60 M16 77C26 62 52 25 74 23C96 21 82 50 57 61"/></svg></span><span class="word">Cairn</span></a><div><a href="https://github.com/cairn-workspace/cairn/blob/main/LICENSE">Apache 2.0</a><a href="https://github.com/cairn-workspace/cairn"><span lang="en">GitHub</span><span lang="zh-CN">GitHub</span></a><a href="https://github.com/cairn-workspace/cairn/releases"><span lang="en">Releases</span><span lang="zh-CN">版本记录</span></a><a href="https://github.com/cairn-workspace/cairn/issues"><span lang="en">Issues</span><span lang="zh-CN">反馈问题</span></a><a href="https://github.com/cairn-workspace/cairn/blob/main/CONTRIBUTING.md"><span lang="en">Contribute</span><span lang="zh-CN">参与贡献</span></a><a href="https://github.com/cairn-workspace/cairn/blob/main/SECURITY.md"><span lang="en">Security</span><span lang="zh-CN">报告安全问题</span></a><button type="button" class="motion"></button></div></div>

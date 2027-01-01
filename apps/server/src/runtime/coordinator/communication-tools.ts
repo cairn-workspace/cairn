@@ -33,6 +33,7 @@ export interface RecordCommunicationInput {
   readonly dedupeKey?: string | undefined;
   readonly suggestedReplies?: readonly string[] | undefined;
   readonly droppedSuggestedRepliesCount?: number | undefined;
+  readonly attachmentIds?: readonly string[] | undefined;
 }
 
 export interface CommunicationToolDeps {
@@ -61,6 +62,18 @@ function parseSuggestedReplies(raw: unknown): readonly string[] | undefined {
   return cleaned.length > 0 ? cleaned : undefined;
 }
 
+function parseAttachmentIds(raw: unknown): readonly string[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw) || raw.some((item) => typeof item !== 'string')) {
+    throw badRequest('attachmentIds must be an array of strings');
+  }
+  const cleaned = [...new Set(raw.map((item) => item.trim()).filter((item) => item !== ''))].slice(
+    0,
+    8,
+  );
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
 export function createReplyToOwnerTool(
   deps: CommunicationToolDeps,
   options: { readonly audience?: string; readonly role?: AgentRole } = {},
@@ -72,8 +85,9 @@ export function createReplyToOwnerTool(
     alwaysLoad: true,
     description:
       `Deliver your message to ${audience} explicitly through a tool and close this turn's reply. ` +
-      'Use this for answers to questions, research summaries, and actionable alerts on wake turns, ' +
-      'including blocker reports and owner decisions (put the decision question in <mark>...</mark> and concrete options in text; do not use ask_user for a wake report). ' +
+      'Use this for answers to questions, research summaries, and informational/status wake reports ' +
+      '(put a decision question in <mark>...</mark> and concrete options in text; when a wake prompt explicitly requests ask_user with mergeSessionId or targetSessionId, call ask_user instead). ' +
+      'Pass authorized attachmentIds (from wake summaries `[attachmentId=...]`) when referencing Worker deliverables. ' +
       'For status answers and factual reports where no owner decision is required, write crisp declarative sentences without trailing offer questions (for example "需要我…吗？" or "Want me to ...?"). ' +
       'Call at most one closing tool per turn; do not also call no_action_needed. ' +
       'When sending a retryable alert, pass a stable dedupeKey so repeating the same event after a restart never delivers it twice.',
@@ -100,6 +114,13 @@ export function createReplyToOwnerTool(
           items: { type: 'string', minLength: 1, maxLength: QUICK_REPLY_MAX_CHARS },
           description: 'Optional concise next-step replies for the owner.',
         },
+        attachmentIds: {
+          type: 'array',
+          maxItems: 8,
+          items: { type: 'string', minLength: 1 },
+          description:
+            'Optional authorized attachment IDs (for example from wake summaries `[attachmentId=...]`) to attach directly to this reply.',
+        },
         evidence: TURN_EVIDENCE_SCHEMA,
       },
     },
@@ -118,6 +139,7 @@ export function createReplyToOwnerTool(
       const evidence = parseTurnEvidence(args.evidence, badRequest);
       const dedupeKey = parseDedupeKey(args.dedupeKey);
       const explicitReplies = parseSuggestedReplies(args.suggestedReplies);
+      const attachmentIds = parseAttachmentIds(args.attachmentIds);
       const suggestedReplies =
         explicitReplies ??
         (extracted.suggestedReplies.length > 0 ? extracted.suggestedReplies : undefined);
@@ -134,6 +156,7 @@ export function createReplyToOwnerTool(
         ...(dedupeKey !== undefined ? { dedupeKey } : {}),
         ...(suggestedReplies !== undefined ? { suggestedReplies } : {}),
         ...(droppedSuggestedRepliesCount !== undefined ? { droppedSuggestedRepliesCount } : {}),
+        ...(attachmentIds !== undefined ? { attachmentIds } : {}),
       });
     },
   };

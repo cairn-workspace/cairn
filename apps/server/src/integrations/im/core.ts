@@ -25,6 +25,7 @@ import type { ImAwayNoticeInput, ImRuntimeHooks, ImStepRow } from './runtime.js'
 import type { ImAdapter, ImCardMessageRef, ImEnv, ImLiveSession } from './types.js';
 
 export interface ImServiceDeps extends ChiefDeps {
+  githubAppTokenSocket?: string | null | undefined;
   oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
   syncOarApproval?: ((settled: OarApprovalSettlement) => Promise<void> | void) | undefined;
   box: Pick<KeySecretBox, 'seal' | 'open'>;

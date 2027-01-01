@@ -1,5 +1,14 @@
+import { reconcileTraceItems } from "./work-trace-reconcile";
 import { stripStandaloneAntigravityQuotaNotice } from "../../../../packages/shared/src/models/runner-accounts";
-import { inputRepeatFilter } from "../../../../packages/shared/src/protocol/input-record";
+import {
+  inputRepeatFilter,
+  isMainCatchUpClientMessageId,
+  systemInputSourceOf,
+} from "../../../../packages/shared/src/protocol/input-record";
+import {
+  parseLegacyQuestionAnswerPrompt,
+  questionAnswerRecordPayloadSchema,
+} from "../../../../packages/shared/src/protocol/question-answer-record";
 import {
   GIT_RECEIPT_STREAM_TYPE,
   OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
@@ -561,7 +570,13 @@ export function hasCheckoutWorkStep(items: readonly TraceItem[]): boolean {
   );
 }
 
+function isMainCatchUpUserRecord(p: Data): boolean {
+  const clientId = str(p.clientMessageId);
+  return isMainCatchUpClientMessageId(clientId) || systemInputSourceOf(p) === "main-catch-up";
+}
+
 function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" | undefined {
+  if (isMainCatchUpUserRecord(p)) return "system";
   if (typeof p.origin === "string") {
     const raw = p.origin.trim();
     if (raw === "user" || raw === "owner") return "owner";
@@ -578,8 +593,7 @@ function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" |
         source === "synthetic" ||
         source === "message_task" ||
         source === "steer_task" ||
-        source === "ship" ||
-        source === "main-catch-up"
+        source === "ship"
       ) {
         return "coordinator";
       }
@@ -591,8 +605,7 @@ function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" |
     clientId.startsWith("steer-followup-") ||
     clientId.startsWith("message_task-") ||
     clientId.startsWith("steer_task-") ||
-    clientId.startsWith("ship-") ||
-    clientId.startsWith("main-catch-up-")
+    clientId.startsWith("ship-")
   ) {
     return "coordinator";
   }
@@ -600,7 +613,7 @@ function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" |
   return undefined;
 }
 
-export function groupOarRecords(records: OarStreamRecord[], active = false): TraceItem[] {
+export function groupOarRecords(records: OarStreamRecord[], active = false, previous?: TraceItem[]): TraceItem[] {
   const out: TraceItem[] = [];
   const calls = new Map<string, WorkStep>();
   const repeatsShownInput = inputRepeatFilter();
@@ -613,6 +626,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     lastShownUserText = "",
     awaitingSwitchReplay = false;
   let pendingCheckoutStep: WorkStep | null = null;
+  let lastWorkIndex = -1;
   const seenCheckoutBranches = new Set<string>();
   const elapsed = (at: number) => (startedAt === undefined ? undefined : Math.max(0, at - startedAt));
   for (const [recIndex, rec] of records.entries()) {
@@ -626,7 +640,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
         (awaitingSwitchReplay && shownText !== "" && shownText === lastShownUserText)
       ) {
         awaitingSwitchReplay = false;
-        const rb = JSON.stringify([rec.sessionId, rec.runEpoch]);
+        const rb = `${rec.sessionId}\0${rec.runEpoch}`;
         calls.clear();
         turn++;
         startedAt = rec.at;
@@ -682,7 +696,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       at = rec.at,
       key = rec.sessionId + "-" + rec.runEpoch + "-" + rec.globalSeq;
     if (endsThought(rec)) thoughts.settle(at);
-    const boundary = JSON.stringify([rec.sessionId, rec.runEpoch]);
+    const boundary = `${rec.sessionId}\0${rec.runEpoch}`;
     const underway = workUnderway(out);
     const steering = !settled && underway !== undefined && isRunning(underway);
     if (epoch !== boundary || (rec.kind === "user" && !steering)) {
@@ -703,7 +717,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     }
     if (rec.kind === "lifecycle" && TURN_ENDS.includes(str(p.event))) {
       settled = true;
-      const work = out[out.reduce((n, item, i) => (item.kind === "work" ? i : n), -1)];
+      const work = lastWorkIndex >= 0 ? out[lastWorkIndex] : undefined;
       if (work && work.at === startedAt) work.durationMs = elapsed(at);
       if (prev?.kind === "assistant" && !isInternalSteerRestart(p, records, recIndex)) {
         settledAssistantItems.add(prev);
@@ -726,13 +740,14 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     if (rec.kind === "usage") {
       const usage = extractStreamTokenUsage(p);
       if (usage) {
-        const target = out[out.reduce((n, item, i) => (item.kind === "work" ? i : n), -1)];
+        const target = lastWorkIndex >= 0 ? out[lastWorkIndex] : undefined;
         if (target) target.tokenUsage = mergeStepTokenUsage(target.tokenUsage, usage);
       }
       continue;
     }
     if (rec.kind === "tool" || rec.kind === "thinking") {
-      const scope = JSON.stringify([epoch, turn, p.runtimeSessionId, p.agentPath ?? []]);
+      const agentPath = Array.isArray(p.agentPath) ? p.agentPath.join("\x1f") : "";
+      const scope = `${epoch}\0${turn}\0${String(p.runtimeSessionId ?? "")}\0${agentPath}`;
       const steps: WorkStep[] = [];
       if (rec.kind === "tool") tool(steps, calls, p, scope, key, at, { sessionId: rec.sessionId, globalSeq: rec.globalSeq });
       else {
@@ -745,6 +760,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       } else if (steps.length) {
         const mergedSteps = pendingCheckoutStep ? [pendingCheckoutStep, ...steps] : steps;
         pendingCheckoutStep = null;
+        lastWorkIndex = out.length;
         out.push({ key, at: startedAt, kind: "work", text: "", steps: mergedSteps, durationMs: elapsed(at) });
       } else if (underway) underway.durationMs = elapsed(at);
       continue;
@@ -785,6 +801,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
         } else {
           const mergedSteps = pendingCheckoutStep ? [pendingCheckoutStep, blockedStep] : [blockedStep];
           pendingCheckoutStep = null;
+          lastWorkIndex = out.length;
           out.push({ key, at: startedAt ?? at, kind: "work", text: "", steps: mergedSteps, durationMs: elapsed(at) });
         }
       }
@@ -799,20 +816,48 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       rec.kind === "approval"
     ) {
       const text = str(p.text, p.message, p.question, p.input, p.reason, displayRaw(p));
+      const mainCatchUp = rec.kind === "user" && isMainCatchUpUserRecord(p);
+      const parsedQa =
+        rec.kind === "user" && !mainCatchUp
+          ? questionAnswerRecordPayloadSchema.safeParse(p.questionAnswer)
+          : null;
+      const questionAnswer =
+        rec.kind === "user" && !mainCatchUp
+          ? (parsedQa?.success ? parsedQa.data : null) ??
+            parseLegacyQuestionAnswerPrompt(text, str(p.clientMessageId))
+          : null;
+      const cleanUserText = questionAnswer
+        ? questionAnswer.items
+            .map((item) => [item.question, item.answerText].filter(Boolean).join("\n"))
+            .filter(Boolean)
+            .join("\n\n")
+        : ownerWordsOfWorkerPrompt(text);
       if (rec.kind === "user") {
-        const normalized = ownerWordsOfWorkerPrompt(text).trim();
+        const normalized = cleanUserText.trim();
         awaitingSwitchReplay = false;
         if (normalized) lastShownUserText = normalized;
       }
-      const sender = rec.kind === "user" ? classifyUserRecordSender(p) : undefined;
-      const briefing = rec.kind === "user" ? extractCoordinatorBriefing(text) : undefined;
+      const sender =
+        rec.kind === "user"
+          ? mainCatchUp
+            ? "system"
+            : questionAnswer
+              ? "owner"
+              : classifyUserRecordSender(p)
+          : undefined;
+      const briefing =
+        rec.kind === "user" && !mainCatchUp && !questionAnswer
+          ? extractCoordinatorBriefing(text)
+          : undefined;
       out.push({
         key,
         at,
         kind: rec.kind,
         title: str(p.title),
         ...(sender ? { sender } : {}),
+        ...(mainCatchUp ? { systemKind: "main-catch-up" as const } : {}),
         ...(briefing ? { briefing } : {}),
+        ...(questionAnswer ? { questionAnswer } : {}),
         ...(rec.kind === "approval" ? { approval: approvalOf(rec.sessionId, p) } : {}),
         ...(rec.kind === "error"
           ? {
@@ -826,13 +871,14 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
               },
             }
           : {}),
-        text: rec.kind === "user" ? ownerWordsOfWorkerPrompt(text) : text,
+        text: rec.kind === "user" ? cleanUserText : text,
       });
     }
   }
   const underway = workUnderway(out);
   const rows: TraceItem[] = [];
-  for (const item of out) {
+  for (let outIndex = 0; outIndex < out.length; outIndex += 1) {
+    const item = out[outIndex]!;
     if (item.kind === "assistant") {
       const liveAssistant = active && !settled && item === out.at(-1);
       item.text = ownerWordsOfReply(stripStandaloneAntigravityQuotaNotice(item.text), liveAssistant);
@@ -848,7 +894,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     const steps = (item.steps ?? []).filter(worthShowing);
     item.steps = steps;
     const previous = rows.at(-1);
-    const closing = out[out.indexOf(item) + 1]?.kind !== "assistant";
+    const closing = out[outIndex + 1]?.kind !== "assistant";
     const leftover = closing && previous?.kind === "assistant" && steps.every((s) => s.kind === "thinking");
     if (leftover && !live) continue;
     if (previous?.kind === "assistant" && !settledAssistantItems.has(previous) && !leftover && steps.length > 0) {
@@ -880,7 +926,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       rows.push(item);
     }
   }
-  return rows;
+  return previous ? reconcileTraceItems(previous, rows) : rows;
 }
 export interface PlacedWork {
   key: string;
@@ -1251,7 +1297,7 @@ export function projectWorkTrace(source: WorkTraceSource): WorkTraceProjection {
 }
 
 export type ConversationTimelineInput =
-  | { mode: "worker"; records: OarStreamRecord[]; active: boolean }
+  | { mode: "worker"; records: OarStreamRecord[]; active: boolean; previous?: TraceItem[] }
   | { mode: "coordinator"; messages: CairnMessage[]; records: OarStreamRecord[]; running: boolean };
 
 export type ConversationTimelineProjection =
@@ -1263,7 +1309,7 @@ export function projectConversationTimeline(input: Extract<ConversationTimelineI
 export function projectConversationTimeline(input: ConversationTimelineInput): ConversationTimelineProjection;
 export function projectConversationTimeline(input: ConversationTimelineInput): ConversationTimelineProjection {
   if (input.mode === "worker") {
-    return { mode: "worker", items: groupOarRecords(input.records, input.active) };
+    return { mode: "worker", items: groupOarRecords(input.records, input.active, input.previous) };
   }
   return {
     mode: "coordinator",

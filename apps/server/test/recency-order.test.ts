@@ -285,6 +285,7 @@ describe('server recency ordering contracts', () => {
       up_next: 'todo',
       working: 'building',
       resolved: 'done',
+      stopped: 'stopped',
     } as const;
 
     let seq = 1;

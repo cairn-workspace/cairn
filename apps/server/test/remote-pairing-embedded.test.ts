@@ -103,8 +103,8 @@ describe('POST /api/remote/pairing reachable URL and hostPairingLink (#8138)', (
       };
       expect(body.serverUrl).toBe('http://100.64.0.10:8787');
       expect(body.routes).toEqual([
-        { kind: 'lan', url: 'http://192.168.1.20:8787' },
         { kind: 'tailnet', url: 'http://100.64.0.10:8787' },
+        { kind: 'lan', url: 'http://192.168.1.20:8787' },
       ]);
       expect(body.hostPairingLink).toBeTypeOf('string');
       expect(body.hostPairingLink).not.toContain('127.0.0.1');

@@ -1,5 +1,6 @@
 import type { AccountVendor } from "../../../../packages/shared/src/models/runner-accounts";
 import type { CompactionRowContent } from "../../../../packages/shared/src/protocol/message";
+import type { QuestionAnswerRecordPayload } from "../../../../packages/shared/src/protocol/question-answer-record";
 import { t } from "../i18n";
 import type { ToolIcon, ToolId } from "../i18n/tools";
 import type { ApprovalAsk } from "./approval";
@@ -110,10 +111,12 @@ export interface TraceItem {
   at?: number;
   state?: "active" | "stopped" | "failed";
   sender?: "coordinator" | "owner" | "system";
+  systemKind?: "main-catch-up";
   approval?: ApprovalAsk;
   errorInfo?: TraceErrorInfo;
   accountSwitch?: TraceAccountSwitchInfo;
   compaction?: CompactionRowContent;
+  questionAnswer?: QuestionAnswerRecordPayload;
   streaming?: boolean;
 }
 export function obj(x: unknown): Data {

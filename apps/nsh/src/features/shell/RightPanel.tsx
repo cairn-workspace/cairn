@@ -1,4 +1,5 @@
 import { isKeepAliveTabKind, reconcileKeepAliveTabIds } from "../../lib/right-tab-keepalive";
+import { evalReadOnly } from "../../lib/eval-readonly";
 import { currentPlatformOs } from "../../lib/platform/index";
 import { outputsGridColumns } from "../../lib/window-layout";
 import { MenuButton } from "../../ui/menu-button";
@@ -42,49 +43,13 @@ import { rowDetail, taskTone, withLatinSpaces } from "../../lib/task-standing";
 import { toggleTaskSelection } from "../../lib/task-selection";
 import { TaskSelectionBar } from "../tasks/TaskSelectionBar";
 import {
-  rightTabTitle,
-  annotating,
-  readySurfaces,
-  activeTodos,
-  allTodos,
-  activeView,
-  activeTaskTodo,
-  activateRightTab,
-  activeRightTabId,
-  activeRightTabObj,
-  addRightTab,
-  appZoom,
-  artifactStatus,
-  outputs,
-  bootstrapData,
-  closeRightTab,
-  computers,
-  computersFailed,
-  computersLoading,
-  hostConfig,
-  browserLaunchingMachineIds,
-  launchComputerScreen,
-  openMachineBrowser,
-  loadArtifactsForActiveView,
-  loadComputers,
-  mediaViewer,
-  moveRightTab,
-  openMobileLiveTab,
-  openNativeMenu,
-  openSettings,
-  rightExpanded,
-  rightOpen,
-  rightTabs,
-  rightWidth,
-  selectView,
-  selectedBrowserMachineId,
-  selfMachineId,
-  settingsCache,
-  runTodoAction,
-  setRightTab,
-  sidebarOpen,
-  tasksBySection,
-  toggleRightExpanded,
+  rightTabTitle, annotating, readySurfaces, activeTodos, allTodos, activeView, activeTaskTodo,
+  activateRightTab, activeRightTabId, activeRightTabObj, addRightTab, appZoom, artifactStatus, outputs,
+  bootstrapData, closeRightTab, computers, computersFailed, computersLoading, hostConfig,
+  browserLaunchingMachineIds, launchComputerScreen, openMachineBrowser, loadArtifactsForActiveView,
+  loadComputers, mediaViewer, moveRightTab, openMobileLiveTab, openNativeMenu, openSettings,
+  rightExpanded, rightOpen, rightTabs, rightWidth, selectView, selectedBrowserMachineId, selfMachineId,
+  settingsCache, runTodoAction, setRightTab, sidebarOpen, tasksBySection, toggleRightExpanded,
   toggleRightPanel,
   visitedRightTabIds,
 } from "../../store/app-store";
@@ -96,6 +61,8 @@ import { appMenu, TaskAppCard, TaskAppTab } from "../tasks/TaskApp";
 import { SideChatTab } from "../conversation/SideChatTab";
 import { TaskThreadTab } from "../tasks/TaskThreadTab";
 import { dimmedBehind } from "../../ui/app-focus";
+import { EntityHover } from "../../ui/entity-hover";
+import { dismissNativeTooltip } from "../../ui/native-tooltip";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { FloatingSurface } from "../../ui/floating-primitives";
@@ -251,14 +218,16 @@ function TasksTab() {
                 class={`h-8 self-start flex-row items-center gap-2 rounded-[10px] px-2 ${FILL.idle}`}
               >
                 <FoldChevron open={!isFolded()} />
-                <If when={sec().id === "resolved" || sec().id === "archived"}>
+                <If when={sec().id === "resolved" || sec().id === "stopped" || sec().id === "archived"}>
                   <Text class="text-[13px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
                     {sec().id === "resolved"
                       ? t("rightPanel.completedCount", { count: sec().items.length })
-                      : t("rightPanel.archivedCount", { count: sec().items.length })}
+                      : sec().id === "stopped"
+                        ? t("rightPanel.stoppedCount", { count: sec().items.length })
+                        : t("rightPanel.archivedCount", { count: sec().items.length })}
                   </Text>
                 </If>
-                <If when={sec().id !== "resolved" && sec().id !== "archived"}>
+                <If when={sec().id !== "resolved" && sec().id !== "stopped" && sec().id !== "archived"}>
                   <Text class="text-[13px] text-muted-foreground">{sec().label}</Text>
                   <View class="h-[17px] min-w-[17px] items-center justify-center rounded-full bg-foreground/[0.08] px-1.5">
                     <Text class="font-mono text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{sec().items.length}</Text>
@@ -269,21 +238,34 @@ function TasksTab() {
                 <View class="gap-0 pl-2.5">
                   <Each of={shownItems()} key={(t) => t.id}>
                     {(t, idx) => (
-                      <BranchLineRow
-                        todo={t()}
-                        testID={`task-row-${t().id}`}
-                        isLast={idx() === shownItems().length - 1}
-                        active={activeTaskTodo()?.id === t().id}
-                        selectable
-                        selected={selectedTaskIds().has(t().id)}
-                        selectionActive={selectedTodos().length > 0}
-                        onToggleSelect={() => selectedTaskIds.update((prev) => toggleTaskSelection(prev, t().id))}
-                        title={withLatinSpaces(t().title)}
-                        subtitle={withLatinSpaces(rowDetail(t(), projectName(t().projectId)))}
-                        onPress={() => openTask(t())}
-                        onLongPress={() => openTaskMenu(t())}
-                        onContextMenu={(e) => openTaskMenu(t(), e)}
-                      />
+                      <EntityHover
+                        entity={{ kind: "todo", id: t().id, label: t().title }}
+                        placement="left"
+                        class="w-full"
+                        disabled={selectedTodos().length > 0}
+                      >
+                        <BranchLineRow
+                          todo={t()}
+                          testID={`task-row-${t().id}`}
+                          isLast={idx() === shownItems().length - 1}
+                          active={activeTaskTodo()?.id === t().id}
+                          selectable
+                          selected={selectedTaskIds().has(t().id)}
+                          selectionActive={selectedTodos().length > 0}
+                          onToggleSelect={() => {
+                            dismissNativeTooltip();
+                            selectedTaskIds.update((prev) => toggleTaskSelection(prev, t().id));
+                          }}
+                          title={withLatinSpaces(t().title)}
+                          subtitle={withLatinSpaces(rowDetail(t(), projectName(t().projectId)))}
+                          onPress={() => {
+                            dismissNativeTooltip();
+                            openTask(t());
+                          }}
+                          onLongPress={() => openTaskMenu(t())}
+                          onContextMenu={(e) => openTaskMenu(t(), e)}
+                        />
+                      </EntityHover>
                     )}
                   </Each>
                 </View>
@@ -855,6 +837,32 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
         : []),
     ];
   };
+  const tabButton = () => (
+    <Button
+      testID={props.tab.todoId ? `right-task-tab-${props.tab.todoId}` : undefined}
+      accessibilityLabel={tabTitle()}
+      onPressDown={() => activateRightTab(props.tab.id)}
+      style={{ cursor: "default" }}
+      class={`h-7 min-w-0 flex-1 flex-row items-center justify-center ${
+        props.iconOnly ? "px-0" : props.compact ? "gap-1 pl-5 pr-3" : "gap-1 px-6"
+      } ${dimmedBehind()}`}
+    >
+      <If when={hasEngineMark(taskRuntime())}>
+        <EngineMark runtime={taskRuntime()} size={14} />
+      </If>
+      <If when={!hasEngineMark(taskRuntime())}>
+        <Icon name={tabIconName(props.tab.kind)} size={16} tone={props.active ? "fg" : "muted"} />
+      </If>
+      <If when={!props.iconOnly}>
+        <Text
+          class={`min-w-0 shrink text-[13px] font-medium ${props.active ? "text-foreground" : "text-muted-foreground"}`}
+          style={{ numberOfLines: 1, cursor: "default" }}
+        >
+          {tabTitle()}
+        </Text>
+      </If>
+    </Button>
+  );
   return (
     <View
       testID={`right-pill-${props.tab.kind}`}
@@ -889,31 +897,21 @@ function RightTabPill(props: { tab: RightPanelTab; active: boolean; iconOnly: bo
       } ${props.active ? `${surfaceShellClass("thumb")} ${lifecycle() === "active" ? "bg-toolbar-tab" : "bg-toolbar-tab/85"}` : "hover:bg-foreground/[0.055]"}`}
       style={props.active ? { ...SURFACE_PRESETS.thumb, borderCurve: "continuous" } : undefined}
     >
-      <Button
-        testID={props.tab.todoId ? `right-task-tab-${props.tab.todoId}` : undefined}
-        accessibilityLabel={tabTitle()}
-        onPressDown={() => activateRightTab(props.tab.id)}
-        style={{ cursor: "default" }}
-        class={`h-7 min-w-0 flex-1 flex-row items-center justify-center ${
-          props.iconOnly ? "px-0" : props.compact ? "gap-1 pl-5 pr-3" : "gap-1 px-6"
-        } ${dimmedBehind()}`}
+      <If
+        when={props.tab.kind === "task-thread" && props.tab.todoId ? props.tab.todoId : null}
+        else={tabButton()}
       >
-        <If when={hasEngineMark(taskRuntime())}>
-          <EngineMark runtime={taskRuntime()} size={14} />
-        </If>
-        <If when={!hasEngineMark(taskRuntime())}>
-          <Icon name={tabIconName(props.tab.kind)} size={16} tone={props.active ? "fg" : "muted"} />
-        </If>
-        <If when={!props.iconOnly}>
-          <Text
-            class={`min-w-0 shrink text-[13px] font-medium ${props.active ? "text-foreground" : "text-muted-foreground"}`}
-            style={{ numberOfLines: 1, cursor: "default" }}
+        {(todoId) => (
+          <EntityHover
+            entity={{ kind: "todo", id: todoId(), label: tabTitle() }}
+            placement="bottom"
+            class={props.iconOnly ? "h-7 w-8 flex-row" : "min-w-0 flex-1 flex-row"}
           >
-            {tabTitle()}
-          </Text>
-        </If>
-      </Button>
-      <If when={!props.iconOnly}>
+            {tabButton()}
+          </EntityHover>
+        )}
+      </If>
+      <If when={!props.iconOnly && !evalReadOnly()}>
         <Button
           testID={`right-close-tab-${props.tab.id}`}
           accessibilityLabel={t("rightPanel.closeNamed", { title: tabTitle() })}
@@ -1136,9 +1134,11 @@ function RightTabTrack(props: { collapsedLeftReserve?: number }) {
           <Icon name="chevron-down" size={16} tone="fg" />
         </MenuButton>
       </If>
-      <View class={dimmedBehind()}>
-        <NewTabMenu />
-      </View>
+      <If when={!evalReadOnly()}>
+        <View class={dimmedBehind()}>
+          <NewTabMenu />
+        </View>
+      </If>
     </View>
   );
 }

@@ -137,7 +137,7 @@ function closingInstruction(
     if (existingWorkerCardId !== null) {
       return `${warnPrefix}An open Worker question card (${existingWorkerCardId}) for this task (sessionId=${sessionId}) is already displayed to the user in both this conversation and the task view. Do NOT call ask_user again. Call no_action_needed with reason "already_reported" if you have nothing new to add beyond the card, or send at most 1 brief summary sentence via reply_to_owner. ${TASK_LINK_FIRST}`;
     }
-    return `${warnPrefix}The Worker is waiting for the user's decision without an open question card. Call ask_user with targetSessionId=${sessionId} to present its question and options so the user's answer routes directly back to this task, or summarize briefly via reply_to_owner. ${TASK_LINK_FIRST}`;
+    return `${warnPrefix}The Worker is waiting for the user's decision without an open question card. Call ask_user with targetSessionId=${sessionId} to present its question and options (Cairn attaches the Worker's deliverables/report automatically and routes the answer directly back to this task). ${TASK_LINK_FIRST}`;
   }
   return `${warnPrefix}The task is unfinished, in state ${phase}. From the merge result above, tell the user where it stopped and whether they need to decide something.`;
 }

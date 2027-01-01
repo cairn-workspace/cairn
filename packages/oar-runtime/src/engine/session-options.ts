@@ -5,6 +5,7 @@ import {
   type ServiceTier,
 } from '@cairn/shared';
 import { sanitizeWorkerEnvironment } from '@cairn/shared/shell-env';
+import type { CredentialFreeStdioMcpServer, PlainTextMcpConfigRuntime } from '../mcp/mcp.js';
 
 /** Claude Code defers MCP tools behind its own tool search once they exceed 5% of context. */
 export const CLAUDE_TOOL_SEARCH_MODE = 'true';
@@ -23,7 +24,9 @@ export const ACP_ADAPTER_CAPABILITIES = {
   supportsPermissionIntercept: true,
 } as const;
 
-export interface OarWorkerSessionOpenInput {
+export interface OarWorkerSessionOpenInput<
+  Runtime extends HarnessRuntime | undefined = HarnessRuntime | undefined,
+> {
   readonly cwd: string;
   /**
    * Append-only project context forwarded from the dispatched worker event.
@@ -38,7 +41,7 @@ export interface OarWorkerSessionOpenInput {
   readonly serviceTier?: ServiceTier;
   readonly serviceTierFallback?: 'default';
   readonly fastMode?: boolean;
-  readonly runtime?: HarnessRuntime;
+  readonly runtime?: Runtime;
   readonly hasDeferredMcpTools?: boolean;
   readonly disallowedTools?: readonly string[];
   readonly userConfiguration?: SessionOptions['userConfiguration'];
@@ -64,9 +67,16 @@ export interface OarWorkerSessionOpenInput {
  * runtime path carry `appendSystemPrompt`, `model`, `userConfiguration`, and
  * sanitized `env` in one typed place.
  */
-export function oarWorkerSessionOptions(
-  input: OarWorkerSessionOpenInput,
-  mcpServers: SessionOptions['mcpServers'] | undefined,
+export type SessionMcpServersForRuntime<Runtime extends HarnessRuntime | undefined> =
+  Runtime extends PlainTextMcpConfigRuntime
+    ? readonly CredentialFreeStdioMcpServer[]
+    : SessionOptions['mcpServers'];
+
+export function oarWorkerSessionOptions<
+  Runtime extends HarnessRuntime | undefined = HarnessRuntime | undefined,
+>(
+  input: OarWorkerSessionOpenInput<Runtime>,
+  mcpServers: SessionMcpServersForRuntime<Runtime> | undefined,
 ): SessionOptions {
   const env = {
     OLDPWD: null,

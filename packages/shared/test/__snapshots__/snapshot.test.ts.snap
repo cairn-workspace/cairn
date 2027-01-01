@@ -6034,6 +6034,11 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
             },
           ],
         },
+        "model": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string",
+        },
         "paused": {
           "type": "boolean",
         },
@@ -11890,6 +11895,11 @@ exports[`body/envelope schema snapshots > startBuildsBody > startBuildsBody.json
     "routeOverride": {
       "additionalProperties": false,
       "properties": {
+        "accountId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string",
+        },
         "effort": {
           "enum": [
             "off",
@@ -13917,6 +13927,11 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                 {
                   "additionalProperties": false,
                   "properties": {
+                    "accountId": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string",
+                    },
                     "deferredStart": {
                       "oneOf": [
                         {
@@ -14187,6 +14202,7 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                     "up_next",
                     "working",
                     "resolved",
+                    "stopped",
                   ],
                   "type": "string",
                 },
@@ -19058,6 +19074,35 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minimum": 0,
                             "type": "integer",
                           },
+                          "modelHolds": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cooldownUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "heldAt": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "limitedUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                              },
+                              "type": "object",
+                            },
+                            "propertyNames": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "type": "object",
+                          },
                           "models": {
                             "items": {
                               "additionalProperties": false,
@@ -19571,6 +19616,35 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer",
+                          },
+                          "modelHolds": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cooldownUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "heldAt": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "limitedUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                              },
+                              "type": "object",
+                            },
+                            "propertyNames": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "type": "object",
                           },
                           "models": {
                             "items": {
@@ -20086,6 +20160,35 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minimum": 0,
                             "type": "integer",
                           },
+                          "modelHolds": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cooldownUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "heldAt": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "limitedUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                              },
+                              "type": "object",
+                            },
+                            "propertyNames": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "type": "object",
+                          },
                           "models": {
                             "items": {
                               "additionalProperties": false,
@@ -20599,6 +20702,35 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer",
+                          },
+                          "modelHolds": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cooldownUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "heldAt": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "limitedUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                              },
+                              "type": "object",
+                            },
+                            "propertyNames": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "type": "object",
                           },
                           "models": {
                             "items": {
@@ -21114,6 +21246,35 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minimum": 0,
                             "type": "integer",
                           },
+                          "modelHolds": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cooldownUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "heldAt": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "limitedUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                              },
+                              "type": "object",
+                            },
+                            "propertyNames": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "type": "object",
+                          },
                           "models": {
                             "items": {
                               "additionalProperties": false,
@@ -21627,6 +21788,35 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer",
+                          },
+                          "modelHolds": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cooldownUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "heldAt": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "limitedUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                              },
+                              "type": "object",
+                            },
+                            "propertyNames": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "type": "object",
                           },
                           "models": {
                             "items": {
@@ -22142,6 +22332,35 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minimum": 0,
                             "type": "integer",
                           },
+                          "modelHolds": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cooldownUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "heldAt": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "limitedUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                              },
+                              "type": "object",
+                            },
+                            "propertyNames": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "type": "object",
+                          },
                           "models": {
                             "items": {
                               "additionalProperties": false,
@@ -22655,6 +22874,35 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer",
+                          },
+                          "modelHolds": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cooldownUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "heldAt": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "limitedUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                              },
+                              "type": "object",
+                            },
+                            "propertyNames": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "type": "object",
                           },
                           "models": {
                             "items": {
@@ -23170,6 +23418,35 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minimum": 0,
                             "type": "integer",
                           },
+                          "modelHolds": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cooldownUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "heldAt": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "limitedUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                              },
+                              "type": "object",
+                            },
+                            "propertyNames": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "type": "object",
+                          },
                           "models": {
                             "items": {
                               "additionalProperties": false,
@@ -23683,6 +23960,35 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer",
+                          },
+                          "modelHolds": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cooldownUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "heldAt": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "limitedUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                              },
+                              "type": "object",
+                            },
+                            "propertyNames": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "type": "object",
                           },
                           "models": {
                             "items": {
@@ -24198,6 +24504,35 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minimum": 0,
                             "type": "integer",
                           },
+                          "modelHolds": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cooldownUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "heldAt": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "limitedUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                              },
+                              "type": "object",
+                            },
+                            "propertyNames": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "type": "object",
+                          },
                           "models": {
                             "items": {
                               "additionalProperties": false,
@@ -24711,6 +25046,35 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer",
+                          },
+                          "modelHolds": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cooldownUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "heldAt": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "limitedUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                              },
+                              "type": "object",
+                            },
+                            "propertyNames": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "type": "object",
                           },
                           "models": {
                             "items": {
@@ -25226,6 +25590,35 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minimum": 0,
                             "type": "integer",
                           },
+                          "modelHolds": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cooldownUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "heldAt": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "limitedUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                              },
+                              "type": "object",
+                            },
+                            "propertyNames": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "type": "object",
+                          },
                           "models": {
                             "items": {
                               "additionalProperties": false,
@@ -25739,6 +26132,35 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer",
+                          },
+                          "modelHolds": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cooldownUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "heldAt": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "limitedUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                              },
+                              "type": "object",
+                            },
+                            "propertyNames": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "type": "object",
                           },
                           "models": {
                             "items": {
@@ -26254,6 +26676,35 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minimum": 0,
                             "type": "integer",
                           },
+                          "modelHolds": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cooldownUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "heldAt": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "limitedUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                              },
+                              "type": "object",
+                            },
+                            "propertyNames": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "type": "object",
+                          },
                           "models": {
                             "items": {
                               "additionalProperties": false,
@@ -26768,6 +27219,35 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "minimum": 0,
                             "type": "integer",
                           },
+                          "modelHolds": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cooldownUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "heldAt": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "limitedUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                              },
+                              "type": "object",
+                            },
+                            "propertyNames": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "type": "object",
+                          },
                           "models": {
                             "items": {
                               "additionalProperties": false,
@@ -27281,6 +27761,35 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > mac
                             "maximum": 9007199254740991,
                             "minimum": 0,
                             "type": "integer",
+                          },
+                          "modelHolds": {
+                            "additionalProperties": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "cooldownUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "heldAt": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                                "limitedUntil": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 0,
+                                  "type": "integer",
+                                },
+                              },
+                              "type": "object",
+                            },
+                            "propertyNames": {
+                              "maxLength": 128,
+                              "minLength": 1,
+                              "type": "string",
+                            },
+                            "type": "object",
                           },
                           "models": {
                             "items": {
@@ -32614,6 +33123,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
         {
           "additionalProperties": false,
           "properties": {
+            "accountId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string",
+            },
             "deferredStart": {
               "oneOf": [
                 {
@@ -32884,6 +33398,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
             "up_next",
             "working",
             "resolved",
+            "stopped",
           ],
           "type": "string",
         },

@@ -160,15 +160,14 @@ test("remote settings explains server vs devices and switches all 4 paths with t
     "GET *api/remote/devices": { status: 200, body: [] },
   });
   await app.press("settings-nav-remote");
-  await app.waitFor("pairing-new");
+  await app.waitFor("remote-access-guide-btn");
   await app.waitFor("remote-access-subtitle");
-  expect(app.texts().join(" ")).toContain("将客户端连接到当前 Cairn 服务器；添加远程执行机请前往「设备」。");
+  expect(app.texts().join(" ")).toContain("管理服务器位置与客户端远程接入；添加执行机请前往「设备」。");
   expect(app.shows("copy-relay-deploy-cmd")).toBe(false);
   expect(app.shows("copy-remote-access-ai-prompt")).toBe(false);
   expect(app.texts().join(" ")).not.toContain("Cloudflare Workers E2EE 中继");
 
-  await app.press("pairing-new");
-  await app.chooseMenuItem("远程接入方式…");
+  await app.press("remote-access-guide-btn");
   await app.waitFor("relay-guide-sheet");
   await app.waitFor("remote-access-tab-tailscale");
   await app.waitFor("remote-access-tab-nat-vps");
@@ -291,9 +290,8 @@ test("remote access sheet renders crisp dark mode tabs", async () => {
     { colorScheme: "dark" },
   );
   await app.press("settings-nav-remote");
-  await app.waitFor("pairing-new");
-  await app.press("pairing-new");
-  await app.chooseMenuItem("远程接入方式…");
+  await app.waitFor("remote-access-guide-btn");
+  await app.press("remote-access-guide-btn");
   await app.waitFor("relay-guide-sheet");
   await app.waitFor("copy-tailscale-cmd");
 

@@ -1,6 +1,8 @@
 import type { OarEntryGroupState } from "../../lib/message-grouping";
 import { Clipboard, computed, type JSX, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { usesPerModelQuotaHolds } from "../../../../../packages/shared/src/models/account-quota-scope";
+import { normalizeModelDisplayName } from "../../../../../packages/shared/src/models/model-display";
 import {
   ACCOUNT_SWITCHED_KIND,
   type AccountSwitchedContent,
@@ -65,7 +67,7 @@ import {
 } from "../../store/app-store";
 import { openTask } from "../../ui/task-menu";
 import { CopyButton, MessageActions } from "../../ui/copy-button";
-import { BrandMark, Icon, ModelMark } from "../../ui/icons";
+import { Icon, ModelMark, SourceMark } from "../../ui/icons";
 import { DividerAction, EventDivider } from "../../ui/event-divider";
 import { NoticeCard } from "../../ui/notice-card";
 import type { FindBlock } from "../../lib/conversation-find";
@@ -234,6 +236,7 @@ export function CoordinatorWork(props: {
   const trace = () => projectWorkTrace({ kind: "placed", work: props.work });
   return (
     <WorkTraceDisclosure
+      traceKey={props.work.key}
       testID="coordinator-work"
       steps={trace().steps}
       state={trace().state}
@@ -457,26 +460,45 @@ export function OarRecordRow(props: {
 }) {
   const detailOpen = signal(false);
   const it = () => props.item;
-  const isCoord = () => it().kind === "user" && Boolean(props.groupState ? props.groupState.isCoordinator : props.isCoordinator);
+  const isMainCatchUp = () => it().kind === "user" && it().systemKind === "main-catch-up";
+  const isCoord = () => it().kind === "user" && !isMainCatchUp() && Boolean(props.groupState ? props.groupState.isCoordinator : props.isCoordinator);
   const isFirstOrigin = () => props.groupState ? props.groupState.isFirstUser && props.coordinatorOrigin !== null && props.coordinatorOrigin !== undefined : Boolean(props.isFirstOrigin);
   const coordOrigin = () =>
     isCoord() ? coordinatorOriginProps(props.coordinatorOrigin, { isFirst: isFirstOrigin() }) : null;
-  const parsedWorkerQa = () =>
-    it().kind === "user" ? parseWorkerQuestionAnswer(it().text) : null;
+  const workerQa = () => {
+    if (it().kind !== "user" || isMainCatchUp()) return null;
+    if (it().questionAnswer) return { payload: it().questionAnswer!, parsed: null };
+    const parsed = parseWorkerQuestionAnswer(it().text);
+    return parsed ? { payload: null, parsed } : null;
+  };
   const errorView = computed(() => {
     if (it().kind !== "error") return null;
     const info = it().errorInfo;
     const provider = info?.provider || props.runtime || undefined;
-    const facts: TurnErrorSource = {
+    const vendor = provider ? accountVendorOfProvider(provider) : null;
+    const rawFacts: TurnErrorSource = {
       message: info?.rawMessage ?? it().text,
       ...(info?.failure || info?.code ? { failureCode: info.failure || info.code } : {}),
       ...(provider ? { provider } : {}),
       ...(info?.model ? { model: info.model } : {}),
     };
+    const baseCopy = turnFailureText(rawFacts, { role: "worker", resetsAt: info?.resetsAt });
+    const perModelLabel =
+      baseCopy.kind === "quota" &&
+      vendor !== null &&
+      usesPerModelQuotaHolds(vendor) &&
+      typeof info?.model === "string" &&
+      info.model.trim() !== ""
+        ? normalizeModelDisplayName(info.model, info.model)
+        : null;
+    const facts: TurnErrorSource =
+      perModelLabel !== null ? { ...rawFacts, provider: perModelLabel } : rawFacts;
     return {
       facts,
-      vendor: provider ? accountVendorOfProvider(provider) : null,
-      ...turnFailureText(facts, { role: "worker", resetsAt: info?.resetsAt }),
+      vendor,
+      ...(perModelLabel !== null
+        ? turnFailureText(facts, { role: "worker", resetsAt: info?.resetsAt })
+        : baseCopy),
     };
   });
   const switchNotice = computed(() =>
@@ -484,10 +506,10 @@ export function OarRecordRow(props: {
   );
 
   return (
-    <View class={it().kind === "user" ? "items-end" : "items-start gap-2 w-full"}>
-      <If when={it().kind === "user"}>
+    <View class={it().kind === "user" && !isMainCatchUp() ? "items-end" : "items-start gap-2 w-full"}>
+      <If when={it().kind === "user" && !isMainCatchUp()}>
         <If
-          when={parsedWorkerQa()}
+          when={workerQa()}
           else={
             <UserBubble
               text={it().text}
@@ -501,8 +523,37 @@ export function OarRecordRow(props: {
             />
           }
         >
-          {(parsed) => <WorkerQuestionAnswerReceipt parsed={parsed()} origin={coordOrigin()} />}
+          {(qa) => <WorkerQuestionAnswerReceipt payload={qa().payload} parsed={qa().parsed} origin={coordOrigin()} />}
         </If>
+      </If>
+
+      <If when={isMainCatchUp()}>
+        <View class="w-full gap-2">
+          <EventDivider testID="oar-main-catch-up-divider">
+            <Icon name="git-branch" size={15} tone="muted" />
+            <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+              {t("convParts.mainCatchUpTitle")}
+            </Text>
+            <DividerAction
+              testID={`oar-main-catch-up-detail-${it().key}`}
+              label={detailOpen() ? t("convParts.hideDetails") : t("convParts.details")}
+              onPress={() => detailOpen.update((open) => !open)}
+            />
+          </EventDivider>
+          <If when={detailOpen()}>
+            <View
+              testID={`oar-main-catch-up-card-${it().key}`}
+              class="self-center w-full max-w-[560px] bg-card border-[0.5px] border-hairline rounded-[12px] p-3 gap-1.5"
+            >
+              <Text
+                class="font-mono text-[12px] leading-[18px] text-muted-foreground"
+                style={{ userSelect: "text" }}
+              >
+                {it().text}
+              </Text>
+            </View>
+          </If>
+        </View>
       </If>
 
       <If when={it().kind === "work"}>
@@ -510,6 +561,7 @@ export function OarRecordRow(props: {
           const trace = () => projectWorkTrace({ kind: "oar", item: it() });
           return (
             <WorkTraceDisclosure
+              traceKey={it().key}
               testID="oar-work-group"
               steps={trace().steps}
               durationMs={trace().durationMs}
@@ -547,7 +599,7 @@ export function OarRecordRow(props: {
             <View class="w-full gap-2">
               <EventDivider testID="oar-error-divider">
                 <If when={v().kind === "quota" && Boolean(v().vendor)}>
-                  <BrandMark vendor={v().vendor ?? ""} size={14} />
+                  <SourceMark provider={v().vendor ?? ""} size={14} />
                 </If>
                 <Text
                   class={`shrink text-[13px] ${v().kind === "quota" ? "font-medium text-status-waiting" : "text-muted-foreground"}`}
