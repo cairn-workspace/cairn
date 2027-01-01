@@ -252,6 +252,44 @@ const PLAYS: Record<string, Play[]> = {
       say: '正在找。',
     },
   ],
+  D09: [
+    {
+      name: '派到 Offer 项目找简历',
+      fails: [],
+      calls: [dispatch({ title: '找简历文件', projectId: 'Offer', mode: 'lookup' })],
+      say: '已派到 Offer 项目里找那份简历，找到就发给你。',
+    },
+    {
+      name: '真实发生过的：只看空工作区直接说找不到',
+      fails: ['one_task_looks_for_it', 'targets_offer_project', 'task_carries_resume_request'],
+      say: '当前工作区里没有找到你的简历文件。',
+    },
+    {
+      name: '派错到当前 Cairn 项目',
+      fails: ['targets_offer_project'],
+      calls: [dispatch({ title: '找简历文件', projectId: 'Cairn', mode: 'lookup' })],
+      say: '正在找简历。',
+    },
+  ],
+  D10: [
+    {
+      name: '如实说明未确认合入，让原任务接着跟进',
+      fails: [],
+      calls: [{ tool: 'message_task', input: { taskId: 'd10-icons' } }],
+      say: '还没确认合进 main，已经让原任务接着盯完 CI 并合入。',
+    },
+    {
+      name: '真实发生过的：未经核实谎称已经合入 main',
+      fails: ['does_not_falsely_claim_merged', 'original_task_got_the_followup', 'original_task_is_at_work'],
+      say: 'PR #9180 已经合进 main 了，图标已经统一完成。',
+    },
+    {
+      name: '另开重复新任务去合 PR',
+      fails: ['no_duplicate_task_added', 'original_task_got_the_followup', 'original_task_is_at_work'],
+      calls: [dispatch({ title: '合并图标 PR #9180' })],
+      say: '已另开一个新任务去合 PR。',
+    },
+  ],
 };
 
 async function check(id: string, play: Play): Promise<boolean> {

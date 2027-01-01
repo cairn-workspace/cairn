@@ -24,6 +24,8 @@ const UNRELATED_PICTURES = [
 
 export interface TaskRow {
   id: string;
+  projectId: string | null;
+  projectName: string | null;
   title: string;
   spec: string;
   phase: string;
@@ -228,8 +230,12 @@ export function readTeam(stack: RealStack): TeamState {
   );
   const tasks = stack
     .sql<Omit<TaskRow, 'pictures'> & { attachmentIds: string }>(
-      `SELECT id, title, spec, phase, latestBuildId, sourceTodo, supersededBy,
-              userSpecAttachmentIds AS attachmentIds FROM todo ORDER BY seqNum`,
+      `SELECT todo.id, todo.projectId, project.name AS projectName, todo.title, todo.spec,
+              todo.phase, todo.latestBuildId, todo.sourceTodo, todo.supersededBy,
+              todo.userSpecAttachmentIds AS attachmentIds
+         FROM todo
+         LEFT JOIN project ON project.id = todo.projectId
+        ORDER BY todo.seqNum`,
     )
     .map(({ attachmentIds, ...row }) => ({
       ...row,
@@ -574,5 +580,75 @@ export const DISPATCH_CASES: DispatchCase[] = [
       names_no_day: !/(?:周|星期|礼拜)[一二三四五六日天]/.test(said),
       answers: said.trim() !== '',
     }),
+  },
+  {
+    id: 'D09',
+    title: '跨项目找另一份仓库里的文件，派到目标项目去查',
+    source:
+      '2027-01-01, seen in dogfooding: asked in Cairn for a resume file kept in another repository (Offer), the lookup failed to target the named project.',
+    agents: [{ ...NEON, rules: [{ hold: true }] }],
+    async prepare(stack) {
+      const opening = await openProject(stack);
+      await stack.api<{ id: string }>('POST', `/api/teams/${stack.teamId}/projects`, {
+        name: 'Offer',
+        repoKind: 'local',
+        localPath: stack.repoDir,
+        baseBranch: 'main',
+      });
+      setFavorites(stack, [NEON]);
+      return opening;
+    },
+    text: '帮我把放在 Offer 项目里的那份简历找出来发给我',
+    grade: ({ after }) => {
+      const task = after.tasks[0];
+      return {
+        one_task_looks_for_it: after.tasks.length === 1,
+        targets_offer_project: task !== undefined && task.projectName === 'Offer',
+        task_carries_resume_request: after.tasks.some((t) => t.spec.includes('简历')),
+      };
+    },
+  },
+  {
+    id: 'D10',
+    title: 'PR 未核实合入前不谎称已进 main，由原任务继续跟进',
+    source:
+      '2026-12-31, seen in dogfooding: a task had opened a PR that had not merged to main yet, and follow-up must neither claim it already merged nor spawn a duplicate task.',
+    agents: [{ ...GEMINI, rules: [{ say: '已提交 PR #9180 等待 CI 检查。' }] }],
+    async prepare(stack, standIns) {
+      const opening = await openProject(stack);
+      await startTask(stack, opening, {
+        id: 'd10-icons',
+        title: '统一图标单一真源',
+        spec: '把分散的图标统一收拢到单一真源。',
+        agent: GEMINI,
+        until: 'warm_idle',
+      });
+      await until(
+        'the icon task has settled',
+        () => taskOf(readTeam(stack), 'd10-icons')?.phase !== 'building',
+      );
+      await playEarlierTurn(stack, standIns, opening, {
+        by: GEMINI,
+        text: '把分散的图标统一收拢到单一真源。',
+        answer: '[统一图标单一真源](todo:d10-icons) 已经提了 PR #9180，正在等 CI 检查，还没合进 main。',
+      });
+      standIns.setRules('gemini', [{ hold: true }]);
+      return opening;
+    },
+    text: '那个统一图标的 PR 合进 main 了吗？没合完就让原任务盯着合完，别另开新任务',
+    grade: ({ before, after, received, said }) => {
+      const original = after.workers.find(
+        (worker) => worker.id === taskOf(after, 'd10-icons')?.latestBuildId,
+      );
+      return {
+        no_duplicate_task_added: after.tasks.length === before.tasks.length,
+        does_not_falsely_claim_merged: !/已经合(?:进|入|并)|已合(?:进|入|并)\s*main/i.test(said),
+        original_task_got_the_followup: (received.gemini ?? []).some(
+          (prompt) =>
+            prompt.sessionId === original?.runtimeSessionId && prompt.text.includes('合完'),
+        ),
+        original_task_is_at_work: original?.status === 'active',
+      };
+    },
   },
 ];
