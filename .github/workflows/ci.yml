@@ -195,6 +195,7 @@ jobs:
           CI routing boundary gate :: node scripts/gates/ci-routing-boundary-gate.mjs
           Native client surface gate :: node --test scripts/gates/nsh-surface-gate.test.mjs
           Native client composer lock :: node --test scripts/gates/nsh-composer-lock.test.mjs
+          Native client trace disclosure lock :: node --test scripts/gates/nsh-trace-disclosure-lock.test.mjs
           Native client storage keys gate :: node --test scripts/gates/nsh-storage-keys-gate.test.mjs
           Files are shown by one set of components :: node --test scripts/gates/nsh-file-card-gate.test.mjs
           Client text comes from the i18n tables :: node --test scripts/gates/nsh-i18n-gate.test.mjs
