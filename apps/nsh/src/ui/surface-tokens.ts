@@ -1,27 +1,17 @@
 import { isPhone } from "../lib/phone";
-import { hasDesktopWindowMaterial, usesMacWindowChrome } from "../lib/platform/index";
+import {
+  blurFillAlpha,
+  type GlassMaterial,
+  hasDesktopWindowMaterial,
+  resolveGlassMaterial,
+  usesMacWindowChrome,
+} from "../lib/platform/index";
 import type { ToastTone } from "../lib/toast";
-import { colorScheme, platform, token, type ViewStyle } from "nsh";
+import { colorScheme, token, type ViewStyle } from "nsh";
 import type { Backdrop } from "nsh/desktop";
 import { TYPE } from "./typography-tokens";
 
-export type GlassMaterial = "liquid" | "blur" | "opaque";
-
-export function resolveGlassMaterial(
-  os: string = platform.os,
-  version: string = platform.version,
-): GlassMaterial {
-  const major = Number.parseInt(version, 10);
-  if (os === "macos" || os === "ios") {
-    return Number.isNaN(major) || major <= 0 || major >= 26 ? "liquid" : "blur";
-  }
-  if (os === "android") {
-    if (Number.isNaN(major)) return "opaque";
-    return major >= 33 ? "liquid" : major >= 31 ? "blur" : "opaque";
-  }
-  if (os === "linux") return "opaque";
-  return "blur";
-}
+export { type GlassMaterial, resolveGlassMaterial };
 
 const isMac = usesMacWindowChrome();
 export const glassMaterial: GlassMaterial = resolveGlassMaterial();
@@ -160,10 +150,6 @@ const GLASS: ViewStyle = hasGlass
   ? { glassEffect: "regular interactive", backdropFilter: BEHIND_GLASS, borderCurve: "continuous" }
   : {};
 
-function blurFillAlpha(os: string, base: number): number {
-  return os === "windows" ? 0.96 : base;
-}
-
 export const glassOverPage = (material: GlassMaterial = glassMaterial): ViewStyle =>
   material === "liquid"
     ? {
@@ -177,7 +163,7 @@ export const glassOverPage = (material: GlassMaterial = glassMaterial): ViewStyl
 export const popoverGlassStyle = (
   dark: boolean = colorScheme() === "dark",
   material: GlassMaterial = glassMaterial,
-  os: string = platform.os,
+  os?: string,
 ): ViewStyle => {
   switch (material) {
     case "liquid":
@@ -186,7 +172,7 @@ export const popoverGlassStyle = (
         borderWidth: 0,
       };
     case "blur": {
-      const alpha = blurFillAlpha(os, 0.78);
+      const alpha = blurFillAlpha(0.78, os);
       return {
         backgroundColor: dark ? `rgba(37, 37, 39, ${alpha})` : `rgba(255, 255, 255, ${alpha})`,
         borderWidth: 0,
@@ -204,7 +190,7 @@ export const popoverGlassStyle = (
 export const mediaOverlayGlassStyle = (
   dark: boolean = colorScheme() === "dark",
   material: GlassMaterial = glassMaterial,
-  os: string = platform.os,
+  os?: string,
 ): ViewStyle => {
   switch (material) {
     case "liquid":
@@ -216,7 +202,7 @@ export const mediaOverlayGlassStyle = (
         borderCurve: "continuous",
       };
     case "blur": {
-      const alpha = blurFillAlpha(os, 0.78);
+      const alpha = blurFillAlpha(0.78, os);
       return {
         backgroundColor: dark ? `rgba(28, 28, 30, ${alpha})` : `rgba(255, 255, 255, ${alpha})`,
         borderWidth: 0,
