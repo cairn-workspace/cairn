@@ -59,7 +59,7 @@ const en = {
   activity: {
     dispatch_task: "Dispatching a task",
     inspect_task: "Checking task progress",
-    call_helper: "Starting a helper",
+    call_helper: "Starting a sub-task",
     read_repo_file: "Reading a file",
     memory_search: "Searching memory",
     memory_write: "Saving memory",
@@ -72,7 +72,7 @@ const en = {
   } as Record<string, string>,
   retrying: (n: string) => `Retrying · ${n}`,
   helperBack: "Back to worker",
-  helper: "Helper",
+  helper: "Sub-task",
   helperStates: {
     opening: "Starting",
     active: "Working",
@@ -171,7 +171,7 @@ const zh: typeof en = {
   activity: {
     dispatch_task: "正在派发任务",
     inspect_task: "正在查看任务进度",
-    call_helper: "正在安排助手",
+    call_helper: "正在分出子任务",
     read_repo_file: "正在读取文件",
     memory_search: "正在查找记忆",
     memory_write: "正在记住",
@@ -184,7 +184,7 @@ const zh: typeof en = {
   },
   retrying: (n) => `正在重试 · ${n}`,
   helperBack: "返回 Worker",
-  helper: "助手",
+  helper: "子任务",
   helperStates: {
     opening: "正在启动",
     active: "进行中",

@@ -148,7 +148,7 @@ export const zhCNSidebarPanel = {
   "taskBeforeLog.offlineSuffix": "{name}（离线）",
 
   "taskThread.builtinPrefix": "内置 · {path}",
-  "taskThread.assistantCount": "助手 {count}",
+  "taskThread.assistantCount": "子任务 {count}",
   "taskThread.builtinCount": "内置 {count}",
   "taskThread.notFoundTitle": "找不到这个任务",
   "taskThread.notFoundDetail": "它可能已被归档或删除。",
