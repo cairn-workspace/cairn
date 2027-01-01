@@ -74,6 +74,7 @@ import {
   SCRATCH_NO_REPO_WORKER_NOTE,
 } from './machine-oar-runner/types.js';
 import { createWorkspaceReclaimer } from './machine-oar-runner/workspace-reclaim.js';
+import { createOarLifecycleStore } from './oar/lifecycle-store.js';
 import { isRunnerAccountVendor, RunnerAccountsManager } from './oar/runner-accounts.js';
 import {
   type OarWorkerAdapterOptions,
@@ -332,6 +333,10 @@ export async function connectOarMachineRunner(
     };
     let sawFirstRecord = false;
     let initialNextOarSeq = 0;
+    // The checkout is already on record, and the spool may hold records that come next.
+    const continuesEpoch =
+      createOarLifecycleStore(options.paths.home).persistedStateFor(event.sessionId)?.runEpoch ===
+      event.runEpoch;
     const observedVendor =
       event.runtime !== undefined && isRunnerAccountVendor(event.runtime) ? event.runtime : null;
     const observedCtx: typeof ctx = {
@@ -462,21 +467,23 @@ export async function connectOarMachineRunner(
             await preparing.flush();
             return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
           }
-          initialNextOarSeq = await appendAtNextOarSeq(ctx.append, {
-            sessionId: event.sessionId,
-            runEpoch: event.runEpoch,
-            record: {
-              at: Date.now(),
-              kind: 'tool',
-              payload: workspaceCheckoutStreamPayload({
-                branch: prepared.branch,
-                baseBranch: prepared.defaultBranch ?? null,
-                cwd: prepared.cwd,
-                status: 'ok',
-                reason: null,
-              }),
-            },
-          });
+          if (!continuesEpoch) {
+            initialNextOarSeq = await appendAtNextOarSeq(ctx.append, {
+              sessionId: event.sessionId,
+              runEpoch: event.runEpoch,
+              record: {
+                at: Date.now(),
+                kind: 'tool',
+                payload: workspaceCheckoutStreamPayload({
+                  branch: prepared.branch,
+                  baseBranch: prepared.defaultBranch ?? null,
+                  cwd: prepared.cwd,
+                  status: 'ok',
+                  reason: null,
+                }),
+              },
+            });
+          }
           const extra = await prepareAdditionalWorkspaces({
             workspaces,
             workspacesRoot: options.paths.workspacesDir,

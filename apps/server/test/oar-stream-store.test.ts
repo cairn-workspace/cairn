@@ -24,6 +24,7 @@ import {
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
+import { appendServerOarRecords } from '../src/runtime/oar/worker-dispatch-followup-store.js';
 import { openMemoryDb } from './test-db.js';
 
 const fsProbe = vi.hoisted(() => ({
@@ -86,6 +87,49 @@ function input(oarSeq: number, text: string, at = oarSeq + 1) {
 }
 
 describe('OAR stream store', () => {
+  test('the server adds records to a running epoch without using up a number of the runner', async () => {
+    const { db, teamId } = world();
+    const streamsDir = streamDir();
+    const open = () => new OarStreamStore({ db, streamsDir, now: () => 1000 });
+    const first = open();
+    const { id: sessionId } = await first.createSession({
+      teamId,
+      kind: 'worker',
+      runtime: 'antigravity',
+    });
+    const fromRunner = (store: OarStreamStore, ...records: ReturnType<typeof input>[]) =>
+      store.append({ sessionId, runEpoch: 1, records });
+    const fromServer = (store: OarStreamStore, text: string) =>
+      appendServerOarRecords(store, {
+        sessionId,
+        runEpoch: 1,
+        records: [{ kind: 'user', payload: { text } }],
+      });
+
+    await fromServer(first, 'server 1');
+    await fromRunner(first, input(0, 'runner 0'));
+    await fromServer(first, 'server 2');
+    await fromRunner(first, input(1, 'runner 1'));
+    await fromServer(first, 'server 3');
+
+    const restarted = open();
+    const resent = await fromRunner(restarted, input(1, 'runner 1'), input(2, 'runner 2'));
+    expect(resent).toMatchObject({ accepted: 1, duplicates: 1 });
+    await expect(fromRunner(restarted, input(2, 'another'))).rejects.toThrow('sequence conflict');
+    await expect(fromRunner(restarted, input(4, 'ahead'))).rejects.toThrow('expected 3, got 4');
+
+    const stored = open().readAll(sessionId);
+    expect(stored.map((r) => r.oarSeq)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(stored.map((r) => (r.payload as { text: string }).text)).toEqual([
+      'server 1',
+      'runner 0',
+      'server 2',
+      'runner 1',
+      'server 3',
+      'runner 2',
+    ]);
+  });
+
   test('migration creates session and stream checkpoint tables', () => {
     const { db } = world();
     const names = db

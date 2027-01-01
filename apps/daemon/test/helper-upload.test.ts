@@ -457,6 +457,43 @@ describe('a helper is uploaded as a session of its own', () => {
     await crew.closeAll();
   });
 
+  test('a helper the server closed leaves nothing on disk to send after a restart', async () => {
+    const home = mkdtempSync(path.join(tmpdir(), 'cairn-helper-spool-'));
+    dirs.push(home);
+    const spool = createHelperSpoolStore(home);
+    const server = createServer();
+    server.refuse = (post) =>
+      post.path.endsWith('/append') ? new Rejected(409, 'session_closed') : undefined;
+    const runtime = scriptedRuntime({ id: 'codex', turn: (turn) => void turn.say('late') });
+    const crew = new HelperCrewManager({
+      parentSessionId: 'worker-1',
+      parentCwd: home,
+      subagentsOptions: { cwd: home, runtimes: { get: () => runtime } },
+      uploadHelper: (helper) =>
+        uploadHelperSession({
+          transport: server,
+          parentSessionId: 'worker-1',
+          parentRunEpoch: 1,
+          helperKey: 'closed-key',
+          runtime: helper.runtime,
+          workspaceMode: 'shared',
+          session: helper.session,
+          sessionId: 'hs_closed',
+          spool,
+          onClosedByServer: () => {},
+        }),
+    });
+    await crew.callHelper({
+      runtime: 'codex',
+      task: 'look around',
+      name: 'scout',
+      workspaceMode: 'shared',
+    });
+    await crew.waitHelpers(['scout'], 5_000);
+    await crew.closeAll();
+    expect(spool.listPending()).toEqual([]);
+  });
+
   test('reports terminal status on pre-upload spawn failure, queued stop, and mid-turn runtime exit', async () => {
     const cwd = mkdtempSync(path.join(tmpdir(), 'cairn-helper-leak-'));
     dirs.push(cwd);
