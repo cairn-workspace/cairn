@@ -2,12 +2,127 @@ export const MARK_OPEN = '<mark>';
 export const MARK_CLOSE = '</mark>';
 
 const CODE = /(`{3,}|~{3,})[\s\S]*?(?:\1|$)|`[^`\n]+`/g;
-const ESCAPED_MARK_OPEN =
-  /\\*<\s*mark(?:\s+[^>\n]*?)?\s*\\*>|\\*&lt;\s*mark(?:\s+[^&<\n]*?)?\s*&gt;/gi;
-const ESCAPED_MARK_CLOSE = /\\*<\s*\\*\/\s*mark\s*\\*>|\\*&lt;\s*\/\s*mark\s*&gt;/gi;
-const PARTIAL_TRAILING_MARK_TAG = /(?:\\+<|&lt;|<)\/?(?:m(?:a(?:rk?)?)?)?$/i;
-const TAG = /<\/?mark>|(?:\\+<|&lt;|<)\/?(?:m(?:a(?:rk?)?)?)?$/gi;
+const MARK_TAG = /<\/?mark>/gi;
+const PARTIAL_MARK_TAIL_RE = /^(?:<|&lt;)\/?(?:m(?:a(?:rk?)?)?)?$/i;
+const MAX_MARK_TAG_SPAN = 256;
+const MAX_PARTIAL_MARK_TAIL = 12;
 const BLOCK_START = /^\s*(?:#{1,6}\s|>|[-*+]\s|\d+[.)]\s|\||<(?!mark>))/;
+
+function stripTrailingBackslashes(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '\\') end -= 1;
+  return end === text.length ? text : text.slice(0, end);
+}
+
+function classifyMarkInner(rawInner: string, allowAngleOrAmp: boolean): string | null {
+  const trimmed = rawInner.trim();
+  if (trimmed === '') return null;
+  const isClose = trimmed.startsWith('/');
+  if (isClose) {
+    const name = trimmed.slice(1).trim().toLowerCase();
+    return name === 'mark' ? MARK_CLOSE : null;
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower === 'mark') return MARK_OPEN;
+  if (lower.startsWith('mark')) {
+    const sep = trimmed[4];
+    if (sep !== ' ' && sep !== '\t') return null;
+    if (!allowAngleOrAmp && (trimmed.includes('&') || trimmed.includes('<'))) return null;
+    return MARK_OPEN;
+  }
+  return null;
+}
+
+function findEntityEnd(words: string, from: number, maxEnd: number): number {
+  const limit = Math.min(words.length, maxEnd);
+  for (let idx = from; idx < limit; idx += 1) {
+    const ch = words[idx];
+    if (ch === '\n') return -1;
+    if (
+      ch === '&' &&
+      idx + 4 <= limit &&
+      (words[idx + 1] === 'g' || words[idx + 1] === 'G') &&
+      (words[idx + 2] === 't' || words[idx + 2] === 'T') &&
+      words[idx + 3] === ';'
+    ) {
+      return idx;
+    }
+  }
+  return -1;
+}
+
+function normalizeMarksSegment(words: string): string {
+  let out = '';
+  let i = 0;
+  while (i < words.length) {
+    const ch = words[i];
+    if (ch === '<') {
+      const closeIdx = words.indexOf('>', i + 1);
+      if (closeIdx > i && closeIdx - i <= MAX_MARK_TAG_SPAN) {
+        const rawSlice = words.slice(i + 1, closeIdx);
+        if (!rawSlice.includes('\n')) {
+          let inner = rawSlice;
+          if (inner.endsWith('\\')) inner = inner.slice(0, -1);
+          inner = inner.trim();
+          if (inner.startsWith('\\')) inner = inner.slice(1).trim();
+          const normalizedTag = classifyMarkInner(inner, true);
+          if (normalizedTag !== null) {
+            out = stripTrailingBackslashes(out) + normalizedTag;
+            i = closeIdx + 1;
+            continue;
+          }
+        }
+      }
+    } else if (
+      ch === '&' &&
+      i + 4 <= words.length &&
+      (words[i + 1] === 'l' || words[i + 1] === 'L') &&
+      (words[i + 2] === 't' || words[i + 2] === 'T') &&
+      words[i + 3] === ';'
+    ) {
+      const closeIdx = findEntityEnd(words, i + 4, i + MAX_MARK_TAG_SPAN + 4);
+      if (closeIdx >= i + 4) {
+        const inner = words.slice(i + 4, closeIdx);
+        const normalizedTag = classifyMarkInner(inner, false);
+        if (normalizedTag !== null) {
+          out = stripTrailingBackslashes(out) + normalizedTag;
+          i = closeIdx + 4;
+          continue;
+        }
+      }
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+function stripTrailingPartialMarkTag(words: string): string {
+  const floor = Math.max(0, words.length - MAX_PARTIAL_MARK_TAIL);
+  let matchPos = -1;
+  for (let i = words.length - 1; i >= floor; i -= 1) {
+    const ch = words[i];
+    if (ch === '<') {
+      matchPos = i;
+      break;
+    }
+    if (
+      ch === '&' &&
+      i + 4 <= words.length &&
+      (words[i + 1] === 'l' || words[i + 1] === 'L') &&
+      (words[i + 2] === 't' || words[i + 2] === 'T') &&
+      words[i + 3] === ';'
+    ) {
+      matchPos = i;
+      break;
+    }
+  }
+  if (matchPos < 0) return words;
+  if (!PARTIAL_MARK_TAIL_RE.test(words.slice(matchPos))) return words;
+  let start = matchPos;
+  while (start > 0 && words[start - 1] === '\\') start -= 1;
+  return words.slice(0, start);
+}
 
 function outsideCode(markdown: string, change: (words: string) => string): string {
   let from = 0;
@@ -24,9 +139,7 @@ function maskCode(markdown: string): string {
 }
 
 export function normalizeMarks(markdown: string): string {
-  return outsideCode(markdown, (words) =>
-    words.replace(ESCAPED_MARK_CLOSE, MARK_CLOSE).replace(ESCAPED_MARK_OPEN, MARK_OPEN),
-  );
+  return outsideCode(markdown, normalizeMarksSegment);
 }
 
 export function sanitizeMarks(markdown: string): string {
@@ -67,12 +180,14 @@ export function sanitizeMarks(markdown: string): string {
 }
 
 export function withoutMarks(markdown: string): string {
-  return outsideCode(normalizeMarks(markdown), (words) => words.replace(TAG, ''));
+  return outsideCode(normalizeMarks(markdown), (words) =>
+    stripTrailingPartialMarkTag(words.replace(MARK_TAG, '')),
+  );
 }
 
 export function streamingWithMarks(markdown: string): string {
   const normalized = normalizeMarks(markdown);
-  const trimmed = outsideCode(normalized, (words) => words.replace(PARTIAL_TRAILING_MARK_TAG, ''));
+  const trimmed = outsideCode(normalized, stripTrailingPartialMarkTag);
   const hidden = maskCode(trimmed);
   const lastOpen = hidden.lastIndexOf(MARK_OPEN);
   if (lastOpen < 0) return trimmed;

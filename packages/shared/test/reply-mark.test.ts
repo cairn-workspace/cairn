@@ -104,4 +104,16 @@ describe('the marked sentence of a reply', () => {
     expect(sanitizeMarks('代码 `\\<mark>x\\</mark>` 不动')).toBe('代码 `\\<mark>x\\</mark>` 不动');
     expect(sanitizeMarks('```\n\\<mark>x\\</mark>\n```')).toBe('```\n\\<mark>x\\</mark>\n```');
   });
+
+  test('handles pathological backslash and unclosed tag inputs in linear time', () => {
+    const start = performance.now();
+    const backslashes = '\\'.repeat(50_000);
+    expect(normalizeMarks(`${backslashes}text`)).toBe(`${backslashes}text`);
+    const unclosedOpen = `<mark ${' '.repeat(50_000)}`;
+    expect(normalizeMarks(unclosedOpen)).toBe(unclosedOpen);
+    expect(normalizeMarks(`${'\\'.repeat(10_000)}<mark>ok\\</mark>`)).toBe('<mark>ok</mark>');
+    expect(withoutMarks(`${backslashes}<ma`)).toBe('');
+    expect(streamingWithMarks(`${backslashes}<ma`)).toBe('');
+    expect(performance.now() - start).toBeLessThan(500);
+  });
 });

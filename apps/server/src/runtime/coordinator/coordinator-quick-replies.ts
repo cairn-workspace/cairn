@@ -84,28 +84,6 @@ function resolveQuickReplies(
   return { ok: true, replies: sanitized.replies, afterLanguageCount: inOwnerLanguage.length };
 }
 
-function writeQuickRepliesRow(
-  deps: { db: Db; convHub?: ConversationStreamHub },
-  threadId: string,
-  stepId: string,
-  replies: readonly string[],
-  options?: { minCreatedAt?: number },
-): void {
-  const row = {
-    id: quickRepliesRowId(stepId),
-    role: 'system' as const,
-    content: JSON.stringify({
-      kind: QUICK_REPLIES_KIND,
-      stepId,
-      replies: [...replies],
-    } satisfies QuickRepliesContent),
-    createdAt: Math.max(nowMs(), options?.minCreatedAt ?? 0),
-  };
-  const stored = upsertChiefMessage(deps.db, { ...row, threadId });
-  deps.convHub?.publishMessage(threadId, stored);
-  metrics.stored += 1;
-}
-
 export function storeQuickReplies(
   deps: {
     db: Db;
@@ -135,7 +113,19 @@ export function storeQuickReplies(
     }
     return [];
   }
-  writeQuickRepliesRow(deps, threadId, stepId, resolved.replies, options);
+  const row = {
+    id: quickRepliesRowId(stepId),
+    role: 'system' as const,
+    content: JSON.stringify({
+      kind: QUICK_REPLIES_KIND,
+      stepId,
+      replies: [...resolved.replies],
+    } satisfies QuickRepliesContent),
+    createdAt: Math.max(nowMs(), options?.minCreatedAt ?? 0),
+  };
+  const stored = upsertChiefMessage(deps.db, { ...row, threadId });
+  deps.convHub?.publishMessage(threadId, stored);
+  metrics.stored += 1;
   return resolved.replies;
 }
 
@@ -207,25 +197,10 @@ export function postProcessCoordinatorReply(
       quickReplies: canPair ? resolvedReplies.replies : [],
       persistQuickReplies: (replyCreatedAt: number) => {
         if (!allowQuickReplies) return;
-        if (canPair) {
-          writeQuickRepliesRow(deps, input.threadId, input.stepId, resolvedReplies.replies, {
+        if (suggestedReplies !== undefined) {
+          storeQuickReplies(deps, input.threadId, input.stepId, suggestedReplies, {
             minCreatedAt: replyCreatedAt,
           });
-        } else if (resolvedReplies !== undefined && !resolvedReplies.ok) {
-          if (suggestedReplies !== undefined && suggestedReplies.length > 0) {
-            metrics.droppedInFilter += 1;
-            deps.logger?.warn(
-              {
-                threadId: input.threadId,
-                stepId: input.stepId,
-                rawCount: suggestedReplies.length,
-                afterLanguageCount: resolvedReplies.afterLanguageCount,
-                reason: resolvedReplies.reason,
-                droppedCount: metrics.droppedInFilter,
-              },
-              'coordinator suggested replies dropped after filtering',
-            );
-          }
         } else if (droppedCount > 0) {
           recordQuickRepliesTailDrop(deps.logger, input.threadId, input.stepId, droppedCount);
         } else if (input.resultStatus === 'completed' && finalizedText.trim().length > 0) {

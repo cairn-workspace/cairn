@@ -469,7 +469,7 @@ function OarTranscript(props: OarTranscriptProps) {
                     testID="task-watch-notice"
                     class="w-full flex-row items-center gap-2 rounded-[10px] border border-foreground/[0.08] bg-foreground/[0.04] px-3 py-1.5"
                   >
-                    <Icon name={iconName()} size={14} tone="muted" />
+                    <Icon name={iconName()} size={15} tone="muted" />
                     <Text
                       testID="task-watch-notice-title"
                       class="min-w-0 shrink text-[13px] text-foreground"

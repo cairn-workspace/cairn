@@ -11,7 +11,6 @@ import { signOf } from "../src/ui/state-sign";
 function todoOf(over: Partial<CairnTodo>): CairnTodo {
   return {
     id: "t-1",
-    teamId: "team-1",
     projectId: "p-1",
     title: "Watch test",
     spec: "",
@@ -23,17 +22,12 @@ function todoOf(over: Partial<CairnTodo>): CairnTodo {
     lastRunAt: 1_766_900_000_000,
     hasChanges: false,
     hasPlan: false,
-    buildHistory: [],
     sourceTodo: null,
     v: 1,
-    createdBy: null,
-    ownerId: null,
-    sourceBuildId: null,
     sourceKind: null,
     sourceRef: null,
     output: "code",
     mode: "execute",
-    owner: null,
     section: "working",
     ...over,
   };

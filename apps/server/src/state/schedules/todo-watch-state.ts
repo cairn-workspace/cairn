@@ -125,10 +125,6 @@ export function readActiveTodoWatches(
   return out;
 }
 
-export function hasActiveTodoWatch(db: Db, todoId: string): boolean {
-  return readActiveTodoWatches(db, [todoId]).has(todoId);
-}
-
 export function formatActiveWatchSummary(watch: TodoActiveWatch): string {
   switch (watch.kind) {
     case 'pr': {
