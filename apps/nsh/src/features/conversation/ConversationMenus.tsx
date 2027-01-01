@@ -13,13 +13,14 @@ import {
   RIGHT_TAB_LABELS,
   appZoom,
   bootstrapData,
-  closeHelper,
+  closeTaskThreadHelper,
   currentConversationId,
   currentProject,
   currentTodo,
   helperSessions,
   helperView,
-  inspectHelper,
+  inspectTaskThreadHelper,
+  taskThreadOf,
   loadCurrentMessages,
   nativeAgents,
   openPhoneDrawer,
@@ -257,7 +258,10 @@ export function WorkerHelpersMenu() {
         items={() => [
           ...sessions().map((h) => ({
             label: h.runtime + " · " + helperState(h.status) + " · " + h.id.slice(-6),
-            onSelect: () => void inspectHelper(h),
+            onSelect: () => {
+              const todo = currentTodo();
+              if (todo) void inspectTaskThreadHelper(todo.id, h);
+            },
           })),
           ...nativeAgents().map((path) => ({ label: t("convMenu.builtinPrefix", { path: path.join(" / ") }), disabled: true })),
         ]}
@@ -274,18 +278,23 @@ export function WorkerHelpersMenu() {
   );
 }
 
-export function HelperTrace(props?: {
-  view?: () => ReturnType<typeof helperView>;
-  onClose?: () => void;
+export function HelperTrace(props: {
+  todo: () => CairnTodo | null | undefined;
   onAssistantView?: (key: string, view: ViewRef | null) => void;
 }) {
-  const h = () => (props?.view ? props.view() : helperView());
+  const h = () => {
+    const todo = props.todo();
+    return todo ? taskThreadOf(todo.id).helperView : null;
+  };
   return (
     <If when={h()}>
       <View class="gap-3 w-full" testID="helper-inspector">
         <Button
           testID="close-helper"
-          onPress={() => (props?.onClose ? props.onClose() : closeHelper())}
+          onPress={() => {
+            const todo = props.todo();
+            if (todo) closeTaskThreadHelper(todo.id);
+          }}
           class="self-start flex-row gap-1 items-center"
         >
           <Icon name="chevron-left" size={16} tone="muted" />

@@ -19,14 +19,14 @@ import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { extractMessageText } from "../../lib/format";
 import { applyIncomingStreamMessage, shouldClearActiveRunOnSettledMessage } from "../../lib/thread-ledger";
 import { resolveDefaultMachineId } from "./machines";
-import { hostConfig, bootstrapData, selectedMachineId, settingsMachineId, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, allTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge, activeAccountSwitches } from "./state";
+import { hostConfig, bootstrapData, selectedMachineId, settingsMachineId, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, liveActivity, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, allTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge, activeAccountSwitches } from "./state";
 import { currentPresenceClientId } from "./local-host";
-import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
+import { closeCoordinatorStream, loadCoordinatorRecords } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
 import { handleTopModelsOrganizeEvent } from "./top-models";
 import { loadServerAccounts, maybeNotifyRuntimeUpdates, openMachineEnrollmentFromDeepLink, refreshPendingMachineEnrollments } from "./machines";
-import { activeTaskTodo, openTaskTab, openTaskTabIds, outputs, pruneVisitedRightTabs } from "./panels";
-import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
+import { activeTaskTodo, openTaskTab, openTaskTabIds, outputs, pruneVisitedRightTabs, releaseTaskThread, shownTaskIds } from "./panels";
+import { disposeAllTaskThreads, loadedSessionOf, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, openSettings, bumpArtifactRequest, clearPendingAppOAuth } from "./settings";
 import { persistBootstrapCache } from "./offline-cache";
@@ -82,14 +82,11 @@ export function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: 
     });
   }
   if (!data || activeView().kind === "coordinator" || !selectedModelChoice()) syncModelChoiceFromBootstrap(data, activeView());
-  if (data) syncOpenTaskThreads(openTaskTabIds());
   const v = activeView();
+  if (data) syncOpenTaskThreads(openTaskTabIds().filter((id) => v.kind !== "worker" || id !== v.todoId));
   if (v.kind === "worker") {
     const session = currentTodo()?.oarSessionId;
-    if (session && session !== getWorkerSessionId()) {
-      closeHelper();
-      void sessionBridge.loadCurrentMessages();
-    }
+    if (session && session !== loadedSessionOf(v.todoId)) void sessionBridge.loadCurrentMessages();
   } else if (opts?.syncConversation !== false && prior && data) {
     const nextConvId = currentConversationId();
     if (nextConvId && nextConvId !== prevConvId) {
@@ -360,8 +357,7 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
       void flushOfflineOutboxForHost(host);
       void flushMutationOutboxForHost(host);
       void flushPendingArtifactNotes(host);
-      if (activeView().kind === "worker" && oarError()) void sessionBridge.loadCurrentMessages();
-      reloadErroredTaskThreads(openTaskTabIds());
+      reloadErroredTaskThreads(shownTaskIds());
     },
     onConversationEvent: (conversationId, ev) => {
       if (conversationId !== currentConversationId()) return;
@@ -428,9 +424,7 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
       const seqStatus = seqTracker.observe(event.teamSeq);
       if (seqStatus === "stale") return;
       if (event.type === SSE_EVENT_TYPES.sessionUpdated || event.type === "account_switch") {
-        scheduleChildrenRefresh(host);
-        refreshCurrentOarSession(host);
-        refreshOpenTaskThreadChildren(host, openTaskTabIds());
+        refreshOpenTaskThreadChildren(host, shownTaskIds());
       }
       if (event.type === "machine_enrollments") void refreshPendingMachineEnrollments(host, teamId);
       if (event.type === SSE_EVENT_TYPES.topModelsOrganize) {
@@ -519,20 +513,15 @@ export function selectView(view: ActiveView) {
 
 function showView(view: ActiveView) {
   onSessionSwitch(draftScopeForView(view));
+  const left = activeView();
   batch(() => {
     activeView.set(view);
-    resetWorkerRecordState();
-    closeWorkerStream();
+    if (left.kind === "worker") releaseTaskThread(left.todoId);
     closeCoordinatorStream();
-    closeHelper();
-    helperSessions.set([]);
-    nativeAgents.set([]);
     bumpArtifactRequest();
     artifacts.set([]);
     artifactStatus.set("ready");
     messagesError.set(null);
-    oarError.set(null);
-    oarRecords.set([]);
     liveStreamText.set("");
     liveStreamThinking.set(false);
     liveActivity.set("");

@@ -489,6 +489,52 @@ prepare_worktree_from_tar() {
   rm -f "$SRC_TAR"
   (cd "$WORKTREE" && pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --silent)
 }
+
+ensure_pinned_nsh() {
+  local installer="$WORKTREE/scripts/testing/install-nsh.mjs"
+  if [[ ! -f "$installer" ]]; then
+    return 0
+  fi
+  local want_tag
+  want_tag=$(sed -n "s/^const VERSION = '\\(v[^']*\\)';$/\\1/p" "$installer" | head -n 1 || true)
+  if [[ -z "$want_tag" ]]; then
+    echo "[macmini-nsh-verify] WARNING: could not parse pinned nsh version from $installer" >&2
+    return 0
+  fi
+  local want_ver="\${want_tag#v}"
+  local current_ver=""
+  if command -v nsh >/dev/null 2>&1; then
+    current_ver=$(nsh --version 2>/dev/null | head -n 1 || true)
+  fi
+  if [[ "$current_ver" == "nsh \${want_ver}" || "$current_ver" == "nsh \${want_ver} "* ]]; then
+    echo "[macmini-nsh-verify] using active $current_ver" >&2
+    return 0
+  fi
+  local cache_root="\${CAIRN_NSH_CLI_CACHE_DIR:-$HOME/.cache/cairn-nsh-cli}"
+  local cache_dir="$cache_root/$want_tag"
+  local bin_dir="$cache_dir/nsh/bin"
+  if [[ ! -x "$bin_dir/nsh" ]]; then
+    mkdir -p "$cache_root"
+    local tmp_dir
+    tmp_dir=$(mktemp -d "$cache_root/.tmp-\${want_tag}.XXXXXX")
+    echo "[macmini-nsh-verify] installing isolated nsh $want_tag into $cache_dir" >&2
+    if ! node "$installer" --dest "$tmp_dir" >&2; then
+      rm -rf "$tmp_dir"
+      exit 1
+    fi
+    if [[ -x "$cache_dir/nsh/bin/nsh" ]]; then
+      rm -rf "$tmp_dir"
+    elif ! mv "$tmp_dir" "$cache_dir"; then
+      rm -rf "$tmp_dir"
+      if [[ ! -x "$bin_dir/nsh" ]]; then
+        echo "[macmini-nsh-verify] ERROR: failed to install isolated nsh $want_tag at $bin_dir/nsh" >&2
+        exit 1
+      fi
+    fi
+  fi
+  export PATH="$bin_dir:$PATH"
+  echo "[macmini-nsh-verify] using isolated $(nsh --version 2>/dev/null | head -n 1 || echo "$want_tag")" >&2
+}
 `.trim();
 }
 
@@ -526,6 +572,7 @@ ensure_disk_headroom
 rm -rf "$SHOT_DIR"
 mkdir -p "$SHOT_DIR"
 prepare_worktree_from_tar
+ensure_pinned_nsh
 
 cd "$WORKTREE/apps/nsh"
 mkdir -p dist/nsh-screenshots
@@ -640,6 +687,7 @@ ensure_disk_headroom
 rm -rf "$REMOTE_MP4" "$REMOTE_FRAMES" "$SHOT_DIR" "$NSH_LOG"
 mkdir -p "$REMOTE_FRAMES" "$SHOT_DIR"
 prepare_worktree_from_tar
+ensure_pinned_nsh
 rm -rf "$HANDSHAKE_DIR"
 mkdir -p "$HANDSHAKE_DIR" "$SHOT_DIR"
 cat > "$WORKTREE/apps/nsh/test/capture-handshake-config.ts" <<HS_CFG
