@@ -18,7 +18,7 @@ import {
 
 export {
   buildQuitOnCloseStoragePaths,
-  CLOSE_BEHAVIOR_STORAGE_KEY,
+  QUIT_ON_CLOSE_STORAGE,
   readNshAppFolderNames,
   seedQuitOnCloseStorage,
 } from './verify-windows-update-smoke.mjs';

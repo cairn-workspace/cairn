@@ -13,6 +13,7 @@ import fs, { realpathSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { QUIT_ON_CLOSE_STORAGE } from './verify-windows-update-smoke.mjs';
 
 export const DEFAULT_TIMEOUTS = Object.freeze({
   stageMs: 180_000,
@@ -21,7 +22,6 @@ export const DEFAULT_TIMEOUTS = Object.freeze({
   healthyRunMs: 10_000,
 });
 
-const CLOSE_BEHAVIOR_STORAGE_KEY = 'cairn.close-behavior.v1';
 const ACTIVE_CHILDREN = new Set();
 
 function log(message) {
@@ -488,7 +488,7 @@ function seedIsolatedPreferences(env) {
   for (const folder of ['dev.cairn.nsh', 'com.xiechimon.cairn', 'Cairn']) {
     const file = path.join(appSupport, folder, 'storage.json');
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify({ [CLOSE_BEHAVIOR_STORAGE_KEY]: 'quit' }), 'utf8');
+    fs.writeFileSync(file, JSON.stringify(QUIT_ON_CLOSE_STORAGE), 'utf8');
   }
   const sentinelPath = path.join(env.CAIRN_DESKTOP_DATA_DIR, 'smoke-user-sentinel.json');
   fs.writeFileSync(sentinelPath, JSON.stringify({ marker: 'preserve-me' }), 'utf8');

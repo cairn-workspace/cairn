@@ -51,6 +51,7 @@ import { NoticeCorner, ToastBanner } from "./src/features/shell/ToastBanner";
 import { loadSystemIcons } from "./src/lib/system-icons";
 import { turnOffAutomaticWindowAnimation } from "./src/lib/window-animation";
 import { trayMenuItems, trayWaitingCount } from "./src/lib/tray-menu";
+import { releaseCheckQuitsOnClose } from "./src/lib/release-check";
 import { loadVoicePrefs } from "./src/lib/voice-prefs";
 import { loadVoiceVocab } from "./src/lib/voice-vocab";
 import {
@@ -757,16 +758,25 @@ function App() {
     );
   }
   cleanup(disposeKeepAwake);
+  let quitOnClose = false;
   if (isAvailable) {
     effect(syncTray);
     Application.setQuitMode?.("explicit");
+    void releaseCheckQuitsOnClose().then((quits) => {
+      if (!quits) return;
+      quitOnClose = true;
+      Application.setQuitMode?.("lastWindowClosed");
+    });
   }
   return (
     <>
       <Window
         id="main"
         open={mainWindowOpen()}
-        onOpenChange={(e) => mainWindowOpen.set(e.open)}
+        onOpenChange={(e) => {
+          mainWindowOpen.set(e.open);
+          if (!e.open && quitOnClose) Application.quit?.();
+        }}
         title="Cairn"
         restoreBounds
         defaultSize={{ width: 1280, height: 820 }}
