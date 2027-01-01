@@ -219,4 +219,49 @@ describe('local state layout (02 §5.3)', () => {
     chmodSync(paths.machineJson, 0o644);
     expect(loadMachineJson(paths)).toEqual(sampleMachine);
   });
+
+  test('loadDaemonConfig applies repointOverride only when explicitServerUrl matches repointedFrom and filters fallbackServerUrls', () => {
+    const home = tmp();
+    const paths = statePaths(home);
+    saveMachineJson(paths, {
+      ...sampleMachine,
+      serverUrl: 'https://new.tail.ts.net/',
+      repointedFrom: 'http://old.local:8787/',
+      fallbackServerUrls: [
+        'https://new.tail.ts.net/',
+        'http://100.64.0.10:8787/',
+        'http://100.64.0.10:8787',
+        'http://192.168.1.20:8787/',
+      ],
+    });
+
+    const repointed = loadDaemonConfig({ home, serverUrl: 'http://old.local:8787/' }, {});
+    expect(repointed.serverUrl).toBe('https://new.tail.ts.net');
+    expect(repointed.fallbackServerUrls).toEqual([
+      'http://100.64.0.10:8787',
+      'http://192.168.1.20:8787',
+    ]);
+
+    const withBlank = loadDaemonConfig(
+      {
+        home,
+        serverUrl: 'http://old.local:8787/',
+        fallbackServerUrls: ['  ', 'https://new.tail.ts.net/', 'http://100.64.0.10:8787/'],
+      },
+      {},
+    );
+    expect(withBlank.fallbackServerUrls).toEqual(['http://100.64.0.10:8787']);
+
+    const otherExplicit = loadDaemonConfig(
+      {
+        home,
+        serverUrl: 'http://other.local:8787/',
+      },
+      {},
+    );
+    expect(otherExplicit.serverUrl).toBe('http://other.local:8787');
+
+    const noExplicit = loadDaemonConfig({ home }, {});
+    expect(noExplicit.serverUrl).toBe('https://new.tail.ts.net');
+  });
 });

@@ -2,6 +2,7 @@ import type { NetworkInterfaceInfo } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import {
   buildRemoteRoutes,
+  buildRunnerFallbackUrls,
   createCachedTailscaleBinaryProbeReader,
   createCachedTailscaleServeReader,
   pickPreferredPairingOrigin,
@@ -383,5 +384,38 @@ describe('pickPreferredPairingOrigin', () => {
     expect(
       pickPreferredPairingOrigin([{ kind: 'lan', url: 'http://192.168.1.20:8787' }], null),
     ).toBe('http://192.168.1.20:8787');
+  });
+
+  it('buildRunnerFallbackUrls ranks tailnet/lan https/http, excludes primary, filters invalid, and deduplicates', () => {
+    const urls = buildRunnerFallbackUrls('https://primary.tail123.ts.net/', [
+      { kind: 'lan', url: 'http://192.168.1.30:8787/' },
+      { kind: 'lan', url: 'http://192.168.1.10:8787' },
+      { kind: 'lan', url: 'https://lan-b.example.com' },
+      { kind: 'lan', url: 'https://lan-a.example.com' },
+      { kind: 'tailnet', url: 'http://100.64.0.20:8787' },
+      { kind: 'tailnet', url: 'http://100.64.0.10:8787' },
+      { kind: 'tailnet', url: 'https://b.tail123.ts.net' },
+      { kind: 'tailnet', url: 'https://a.tail123.ts.net' },
+      { kind: 'tailnet', url: 'https://primary.tail123.ts.net' },
+      { kind: 'tailnet', url: 'https://a.tail123.ts.net/' },
+      { kind: 'lan', url: 'http://127.0.0.1:8787' },
+      { kind: 'lan', url: 'not-a-url' },
+    ]);
+    expect(urls).toEqual([
+      'https://a.tail123.ts.net',
+      'https://b.tail123.ts.net',
+      'http://100.64.0.10:8787',
+      'http://100.64.0.20:8787',
+      'https://lan-a.example.com',
+      'https://lan-b.example.com',
+      'http://192.168.1.10:8787',
+      'http://192.168.1.30:8787',
+    ]);
+    expect(
+      buildRunnerFallbackUrls('http://127.0.0.1:8787', [
+        { kind: 'tailnet', url: 'http://100.64.0.10:8787' },
+        { kind: 'lan', url: 'https://lan.example.com' },
+      ]),
+    ).toEqual(['http://100.64.0.10:8787', 'https://lan.example.com']);
   });
 });
