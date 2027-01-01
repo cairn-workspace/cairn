@@ -23,6 +23,7 @@ export * from './models/account-name.js';
 export * from './models/account-quota-scope.js';
 export * from './models/account-switch-eligibility.js';
 export * from './models/agent-backend.js';
+export * from './models/allowance-exhausted.js';
 export * from './models/antigravity-local.js';
 export * from './models/antigravity-login-url.js';
 export * from './models/antigravity-subscription.js';

@@ -378,6 +378,7 @@ describe('a turn whose account runs out halfway', () => {
     const { prompts, live } = start([
       ({ emit }) => cutOff(emit),
       ({ emit }) => {
+        call(emit, 'c0', 'mcp__cairn__list_tasks', {});
         say(emit, '三点半');
         complete(emit);
       },

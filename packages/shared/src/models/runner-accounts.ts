@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { parseQuotaResetsAtMs } from '../protocol/task-failure.js';
-import { QUOTA_EXHAUSTED_ZH_RE } from '../tools/chinese-detection-patterns.js';
+import {
+  isAllowanceExhaustedErrorText,
+  isAllowanceExhaustedStatus,
+} from './allowance-exhausted.js';
 
 export const ACCOUNT_VENDORS = [
   'claude',
@@ -389,8 +392,6 @@ export const quotaExhaustedContentSchema = z.object({
 });
 export type QuotaExhaustedContent = z.infer<typeof quotaExhaustedContentSchema>;
 
-const QUOTA_OR_RATE_LIMIT_TEXT = /quota|\brate.?limit|usage limit|too many requests/i;
-
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -430,14 +431,20 @@ export function isQuotaOrRateLimitError(payload: unknown): boolean {
   if (
     failure === 'quota' ||
     failure === 'rate_limited' ||
+    failure === 'billing' ||
     outcome === 'rate_limited' ||
     code === 'quota' ||
     code === 'rate_limited' ||
-    status === 429 ||
+    code === 'billing' ||
+    isAllowanceExhaustedStatus(status) ||
+    isAllowanceExhaustedStatus(code) ||
     outcomeFailure === 'quota' ||
     outcomeFailure === 'rate_limited' ||
+    outcomeFailure === 'billing' ||
     outcomeCode === 'quota' ||
-    outcomeCode === 'rate_limited'
+    outcomeCode === 'rate_limited' ||
+    outcomeCode === 'billing' ||
+    isAllowanceExhaustedStatus(outcomeCode)
   ) {
     return true;
   }
@@ -451,10 +458,7 @@ export function isQuotaOrRateLimitError(payload: unknown): boolean {
     .filter((value): value is string => typeof value === 'string')
     .join('\n');
 
-  return (
-    haystack !== '' &&
-    (QUOTA_OR_RATE_LIMIT_TEXT.test(haystack) || QUOTA_EXHAUSTED_ZH_RE.test(haystack))
-  );
+  return isAllowanceExhaustedErrorText(haystack);
 }
 
 function textResetAt(payload: Record<string, unknown>, now: number): number | null {

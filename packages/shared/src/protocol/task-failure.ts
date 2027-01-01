@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isAllowanceBillingOrQuotaErrorText } from '../models/allowance-exhausted.js';
 import {
   parseQuotaResetAt,
   parseRetryDelayMs,
@@ -202,19 +203,7 @@ function stepSignal(trimmed: string): StepFailureKind {
     return 'other';
   }
 
-  if (
-    httpQuotaCodeRe.test(lower) ||
-    containsAny(lower, [
-      'insufficient_balance',
-      'balance is too low',
-      'monthly usage limit',
-      'usage limit',
-      "you've hit your limit",
-      'you’ve hit your limit',
-      'quota',
-      'credits',
-    ])
-  ) {
+  if (httpQuotaCodeRe.test(lower) || isAllowanceBillingOrQuotaErrorText(trimmed)) {
     return 'quota';
   }
 

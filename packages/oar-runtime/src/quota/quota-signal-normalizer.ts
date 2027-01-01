@@ -2,10 +2,11 @@ import type { RawEvent } from '@botiverse/oar';
 import {
   antigravityQuotaGroupOfModel,
   HAS_ZH_QUOTA_TIME_HINT_RE,
+  isAllowanceExhaustedErrorText,
+  isAllowanceExhaustedStatus,
+  isStandaloneAllowanceExhaustedText,
   type ModelFamilyQuotaGroup,
   parseQuotaResetsAtMs,
-  QUOTA_EXHAUSTED_ZH_RE,
-  STANDALONE_QUOTA_LEAD_ZH_RE,
 } from '@cairn/shared';
 import type { AcpStreamRecordPart } from '../harnesses/acp/translate.js';
 
@@ -40,22 +41,11 @@ const RESETS_IN_RE =
 const RESETS_AT_ISO_RE =
   /resets?\s+at\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))/i;
 
-const QUOTA_LIMIT_TEXT_RE =
-  /\b(?:third[- ]party\s+(?:usage\s+limit|quota)(?:\s+reached)?|individual\s+quota\s+reached|usage\s+limit(?:\s+reached)?|5-hour\s+(?:third[- ]party\s+)?(?:usage\s+)?limit|quota\s+(?:reached|exceeded|exhausted|limit)|rate[\s_-]*limit(?:ed)?|too\s+many\s+requests)\b/i;
-
-const STANDALONE_QUOTA_LEAD_RE =
-  /^(?:(?:individual|third[- ]party)\s+quota\s+reached|(?:5-hour\s+)?(?:third[- ]party\s+)?usage\s+limit(?:\s+reached)?|(?:gemini\s+)?(?:usage\s+limit|quota\s+(?:reached|exceeded|exhausted|limit))|rate[\s_-]*limit(?:ed)?|too\s+many\s+requests|you(?:'ve| have)\s+(?:hit|reached|exceeded)\s+(?:your\s+)?(?:[\p{L}\p{N}_-]+\s+){0,3}(?:usage\s+)?(?:limit|quota))\b/iu;
-
-const STANDALONE_QUOTA_MAX_CHARS = 320;
 const THIRD_PARTY_POOL_RE = /\b(?:third[- ]party|3p\b|claude\s+and\s+gpt)\b/i;
 const GEMINI_POOL_RE = /\bgemini\s+(?:usage\s+limit|quota|models?\s+limit)\b/i;
 
 export function isStandaloneQuotaNoticeText(text: string): boolean {
-  const trimmed = text.trim();
-  if (trimmed === '' || trimmed.length > STANDALONE_QUOTA_MAX_CHARS) return false;
-  if (trimmed.includes('```') || /\n\s*\n/.test(trimmed)) return false;
-  const cleaned = trimmed.replace(/^(?:\u26a0\ufe0f?|\u26a0|!)\s*/u, '').trimStart();
-  return STANDALONE_QUOTA_LEAD_RE.test(cleaned) || STANDALONE_QUOTA_LEAD_ZH_RE.test(cleaned);
+  return isStandaloneAllowanceExhaustedText(text);
 }
 
 export function parseResetsInDurationMs(text: string): number | null {
@@ -128,12 +118,14 @@ function resolveNormalizedQuotaGroup(
 export function normalizeQuotaSignal(input: QuotaSignalInput): NormalizedQuotaSignal | null {
   const now = input.now ?? Date.now();
   const text = typeof input.text === 'string' ? input.text.trim() : '';
-  const statusIs429 = input.status === 429 || input.code === 429 || input.code === '429';
+  const statusIsExhausted =
+    isAllowanceExhaustedStatus(input.status) || isAllowanceExhaustedStatus(input.code);
   const textMatches =
     text !== '' &&
-    (QUOTA_LIMIT_TEXT_RE.test(text) || QUOTA_EXHAUSTED_ZH_RE.test(text)) &&
-    (input.standalone !== true || isStandaloneQuotaNoticeText(text));
-  if (!statusIs429 && !textMatches) return null;
+    (input.standalone === true
+      ? isStandaloneAllowanceExhaustedText(text)
+      : isAllowanceExhaustedErrorText(text));
+  if (!statusIsExhausted && !textMatches) return null;
 
   const vendor =
     typeof input.vendor === 'string' && input.vendor.trim() !== ''
