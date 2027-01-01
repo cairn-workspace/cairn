@@ -295,7 +295,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     quiet: () => false,
     pickModel: () => modelPickerOpen.set(true),
   });
-  const composerWidth = signal(0);
+  const composerWidth = signal(720);
   const scopedComposer = createScopedComposer({ fileDropSignal: fileDropActive });
   followArtifactNotes();
   followTaskApps();
@@ -326,12 +326,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const composerSingleRow = () =>
     !composerNeedsTwoRows({
       draft: mentionsAsText(draft()),
-      placeholder: t(
-        activeView().kind === "worker" ? "convPane.placeholderWorker" : "convPane.placeholderDefault",
-      ),
+      placeholder: composerPlaceholder(),
       composerWidth: composerWidth(),
       controlsWidth: composerBottomControlsWidth({
-        hasContextRing: Boolean(conversationContext()) || !starting(),
+        hasContextRing: Boolean(conversationContext()),
         hasVoiceButton: voice.available(),
         question: null,
         modelLabel: selectedModelLabel() || t("modelPicker.emptyDefault"),
@@ -444,20 +442,9 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     },
     { equals: setsEqual },
   );
-  let prevGroupedHelperOar: TraceItem[] | undefined;
   const groupedHelperOar = computed(() => {
     const view = helperView();
-    if (!view) {
-      prevGroupedHelperOar = undefined;
-      return [];
-    }
-    prevGroupedHelperOar = projectConversationTimeline({
-      mode: "worker",
-      records: view.records,
-      active: view.session.status === "active",
-      previous: prevGroupedHelperOar,
-    }).items;
-    return prevGroupedHelperOar;
+    return view ? projectConversationTimeline({ mode: "worker", records: view.records, active: view.session.status === "active" }).items : [];
   });
   const isRunningNow = () =>
     workerRunning() || Boolean(activeRun() && (activeRun() as { phase?: string }).phase !== "holding_updates") || liveStreamText().length > 0 || liveStreamThinking();
@@ -672,16 +659,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     if (visibleMessages().at(-1)?.id === id && isRunningNow()) return "active";
     return undefined;
   };
-  let prevGroupedOar: TraceItem[] | undefined;
-  const groupedOar = computed(() => {
-    prevGroupedOar = projectConversationTimeline({
-      mode: "worker",
-      records: oarRecords(),
-      active: workerRunning(),
-      previous: prevGroupedOar,
-    }).items;
-    return prevGroupedOar;
-  });
+  const groupedOar = computed(() => projectConversationTimeline({ mode: "worker", records: oarRecords(), active: workerRunning() }).items);
   const checkoutBranch = computed(() => taskCheckoutBranch(oarRecords()));
   const taskOrigin = computed(() =>
     activeView().kind === "worker" ? taskOriginConversation(currentTodo(), bootstrapData(), traceLocale()) : null,

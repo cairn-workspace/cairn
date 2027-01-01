@@ -125,9 +125,7 @@ import { SubDialogComposerDock } from "../conversation/TranscriptOverlays";
 import { createQuestionSession, QuestionPanel, type QuestionSession } from "../conversation/QuestionPanel";
 import {
   createQuestionComposerBridge,
-  QuestionComposerAttachments,
-  QuestionComposerControls,
-  QuestionComposerLeading,
+  QuestionComposerShell,
 } from "../conversation/QuestionComposerBridge";
 import { ComposerSuggestionPanel, createComposerSuggestions } from "../conversation/ComposerSuggestions";
 import { ComposerPlusMenu } from "../conversation/ConversationMenus";
@@ -955,19 +953,13 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       <Each of={[questionBridge.editingQuestion() ? "question" : "chat"]} key={(slot) => slot}>
                         {(slot) =>
                           slot() === "question" && activeTaskQuestion() ? (
-                            <SharedComposerShell
+                            <QuestionComposerShell
+                              bridge={questionBridge}
                               testID="task-thread-composer-bar"
                               sendTestID="task-thread-send-btn"
                               surfaceRef={(r) => {
                                 composerBarRef = r;
                               }}
-                              {...questionBridge.shellProps}
-                              placeholder={questionBridge.placeholder()}
-                              busy={questionBridge.busy()}
-                              singleRow={questionBridge.singleRow()}
-                              header={<QuestionComposerAttachments bridge={questionBridge} />}
-                              leading={<QuestionComposerLeading bridge={questionBridge} />}
-                              controls={<QuestionComposerControls bridge={questionBridge} />}
                             />
                           ) : (
                             <SharedComposerShell

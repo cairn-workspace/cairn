@@ -617,7 +617,6 @@ export function SelectionCommentOverlay(props: {
             at={sel().pageBounds!}
             area={props.area}
             placement="top"
-            autoFocus={false}
             onPointerEnter={() => pointerInside.set(true)}
             onPointerLeave={() => pointerInside.set(false)}
             onInteractStart={markInteracting}

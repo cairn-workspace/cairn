@@ -67,7 +67,8 @@ test("SelectionCommentOverlay uses shared composer pill, expands on multiline, a
   expect(Math.abs(pill.x + pill.width - (singleSend.x + singleSend.width) - 5)).toBeLessThanOrEqual(1);
 
   await app.keyboard.press("x");
-  expect(app.value("selection-comment-input")).toBe("");
+  expect(app.value("selection-comment-input")).toBe("x");
+  await app.keyboard.press("backspace");
   await app.type("selection-comment-input", "hi");
   expect(app.value("selection-comment-input")).toBe("hi");
   const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";

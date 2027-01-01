@@ -745,8 +745,10 @@ export function Sidebar() {
       macos={{
         backdrop: { material: "sidebar", blending: "behindWindow", state: "followsWindowActiveState" },
       }}
-      class={`flex-1 border-r-[0.5px] border-border ${SIDEBAR_GROUND}`}
+      class={`flex-1 border-r-[0.5px] border-transparent ${SIDEBAR_GROUND}`}
+      style={{ position: "relative" }}
     >
+      <View testID="sidebar-divider" class="bg-foreground/[0.25]" style={{ position: "absolute", zIndex: 5, top: 0, bottom: 0, right: 0, width: 1, pointerEvents: "none" }} />
       <TopBar />
 
       <TopBarScroll surface="translucent" contentClass={`px-2 pt-1.5 pb-3 gap-2 ${dimmedBehind()}`}>

@@ -89,6 +89,10 @@ export type StageEscapeAction =
 const COMPACT_PANEL_KINDS = new Set<RightPanelTabKind>(["computer-live", "browser", "mobile-live"]);
 const FULL_PANEL_KINDS = new Set<RightPanelTabKind>(["outputs", "tasks", "memory", "computers"]);
 
+export function stagePortalOwnsTab(kind: RightPanelTabKind): boolean {
+  return kind === "output-preview" || kind === "app" || COMPACT_PANEL_KINDS.has(kind) || FULL_PANEL_KINDS.has(kind);
+}
+
 export function resolveStageSurface(input: {
   isPhone: boolean;
   inWorkspace: boolean;

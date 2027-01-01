@@ -16,6 +16,7 @@ import { createComposerEditor, type ComposerEditorSession } from "../../ui/compo
 import { ComposerPlusMenu } from "./ConversationMenus";
 import { PendingAttachments } from "./MessageAttachments";
 import { QuestionActions, type QuestionSession } from "./QuestionPanel";
+import { SharedComposerShell } from "./SharedComposerShell";
 
 export type QuestionPastePayload = Parameters<typeof uploadPastedFiles>[0];
 
@@ -314,5 +315,27 @@ export function QuestionComposerControls(props: { bridge: QuestionComposerBridge
         </View>
       )}
     </If>
+  );
+}
+
+export function QuestionComposerShell(props: {
+  bridge: QuestionComposerBridge;
+  testID: string;
+  sendTestID: string;
+  surfaceRef: (ref: ViewRef) => void;
+}) {
+  return (
+    <SharedComposerShell
+      testID={props.testID}
+      sendTestID={props.sendTestID}
+      surfaceRef={props.surfaceRef}
+      {...props.bridge.shellProps}
+      placeholder={props.bridge.placeholder()}
+      busy={props.bridge.busy()}
+      singleRow={props.bridge.singleRow()}
+      header={<QuestionComposerAttachments bridge={props.bridge} />}
+      leading={<QuestionComposerLeading bridge={props.bridge} />}
+      controls={<QuestionComposerControls bridge={props.bridge} />}
+    />
   );
 }
