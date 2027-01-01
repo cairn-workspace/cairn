@@ -53,7 +53,6 @@ import { CardActionPill } from "../../ui/action-card";
 import { SheetButton } from "../../ui/settings-parts";
 import { SentMention } from "../../ui/mention-chip";
 import { ReplyChips } from "../../ui/reply-chips";
-import { Reveal, SmoothDockSwitch } from "../../ui/reveal";
 import { FILL, glassOverPage, OPTION_ROW } from "../../ui/surface-tokens";
 import { questionWords, withLatinSpaces } from "../../lib/task-standing";
 import {
@@ -725,7 +724,7 @@ export function QuestionPanel(props: {
     else props.session.setCollapsed(open());
   };
   return (
-    <SmoothDockSwitch stateKey={open()} class="w-full">
+    <View class="w-full">
       <View
         class="w-full"
         onFileDrop={(e) => {
@@ -897,7 +896,6 @@ export function QuestionPanel(props: {
           <Icon name="chevron-down" size={12} tone="muted" />
         </Button>
       </View>
-      <Reveal open={open()}>
         <AppScroll testID="question-body-scroll" fadeEdges style={{ maxHeight: 200 }}>
         <View testID="question-text" class="px-2 pb-2 pt-1.5">
           <FindableText
@@ -1014,11 +1012,10 @@ export function QuestionPanel(props: {
         </Each>
         </View>
         </AppScroll>
-      </Reveal>
     </FloatingSurface>
         </If>
     </View>
-    </SmoothDockSwitch>
+    </View>
   );
 }
 

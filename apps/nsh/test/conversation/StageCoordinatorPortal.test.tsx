@@ -714,18 +714,45 @@ test("Stage Coordinator Portal v2 supports TaskApp target toggle and protects Me
   await writeFile(`${SHOT_DIR}/button-audit-surfaces.json`, JSON.stringify(audit, null, 2));
 });
 
-test("Stage Coordinator Portal v2 shows QuestionPanel in amber Needs You state over expanded HTML", async () => {
+test("Stage Coordinator Portal keeps pill compact with red dot for waiting question over HTML and MediaViewer", async () => {
   if (IS_BEFORE) return;
   const { app } = await bootApp(TASK_APP_PORT, { includeQuestion: true });
+  await app.waitFor("question-panel");
+  await maybeShoot(app, "09a-question-above-composer");
+
   await app.waitFor("page-card-spec-1");
   await app.scroll("conversation-scroll", -2000);
   await app.wait(settleMs(200));
   await app.press("page-card-spec-1");
   await app.waitFor("sandbox-webview");
   await app.press("right-expand-btn");
+  await app.waitFor("stage-portal-compact-pill");
+  await app.waitFor("stage-portal-waiting-dot");
+  expect(app.shows("stage-portal-composer")).toBe(false);
+  expect(app.shows("stage-portal-question")).toBe(false);
+  await app.wait(settleMs(400));
+  await maybeShoot(app, "09b-html-waiting-pill-red-dot");
+
+  await app.press("stage-portal-compact-btn");
   await app.waitFor("stage-portal-composer");
-  expect(app.shows("stage-portal-whisper")).toBe(false);
-  expect(app.shows("stage-portal-history-pill")).toBe(false);
-  await app.wait(settleMs(700));
-  await maybeShoot(app, "09-after-needs-you");
+  await app.waitFor("stage-portal-question");
+  await app.wait(settleMs(400));
+  await maybeShoot(app, "09c-html-waiting-opened");
+
+  await app.press("right-close-btn");
+  await app.waitFor("message-image-chart-1");
+  await app.press("message-image-chart-1");
+  await app.waitFor("media-viewer");
+  await app.waitFor("stage-portal-compact-pill");
+  await app.waitFor("stage-portal-waiting-dot");
+  expect(app.shows("stage-portal-composer")).toBe(false);
+  expect(app.shows("stage-portal-question")).toBe(false);
+  await app.wait(settleMs(400));
+  await maybeShoot(app, "09d-media-waiting-pill-red-dot");
+
+  await app.press("stage-portal-compact-btn");
+  await app.waitFor("stage-portal-composer");
+  await app.waitFor("stage-portal-question");
+  await app.wait(settleMs(400));
+  await maybeShoot(app, "09e-media-waiting-opened");
 });

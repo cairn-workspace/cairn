@@ -148,7 +148,7 @@ import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { LoadingLine } from "../../ui/loading";
 import { createDockTransition, sidebarSlide } from "../../ui/panel-slide";
-import { REVEAL_MS, Reveal} from "../../ui/reveal";
+import { REVEAL_MS } from "../../ui/reveal";
 import { TOP_BAR_HEIGHT } from "../../ui/scroll-edge";
 import { TranscriptList } from "./TranscriptList";
 import {
@@ -821,7 +821,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     const session = question();
     return session && !session.collapsed() ? session : null;
   };
-  const cardShown = signal<QuestionSession | null>(null);
   const starting = () =>
     !messagesLoading() && (!messagesError() || messagesKept()) && visibleMessages().length === 0 && (connectionState() === "connected" || bootstrapData() !== null) && activeView().kind !== "worker";
   const dockLift = () => (starting() ? startLift(paneHeight(), composerHeight()) : 0);
@@ -839,7 +838,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     const before = endAt(lastSpacerTop);
     if (untracked(composerHeight) !== rounded) composerHeight.set(rounded);
     const snap = scrollCtrl.snapshot();
-    if (cardShown() && snap.pinned && !snap.held && !snap.userDragging) easePage(endAt(lastSpacerTop) - before);
+    if (question() && snap.pinned && !snap.held && !snap.userDragging) easePage(endAt(lastSpacerTop) - before);
   };
   let wasPanelResizing = false;
   effect(() => {
@@ -851,14 +850,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       }
     }
     wasPanelResizing = active;
-  });
-  effect(() => {
-    const session = question();
-    if (session && untracked(cardShown) !== session) {
-      queueMicrotask(() => {
-        if (untracked(question) === session) cardShown.set(session);
-      });
-    }
   });
   const answerWithDraft = (session: QuestionSession) => {
     session.submit();
@@ -1220,25 +1211,23 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                 </View>
               )}
             </If>
-            <If when={cardShown()}>
+            <If when={question()}>
               {(session) => (
-                <Reveal open={question() !== null} onClosed={() => cardShown.set(null)}>
-                  <View class="pb-2" style={evalReadOnly() ? { pointerEvents: "none" } : undefined}>
-                    <QuestionPanel
-                      session={session()}
-                      live={activeQuestion() !== null && questionBridge.editingQuestion()}
-                      composerFocused={questionBridge.editorFocused()}
-                      chatHasDraft={questionBridge.chatHasDraft()}
-                      hasQuestionDraft={questionBridge.hasQuestionDraft()}
-                      inTaskView={surfaceMode() === "worker"}
-                      queuedCount={queuedQuestionCount()}
-                      onOpenTask={(todo) => openTask(todo)}
-                      onReturnToOptions={questionBridge.blurEditor}
-                      onActivateQuestionMode={questionBridge.activateQuestionMode}
-                      onToggleCollapse={questionBridge.toggleMode}
-                    />
-                  </View>
-                </Reveal>
+                <View class="pb-2" style={evalReadOnly() ? { pointerEvents: "none" } : undefined}>
+                  <QuestionPanel
+                    session={session()}
+                    live={activeQuestion() !== null && questionBridge.editingQuestion()}
+                    composerFocused={questionBridge.editorFocused()}
+                    chatHasDraft={questionBridge.chatHasDraft()}
+                    hasQuestionDraft={questionBridge.hasQuestionDraft()}
+                    inTaskView={surfaceMode() === "worker"}
+                    queuedCount={queuedQuestionCount()}
+                    onOpenTask={(todo) => openTask(todo)}
+                    onReturnToOptions={questionBridge.blurEditor}
+                    onActivateQuestionMode={questionBridge.activateQuestionMode}
+                    onToggleCollapse={questionBridge.toggleMode}
+                  />
+                </View>
               )}
             </If>
             <InlineErrorSlot testID="suggested-reply-error" compact class="mb-1.5" message={replyAction.error()} onRetry={() => lastSuggestedIndex !== null && void sendSuggested(lastSuggestedIndex)} onDismiss={replyAction.clearError} />

@@ -1,4 +1,5 @@
 import { expect, test } from "nsh/test";
+import { SURFACE_PRESETS } from "../src/ui/surface-tokens";
 import {
   createInitialStagePortalState,
   hasStagePinGuard,
@@ -197,7 +198,23 @@ test("resolveStageTarget defaults to Coordinator or active project and scopes wo
   expect(resolveStageTarget({ kind: "project", projectId: "p1" }, appSurface, "coordinator")).toEqual({ kind: "project", projectId: "p1" });
 });
 
-test("scroll down retracts only when every pin guard is clear", () => {
+const ACTIVE_PIN_GUARD_KEYS: (keyof StagePinGuards)[] = [
+  "inputFocused",
+  "hasAttachments",
+  "hasQuote",
+  "popoverOpen",
+  "hoveringDock",
+  "tailOpen",
+  "annotating",
+];
+
+const NON_PIN_GUARD_KEYS: (keyof StagePinGuards)[] = [
+  "hasDraft",
+  "running",
+  "needsYou",
+];
+
+test("scroll down retracts only when active owner pin guards are clear", () => {
   const initial = createInitialStagePortalState("full");
   const retracted = reduceStagePortal(initial, { type: "scroll", deltaY: 20, scrollY: 120, atBottom: false }, NO_GUARDS);
   expect(retracted.dock).toBe("compact");
@@ -205,42 +222,53 @@ test("scroll down retracts only when every pin guard is clear", () => {
   const smallStep = reduceStagePortal(initial, { type: "scroll", deltaY: 10, scrollY: 10, atBottom: false }, NO_GUARDS);
   expect(smallStep.dock).toBe("full");
 
-  const guardKeys = Object.keys(NO_GUARDS) as (keyof StagePinGuards)[];
-  for (const key of guardKeys) {
+  for (const key of ACTIVE_PIN_GUARD_KEYS) {
     const guards: StagePinGuards = { ...NO_GUARDS, [key]: true };
     expect(hasStagePinGuard(guards)).toBe(true);
     const next = reduceStagePortal(initial, { type: "scroll", deltaY: 48, scrollY: 480, atBottom: false }, guards);
     expect(next.dock).toBe("full");
   }
+
+  for (const key of NON_PIN_GUARD_KEYS) {
+    const guards: StagePinGuards = { ...NO_GUARDS, [key]: true };
+    expect(hasStagePinGuard(guards)).toBe(false);
+    const next = reduceStagePortal(initial, { type: "scroll", deltaY: 48, scrollY: 480, atBottom: false }, guards);
+    expect(next.dock).toBe("compact");
+  }
 });
 
-test("scroll up accumulates before expanding and downward scroll resets accumulator", () => {
-  let state = { ...createInitialStagePortalState("compact"), upAccum: 0 };
-  state = reduceStagePortal(state, { type: "scroll", deltaY: -20, scrollY: 300, atBottom: false }, NO_GUARDS);
-  expect(state.dock).toBe("compact");
-  expect(state.upAccum).toBe(20);
-
-  state = reduceStagePortal(state, { type: "scroll", deltaY: 8, scrollY: 308, atBottom: false }, NO_GUARDS);
-  expect(state.dock).toBe("compact");
-  expect(state.upAccum).toBe(0);
-
-  state = reduceStagePortal(state, { type: "scroll", deltaY: -25, scrollY: 283, atBottom: false }, NO_GUARDS);
-  expect(state.dock).toBe("compact");
-  state = reduceStagePortal(state, { type: "scroll", deltaY: -25, scrollY: 258, atBottom: false }, NO_GUARDS);
-  expect(state.dock).toBe("full");
-  expect(state.upAccum).toBe(0);
-});
-
-test("atBottom, hover, click, focus, command, annotate, run, needs-you and reply all expand dock", () => {
+test("compact pill never auto-opens on reset, working, asking, reply, half-written draft, or scroll", () => {
   const compact = createInitialStagePortalState("compact");
-  expect(reduceStagePortal(compact, { type: "scroll", deltaY: 4, scrollY: 999, atBottom: true }, NO_GUARDS).dock).toBe("full");
+
+  for (const key of [...ACTIVE_PIN_GUARD_KEYS, ...NON_PIN_GUARD_KEYS]) {
+    const reset = reduceStagePortal(compact, { type: "reset", initialDock: "compact" }, { ...NO_GUARDS, [key]: true });
+    expect(reset.dock).toBe("compact");
+  }
+
+  expect(reduceStagePortal(compact, { type: "scroll", deltaY: 4, scrollY: 999, atBottom: true }, NO_GUARDS).dock).toBe("compact");
+  expect(reduceStagePortal(compact, { type: "scroll", deltaY: -80, scrollY: 200, atBottom: false }, NO_GUARDS).dock).toBe("compact");
+  expect(reduceStagePortal(compact, { type: "scroll", deltaY: 40, scrollY: 400, atBottom: false }, { ...NO_GUARDS, inputFocused: true }).dock).toBe("compact");
+
+  const replied = reduceStagePortal(compact, { type: "incoming-reply" }, NO_GUARDS);
+  expect(replied.dock).toBe("compact");
+  expect(replied.unreadReply).toBe(true);
+  expect(reduceStagePortal({ ...compact, tailOpen: true }, { type: "incoming-reply" }, { ...NO_GUARDS, tailOpen: true }).unreadReply).toBe(false);
+
+  expect(reduceStagePortal(compact, { type: "noop" }, { ...NO_GUARDS, running: true, needsYou: true, hasDraft: true }).dock).toBe("compact");
+});
+
+test("only owner actions expand the compact pill and hover-leave retracts when owner guards are clear", () => {
+  const compact = createInitialStagePortalState("compact");
   expect(reduceStagePortal(compact, { type: "hover-enter" }, NO_GUARDS).dock).toBe("full");
   expect(reduceStagePortal(compact, { type: "expand-and-focus" }, NO_GUARDS).dock).toBe("full");
-  expect(reduceStagePortal(compact, { type: "guard-activated" }, NO_GUARDS).dock).toBe("full");
-  expect(reduceStagePortal(compact, { type: "incoming-reply" }, NO_GUARDS).dock).toBe("full");
-  expect(reduceStagePortal(compact, { type: "incoming-reply" }, NO_GUARDS).unreadReply).toBe(true);
-  expect(reduceStagePortal({ ...compact, tailOpen: true }, { type: "incoming-reply" }, { ...NO_GUARDS, tailOpen: true }).unreadReply).toBe(false);
+  expect(reduceStagePortal(compact, { type: "swipe-expand" }, NO_GUARDS).dock).toBe("full");
+  expect(reduceStagePortal(compact, { type: "toggle-tail" }, NO_GUARDS).dock).toBe("full");
+  expect(reduceStagePortal(compact, { type: "open-tail" }, NO_GUARDS).dock).toBe("full");
+  expect(reduceStagePortal(compact, { type: "guard-activated" }, { ...NO_GUARDS, hasAttachments: true }).dock).toBe("full");
+  expect(reduceStagePortal(compact, { type: "guard-activated" }, { ...NO_GUARDS, hasQuote: true }).dock).toBe("full");
+
   expect(reduceStagePortal(createInitialStagePortalState("full"), { type: "hover-leave" }, NO_GUARDS).dock).toBe("compact");
+  expect(reduceStagePortal(createInitialStagePortalState("full"), { type: "hover-leave" }, { ...NO_GUARDS, running: true, needsYou: true, hasDraft: true }).dock).toBe("compact");
   expect(reduceStagePortal(createInitialStagePortalState("full"), { type: "hover-leave" }, { ...NO_GUARDS, inputFocused: true }).dock).toBe("full");
 });
 
@@ -312,7 +340,7 @@ test("resolveStageEscapeAction follows strict LIFO order", () => {
   ).toBe("passthrough");
 });
 
-test("retract-to-default collapses click-only compact surfaces only when every pin guard is clear", () => {
+test("retract-to-default collapses compact surfaces only when active owner pin guards are clear", () => {
   const expanded = createInitialStagePortalState("full");
   const collapsed = reduceStagePortal(
     expanded,
@@ -329,8 +357,7 @@ test("retract-to-default collapses click-only compact surfaces only when every p
   );
   expect(staysFullForDefault.dock).toBe("full");
 
-  const guardKeys = Object.keys(NO_GUARDS) as (keyof StagePinGuards)[];
-  for (const key of guardKeys) {
+  for (const key of ACTIVE_PIN_GUARD_KEYS) {
     const guards: StagePinGuards = { ...NO_GUARDS, [key]: true };
     const next = reduceStagePortal(
       expanded,
@@ -339,48 +366,18 @@ test("retract-to-default collapses click-only compact surfaces only when every p
     );
     expect(next.dock).toBe("full");
   }
+
+  for (const key of NON_PIN_GUARD_KEYS) {
+    const guards: StagePinGuards = { ...NO_GUARDS, [key]: true };
+    const next = reduceStagePortal(
+      expanded,
+      { type: "retract-to-default", defaultDock: "compact" },
+      guards,
+    );
+    expect(next.dock).toBe("compact");
+  }
 });
 
-test("deterministic interleaving preserves PinGuardPreventsRetract invariant over 500 steps", () => {
-  let seed = 0x51a9e;
-  const rand = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 0x100000000;
-  };
-  let guards: StagePinGuards = { ...NO_GUARDS };
-  let state = createInitialStagePortalState("full");
-  const guardKeys = Object.keys(NO_GUARDS) as (keyof StagePinGuards)[];
-
-  for (let i = 0; i < 500; i += 1) {
-    const r = rand();
-    let action: StagePortalAction;
-    if (r < 0.25) {
-      const key = guardKeys[Math.floor(rand() * guardKeys.length)]!;
-      const nextVal = !guards[key];
-      guards = { ...guards, [key]: nextVal };
-      action = nextVal ? { type: "guard-activated" } : { type: "noop" };
-    } else if (r < 0.55) {
-      action = { type: "scroll", deltaY: Math.round((rand() - 0.35) * 80), scrollY: Math.round(rand() * 1000), atBottom: rand() < 0.08 };
-    } else if (r < 0.65) {
-      action = { type: "hover-enter" };
-    } else if (r < 0.75) {
-      action = { type: "toggle-tail" };
-    } else if (r < 0.85) {
-      action = { type: "canvas-press" };
-    } else if (r < 0.92) {
-      action = { type: "incoming-reply" };
-    } else {
-      action = { type: "expand-and-focus" };
-    }
-    state = reduceStagePortal(state, action, guards);
-    if (guards.tailOpen !== state.tailOpen && action.type === "toggle-tail") {
-      guards = { ...guards, tailOpen: state.tailOpen };
-    }
-    if (action.type === "canvas-press" && !guards.popoverOpen) {
-      guards = { ...guards, tailOpen: false };
-    }
-    if (hasStagePinGuard(guards)) {
-      expect(state.dock).toBe("full");
-    }
-  }
+test("question card surface preset shares the composer glass shadow edge", () => {
+  expect(SURFACE_PRESETS.question.boxShadow).toBe(SURFACE_PRESETS.composer.boxShadow);
 });

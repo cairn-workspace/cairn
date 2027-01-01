@@ -180,15 +180,12 @@ export function resolveStageTarget(
 export function hasStagePinGuard(guards: StagePinGuards): boolean {
   return (
     guards.inputFocused ||
-    guards.hasDraft ||
     guards.hasAttachments ||
     guards.hasQuote ||
     guards.popoverOpen ||
     guards.hoveringDock ||
     guards.tailOpen ||
-    guards.annotating ||
-    guards.running ||
-    guards.needsYou
+    guards.annotating
   );
 }
 
@@ -211,7 +208,7 @@ export function reduceStagePortal(
   switch (action.type) {
     case "reset":
       return {
-        dock: pinned ? "full" : action.initialDock,
+        dock: action.initialDock,
         tailOpen: false,
         upAccum: 0,
         unreadReply: false,
@@ -252,8 +249,6 @@ export function reduceStagePortal(
     case "incoming-reply":
       return {
         ...state,
-        dock: "full",
-        upAccum: 0,
         unreadReply: state.tailOpen ? false : true,
       };
     case "toggle-tail": {
@@ -286,12 +281,10 @@ export function reduceStagePortal(
       return state.tailOpen ? { ...state, tailOpen: false } : state;
     case "scroll": {
       if (action.atBottom) {
-        return state.dock === "full" && state.upAccum === 0
-          ? state
-          : { ...state, dock: "full", upAccum: 0 };
+        return state.upAccum === 0 ? state : { ...state, upAccum: 0 };
       }
       if (action.deltaY > 0) {
-        if (!pinned && action.deltaY > STAGE_SCROLL_RETRACT_PX) {
+        if (state.dock === "full" && !pinned && action.deltaY > STAGE_SCROLL_RETRACT_PX) {
           return {
             ...state,
             dock: "compact",
@@ -300,22 +293,14 @@ export function reduceStagePortal(
           };
         }
         const tuckTail = state.tailOpen && !guards.popoverOpen && action.deltaY > STAGE_SCROLL_RETRACT_PX;
-        if (state.upAccum === 0 && !tuckTail && (!pinned || state.dock === "full")) return state;
+        if (state.upAccum === 0 && !tuckTail) return state;
         return {
           ...state,
-          dock: pinned ? "full" : state.dock,
           tailOpen: tuckTail ? false : state.tailOpen,
           upAccum: 0,
         };
       }
       if (action.deltaY < 0) {
-        if (state.dock === "compact") {
-          const nextUp = state.upAccum + Math.abs(action.deltaY);
-          if (nextUp > STAGE_SCROLL_EXPAND_PX) {
-            return { ...state, dock: "full", upAccum: 0 };
-          }
-          return { ...state, upAccum: nextUp };
-        }
         return state.upAccum === 0 ? state : { ...state, upAccum: 0 };
       }
       return state;
@@ -326,7 +311,7 @@ export function reduceStagePortal(
         ? state
         : { ...state, dock: "compact", upAccum: 0 };
     case "noop":
-      return !state.userCollapsed && pinned && state.dock !== "full" ? { ...state, dock: "full", upAccum: 0 } : state;
+      return state;
   }
 }
 

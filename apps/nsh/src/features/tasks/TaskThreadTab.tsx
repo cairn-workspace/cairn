@@ -110,7 +110,6 @@ import { createComposerEditor } from "../../ui/composer-editor";
 import { GlassFill } from "../../ui/glass-fill";
 import { ContextRing, MacButton } from "../../ui/primitives";
 import { EmptyState } from "../../ui/search-field";
-import { Reveal } from "../../ui/reveal";
 import { TopBarScroll } from "../../ui/top-bar";
 import { TEXT_SELECTION_CLASS } from "../../ui/surface-tokens";
 import {
@@ -917,23 +916,21 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                 >
                   <If when={archived() ? null : taskQuestion()}>
                     {(session) => (
-                      <Reveal open>
-                        <View class="pb-2" style={evalReadOnly() ? { pointerEvents: "none" } : undefined}>
-                          <QuestionPanel
-                            session={session()}
-                            live={props.active !== false && activeTaskQuestion() !== null && questionBridge.editingQuestion()}
-                            composerFocused={questionBridge.editorFocused()}
-                            chatHasDraft={questionBridge.chatHasDraft()}
-                            hasQuestionDraft={questionBridge.hasQuestionDraft()}
-                            inTaskView
-                            shortcutTargetKind="task-thread"
-                            queuedCount={taskQueuedCount()}
-                            onReturnToOptions={questionBridge.blurEditor}
-                            onActivateQuestionMode={questionBridge.activateQuestionMode}
-                            onToggleCollapse={questionBridge.toggleMode}
-                          />
-                        </View>
-                      </Reveal>
+                      <View class="pb-2" style={evalReadOnly() ? { pointerEvents: "none" } : undefined}>
+                        <QuestionPanel
+                          session={session()}
+                          live={props.active !== false && activeTaskQuestion() !== null && questionBridge.editingQuestion()}
+                          composerFocused={questionBridge.editorFocused()}
+                          chatHasDraft={questionBridge.chatHasDraft()}
+                          hasQuestionDraft={questionBridge.hasQuestionDraft()}
+                          inTaskView
+                          shortcutTargetKind="task-thread"
+                          queuedCount={taskQueuedCount()}
+                          onReturnToOptions={questionBridge.blurEditor}
+                          onActivateQuestionMode={questionBridge.activateQuestionMode}
+                          onToggleCollapse={questionBridge.toggleMode}
+                        />
+                      </View>
                     )}
                   </If>
                   <InlineErrorSlot

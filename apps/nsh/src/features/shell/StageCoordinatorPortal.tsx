@@ -100,7 +100,7 @@ import { FloatingSurface, OnDarkBackdrop } from "../../ui/floating-primitives";
 import { LoadingLine, ShimmerText } from "../../ui/loading";
 import { NativeTooltip } from "../../ui/native-tooltip";
 import { rightExpandSlide, rightSlide, sidebarSlide } from "../../ui/panel-slide";
-import { ContextRing } from "../../ui/primitives";
+import { ContextRing, StatusDot } from "../../ui/primitives";
 import { Reveal } from "../../ui/reveal";
 import { FILL, glassOverPage, mediaOverlayGlassStyle } from "../../ui/surface-tokens";
 import { MEASURE } from "../../ui/typography-tokens";
@@ -247,14 +247,14 @@ export function StageCoordinatorPortal() {
 
   const pendingCard = computed(
     () => {
-      if (!showsTargetMessages() || targetView().kind === "worker" || surface()?.kind === "media") return null;
+      if (!showsTargetMessages() || targetView().kind === "worker") return null;
       return firstPendingQuestion(messages(), settledQuestions());
     },
     { equals: (a, b) => a?.requestId === b?.requestId },
   );
   const livePendingCard = computed(
     () => {
-      if (!showsTargetMessages() || targetView().kind === "worker" || surface()?.kind === "media") return null;
+      if (!showsTargetMessages() || targetView().kind === "worker") return null;
       return firstPendingQuestion(messages(), settledQuestions());
     },
     { equals: sameQuestionCard },
@@ -395,7 +395,7 @@ export function StageCoordinatorPortal() {
       return;
     }
     if (next.tailOpen) tailMounted.set(true);
-    if (next.dock !== prev.dock || next.tailOpen !== prev.tailOpen) {
+    if (next.tailOpen !== prev.tailOpen && next.dock === prev.dock) {
       animateLayout("dock");
     }
     portalState.set(next);
@@ -540,7 +540,6 @@ export function StageCoordinatorPortal() {
   };
 
   const compactLabel = () => {
-    if (question()) return t("stagePortal.compactNeedsYou");
     if (targetRunning()) return t("stagePortal.compactRunning");
     const v = targetView();
     if (v.kind === "worker") return t("stagePortal.compactPlaceholderWorker");
@@ -562,12 +561,7 @@ export function StageCoordinatorPortal() {
   });
 
   const whisperInfo = () => {
-    if (portalState().tailOpen || isAnnotatingCurrent()) return null;
-    if (question()) {
-      return portalState().dock === "compact"
-        ? { tone: "waiting" as const, text: t("stagePortal.whisperNeedsYou") }
-        : null;
-    }
+    if (portalState().tailOpen || isAnnotatingCurrent() || question()) return null;
     if (targetRunning()) return { tone: "running" as const, text: t("stagePortal.whisperWorking") };
     if (portalState().unreadReply) {
       const preview = truncatePreview(lastAssistantText()?.text ?? "");
@@ -589,11 +583,16 @@ export function StageCoordinatorPortal() {
     needsYou: Boolean(untracked(activeQuestion)),
   });
 
+  let prevAttachmentCount = 0;
+  let prevQuoteText: string | null = null;
+
   const portalState = linkedSignal<StagePortalState>(() => {
     void surfaceKey();
     const s = untracked(surface);
     prevRunning = untracked(targetRunning);
     prevAssistantKey = untracked(lastAssistantText)?.id ?? "";
+    prevAttachmentCount = untracked(pendingAttachments).length + untracked(questionBridge.attachments).length;
+    prevQuoteText = untracked(quotedSnippet)?.text ?? null;
     if (!s) return createInitialStagePortalState("full");
     return reduceStagePortal(
       createInitialStagePortalState(s.initialDock),
@@ -627,10 +626,16 @@ export function StageCoordinatorPortal() {
 
   effect(() => {
     if (!surface()) return;
-    if (hasStagePinGuard(pinGuards()) && untracked(portalState).dock !== "full") {
+    const attachmentCount = pendingAttachments().length + questionBridge.attachments().length;
+    const quoteText = quotedSnippet()?.text ?? null;
+    const addedAttachment = attachmentCount > prevAttachmentCount && !untracked(isAnnotatingCurrent);
+    const addedQuote = quoteText !== null && quoteText !== prevQuoteText;
+    prevAttachmentCount = attachmentCount;
+    prevQuoteText = quoteText;
+    if ((addedAttachment || addedQuote) && untracked(portalState).dock !== "full") {
       queueMicrotask(() => {
-        if (!untracked(surface)) return;
-        if (hasStagePinGuard(untracked(pinGuards)) && untracked(portalState).dock !== "full") {
+        if (!untracked(surface) || untracked(isAnnotatingCurrent)) return;
+        if (untracked(portalState).dock !== "full") {
           dispatch({ type: "guard-activated" });
         }
       });
@@ -1006,7 +1011,7 @@ export function StageCoordinatorPortal() {
           <OnDarkBackdrop.Provider value={activeOrWarmSurface().kind === "media"}>
           <If when={portalVisible() && portalState().dock === "full" ? question() : null}>
             {(session) => (
-              <View class="pb-1.5">
+              <View testID="stage-portal-question" class="pb-1.5">
                 <QuestionPanel
                   session={session()}
                   live={questionBridge.editingQuestion()}
@@ -1049,10 +1054,7 @@ export function StageCoordinatorPortal() {
                   {(() => {
                     const isDark = () => activeOrWarmSurface().kind === "media";
                     const whisper = () => whisperInfo();
-                    const primaryTone = () => {
-                      if (question() || whisper()?.tone === "waiting") return "text-status-waiting";
-                      return isDark() ? "text-white" : "text-foreground";
-                    };
+                    const primaryTone = () => (isDark() ? "text-white" : "text-foreground");
                     const mutedTone = () => (isDark() ? "text-white/75" : "text-muted-foreground");
                     const primaryText = () => whisper()?.text ?? compactLabel();
                     const isShimmer = () => (targetRunning() && !question()) || whisper()?.tone === "running";
@@ -1069,9 +1071,7 @@ export function StageCoordinatorPortal() {
                           preset="pill"
                           testID="stage-portal-compact-pill"
                           style={glassOverPage()}
-                          class={`h-8 flex-row items-center ${
-                            question() || whisper()?.tone === "waiting" ? "border-[0.5px] border-status-waiting/35" : ""
-                          }`}
+                          class="h-8 flex-row items-center"
                         >
                           <Button
                             testID="stage-portal-compact-btn"
@@ -1087,6 +1087,9 @@ export function StageCoordinatorPortal() {
                               showHistory() ? "pr-2.5" : "pr-3.5"
                             } ${isDark() ? "hover:bg-white/[0.2]" : "hover:bg-foreground/[0.055]"} active:bg-foreground/[0.14]`}
                           >
+                            <If when={Boolean(question())}>
+                              <StatusDot testID="stage-portal-waiting-dot" tone="error" size={6} />
+                            </If>
                             <If
                               when={isShimmer()}
                               else={

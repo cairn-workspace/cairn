@@ -187,7 +187,7 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
   menu: { ...GLASS, borderRadius: 14 },
   bar: { ...GLASS, borderRadius: 999 },
   composer: { ...GLASS, borderRadius: 18, boxShadow: COMPOSER_SHADOW },
-  question: { ...GLASS, borderRadius: 20 },
+  question: { ...GLASS, borderRadius: 20, boxShadow: COMPOSER_SHADOW },
   sheet: { ...GLASS, borderRadius: 22 },
   card: { borderRadius: 16, borderCurve: "continuous" },
   control: { borderRadius: 9, borderCurve: "continuous" },
