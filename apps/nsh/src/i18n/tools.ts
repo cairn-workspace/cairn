@@ -101,6 +101,7 @@ export const TOOLS = {
   swarm: { en: "Coordinate Swarm", zh: "协同代理组", icon: "git-branch" },
   webFetch: { en: "Read Web Page", zh: "读取网页", icon: "globe" },
   messageCoordinator: { en: "Message Coordinator", zh: "联系总管", icon: "message" },
+  endQuietly: { en: "Nothing to Tell You", zh: "没有要告诉你的事", icon: "message" },
   unnamed: { en: "Tool", zh: "工具", icon: "plug", changesSomething: true },
 } as const satisfies Record<string, ToolEntry>;
 
@@ -197,7 +198,7 @@ const CAIRN_TOOLS: Record<ToolName, ToolId> = {
   [TOOL_NAMES.watch]: "watch",
   [TOOL_NAMES.readMention]: "read",
   [TOOL_NAMES.requestApproval]: "requestApproval",
-  [TOOL_NAMES.noActionNeeded]: "unnamed",
+  [TOOL_NAMES.noActionNeeded]: "endQuietly",
   [TOOL_NAMES.getSecret]: "listSecrets",
   [TOOL_NAMES.webSearch]: "webSearch",
   [TOOL_NAMES.webFetch]: "webFetch",

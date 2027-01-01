@@ -47,7 +47,7 @@ const LEGACY_CATCH_UP_PROMPT = [
   "4. Commit the merge, then push your task branch.",
 ].join("\n");
 
-test("visual acceptance: main-catch-up renders as a calm system divider instead of a giant Coordinator bubble", async () => {
+test("what Cairn sends to a task is a divider, not a message", async () => {
   const handshake = await resolveActiveHandshake();
   const isBeforeCapture = handshake?.phase === "before" || getCapturePhase() === "before";
 
@@ -105,6 +105,14 @@ test("visual acceptance: main-catch-up renders as a calm system divider instead 
     rec(6, 10_000, "assistant", {
       text: "正在同步主干并解决冲突。",
     }),
+    rec(7, 12_000, "user", {
+      origin: "system",
+      clientMessageId: "schedule-watch-1-1798791070261",
+      text: "Scheduled follow-up you set earlier:\n\n盯守 PR #8877 的 CI 与合并队列\n\nFailed checks on PR #8877: verify-core.",
+    }),
+    rec(8, 14_000, "assistant", {
+      text: "检查失败来自一次旧运行，已重新触发。",
+    }),
   ];
 
   const ws = createFakeTeamWs({});
@@ -135,7 +143,7 @@ test("visual acceptance: main-catch-up renders as a calm system divider instead 
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions/oar-catchup-1/records*": {
         status: 200,
-        body: { records, summary: {}, latestGlobalSeq: 6 },
+        body: { records, summary: {}, latestGlobalSeq: 8 },
       },
       "GET *api/oar/sessions/oar-catchup-1/events*": {
         status: 200,
@@ -147,29 +155,32 @@ test("visual acceptance: main-catch-up renders as a calm system divider instead 
     },
   });
 
-  await app.waitUntil(() => app.texts().some((line) => line.includes("正在同步主干并解决冲突")), {
+  await app.waitUntil(() => app.texts().some((line) => line.includes("已重新触发")), {
     timeout: 6000,
   });
   await captureStep(app, "01-timeline-default", { holdMs: 1800 });
 
   if (!isBeforeCapture) {
-    expect(app.shows("oar-main-catch-up-divider")).toBe(true);
+    expect(app.shows("oar-system-input-main-catch-up")).toBe(true);
     expect(app.texts().some((line) => line.includes("主干已更新，正在合并冲突并同步分支"))).toBe(true);
+    expect(app.shows("oar-system-input-schedule")).toBe(true);
+    expect(app.texts().some((line) => line.includes("自动跟进：盯守 PR #8877 的 CI 与合并队列"))).toBe(true);
+    expect(app.texts().some((line) => line.includes("Scheduled follow-up you set earlier"))).toBe(false);
     expect(app.count("coordinator-message-origin")).toBe(1);
     expect(app.texts().some((line) => line.includes("Files `main` changed:"))).toBe(false);
 
     const beforeSnap = captureLayoutSnapshot(app, {
-      siblingTestIds: ["oar-main-catch-up-divider"],
+      siblingTestIds: ["oar-system-input-main-catch-up"],
     });
-    const detailBtn = "oar-main-catch-up-detail-oar-catchup-1-1-5";
+    const detailBtn = "oar-system-input-detail-oar-catchup-1-1-5";
     expect(app.shows(detailBtn)).toBe(true);
     await app.press(detailBtn);
-    await app.waitFor("oar-main-catch-up-card-oar-catchup-1-1-5");
+    await app.waitFor("oar-system-input-card-oar-catchup-1-1-5");
     expect(app.texts().some((line) => line.includes("git fetch origin main"))).toBe(true);
-    const expandedCardRect = app.layout("oar-main-catch-up-card-oar-catchup-1-1-5");
+    const expandedCardRect = app.layout("oar-system-input-card-oar-catchup-1-1-5");
     expect(expandedCardRect).not.toBeNull();
-    const expandedDividerRect = app.layout("oar-main-catch-up-divider");
-    const beforeDividerRect = beforeSnap.siblings["oar-main-catch-up-divider"];
+    const expandedDividerRect = app.layout("oar-system-input-main-catch-up");
+    const beforeDividerRect = beforeSnap.siblings["oar-system-input-main-catch-up"];
     expect(expandedDividerRect).not.toBeNull();
     expect(Math.abs(expandedDividerRect!.x - beforeDividerRect!.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(expandedDividerRect!.width - beforeDividerRect!.width)).toBeLessThanOrEqual(1);
@@ -177,12 +188,12 @@ test("visual acceptance: main-catch-up renders as a calm system divider instead 
     await captureStep(app, "02-detail-expanded", { holdMs: 1600 });
 
     await app.press(detailBtn);
-    await app.waitUntil(() => !app.shows("oar-main-catch-up-card-oar-catchup-1-1-5"), {
+    await app.waitUntil(() => !app.shows("oar-system-input-card-oar-catchup-1-1-5"), {
       timeout: 3000,
     });
     assertZeroLayoutShift(
       beforeSnap,
-      captureLayoutSnapshot(app, { siblingTestIds: ["oar-main-catch-up-divider"] }),
+      captureLayoutSnapshot(app, { siblingTestIds: ["oar-system-input-main-catch-up"] }),
       1,
     );
     await captureStep(app, "03-detail-collapsed", { holdMs: 1000 });

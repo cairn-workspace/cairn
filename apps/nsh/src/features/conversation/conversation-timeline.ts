@@ -88,6 +88,7 @@ export function buildConversationFindBlocks(input: {
 }): FindBlock[] {
   if (input.mode === "worker") {
     return input.groupedOar.flatMap((item) => {
+      if (item.systemKind) return [];
       if (item.kind === "user") {
         return [
           userFindBlock(item.key, item.text),
@@ -143,6 +144,7 @@ export function buildConversationReadLines(input: {
 }): ThreadLine[] {
   if (input.mode === "worker") {
     return input.groupedOar.flatMap((item): ThreadLine[] => {
+      if (item.systemKind) return [];
       if (item.kind === "user") {
         const body = mentionsAsText(item.text);
         return [{ from: "owner", text: item.briefing ? `${body}\n\n${item.briefing}`.trim() : body }];

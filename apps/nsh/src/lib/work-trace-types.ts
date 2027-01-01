@@ -91,6 +91,8 @@ export function isImageStep(step: WorkStep): boolean {
   return stepImagePath(step) !== null;
 }
 
+export type SystemInputKind = "main-catch-up" | "schedule" | "checks" | "other";
+
 export interface TraceItem {
   key: string;
   kind:
@@ -111,7 +113,7 @@ export interface TraceItem {
   at?: number;
   state?: "active" | "stopped" | "failed";
   sender?: "coordinator" | "owner" | "system";
-  systemKind?: "main-catch-up";
+  systemKind?: SystemInputKind;
   approval?: ApprovalAsk;
   errorInfo?: TraceErrorInfo;
   accountSwitch?: TraceAccountSwitchInfo;

@@ -79,6 +79,42 @@ test("folds usage records onto Coordinator PlacedWork and projects tokenUsage id
   expect(projectWorkTrace({ kind: "oar", item: workerWork! }).tokenUsage).toEqual(workerWork?.tokenUsage);
 });
 
+test("a wake that ends in silence leaves no work row; the owner's own turn keeps it", () => {
+  const silentTurn = (from: number, at: number) => [
+    rec(from, "user", at, { text: "[automation_wake] checks passed" }),
+    rec(from + 1, "tool", at + 100, { toolCallId: `r${from}`, toolName: "read", arguments: { path: "a.md" }, status: "completed", output: "a" }),
+    rec(from + 2, "tool", at + 200, {
+      toolCallId: `n${from}`,
+      toolName: "call_mcp_tool",
+      arguments: { ServerName: "cairn-coordinator", ToolName: "no_action_needed", Arguments: { reason: "already_reported" } },
+      status: "completed",
+      output: "{}",
+    }),
+    rec(from + 3, "lifecycle", at + 300, { event: "turn_completed" }),
+  ];
+  const first = [msg("m-u1", "user", 1_000, "hi"), msg("m-a1", "assistant", 2_000, "Hello.")];
+  const answered = [rec(1, "user", 1_000, { text: "hi" }), rec(2, "assistant", 2_000, { text: "Hello." })];
+
+  const wake = placeCoordinatorWork(first, [...answered, ...silentTurn(3, 60_000)], false);
+  expect(wake.trailing).toBeUndefined();
+
+  const later = [...first, msg("m-a2", "assistant", 120_500, "Merged.")];
+  const next = placeCoordinatorWork(
+    later,
+    [
+      ...answered,
+      ...silentTurn(3, 60_000),
+      rec(7, "user", 120_000, { text: "[automation_wake] merged" }),
+      rec(8, "tool", 120_100, { toolCallId: "s", toolName: "grep", arguments: { pattern: "x" }, status: "completed", output: "" }),
+    ],
+    false,
+  );
+  expect(next.before.get("m-a2")?.steps.map((step) => step.tool)).toEqual(["search"]);
+
+  const asked = [...first, msg("m-u2", "user", 59_000, "and now?")];
+  expect(placeCoordinatorWork(asked, [...answered, ...silentTurn(3, 60_000)], false).trailing).toBeDefined();
+});
+
 test("preserves truncatedRecord sourceRef on Coordinator tool steps just like Worker", () => {
   const records: OarStreamRecord[] = [
     rec(1, "user", 1000, { text: "read big log" }),

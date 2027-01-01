@@ -51,6 +51,9 @@ import { activeView } from "../../store/app-store";
 import { type TaskOrigin } from "../../lib/task-origin";
 import { readableReply } from "../../lib/reply-ui/readable";
 import { type ChangedFileEntry } from "../../lib/turn-summary";
+import { automationTitle } from "../../lib/automation-cadence";
+import { withLatinSpaces } from "../../lib/task-standing";
+import type { SystemInputKind } from "../../lib/work-trace-types";
 import { type PlacedWork, type StepTokenUsage, type TraceItem, usageText } from "../../lib/work-trace";
 import { projectWorkTrace } from "../../lib/work-trace";
 import { approvalCard } from "../../lib/approval";
@@ -439,6 +442,28 @@ function resolveOarSwitchNotice(
   };
 }
 
+const SYSTEM_INPUT_ICON = {
+  "main-catch-up": "git-branch",
+  schedule: "clock",
+  checks: "git-branch",
+  other: "clock",
+} as const satisfies Record<SystemInputKind, string>;
+
+function systemInputTitle(item: TraceItem): string {
+  switch (item.systemKind) {
+    case "main-catch-up":
+      return t("convParts.mainCatchUpTitle");
+    case "schedule": {
+      const about = automationTitle(item.text.replace(/^Scheduled follow-up you set earlier:/, ""));
+      return about ? withLatinSpaces(t("convParts.followUpTitle", { about })) : t("convParts.followUpPlain");
+    }
+    case "checks":
+      return t("convParts.checksTitle");
+    default:
+      return t("convParts.systemTitle");
+  }
+}
+
 export function OarRecordRow(props: {
   item: TraceItem;
   dedupImageNames?: ReadonlySet<string>;
@@ -459,13 +484,13 @@ export function OarRecordRow(props: {
 }) {
   const detailOpen = signal(false);
   const it = () => props.item;
-  const isMainCatchUp = () => it().kind === "user" && it().systemKind === "main-catch-up";
-  const isCoord = () => it().kind === "user" && !isMainCatchUp() && Boolean(props.groupState ? props.groupState.isCoordinator : props.isCoordinator);
+  const isSystemInput = () => it().systemKind !== undefined;
+  const isCoord = () => it().kind === "user" && !isSystemInput() && Boolean(props.groupState ? props.groupState.isCoordinator : props.isCoordinator);
   const isFirstOrigin = () => props.groupState ? props.groupState.isFirstUser && props.coordinatorOrigin !== null && props.coordinatorOrigin !== undefined : Boolean(props.isFirstOrigin);
   const coordOrigin = () =>
     isCoord() ? coordinatorOriginProps(props.coordinatorOrigin, { isFirst: isFirstOrigin() }) : null;
   const workerQa = () => {
-    if (it().kind !== "user" || isMainCatchUp()) return null;
+    if (it().kind !== "user" || isSystemInput()) return null;
     if (it().questionAnswer) return { payload: it().questionAnswer!, parsed: null };
     const parsed = parseWorkerQuestionAnswer(it().text);
     return parsed ? { payload: null, parsed } : null;
@@ -505,8 +530,8 @@ export function OarRecordRow(props: {
   );
 
   return (
-    <View class={it().kind === "user" && !isMainCatchUp() ? "items-end" : "items-start gap-2 w-full"}>
-      <If when={it().kind === "user" && !isMainCatchUp()}>
+    <View class={it().kind === "user" && !isSystemInput() ? "items-end" : "items-start gap-2 w-full"}>
+      <If when={it().kind === "user" && !isSystemInput()}>
         <If
           when={workerQa()}
           else={
@@ -526,22 +551,22 @@ export function OarRecordRow(props: {
         </If>
       </If>
 
-      <If when={isMainCatchUp()}>
+      <If when={isSystemInput()}>
         <View class="w-full gap-2">
-          <EventDivider testID="oar-main-catch-up-divider">
-            <Icon name="git-branch" size={15} tone="muted" />
+          <EventDivider testID={`oar-system-input-${it().systemKind}`}>
+            <Icon name={SYSTEM_INPUT_ICON[it().systemKind ?? "other"]} size={15} tone="muted" />
             <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {t("convParts.mainCatchUpTitle")}
+              {systemInputTitle(it())}
             </Text>
             <DividerAction
-              testID={`oar-main-catch-up-detail-${it().key}`}
+              testID={`oar-system-input-detail-${it().key}`}
               label={detailOpen() ? t("convParts.hideDetails") : t("convParts.details")}
               onPress={() => detailOpen.update((open) => !open)}
             />
           </EventDivider>
           <If when={detailOpen()}>
             <View
-              testID={`oar-main-catch-up-card-${it().key}`}
+              testID={`oar-system-input-card-${it().key}`}
               class="self-center w-full max-w-[560px] bg-card border-[0.5px] border-hairline rounded-[12px] p-3 gap-1.5"
             >
               <Text

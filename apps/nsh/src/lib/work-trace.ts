@@ -56,6 +56,7 @@ export { describeTool, stepMark, taskCheckoutBranch, taskReceiptChangedFiles };
 import {
   type Data,
   type StepTokenUsage,
+  type SystemInputKind,
   type TraceItem,
   type TruncatedStepRecord,
   type WorkStep,
@@ -570,22 +571,25 @@ export function hasCheckoutWorkStep(items: readonly TraceItem[]): boolean {
   );
 }
 
-function isMainCatchUpUserRecord(p: Data): boolean {
+/** What Cairn itself sent to the task: never the owner's words, so never drawn as a message. */
+function systemInputKindOf(p: Data): SystemInputKind | undefined {
   const clientId = str(p.clientMessageId);
-  return isMainCatchUpClientMessageId(clientId) || systemInputSourceOf(p) === "main-catch-up";
+  if (isMainCatchUpClientMessageId(clientId) || systemInputSourceOf(p) === "main-catch-up") return "main-catch-up";
+  const origin = obj(p.origin);
+  if (clientId.startsWith("schedule-") || origin.source === "schedule") return "schedule";
+  if (clientId.startsWith("pr-autofix-")) return "checks";
+  const said = typeof p.origin === "string" ? p.origin.trim() : str(origin.kind);
+  return ["automation", "notification", "system"].includes(said) ? "other" : undefined;
 }
 
-function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" | undefined {
-  if (isMainCatchUpUserRecord(p)) return "system";
+function classifyUserRecordSender(p: Data): "coordinator" | "owner" | undefined {
   if (typeof p.origin === "string") {
     const raw = p.origin.trim();
     if (raw === "user" || raw === "owner") return "owner";
     if (raw === "coordinator" || raw === "synthetic") return "coordinator";
-    if (raw === "automation" || raw === "notification" || raw === "system") return "system";
   } else if (p.origin && typeof p.origin === "object" && !Array.isArray(p.origin)) {
     const o = obj(p.origin);
     const kind = str(o.kind);
-    if (kind === "automation" || kind === "notification") return "system";
     if (kind === "user") {
       const source = str(o.source);
       if (
@@ -609,7 +613,6 @@ function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" |
   ) {
     return "coordinator";
   }
-  if (clientId.startsWith("schedule-")) return "system";
   return undefined;
 }
 
@@ -816,13 +819,13 @@ export function groupOarRecords(records: OarStreamRecord[], active = false, prev
       rec.kind === "approval"
     ) {
       const text = str(p.text, p.message, p.question, p.input, p.reason, displayRaw(p));
-      const mainCatchUp = rec.kind === "user" && isMainCatchUpUserRecord(p);
+      const systemKind = rec.kind === "user" ? systemInputKindOf(p) : undefined;
       const parsedQa =
-        rec.kind === "user" && !mainCatchUp
+        rec.kind === "user" && !systemKind
           ? questionAnswerRecordPayloadSchema.safeParse(p.questionAnswer)
           : null;
       const questionAnswer =
-        rec.kind === "user" && !mainCatchUp
+        rec.kind === "user" && !systemKind
           ? (parsedQa?.success ? parsedQa.data : null) ??
             parseLegacyQuestionAnswerPrompt(text, str(p.clientMessageId))
           : null;
@@ -839,14 +842,14 @@ export function groupOarRecords(records: OarStreamRecord[], active = false, prev
       }
       const sender =
         rec.kind === "user"
-          ? mainCatchUp
+          ? systemKind
             ? "system"
             : questionAnswer
               ? "owner"
               : classifyUserRecordSender(p)
           : undefined;
       const briefing =
-        rec.kind === "user" && !mainCatchUp && !questionAnswer
+        rec.kind === "user" && !systemKind && !questionAnswer
           ? extractCoordinatorBriefing(text)
           : undefined;
       out.push({
@@ -855,7 +858,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false, prev
         kind: rec.kind,
         title: str(p.title),
         ...(sender ? { sender } : {}),
-        ...(mainCatchUp ? { systemKind: "main-catch-up" as const } : {}),
+        ...(systemKind ? { systemKind } : {}),
         ...(briefing ? { briefing } : {}),
         ...(questionAnswer ? { questionAnswer } : {}),
         ...(rec.kind === "approval" ? { approval: approvalOf(rec.sessionId, p) } : {}),
@@ -946,6 +949,9 @@ function plainWords(content: unknown): string {
 }
 
 export const isStoredCall = (msg: CairnMessage): boolean => obj(msg.content).kind === "toolcall";
+
+/** An owner message is stored shortly before the turn it starts. */
+const OWNER_ASK_LEAD_MS = 10_000;
 
 export function placeCoordinatorWork(
   messages: CairnMessage[],
@@ -1191,10 +1197,17 @@ export function placeCoordinatorWork(
     }
   }
   const firstShown = rows[0]?.at ?? Number.NEGATIVE_INFINITY;
+  const silentTurns = new Set<number>();
+  const ownerAsked = (n: number) => {
+    const from = (turnStarts[n - 1] ?? 0) - OWNER_ASK_LEAD_MS;
+    return (asked[firstAtOrAfter(asked, from)] ?? Number.POSITIVE_INFINITY) < (turnStarts[n] ?? Number.POSITIVE_INFINITY);
+  };
+  for (const [step, span] of spans)
+    if (step.tool === "endQuietly" && !lastAnswerOfTurn(span.turn) && !ownerAsked(span.turn)) silentTurns.add(span.turn);
   const inOrder = [...spans].sort(([, a], [, b]) => a.startedAt - b.startedAt);
   const firstKeyBySlot = new Map<string, string>();
   for (const [step, span] of inOrder) {
-    if (span.endedAt < firstShown) continue;
+    if (span.endedAt < firstShown || silentTurns.has(span.turn)) continue;
     if (step.kind === "thinking" && !step.underway && (lastAnswerOfTurn(span.turn)?.at ?? Number.POSITIVE_INFINITY) <= span.startedAt) continue;
     if (cards.has(step.tool)) continue;
     const nextIdx = step.status === "running" || step.underway ? rows.length : firstAfter(rowTimes, span.endedAt);

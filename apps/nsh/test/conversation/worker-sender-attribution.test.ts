@@ -75,6 +75,25 @@ test("groupOarRecords forces main-catch-up records with legacy origin=coordinato
   expect(items[0]?.systemKind).toBe("main-catch-up");
 });
 
+test("every kind of system input has its kind, whatever origin it was stored with", () => {
+  const items = groupOarRecords([
+    userRec(1, { text: "a", clientMessageId: "schedule-w1-1", origin: "system" }),
+    userRec(2, { text: "b", clientMessageId: "schedule-w1-2", origin: "synthetic" }),
+    userRec(3, { text: "c", origin: { kind: "automation", source: "schedule" } }),
+    userRec(4, { text: "d", clientMessageId: "pr-autofix-7-abc-def", origin: "synthetic" }),
+    userRec(5, { text: "e", origin: "system" }),
+    userRec(6, { text: "f", origin: "user" }),
+  ]);
+  expect(items.map((item) => [item.sender, item.systemKind])).toEqual([
+    ["system", "schedule"],
+    ["system", "schedule"],
+    ["system", "schedule"],
+    ["system", "checks"],
+    ["system", "other"],
+    ["owner", undefined],
+  ]);
+});
+
 test("groupOarRecords does not misclassify an owner message that quotes main-catch-up wording without protocol fields", () => {
   const items = groupOarRecords([
     userRec(1, {
