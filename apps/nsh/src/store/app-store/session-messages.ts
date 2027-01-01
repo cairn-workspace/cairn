@@ -8,7 +8,7 @@ import { batch } from "nsh";
 import { ensureProjectChannel, fetchMessages, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, withdrawChiefMessage } from "../../api/cairn-client";
 import type { ActiveView, CairnChiefThread, CairnMessage, MessageArrival } from "../../api/types";
 import { appendOptimisticMessage, LOCAL_PARTIAL_PREFIX, reconcileFetchedSnapshot, reconcileServerAck } from "../../lib/thread-ledger";
-import { hostConfig, bootstrapData, activeView, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, liveActivity, pendingInputs, oarRecords, oarLoading, liveStreamText, liveStreamThinking, streamConnected, MAIN_ATTACHMENT_SCOPE, pendingAttachments, prepareScopedAttachmentsForSend, settingsOpen, activeTodos, conversationIdForView, currentConversationId, sameView, retryingTurn, errorText, coordinatorDraft, settledQuestions, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, activeView, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, liveActivity, pendingInputs, oarRecords, oarLoading, liveStreamText, liveStreamThinking, streamConnected, MAIN_ATTACHMENT_SCOPE, pendingAttachments, prepareScopedAttachmentsForSend, settingsOpen, activeTodos, conversationIdForView, currentConversationId, sameView, retryingTurn, errorText, coordinatorDraft, settledQuestions, sessionBridge } from "./state";
 import { notePresenceActivity } from "./local-host";
 import { refreshCurrentOarSession, loadWorkerRecords, loadCoordinatorRecords, patchCurrentOarQueued } from "./oar-streams";
 import { loadConversationModel } from "./models";
@@ -72,7 +72,6 @@ export async function loadCurrentMessages() {
     sessionSyncState.shownConversation = null;
     messages.set([]);
     activeRun.set(null);
-    holdingUpdates.set(null);
     messagesLoading.set(false);
     return;
   }
@@ -115,12 +114,10 @@ export async function loadCurrentMessages() {
     pruneCollapsedQuestionsForSnapshot(messages(), settledQuestions(), bootstrapData());
     sessionSyncState.shownConversation = convId;
     activeRun.set(res.activeRun ?? null);
-    holdingUpdates.set(res.holdingUpdates ?? null);
     if (v.kind !== "worker") void loadCoordinatorRecords(host, convId);
     void writeCachedMessages(convId, res.messages, hostCacheKey(host));
   } catch (err) {
     activeRun.set(null);
-    holdingUpdates.set(null);
     messagesKept.set(sessionSyncState.shownConversation === convId);
     messagesError.set(errorText(err));
   } finally {

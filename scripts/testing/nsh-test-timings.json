@@ -33,7 +33,6 @@
     "test/settings/GitSettings.test.tsx": 3600,
     "test/connectivity/GithubRepoPicker.test.tsx": 5552,
     "test/connectivity/Handoff.test.tsx": 5072,
-    "test/settings/HoldingUpdates.test.tsx": 3138,
     "test/connectivity/HostIdentityFormat.test.ts": 1,
     "test/connectivity/HostWiring.test.tsx": 3304,
     "test/shared/JourneyFixtures.test.tsx": 2298,

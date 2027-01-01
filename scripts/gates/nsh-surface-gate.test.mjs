@@ -1252,7 +1252,6 @@ test('runtime execution traces render zero decorative icons (apps/nsh/AGENTS.md)
   );
   for (const rel of [
     'src/features/conversation/RememberedStepRow.tsx',
-    'src/features/conversation/HoldingUpdatesIndicator.tsx',
     'src/features/conversation/TurnSummaryCards.tsx',
   ]) {
     const src = readFileSync(join(APP, rel), 'utf8');

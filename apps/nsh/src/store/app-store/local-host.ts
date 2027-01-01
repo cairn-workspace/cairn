@@ -27,7 +27,7 @@ import {
   subscribeHostEvents,
   updateHostPresenceWindow,
 } from "../../api/this-computer";
-import { flushHoldingUpdates, postClientPresence } from "../../api/projects-and-conversations";
+import { postClientPresence } from "../../api/projects-and-conversations";
 import { t } from "../../i18n";
 import { applyKeepAwakeSnapshot, configureKeepAwakeBridge } from "../../lib/keep-awake";
 import { notifyClientTechnicalFailure } from "../../lib/client-error-report";
@@ -39,8 +39,6 @@ import {
   connectionState,
   currentConversationId,
   errorText,
-  flushingHoldingUpdates,
-  holdingUpdates,
   hostConfig,
   notificationPermission,
   sessionBridge,
@@ -390,36 +388,6 @@ export function stopPresenceHeartbeat(): void {
   if (presenceHeartbeatTimer !== null) {
     clearInterval(presenceHeartbeatTimer);
     presenceHeartbeatTimer = null;
-  }
-}
-
-export async function flushThreadHoldingUpdates(): Promise<boolean> {
-  const host = hostConfig();
-  const teamId = bootstrapData()?.teamId;
-  const tid = currentConversationId();
-  if (!host || !teamId || !tid || activeView().kind === "worker" || flushingHoldingUpdates()) return false;
-  flushingHoldingUpdates.set(true);
-  try {
-    const res = await flushHoldingUpdates(host, teamId, tid);
-    if (res.flushed) {
-      holdingUpdates.set(null);
-      bootstrapData.update((boot) =>
-        boot
-          ? {
-              ...boot,
-              chiefThreads: boot.chiefThreads.map((th) =>
-                th.id === tid ? { ...th, holdingUpdates: null } : th,
-              ),
-            }
-          : boot,
-      );
-    }
-    return res.flushed;
-  } catch (err) {
-    showToast(t("holdingUpdates.flushFailed", { message: errorText(err) }), { tone: "error" });
-    return false;
-  } finally {
-    flushingHoldingUpdates.set(false);
   }
 }
 
