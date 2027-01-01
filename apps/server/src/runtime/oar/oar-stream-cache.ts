@@ -382,11 +382,7 @@ export class OarStreamCache {
 
   private storeCacheEntry(sessionId: string, entry: CachedStreamEntry): void {
     this.deleteCacheEntry(sessionId);
-    if (
-      this.maxCachedSessions <= 0 ||
-      this.maxCachedRecords <= 0 ||
-      entry.records.length > this.maxCachedRecords
-    ) {
+    if (this.maxCachedSessions <= 0 || this.maxCachedRecords <= 0) {
       return;
     }
     while (
@@ -403,12 +399,6 @@ export class OarStreamCache {
   }
 
   private evictCacheOverBudget(keepSessionId: string): void {
-    const kept = this.readCache.get(keepSessionId);
-    if (kept !== undefined && kept.records.length > this.maxCachedRecords) {
-      this.deleteCacheEntry(keepSessionId);
-      this.stats.evictions += 1;
-      return;
-    }
     while (
       this.readCache.size > this.maxCachedSessions ||
       this.totalCachedRecords > this.maxCachedRecords

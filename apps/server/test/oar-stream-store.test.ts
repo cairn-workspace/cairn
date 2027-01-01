@@ -916,7 +916,7 @@ describe('OAR stream store', () => {
     expect(store.cacheStats().sessions).toBe(0);
   });
 
-  test('enforces bounded LRU session and record caps and skips caching oversized single sessions', async () => {
+  test('enforces bounded LRU session and record caps while keeping the last read oversized stream in memory', async () => {
     const { db, teamId } = world();
     const dir = streamDir();
     const writer = new OarStreamStore({ db, streamsDir: dir });
@@ -968,10 +968,93 @@ describe('OAR stream store', () => {
     await bounded.read({ sessionId: sA.id, viewKind: 'worker', limit: 10 });
     expect(bounded.cacheStats().coldReads).toBe(coldBeforeA);
 
-    // Oversized single session (> maxCachedRecords) still reads accurately without blowing the cache budget.
     const bigPage = await bounded.read({ sessionId: sBig.id, viewKind: 'worker', limit: 5 });
     expect(bigPage.records.map((r) => r.globalSeq)).toEqual([8, 9, 10, 11, 12]);
-    expect(bounded.cacheStats().records).toBeLessThanOrEqual(10);
+    expect(bounded.cacheStats().sessions).toBe(1);
+    expect(bounded.cacheStats().records).toBe(12);
+
+    const coldAfterBig = bounded.cacheStats().coldReads;
+    const hitsBeforeBigRepeat = bounded.cacheStats().hits;
+    const bigPageRepeat = await bounded.read({ sessionId: sBig.id, viewKind: 'worker', limit: 5 });
+    expect(bigPageRepeat.records.map((r) => r.globalSeq)).toEqual([8, 9, 10, 11, 12]);
+    expect(bounded.cacheStats().coldReads).toBe(coldAfterBig);
+    expect(bounded.cacheStats().hits).toBe(hitsBeforeBigRepeat + 1);
+
+    await writer.append({
+      sessionId: sBig.id,
+      runEpoch: 1,
+      records: [input(12, 'big-12'), input(13, 'big-13')],
+    });
+    const incBeforeBig = bounded.cacheStats().incrementalReads;
+    const bigAfterAppend = await bounded.read({ sessionId: sBig.id, viewKind: 'worker', limit: 3 });
+    expect(bigAfterAppend.records.map((r) => r.globalSeq)).toEqual([12, 13, 14]);
+    expect(bounded.cacheStats().coldReads).toBe(coldAfterBig);
+    expect(bounded.cacheStats().incrementalReads).toBe(incBeforeBig + 1);
+    expect(bounded.cacheStats().sessions).toBe(1);
+    expect(bounded.cacheStats().records).toBe(14);
+
+    await bounded.read({ sessionId: sA.id, viewKind: 'worker', limit: 10 });
+    expect(bounded.cacheStats().sessions).toBe(1);
+    expect(bounded.cacheStats().records).toBe(4);
+  });
+
+  test('keeps an oversized stream in memory across fresh reader cold reads and writer append growth', async () => {
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const writer = new OarStreamStore({
+      db,
+      streamsDir: dir,
+      maxCachedSessions: 2,
+      maxCachedRecords: 10,
+    });
+    const sSmall = await writer.createSession({ teamId, kind: 'worker', runtime: 'pi' });
+    const sGrow = await writer.createSession({ teamId, kind: 'worker', runtime: 'pi' });
+
+    await writer.append({
+      sessionId: sSmall.id,
+      runEpoch: 1,
+      records: Array.from({ length: 4 }, (_, i) => input(i, `small-${i}`)),
+    });
+    await writer.append({
+      sessionId: sGrow.id,
+      runEpoch: 1,
+      records: Array.from({ length: 6 }, (_, i) => input(i, `grow-${i}`)),
+    });
+    expect(writer.cacheStats()).toMatchObject({ sessions: 2, records: 10 });
+
+    await writer.append({
+      sessionId: sGrow.id,
+      runEpoch: 1,
+      records: Array.from({ length: 6 }, (_, i) => input(6 + i, `grow-${6 + i}`)),
+    });
+    expect(writer.cacheStats()).toMatchObject({ sessions: 1, records: 12 });
+    const coldBefore = writer.cacheStats().coldReads;
+    const growPage = await writer.read({ sessionId: sGrow.id, viewKind: 'worker', limit: 4 });
+    expect(growPage.records.map((r) => r.globalSeq)).toEqual([9, 10, 11, 12]);
+    expect(writer.cacheStats().coldReads).toBe(coldBefore);
+
+    const reader = new OarStreamStore({
+      db,
+      streamsDir: dir,
+      maxCachedSessions: 2,
+      maxCachedRecords: 10,
+    });
+    const asyncPage1 = await reader.read({ sessionId: sGrow.id, viewKind: 'worker', limit: 4 });
+    expect(asyncPage1.records.map((r) => r.globalSeq)).toEqual([9, 10, 11, 12]);
+    expect(reader.cacheStats()).toMatchObject({ sessions: 1, records: 12, coldReads: 1 });
+
+    const asyncPage2 = await reader.read({ sessionId: sGrow.id, viewKind: 'worker', limit: 4 });
+    expect(asyncPage2.records.map((r) => r.globalSeq)).toEqual([9, 10, 11, 12]);
+    expect(reader.cacheStats()).toMatchObject({ sessions: 1, records: 12, coldReads: 1, hits: 1 });
+
+    const disabled = new OarStreamStore({
+      db,
+      streamsDir: dir,
+      maxCachedSessions: 2,
+      maxCachedRecords: 0,
+    });
+    await disabled.read({ sessionId: sGrow.id, viewKind: 'worker', limit: 4 });
+    expect(disabled.cacheStats()).toMatchObject({ sessions: 0, records: 0, coldReads: 1 });
   });
 
   test('O(1) window slicing handles all boundary cursors and isolates cached arrays from caller mutation', async () => {
