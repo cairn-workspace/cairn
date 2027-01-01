@@ -1,11 +1,13 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { attachPictures, DISPATCH_CASES, type DispatchCase, type Outcome, readTeam } from './dispatch-cases.mts';
+import { type StandInAgent, StandIns } from './stand-ins.mts';
 
 const REPO = process.env.EVAL_REPO_DIR || join(import.meta.dirname, '../..');
 const OUT_PATH =
@@ -323,7 +325,7 @@ interface TurnEvidence {
   lastTurnError: string | null;
 }
 
-interface JourneyResult {
+export interface JourneyResult {
   id: string;
   title: string;
   status: 'pass' | 'partial' | 'fail' | 'error';
@@ -535,7 +537,7 @@ function makePng(path: string) {
   );
 }
 
-interface RealStack {
+export interface RealStack {
   root: string;
   port: number;
   serverUrl: string;
@@ -546,6 +548,7 @@ interface RealStack {
   ownerToken: string;
   teamId: string;
   primaryMachineId: string;
+  coordinatorModel: { provider: string; modelId: string };
   workspacesDir: string;
   repoDir: string;
   serverLogs: string[];
@@ -570,7 +573,15 @@ interface RealStack {
   close(): Promise<void>;
 }
 
-async function bootRealStack(label: string, opts?: { bindHost?: string }): Promise<RealStack> {
+export interface BootOptions {
+  bindHost?: string;
+  /** Runs before the server and runner start: put stand-ins for other agent CLIs here. */
+  prepare?: (dirs: { root: string; home: string; daemonHome: string; serverDataDir: string }) => void;
+  /** Account vendors those stand-ins sign in to. */
+  standInVendors?: string[];
+}
+
+export async function bootRealStack(label: string, opts?: BootOptions): Promise<RealStack> {
   const root = mkdtempSync(join(tmpdir(), `cairn-cli-eval-${label}-`));
   const serverHome = join(root, 'server-home');
   const serverDataDir = join(serverHome, 'server');
@@ -589,6 +600,7 @@ async function bootRealStack(label: string, opts?: { bindHost?: string }): Promi
   const serverLogs: string[] = [];
   const daemonLogs: string[] = [];
   const runnerEnv = freeRunnerEnv(join(root, 'home'));
+  opts?.prepare?.({ root, home: join(root, 'home'), daemonHome, serverDataDir });
   const procs: ChildProcess[] = [];
 
   const srv = spawn('pnpm', ['exec', 'tsx', 'apps/server/src/index.ts'], {
@@ -685,7 +697,8 @@ async function bootRealStack(label: string, opts?: { bindHost?: string }): Promi
       `/api/teams/${statusObj.teamId}/machines/${mInfo.id}/accounts`,
     );
     const others = Object.entries(signedIn.data?.accounts ?? {})
-      .filter(([vendor, slot]) => vendor !== FREE_ACCOUNT_VENDOR && (slot.detected || (slot.accounts ?? []).length > 0))
+      .filter(([vendor]) => vendor !== FREE_ACCOUNT_VENDOR && !opts?.standInVendors?.includes(vendor))
+      .filter(([, slot]) => (slot.detected || (slot.accounts ?? []).length > 0))
       .map(([vendor]) => vendor);
     if (others.length > 0) {
       throw new Error(`the eval runner is also signed in to ${others.join(', ')}; only ${FREE_PROVIDER} may be`);
@@ -902,6 +915,7 @@ async function bootRealStack(label: string, opts?: { bindHost?: string }): Promi
     ownerToken,
     teamId: statusObj.teamId,
     primaryMachineId: primary.machineId,
+    coordinatorModel: { provider: FREE_PROVIDER, modelId: FREE_MODEL },
     workspacesDir,
     repoDir,
     serverLogs,
@@ -2353,6 +2367,89 @@ async function runG11(): Promise<JourneyResult> {
   }
 }
 
+export interface DispatchRunOptions {
+  /** More stand-ins; the self-check adds the one that plays the Coordinator. */
+  extraAgents?: StandInAgent[];
+  /** Runs when the case is prepared, just before the owner's message. */
+  beforeMessage?: (standIns: StandIns) => void;
+}
+
+/** Sends the one message of a short case into its prepared state and judges what came of it. */
+export async function runDispatchCase(spec: DispatchCase, options: DispatchRunOptions = {}): Promise<JourneyResult> {
+  const t0 = Date.now();
+  const agents = [...spec.agents, ...(options.extraAgents ?? [])];
+  const standIns = new StandIns(agents);
+  const stack = await bootRealStack(spec.id.toLowerCase(), {
+    standInVendors: ['doubao'],
+    prepare: ({ root, home, daemonHome, serverDataDir }) =>
+      standIns.install({ root, home, agentConfigDirs: [daemonHome, serverDataDir] }),
+  });
+  try {
+    const opening = await spec.prepare(stack, standIns);
+    options.beforeMessage?.(standIns);
+    const before = readTeam(stack);
+    const sentAt = Date.now();
+    const { threadId, evidence } = await stack.sendTurn({
+      turn: 1,
+      text: spec.text,
+      ...opening,
+      attach: attachPictures(stack, spec.pictures ?? 0),
+      timeoutMs: 180_000,
+    });
+    // A dispatch is recorded at once; the Worker it starts reports a few seconds later.
+    await waitFor('the started Workers to report', 20_000, async () =>
+      readTeam(stack).workers.some((worker) => worker.status === 'opening') ? null : true,
+    ).catch(() => {});
+    await new Promise((r) => setTimeout(r, 2_000));
+    const cards = stack
+      .sql<{ content: string }>(
+        "SELECT content FROM chief_message WHERE threadId = ? AND role = 'assistant' AND createdAt >= ? AND content LIKE '%ask_user_question%'",
+        threadId,
+        sentAt,
+      )
+      .map((row) => row.content);
+    const outcome: Outcome = {
+      before,
+      after: readTeam(stack),
+      said: [evidence.assistantReply, ...cards].join('\n'),
+      received: Object.fromEntries(
+        spec.agents.map(({ id }) => [id, standIns.promptsSince(id, sentAt).map(({ sessionId, text }) => ({ sessionId, text }))]),
+      ),
+    };
+    const checks = { ...spec.grade(outcome), zero_turn_errors: evidence.lastTurnError === null };
+    const usage = stack.sql<{ input: number; output: number; cacheRead: number }>(
+      'SELECT sum(input) AS input, sum(output) AS output, sum(cacheRead) AS cacheRead FROM chief_turn_usage WHERE threadId = ?',
+      threadId,
+    )[0];
+    const { status, gaps } = scoreStatus(checks);
+    const result: JourneyResult = {
+      id: spec.id,
+      title: spec.title,
+      status,
+      model: `${FREE_PROVIDER}/${FREE_MODEL}`,
+      durationMs: Date.now() - t0,
+      turns: [evidence],
+      toolCalls: evidence.toolsUsed,
+      checks,
+      gaps,
+      boundaries: [spec.source],
+      evidence: {
+        outcome,
+        recorded: {
+          toolCalls: evidence.toolsUsed.length,
+          questionsAsked: cards.length,
+          turnMs: evidence.durationMs,
+          tokens: usage,
+        },
+      },
+    };
+    await exportRealSessionSnapshot(stack, spec.id, threadId, result);
+    return result;
+  } finally {
+    await stack.close();
+  }
+}
+
 async function main() {
   const only = process.argv.slice(2).map((s) => s.toUpperCase());
   const runners: Array<[string, () => Promise<JourneyResult>]> = [
@@ -2367,6 +2464,7 @@ async function main() {
     ['G09', runG09],
     ['G10', runG10],
     ['G11', runG11],
+    ...DISPATCH_CASES.map((spec): [string, () => Promise<JourneyResult>] => [spec.id, () => runDispatchCase(spec)]),
   ];
   let existing: { meta?: Record<string, unknown>; results: Record<string, JourneyResult> } = { results: {} };
   if (existsSync(OUT_PATH)) {
@@ -2422,7 +2520,9 @@ async function main() {
   if (selected.some(([id]) => existing.results[id]?.status !== 'pass')) process.exitCode = 1;
 }
 
-main().catch((err) => {
-  console.error('CLI EVAL FAILED:', err);
-  process.exit(1);
-});
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename) {
+  main().catch((err) => {
+    console.error('CLI EVAL FAILED:', err);
+    process.exit(1);
+  });
+}

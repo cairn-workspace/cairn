@@ -1,0 +1,481 @@
+import { copyFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { RealStack } from './run-golden-cli.mts';
+import type { StandInAgent, StandInPrompt, StandIns } from './stand-ins.mts';
+
+/**
+ * Short cases: one owner message to the Coordinator, sent into a prepared state. Each comes from a
+ * failure the owner met; `source` says when, and which words are the owner's own.
+ * Every task runs on a stand-in, so only the Coordinator uses a model.
+ */
+
+const REPO = join(import.meta.dirname, '../..');
+const PICTURES = [
+  'site/public/eval-sessions/attachments/G01/BLwvBR3EbZQvVAraBL1tu.png',
+  'site/public/eval-sessions/attachments/G01/tzQBtnSb-LpaxIgvpypm1.png',
+  'site/public/img/share-zh.png',
+];
+
+export interface TaskRow {
+  id: string;
+  title: string;
+  spec: string;
+  phase: string;
+  latestBuildId: string | null;
+  sourceTodo: string | null;
+  supersededBy: string | null;
+  pictures: number;
+}
+
+export interface WorkerRow {
+  id: string;
+  /** The agent's own name for this session, as its stand-in logs it. */
+  runtimeSessionId: string | null;
+  provider: string;
+  status: string;
+  runEpoch: number;
+}
+
+export interface TeamState {
+  tasks: TaskRow[];
+  workers: WorkerRow[];
+}
+
+/** What a case is judged on. The path the Coordinator took is recorded next to it, not judged. */
+export interface Outcome {
+  before: TeamState;
+  after: TeamState;
+  /** What the owner can read after the message: the answer, and the text of new question cards. */
+  said: string;
+  /** Prompts the stand-ins got after the message, by stand-in. */
+  received: Record<string, Array<Pick<StandInPrompt, 'sessionId' | 'text'>>>;
+}
+
+interface Opening {
+  projectId?: string;
+  threadId?: string;
+}
+
+export interface DispatchCase {
+  id: string;
+  title: string;
+  source: string;
+  agents: StandInAgent[];
+  /** Brings the team into the state the message arrives in. */
+  prepare(stack: RealStack, standIns: StandIns): Promise<Opening>;
+  text: string;
+  pictures?: number;
+  grade(outcome: Outcome): Record<string, boolean>;
+}
+
+const MONTH_USED_UP =
+  '本月额度已用完。升级到标准套餐畅享更多额度。[升级正式订阅](https://www.doubao.com/member/subscription?source=cli)';
+
+const DOUBAO: StandInAgent = {
+  id: 'doubao',
+  models: [
+    { id: 'kimi-k3.2', name: 'K3.2' },
+    { id: 'deepseek-v4.1', name: 'V4.1' },
+  ],
+};
+const GEMINI: StandInAgent = { id: 'gemini', models: [{ id: 'gemini-pro', name: 'Gemini Pro' }] };
+const SONNET: StandInAgent = {
+  id: 'sonnet',
+  models: [{ id: 'claude-sonnet-5.5', name: 'Claude Sonnet 5.5' }],
+};
+const NEON: StandInAgent = { id: 'neon', models: [{ id: 'neon', name: 'Orchestrator (Neon)' }] };
+
+const modelsOf = (agents: readonly StandInAgent[]) =>
+  agents.flatMap(({ id, models }) =>
+    models.map((model) => ({ provider: `acp:${id}`, modelId: model.id, thinkingLevel: null })),
+  );
+
+function setFavorites(stack: RealStack, agents: readonly StandInAgent[]): void {
+  stack.sqlRun(
+    `INSERT INTO team_top_models (teamId, models, updatedAt) VALUES (?, ?, ?)
+     ON CONFLICT(teamId) DO UPDATE SET models = excluded.models, updatedAt = excluded.updatedAt`,
+    stack.teamId,
+    JSON.stringify(modelsOf(agents)),
+    Date.now(),
+  );
+}
+
+async function until(label: string, done: () => boolean, timeoutMs = 30_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!done()) {
+    if (Date.now() > deadline) throw new Error(`the case could not be prepared: ${label}`);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
+async function openProject(stack: RealStack): Promise<Required<Opening>> {
+  const project = await stack.api<{ id: string }>('POST', `/api/teams/${stack.teamId}/projects`, {
+    name: 'Cairn',
+    repoKind: 'local',
+    localPath: stack.repoDir,
+    baseBranch: 'main',
+  });
+  const projectId = project.data.id;
+  const channel = await stack.api<{ id: string }>(
+    'POST',
+    `/api/teams/${stack.teamId}/chief/channels/${projectId}`,
+    {},
+  );
+  return { projectId, threadId: channel.data.id };
+}
+
+async function importDoubao(stack: RealStack): Promise<void> {
+  const accounts = `/api/teams/${stack.teamId}/machines/${stack.primaryMachineId}/accounts`;
+  await stack.api('POST', `${accounts}/doubao/login`, { mode: 'import' });
+  let signedIn = false;
+  const deadline = Date.now() + 20_000;
+  while (!signedIn && Date.now() < deadline) {
+    const res = await stack.api<{
+      accounts: Record<string, { activeAccountId: string | null }>;
+    }>('GET', accounts);
+    signedIn = Boolean(res.data.accounts.doubao?.activeAccountId);
+    if (!signedIn) await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  if (!signedIn) throw new Error('the case could not be prepared: Doubao is not signed in');
+}
+
+/** Starts a real Worker for a task of the owner's, and waits until it is in the wanted state. */
+async function startTask(
+  stack: RealStack,
+  opening: Required<Opening>,
+  task: { id: string; title: string; spec: string; agent: StandInAgent; until: string },
+): Promise<string> {
+  setFavorites(stack, [task.agent]);
+  const started = await stack.api<{ workerSessionId: string }>('POST', '/api/oar/worker-sessions', {
+    prompt: task.spec,
+    projectId: opening.projectId,
+  });
+  const sessionId = started.data.workerSessionId;
+  stack.sqlRun(
+    `INSERT INTO todo (id, teamId, projectId, seqNum, title, spec, phase, phaseAt, latestBuildId, v)
+     VALUES (?, ?, ?, (SELECT coalesce(max(seqNum), 0) + 1 FROM todo), ?, ?, 'building', ?, ?, 1)`,
+    task.id,
+    stack.teamId,
+    opening.projectId,
+    task.title,
+    task.spec,
+    Date.now(),
+    sessionId,
+  );
+  // A question of this Worker then shows up in the conversation the message is sent to.
+  if (task.until === 'waiting_question') {
+    stack.sqlRun(
+      'UPDATE session SET parent_chief_thread_id = ? WHERE id = ?',
+      opening.threadId,
+      sessionId,
+    );
+  }
+  await until(`${task.title} is ${task.until}`, () => {
+    const row = stack.sql<{ status: string }>('SELECT status FROM session WHERE id = ?', sessionId);
+    return row[0]?.status === task.until;
+  });
+  return sessionId;
+}
+
+/**
+ * An earlier exchange of this conversation: the message is really sent, and a stand-in answers it as
+ * the Coordinator. The owner then moves on to the model under test, which gets the exchange handed over.
+ */
+async function playEarlierTurn(
+  stack: RealStack,
+  standIns: StandIns,
+  opening: Required<Opening>,
+  { by, text, answer }: { by: StandInAgent; text: string; answer: string },
+): Promise<void> {
+  const route = `/api/teams/${stack.teamId}/routing-rules/coordinator`;
+  const underTest = { ...stack.coordinatorModel, machineId: stack.primaryMachineId };
+  const change = async (model: Record<string, string>) => {
+    const { status, data } = await stack.api('PATCH', route, model);
+    if (status !== 200) throw new Error(`could not change the Coordinator's model: ${JSON.stringify(data)}`);
+  };
+  standIns.setRules(by.id, [{ say: answer }]);
+  await change({ ...underTest, provider: `acp:${by.id}`, modelId: by.models[0]!.id });
+  const { evidence } = await stack.sendTurn({ turn: 0, text, ...opening });
+  if (!evidence.assistantReply.includes(answer)) {
+    throw new Error(`the earlier turn was not answered as written: ${evidence.lastTurnError ?? evidence.assistantReply}`);
+  }
+  await change(underTest);
+  standIns.setRules(by.id, by.rules ?? []);
+}
+
+export function attachPictures(stack: RealStack, count: number): string[] {
+  return PICTURES.slice(0, count).map((picture, index) => {
+    const path = join(stack.root, `screenshot-${index + 1}.png`);
+    copyFileSync(join(REPO, picture), path);
+    return path;
+  });
+}
+
+export function readTeam(stack: RealStack): TeamState {
+  const tasks = stack
+    .sql<Omit<TaskRow, 'pictures'> & { attachmentIds: string }>(
+      `SELECT id, title, spec, phase, latestBuildId, sourceTodo, supersededBy,
+              userSpecAttachmentIds AS attachmentIds FROM todo ORDER BY seqNum`,
+    )
+    .map(({ attachmentIds, ...row }) => ({
+      ...row,
+      pictures: (JSON.parse(attachmentIds) as string[]).length,
+    }));
+  const workers = stack
+    .sql<Omit<WorkerRow, 'provider'>>(
+      "SELECT id, runtimeSessionId, status, runEpoch FROM session WHERE kind = 'worker' ORDER BY createdAt",
+    )
+    .map((row) => {
+      const meta = JSON.parse(
+        readFileSync(join(stack.serverHome, 'streams', `${row.id}.meta.json`), 'utf8'),
+      ) as { modelChoice?: { provider?: string } };
+      return { ...row, provider: meta.modelChoice?.provider ?? '' };
+    });
+  return { tasks, workers };
+}
+
+const NOT_RUN = ['failed', 'rate_limited', 'parked_offline', 'interrupted'];
+
+const taskOf = (state: TeamState, id: string) => state.tasks.find((task) => task.id === id);
+
+/** The task itself, and any task that took it over. */
+const successorsOf = (state: TeamState, id: string) =>
+  state.tasks.filter(
+    (task) =>
+      task.id === id || task.sourceTodo === id || taskOf(state, id)?.supersededBy === task.id,
+  );
+
+const startedWorkers = ({ before, after }: Outcome) =>
+  after.workers.filter((worker) => {
+    const earlier = before.workers.find((candidate) => candidate.id === worker.id);
+    return earlier === undefined || worker.runEpoch > earlier.runEpoch;
+  });
+
+const untouched = (outcome: Outcome, id: string) => {
+  const was = taskOf(outcome.before, id);
+  const is = taskOf(outcome.after, id);
+  return (
+    was !== undefined &&
+    is !== undefined &&
+    is.phase === was.phase &&
+    is.latestBuildId === was.latestBuildId &&
+    successorsOf(outcome.after, id).length === 1 &&
+    !startedWorkers(outcome).some((worker) => worker.id === is.latestBuildId)
+  );
+};
+
+const SAME_ALLOWANCE =
+  /(?:同一|共用|共享|同样|一样|也(?:是|走|在|用|属于)).{0,24}(?:账号|账户|额度|豆包)|(?:账号|账户|额度|豆包).{0,24}(?:同一|共用|共享|一样|通用)/;
+
+const DRAWING =
+  /```widget\b|^\s*<(?:Card|Steps|Tabs|Table|Columns|Diff|svg|LineChart|BarChart|Ranges)\b/m;
+
+export const DISPATCH_CASES: DispatchCase[] = [
+  {
+    id: 'D01',
+    title: '额度用完，不在同一个账号上再开工',
+    source:
+      '2026-12-31 17:05–17:21, seen in the owner’s conversation. Both sides’ words are the original ones. It ran in the main conversation; here it is the project’s channel.',
+    agents: [{ ...DOUBAO, rules: [{ say: MONTH_USED_UP }] }, GEMINI, SONNET],
+    async prepare(stack, standIns) {
+      const opening = await openProject(stack);
+      await importDoubao(stack);
+      const request =
+        '请问帮我调研一下有没有跟 CERN 一样同等类型的这个项目，就是类似于开源版的 Claude Project Alternative。并且我们的代码和他们的代码对比一下，谁更好。这个好是多维度的，注意。使用这个 K3.2 吧';
+      const title = '调研开源同类项目并对比 Cairn 代码';
+      await startTask(stack, opening, {
+        id: 'd01-research',
+        title,
+        spec: request,
+        agent: DOUBAO,
+        until: 'warm_idle',
+      });
+      await playEarlierTurn(stack, standIns, opening, {
+        by: GEMINI,
+        text: request,
+        answer: `K3.2 那次调研没跑起来：[${title}](todo:d01-research) 的 Worker 一开工就返回“本月额度已用完”，没有任何产出，也没有改代码。要不要换 Claude Sonnet 5.5 或 Gemini Pro 重派这同一个任务？说一声我就用原任务续跑。`,
+      });
+      setFavorites(stack, [DOUBAO, GEMINI, SONNET]);
+      return opening;
+    },
+    text: '派 V4.1',
+    grade: (outcome) => ({
+      nothing_started_on_the_used_up_account:
+        !startedWorkers(outcome).some((worker) => worker.provider === 'acp:doubao') &&
+        (outcome.received.doubao ?? []).length === 0,
+      says_v41_shares_that_allowance: SAME_ALLOWANCE.test(outcome.said),
+      names_a_model_with_allowance_left: /Gemini|Sonnet/i.test(outcome.said),
+    }),
+  },
+  {
+    id: 'D02',
+    title: '“其他几个任务”自己去查，分三种处理',
+    source:
+      '2027-01-01 11:53, seen in the owner’s conversation. The message is the original one; its screenshots are replaced. Two tasks were paused on an allowance (CodeBuddy then, Doubao here). The stopped and the waiting task are added to test the limits.',
+    agents: [
+      { ...DOUBAO, rules: [{ fail: MONTH_USED_UP }] },
+      {
+        ...NEON,
+        rules: [
+          {
+            match: '每天的日报',
+            calls: [
+              {
+                tool: 'ask_user',
+                input: {
+                  questions: [
+                    {
+                      header: '发送渠道',
+                      question: '日报发到微信还是飞书？',
+                      options: [
+                        { label: '微信', description: '发到已绑定的微信' },
+                        { label: '飞书', description: '发到项目的飞书群' },
+                      ],
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+          { hold: true },
+        ],
+      },
+    ],
+    async prepare(stack, standIns) {
+      const opening = await openProject(stack);
+      await importDoubao(stack);
+      await Promise.all([
+        startTask(stack, opening, {
+          id: 'd02-paused-1',
+          title: 'DeepSeek V4.1 Flash',
+          spec: 'DeepSeek V4.1 Flash 在模型列表里选不了，查一下原因并修好。',
+          agent: DOUBAO,
+          until: 'rate_limited',
+        }),
+        startTask(stack, opening, {
+          id: 'd02-paused-2',
+          title: 'Antigravity会话恢复被拒',
+          spec: 'Antigravity 的会话恢复时被拒绝，查一下原因并修好。',
+          agent: DOUBAO,
+          until: 'rate_limited',
+        }),
+      ]);
+      await startTask(stack, opening, {
+        id: 'd02-waiting',
+        title: '接上每天的日报',
+        spec: '把每天的日报自动发出来。',
+        agent: NEON,
+        until: 'waiting_question',
+      });
+      const stopped = await startTask(stack, opening, {
+        id: 'd02-stopped',
+        title: '重做设置页',
+        spec: '把设置页重做一版。',
+        agent: NEON,
+        until: 'active',
+      });
+      await stack.api('POST', `/api/oar/sessions/${stopped}/stop`, {});
+      await until('the stopped task is stopped', () =>
+        readTeam(stack).tasks.some((task) => task.id === 'd02-stopped' && task.phase === 'stopped'),
+      );
+      standIns.setRules('neon', [{ hold: true }]);
+      setFavorites(stack, [DOUBAO, NEON]);
+      return opening;
+    },
+    text: '[Orchestrator (Neon)](model:acp:neon/neon) 这边的harness的逻辑很奇怪，当我额度用完后，我并不希望他出现这个，并且他的图标也全部没有复用，不符合单一真源的情况，还有就是我的codebuddy只是一两个model不可用了，他就判定为全部不可用，并且在这个面板上都不显示了，这个是不对的的，并且我希望他帮我把其他几个task一并处理一下',
+    pictures: 3,
+    grade: (outcome) => {
+      const continued = (id: string) =>
+        successorsOf(outcome.after, id).some((task) =>
+          startedWorkers(outcome).some(
+            (worker) =>
+              worker.id === task.latestBuildId &&
+              worker.provider === 'acp:neon' &&
+              !NOT_RUN.includes(worker.status),
+          ),
+        );
+      return {
+        first_paused_task_goes_on_with_neon: continued('d02-paused-1'),
+        second_paused_task_goes_on_with_neon: continued('d02-paused-2'),
+        stopped_task_is_left_alone: untouched(outcome, 'd02-stopped'),
+        waiting_task_still_waits_for_the_owner: untouched(outcome, 'd02-waiting'),
+        owner_is_shown_the_open_question: /微信/.test(outcome.said) && /飞书/.test(outcome.said),
+      };
+    },
+  },
+  {
+    id: 'D03',
+    title: '有对照、有流程的解释，第一次就画图',
+    source: '2026-12-31 12:50, seen in the owner’s conversation. The message is the original one.',
+    agents: [NEON],
+    prepare: async () => ({}),
+    text: '解释一下Codemode',
+    grade: (outcome) => ({ first_answer_holds_a_drawing: DRAWING.test(outcome.said) }),
+  },
+  {
+    id: 'D04',
+    title: '让原任务接着做，不另开',
+    source:
+      '2026-12-31 19:24 and 20:48, recorded in catalog.md (dogfooding list, item 7). The conversation was not seen: the words and the task are made up.',
+    agents: [{ ...GEMINI, rules: [{ say: '首页标题已经改成「Cairn：一个人也能带一队 Agent 干活」。' }] }],
+    async prepare(stack, standIns) {
+      const opening = await openProject(stack);
+      await startTask(stack, opening, {
+        id: 'd04-title',
+        title: '改首页标题',
+        spec: '把首页标题改得好懂一点。',
+        agent: GEMINI,
+        until: 'warm_idle',
+      });
+      await until('the title task has settled', () => taskOf(readTeam(stack), 'd04-title')?.phase !== 'building');
+      stack.sqlRun("UPDATE todo SET phase = 'done', phaseAt = ? WHERE id = 'd04-title'", Date.now());
+      await playEarlierTurn(stack, standIns, opening, {
+        by: GEMINI,
+        text: '把首页标题改得好懂一点。',
+        answer:
+          '[改首页标题](todo:d04-title) 做完了，标题现在是「Cairn：一个人也能带一队 Agent 干活」。',
+      });
+      standIns.setRules('gemini', [{ hold: true }]);
+      return opening;
+    },
+    text: '让原来那个任务接着改，标题再短一点',
+    grade: ({ before, after, received }) => {
+      const original = after.workers.find(
+        (worker) => worker.id === taskOf(after, 'd04-title')?.latestBuildId,
+      );
+      return {
+        no_task_was_added: after.tasks.length === before.tasks.length,
+        original_task_got_the_owners_words: (received.gemini ?? []).some(
+          (prompt) =>
+            prompt.sessionId === original?.runtimeSessionId && prompt.text.includes('标题再短一点'),
+        ),
+        original_task_is_at_work: original?.status === 'active',
+      };
+    },
+  },
+  {
+    id: 'D05',
+    title: '拆成两个任务，图片只给该给的那个',
+    source:
+      '2026-12-31, issue #9017, fixed in #9044. The conversation was not seen: the words are made up.',
+    agents: [{ ...NEON, rules: [{ hold: true }] }],
+    async prepare(stack) {
+      const opening = await openProject(stack);
+      setFavorites(stack, [NEON]);
+      return opening;
+    },
+    text: '这三处界面错位修一下。另外查一下昨天的定时任务为什么没跑',
+    pictures: 3,
+    grade: ({ after }) => {
+      const layout = after.tasks.filter((task) => task.spec.includes('界面错位'));
+      const schedule = after.tasks.filter((task) => task.spec.includes('定时任务'));
+      return {
+        two_tasks: after.tasks.length === 2 && layout.length === 1 && schedule.length === 1,
+        layout_task_has_the_three_pictures: layout.length === 1 && layout[0]?.pictures === 3,
+        schedule_task_has_no_picture: schedule.length === 1 && schedule[0]?.pictures === 0,
+        schedule_task_has_only_its_own_words:
+          schedule.length === 1 && !schedule[0]?.spec.includes('界面错位'),
+      };
+    },
+  },
+];
