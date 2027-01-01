@@ -39,6 +39,16 @@ describe('the marked sentence of a reply', () => {
     expect(withoutMarks('1 < 2，`<mark>`')).toBe('1 < 2，`<mark>`');
   });
 
+  test.each([
+    ['Markdown', '\\<mark>收成一行？\\</mark>'],
+    ['HTML', '&lt;mark&gt;收成一行？&lt;/mark&gt;'],
+  ])('reads a tag the model escaped as %s', (_, text) => {
+    expect(markedParagraph(text)?.paragraph).toBe('<mark>收成一行？</mark>');
+    expect(streamingWithMarks(text)).toBe('<mark>收成一行？</mark>');
+    expect(withoutMarks(text)).toBe('收成一行？');
+    expect(withoutMarks(`\`${text}\``)).toBe(`\`${text}\``);
+  });
+
   test('keeps mark highlight continuous while streaming without flashing partial tags', () => {
     expect(streamingWithMarks('前文 <ma')).toBe('前文 ');
     expect(streamingWithMarks('前文 <mark>')).toBe('前文 ');

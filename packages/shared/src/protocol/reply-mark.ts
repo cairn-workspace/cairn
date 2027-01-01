@@ -15,14 +15,21 @@ function outsideCode(markdown: string, change: (words: string) => string): strin
   return out + change(markdown.slice(from));
 }
 
+const ESCAPED_TAG = /(?:\\<|&lt;)(\/?)mark(?:\\?>|&gt;)/g;
+
+/** A model sometimes escapes the tag as Markdown or HTML; it means the same mark. */
+function readMarks(markdown: string): string {
+  return outsideCode(markdown, (words) => words.replace(ESCAPED_TAG, '<$1mark>'));
+}
+
 export function withoutMarks(markdown: string): string {
-  return outsideCode(markdown, (words) => words.replace(TAG, ''));
+  return outsideCode(readMarks(markdown), (words) => words.replace(TAG, ''));
 }
 
 const PARTIAL_TRAILING_MARK_TAG = /<\/?(?:m(?:a(?:rk?)?)?)?$/;
 
 export function streamingWithMarks(markdown: string): string {
-  return outsideCode(markdown, (words) => {
+  return outsideCode(readMarks(markdown), (words) => {
     const trimmed = words.replace(PARTIAL_TRAILING_MARK_TAG, '');
     const lastOpen = trimmed.lastIndexOf(MARK_OPEN);
     if (lastOpen < 0) return trimmed;
@@ -41,7 +48,8 @@ export interface MarkedReply {
   after: string;
 }
 
-export function markedParagraph(markdown: string): MarkedReply | null {
+export function markedParagraph(source: string): MarkedReply | null {
+  const markdown = readMarks(source);
   const hidden = outsideCode(markdown, (words) => words).replace(CODE, (code) =>
     ' '.repeat(code.length),
   );

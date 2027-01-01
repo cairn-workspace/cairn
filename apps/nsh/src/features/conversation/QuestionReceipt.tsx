@@ -8,7 +8,7 @@ import {
   buildReceiptCollapsedSummary,
   collectReceiptAnswerAttachments,
 } from "../../lib/question-composer-mode";
-import { withLatinSpaces } from "../../lib/task-standing";
+import { questionWords, withLatinSpaces } from "../../lib/task-standing";
 import { Appear } from "../../ui/appear";
 import { FoldChevron } from "../../ui/fold-chevron";
 import { Icon } from "../../ui/icons";
@@ -118,7 +118,7 @@ export function QuestionReceiptCard(props: {
               <View testID="suggested-question" class="min-w-0">
                 <FindableText
                   findKey={item().findKey}
-                  plain={withLatinSpaces(item().question)}
+                  plain={questionWords(item().question)}
                   attachments={item().attachments}
                   trailingAttachments={item().trailingAttachments}
                   class="text-[13px] font-medium leading-[20px] text-foreground"
