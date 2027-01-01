@@ -1,14 +1,10 @@
 import {
   AGENT_TURN_END_REASON,
-  classifyRetryFailureWithCode,
   type InputOrigin,
-  isAcpHistoryOnlySessionError,
   type MachineOarWorkerEvent,
   machineOarWorkerDisposeEventSchema,
   machineOarWorkerInputEventSchema,
   type OarWorkerInputRequest,
-  RETRY_PARKED_MARK,
-  RETRY_STREAK_LIMIT,
   type StreamRecord,
   shipClientMessageId,
   type TodoRecord,
@@ -26,7 +22,6 @@ import {
 } from '../coordinator/coordinator-question-store.js';
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
 import { collectHandoffFacts, deterministicHandoffBrief } from './oar-handoff-facts.js';
-import type { OarStreamStore } from './oar-stream-store.js';
 import type {
   OarWorkerDispatchDeps,
   OarWorkerSessionHub as SessionHub,
@@ -45,11 +40,15 @@ import {
   sessionWorkspaceOnRunner,
 } from './worker-dispatch-event-plan.js';
 import {
+  epochFailure,
+  failedEpochRetryStopped,
+  planTerminalFollowups,
+} from './worker-dispatch-followup-epoch.js';
+import {
   appendFollowupUserRecord,
   appendServerOarRecords,
   clearPendingOarWorkerInput,
   disposeWarmIdleForShip,
-  epochHasExecutionEvidence,
   epochHasRecords,
   type FollowupDrainOptions,
   type FollowupRow,
@@ -764,115 +763,6 @@ export function markOarFollowupDeliveredFromRecord(db: Db, record: StreamRecord)
   ) {
     markFollowupDelivered(db, record.sessionId, parsed.clientMessageId, record.runEpoch);
   }
-}
-
-const TERMINAL_NON_RETRIABLE_PREPARE_FAILURES: readonly string[] = [
-  'invalid_request',
-  'auth',
-  'billing',
-  'model_unavailable',
-];
-
-interface EpochFailure {
-  deterministic: boolean;
-  historyOnly: boolean;
-  cause: string;
-}
-
-function epochFailure(store: OarStreamStore, sessionId: string, runEpoch: number): EpochFailure {
-  let deterministic = false;
-  let historyOnly = false;
-  let text = '';
-  for (const record of store.readAll(sessionId)) {
-    if (record.runEpoch !== runEpoch || record.kind !== 'error') continue;
-    if (
-      typeof record.payload !== 'object' ||
-      record.payload === null ||
-      Array.isArray(record.payload)
-    ) {
-      continue;
-    }
-    const payload = record.payload as Record<string, unknown>;
-    const reason =
-      typeof payload.reason === 'string'
-        ? payload.reason
-        : typeof payload.message === 'string'
-          ? payload.message
-          : typeof payload.detail === 'string'
-            ? payload.detail
-            : '';
-    if (reason !== '') {
-      text = reason;
-      if (isAcpHistoryOnlySessionError(reason)) historyOnly = true;
-    }
-    if (
-      payload.code === 'workspace_prepare_failed' ||
-      reason.includes(RETRY_PARKED_MARK) ||
-      (payload.event === 'runner_refused' &&
-        typeof payload.failure === 'string' &&
-        TERMINAL_NON_RETRIABLE_PREPARE_FAILURES.includes(payload.failure))
-    ) {
-      deterministic = true;
-    }
-  }
-  const classified = classifyRetryFailureWithCode(text, null);
-  return {
-    deterministic: deterministic || (text !== '' && classified.failureClass === 'permanent'),
-    historyOnly,
-    cause:
-      classified.reasonCode === 'unknown' ? `unknown:${text.slice(0, 80)}` : classified.reasonCode,
-  };
-}
-
-function failedEpochRetryStopped(deps: OarWorkerDispatchDeps, row: SessionRow): boolean {
-  if (row.status !== 'failed') return false;
-  return (
-    listPendingFollowupsForSession(deps.db, row.id).some(
-      (followup) => followup.failureStreak >= RETRY_STREAK_LIMIT,
-    ) || epochFailure(deps.store, row.id, row.runEpoch).deterministic
-  );
-}
-
-interface TerminalFollowupPlan {
-  followup: FollowupRow;
-  delivered: boolean;
-  streak?: { failureStreak: number; failureCause: string | null };
-  retry: boolean;
-}
-
-function planTerminalFollowups(
-  deps: OarWorkerDispatchDeps,
-  input: { sessionId: string; runEpoch: number; status: string },
-): TerminalFollowupPlan[] {
-  const hadProgress = epochHasExecutionEvidence(deps.store, input.sessionId, input.runEpoch);
-  const failure =
-    input.status === 'failed' && !hadProgress
-      ? epochFailure(deps.store, input.sessionId, input.runEpoch)
-      : null;
-  const plans: TerminalFollowupPlan[] = [];
-  for (const followup of listPendingFollowupsForSession(deps.db, input.sessionId)) {
-    if (followup.targetEpoch !== input.runEpoch) continue;
-    if (followup.state === 'resuming' && hadProgress) {
-      plans.push({ followup, delivered: true, retry: false });
-    } else if (failure === null) {
-      plans.push({
-        followup,
-        delivered: false,
-        ...(input.status === 'failed' ? { streak: { failureStreak: 0, failureCause: null } } : {}),
-        retry: true,
-      });
-    } else {
-      const failureStreak =
-        followup.failureCause === failure.cause ? followup.failureStreak + 1 : 1;
-      plans.push({
-        followup,
-        delivered: false,
-        streak: { failureStreak, failureCause: failure.cause },
-        retry: !failure.deterministic && failureStreak < RETRY_STREAK_LIMIT,
-      });
-    }
-  }
-  return plans;
 }
 
 export function failedEpochRetryOwed(
