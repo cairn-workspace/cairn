@@ -285,6 +285,10 @@ export class OarWorkerControl {
     return this.terminalStateValue;
   }
 
+  get abortPending(): boolean {
+    return this.abortRequested;
+  }
+
   get closed(): boolean {
     return this.sessionClosed;
   }

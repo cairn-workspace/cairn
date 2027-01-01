@@ -71,6 +71,7 @@ export async function ensureHostToolsReadyAfterOpen<
   readonly now?: () => number;
   readonly readinessGraceMs?: number;
   readonly maxReopenRetries?: number;
+  readonly abortSession?: (session: TSession) => Promise<void>;
   readonly isAborted?: () => boolean;
   readonly aborted?: Promise<unknown>;
 }): Promise<TSession> {
@@ -78,19 +79,24 @@ export async function ensureHostToolsReadyAfterOpen<
     readiness,
     openAttempt,
     reopenAttempt,
+    abortSession,
     disposeSession,
     onLifecyclePart,
     isAborted,
     aborted,
   } = params;
   const now = params.now ?? Date.now;
+  const closeAbortedSession = async (session: TSession): Promise<void> => {
+    await abortSession?.(session);
+    await disposeSession(session);
+  };
   if (isAborted?.() === true) {
     throw new HostToolsOpenAbortedError();
   }
   if (readiness === undefined) {
     const session = await openAttempt();
     if (isAborted?.() === true) {
-      await disposeSession(session);
+      await closeAbortedSession(session);
       throw new HostToolsOpenAbortedError();
     }
     return session;
@@ -111,13 +117,13 @@ export async function ensureHostToolsReadyAfterOpen<
         ? await openAttempt()
         : await reopenAttempt(previousSession);
     if (isAborted?.() === true) {
-      await disposeSession(session);
+      await closeAbortedSession(session);
       throw new HostToolsOpenAbortedError();
     }
     const resolvedAt = now();
     const readyAt = await waitForReadiness(readiness, resolvedAt, graceMs, aborted);
     if (isAborted?.() === true) {
-      await disposeSession(session);
+      await closeAbortedSession(session);
       throw new HostToolsOpenAbortedError();
     }
     if (readyAt !== null) {

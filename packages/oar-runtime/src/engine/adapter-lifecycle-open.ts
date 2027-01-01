@@ -297,6 +297,11 @@ export async function openAndBindAdapterLifecycle(params: {
       }
       return await openInitialSession();
     },
+    abortSession: async (sessionToAbort) => {
+      if (options.control?.abortPending === true) {
+        await runBestEffort('abort session opened during abort', () => sessionToAbort.abort());
+      }
+    },
     disposeSession: (sessionToDispose) =>
       runBestEffort('dispose unready host-tools session', () => sessionToDispose.dispose()),
     onLifecyclePart: (part) => {
@@ -307,6 +312,9 @@ export async function openAndBindAdapterLifecycle(params: {
   });
   onOpenedSession(openedSession);
   if (options.control?.terminalState !== undefined) {
+    if (options.control.abortPending === true) {
+      await runBestEffort('abort session opened during abort', () => openedSession.abort());
+    }
     throw new HostToolsOpenAbortedError();
   }
 

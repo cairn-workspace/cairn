@@ -236,6 +236,7 @@ describe('OAR worker cancel/dispose during open race', () => {
     const result = await runPromise;
     expect(result.status).toBe('failed');
     expect(opened.prompt).not.toHaveBeenCalled();
+    expect(opened.abort).toHaveBeenCalledTimes(1);
     expect(opened.dispose).toHaveBeenCalledTimes(1);
     expect(reportStatus.mock.calls.some(([body]) => body.status === 'active')).toBe(false);
 
