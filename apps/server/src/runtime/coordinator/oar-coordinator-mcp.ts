@@ -304,7 +304,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.inspectTask,
       description:
-        'Read-only inspection of an OAR Worker status, stream tail, and trace metadata. With a taskId for a task that was never dispatched, it returns the recorded request instead.',
+        'Read-only inspection of an OAR Worker status, stream window, trace metadata, and persisted lastLandingAttempt. Pass beforeSeq (from nextBeforeSeq, mutually exclusive with afterSeq) to paginate backward through older events. With a taskId for a task that was never dispatched, returns the recorded request instead.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -312,6 +312,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           taskId: { type: 'string', description: TASK_ID_PARAM_DESCRIPTION },
           limit: { type: 'number' },
           afterSeq: { type: 'number' },
+          beforeSeq: { type: 'number' },
         },
         additionalProperties: false,
       },

@@ -157,6 +157,9 @@ export function recordDispatchMetadata(
         : {}),
       ...(existing?.ownerInputs !== undefined ? { ownerInputs: existing.ownerInputs } : {}),
       ...(existing?.pendingShip !== undefined ? { pendingShip: existing.pendingShip } : {}),
+      ...(existing?.lastLandingAttempt !== undefined
+        ? { lastLandingAttempt: existing.lastLandingAttempt }
+        : {}),
       ...(() => {
         if (input.modelChoice !== undefined) {
           if (input.modelChoice === null) return { modelChoice: null };
