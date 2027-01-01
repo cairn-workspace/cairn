@@ -22,7 +22,7 @@ import { hasMarkdownList } from "../../lib/composer-doc";
 import { draftScopeForView } from "../../lib/composer-drafts";
 import { lastSentConversationText } from "../../lib/composer-recall";
 import { extractMessageText, isPureSystemNoise, phaseTone } from "../../lib/format";
-import { askAttachmentScope, firstPendingQuestion, quickAnswersOf, sameQuestionCard } from "../../lib/pending-question";
+import { askAttachmentScope, pendingQuestions } from "../../lib/pending-question";
 import { isPhone } from "../../lib/phone";
 import { SHORTCUTS } from "../../lib/shortcuts";
 import {
@@ -117,7 +117,8 @@ import {
 import { ComposerPlusMenu } from "../conversation/ConversationMenus";
 import { AssistantReply, LiveReply } from "../conversation/ConversationMessageParts";
 import { PendingAttachments, UserBubble } from "../conversation/MessageAttachments";
-import { createQuestionSession, QuestionPanel } from "../conversation/QuestionPanel";
+import { createConversationFoot } from "../conversation/conversation-foot";
+import { QuestionPanel } from "../conversation/QuestionPanel";
 import {
   createQuestionComposerBridge,
   QuestionComposerShell,
@@ -237,37 +238,14 @@ export function StageCoordinatorPortal() {
     );
   };
 
-  const pendingCard = computed(
-    () => {
-      if (!showsTargetMessages() || targetView().kind === "worker") return null;
-      return firstPendingQuestion(messages(), settledQuestions());
-    },
-    { equals: (a, b) => a?.requestId === b?.requestId },
-  );
-  const livePendingCard = computed(
-    () => {
-      if (!showsTargetMessages() || targetView().kind === "worker") return null;
-      return firstPendingQuestion(messages(), settledQuestions());
-    },
-    { equals: sameQuestionCard },
-  );
-  const asked = computed(() => {
-    const card = pendingCard();
-    if (!card) return null;
-    const readCard = () => {
-      const current = livePendingCard();
-      return current && current.requestId === card.requestId ? current : card;
-    };
-    return {
-      session: createQuestionSession(readCard),
-      quick: quickAnswersOf(card) !== null,
-    };
-  });
-  const question = () => (asked()?.quick ? null : (asked()?.session ?? null));
-  const activeQuestion = () => {
-    const session = question();
-    return session && !session.collapsed() ? session : null;
-  };
+  const { asked, question, activeQuestion } = createConversationFoot(() => ({
+    waiting:
+      showsTargetMessages() && targetView().kind !== "worker"
+        ? pendingQuestions(messages(), settledQuestions()).map((card) => ({ card, threadId: null }))
+        : [],
+    quick: true,
+    replies: [],
+  }));
   const pendingNotesCount = () => pendingAttachments().filter((a) => Boolean(a.note)).length;
 
   const isAnnotatingCurrent = () => {
