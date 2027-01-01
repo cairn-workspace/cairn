@@ -17,6 +17,7 @@ const EXPIRY_MARGIN_MS = 30_000;
 
 export interface RunnerAccessOptions {
   origin: string;
+  getOrigin?: () => string;
   machineId: string;
   key: DeviceKey;
   fetchImpl: typeof fetch;
@@ -71,7 +72,7 @@ export class RunnerAccess {
     let minted: Awaited<ReturnType<typeof mintAccessToken>>;
     try {
       minted = await mintAccessToken(
-        this.opts.origin,
+        this.opts.getOrigin?.() ?? this.opts.origin,
         this.opts.machineId,
         this.opts.key,
         this.opts.fetchImpl,
@@ -152,6 +153,7 @@ export type RunnerAccessStart =
 export async function startRunnerAccess(opts: {
   home: string;
   origin: string;
+  getOrigin?: () => string;
   machineId: string;
   pairingToken: string | undefined;
   fetchImpl: typeof fetch;
@@ -163,7 +165,12 @@ export async function startRunnerAccess(opts: {
   let bound = false;
   if (opts.pairingToken !== undefined) {
     try {
-      const outcome = await bindDeviceKey(opts.origin, opts.pairingToken, key, opts.fetchImpl);
+      const outcome = await bindDeviceKey(
+        opts.getOrigin?.() ?? opts.origin,
+        opts.pairingToken,
+        key,
+        opts.fetchImpl,
+      );
       if (outcome === 'unsupported') return legacy;
       bound = outcome === 'bound';
     } catch {
@@ -172,6 +179,7 @@ export async function startRunnerAccess(opts: {
   }
   const access = new RunnerAccess({
     origin: opts.origin,
+    ...(opts.getOrigin !== undefined ? { getOrigin: opts.getOrigin } : {}),
     machineId: opts.machineId,
     key,
     fetchImpl: opts.fetchImpl,
@@ -189,6 +197,7 @@ export class RunnerCredential {
   private legacyToken = '';
   private activeFetch: typeof fetch;
   private machine: MachineJson | undefined;
+  private originOverride: string | undefined;
   private pairingTokenInUse: string | undefined;
   private refreshing: Promise<boolean> | undefined;
 
@@ -200,6 +209,10 @@ export class RunnerCredential {
     },
   ) {
     this.activeFetch = opts.fetchImpl;
+  }
+
+  setOrigin(nextOrigin: string): void {
+    this.originOverride = nextOrigin.trim().replace(/\/+$/, '');
   }
 
   readonly fetch: typeof fetch = (input, init) => this.activeFetch(input, init);
@@ -251,7 +264,8 @@ export class RunnerCredential {
     if (machine === undefined) return;
     const started = await startRunnerAccess({
       home: this.opts.paths.home,
-      origin: machine.serverUrl,
+      origin: this.originOverride ?? machine.serverUrl,
+      getOrigin: () => this.originOverride ?? machine.serverUrl,
       machineId: machine.machineId,
       pairingToken,
       fetchImpl: this.opts.fetchImpl,

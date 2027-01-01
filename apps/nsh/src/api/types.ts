@@ -63,6 +63,7 @@ export interface HostConfig {
   id: string;
   name: string;
   url: string;
+  fallbackUrls?: string[];
   token: string;
   source: "local-config" | "manual" | "paired" | "this-computer";
   deviceId?: string;

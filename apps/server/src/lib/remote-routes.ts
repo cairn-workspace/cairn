@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import type { NetworkInterfaceInfo } from 'node:os';
 import type { RemoteRoute, RemoteRoutesResponse, TailscaleAccess } from '@cairn/shared';
 import { isLoopbackHost } from '../system/config.js';
+import { resolveTailscaleBinary } from './tailscale-cli.js';
 
 const WILDCARD_HOSTS = new Set(['0.0.0.0', '::', '[::]', '*', '']);
 const IPV4_PATTERN = /^\d{1,3}(\.\d{1,3}){3}$/;
@@ -148,7 +149,7 @@ export function readTailscaleServeStatus(
   const timeout = options.timeoutMs ?? TAILSCALE_SERVE_TIMEOUT_MS;
   return new Promise((resolve) => {
     execFile(
-      'tailscale',
+      resolveTailscaleBinary(),
       ['serve', 'status', '--json'],
       { timeout, maxBuffer: TAILSCALE_SERVE_MAX_BUFFER, windowsHide: true },
       (err, stdout) => {
@@ -272,7 +273,7 @@ export function probeTailscaleBinary(
   const timeout = options.timeoutMs ?? TAILSCALE_SERVE_TIMEOUT_MS;
   return new Promise((resolve) => {
     execFile(
-      'tailscale',
+      resolveTailscaleBinary(),
       ['status', '--json'],
       { timeout, maxBuffer: TAILSCALE_SERVE_MAX_BUFFER, windowsHide: true },
       (err, stdout) => {
@@ -389,6 +390,36 @@ export function pickPreferredPairingOrigin(
   if (httpLan !== undefined) return httpLan.origin;
 
   return null;
+}
+
+export function buildRunnerFallbackUrls(
+  primaryUrl: string,
+  routes: readonly RemoteRoute[],
+): string[] {
+  const primaryOrigin = normalizeReachablePairingOrigin(primaryUrl);
+  const rank = (route: { kind: RemoteRoute['kind']; origin: string }): number => {
+    const isHttps = route.origin.startsWith('https://');
+    if (route.kind === 'tailnet' && isHttps) return 0;
+    if (route.kind === 'tailnet') return 1;
+    if (route.kind === 'lan' && isHttps) return 2;
+    return 3;
+  };
+  const seen = new Set<string>();
+  if (primaryOrigin !== null) seen.add(primaryOrigin);
+  return routes
+    .map((route) => {
+      const origin = normalizeReachablePairingOrigin(route.url);
+      return origin === null ? null : { kind: route.kind, origin };
+    })
+    .filter((entry): entry is { kind: RemoteRoute['kind']; origin: string } => entry !== null)
+    .sort((a, b) => rank(a) - rank(b) || a.origin.localeCompare(b.origin))
+    .filter((entry) => {
+      if (seen.has(entry.origin)) return false;
+      seen.add(entry.origin);
+      return true;
+    })
+    .slice(0, 8)
+    .map((entry) => entry.origin);
 }
 
 export function buildRemoteRoutes(

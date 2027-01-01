@@ -1,4 +1,4 @@
-import type { MoveHostBootstrapTarget, MoveHostBootstrapTransport, MoveHostLitestreamStatus, MoveHostLocalBackup, MoveHostOptions, MoveHostResult } from "../../api/auth-and-machines";
+import type { MoveHostBootstrapTarget, MoveHostBootstrapTransport, MoveHostLitestreamStatus, MoveHostLocalBackup, MoveHostOptions, MoveHostRepointedRunner, MoveHostResult } from "../../api/auth-and-machines";
 
 export interface CloudMigrationFormState {
   autoBootstrap: boolean;
@@ -6,6 +6,10 @@ export interface CloudMigrationFormState {
   sshTarget: string;
   loginUser: string;
   port: string;
+  enrollTargetRunner: boolean;
+  enrollLocalRunner: boolean;
+  targetMachineId: string | null;
+  targetRunnerName: string;
   compactLocalBackup: boolean;
   deleteLocalAfterVerified: boolean;
   litestreamBucket: string;
@@ -23,6 +27,10 @@ export function defaultCloudMigrationFormState(): CloudMigrationFormState {
     sshTarget: "",
     loginUser: "",
     port: "",
+    enrollTargetRunner: true,
+    enrollLocalRunner: true,
+    targetMachineId: null,
+    targetRunnerName: "",
     compactLocalBackup: false,
     deleteLocalAfterVerified: false,
     litestreamBucket: "",
@@ -52,7 +60,14 @@ export function formatBackupSize(bytes: number): string {
 export function buildMoveHostOptions(
   form: CloudMigrationFormState,
 ): { ok: true; options: MoveHostOptions } | { ok: false; errorKey: CloudMigrationFormError } {
-  const options: MoveHostOptions = {};
+  const options: MoveHostOptions = {
+    enrollLocalRunner: form.enrollLocalRunner,
+    enrollTargetRunner: form.enrollTargetRunner,
+    repointOtherRunners: true,
+  };
+  if (form.targetMachineId) options.targetMachineId = form.targetMachineId;
+  const runnerName = form.targetRunnerName.trim();
+  if (runnerName) options.targetRunnerName = runnerName;
   if (form.autoBootstrap) {
     const target = form.sshTarget.trim();
     if (!target) return { ok: false, errorKey: "missingTarget" };
@@ -103,10 +118,21 @@ export interface MigrationSummary {
   localBackup?: MoveHostLocalBackup;
   localDataDeleted: boolean;
   litestream?: MoveHostLitestreamStatus;
+  targetRunnerBootstrapped?: boolean;
+  targetRunnerError?: string;
+  repointedRunners?: MoveHostRepointedRunner[];
 }
 
 export function toMigrationSummary(fallbackOrigin: string, result: MoveHostResult): MigrationSummary | null {
-  if (!result.bootstrapped && !result.localBackup && !result.localDataDeleted && !result.litestream) {
+  if (
+    !result.bootstrapped &&
+    !result.localBackup &&
+    !result.localDataDeleted &&
+    !result.litestream &&
+    result.targetRunnerBootstrapped === undefined &&
+    !result.targetRunnerError &&
+    !result.repointedRunners?.length
+  ) {
     return null;
   }
   return {
@@ -116,5 +142,8 @@ export function toMigrationSummary(fallbackOrigin: string, result: MoveHostResul
     ...(result.localBackup ? { localBackup: result.localBackup } : {}),
     localDataDeleted: Boolean(result.localDataDeleted),
     ...(result.litestream ? { litestream: result.litestream } : {}),
+    ...(result.targetRunnerBootstrapped !== undefined ? { targetRunnerBootstrapped: result.targetRunnerBootstrapped } : {}),
+    ...(result.targetRunnerError ? { targetRunnerError: result.targetRunnerError } : {}),
+    ...(result.repointedRunners?.length ? { repointedRunners: result.repointedRunners } : {}),
   };
 }

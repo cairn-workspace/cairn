@@ -32,6 +32,34 @@ export const hostMigrationEnrollRunnerSchema = z.object({
 });
 export type HostMigrationEnrollRunner = z.infer<typeof hostMigrationEnrollRunnerSchema>;
 
+export const hostMigrationBatchEnrollRunnerSchema = z.object({
+  sourceMachineId: z.string().min(1),
+  role: z.enum(['local', 'target', 'peer']),
+  name: z.string().min(1),
+  hostKey: z.string().min(1).optional(),
+  osPlatform: z.string().min(1).optional(),
+  isDefault: z.boolean().optional(),
+});
+export type HostMigrationBatchEnrollRunner = z.infer<typeof hostMigrationBatchEnrollRunnerSchema>;
+
+export const hostMigrationMintedRunnerSchema = z.object({
+  sourceMachineId: z.string().min(1),
+  role: z.enum(['local', 'target', 'peer']),
+  machineId: z.string().min(1),
+  token: z.string().min(1),
+  teamId: z.string().min(1),
+  name: z.string().min(1),
+});
+export type HostMigrationMintedRunner = z.infer<typeof hostMigrationMintedRunnerSchema>;
+
+export const hostMigrationRepointResultSchema = z.object({
+  sourceMachineId: z.string().min(1),
+  name: z.string().min(1),
+  machineId: z.string().min(1),
+  delivered: z.boolean(),
+});
+export type HostMigrationRepointResult = z.infer<typeof hostMigrationRepointResultSchema>;
+
 export const hostMigrationImportBodySchema = z.object({
   enrollRunner: hostMigrationEnrollRunnerSchema.optional(),
 });
@@ -41,6 +69,7 @@ export const hostMigrationImportResultSchema = z.object({
   imported: z.literal(true),
   counts: hostMigrationCountsSchema,
   runner: hostMigrationRunnerSchema.optional(),
+  runners: z.array(hostMigrationMintedRunnerSchema).optional(),
 });
 export type HostMigrationImportResult = z.infer<typeof hostMigrationImportResultSchema>;
 
@@ -83,6 +112,10 @@ export const hostMigrationMoveBodySchema = z.object({
   targetCookie: z.string().min(1).optional(),
   runnerName: z.string().min(1).optional(),
   enrollLocalRunner: z.boolean().optional(),
+  targetMachineId: z.string().min(1).optional(),
+  enrollTargetRunner: z.boolean().optional(),
+  targetRunnerName: z.string().min(1).optional(),
+  repointOtherRunners: z.boolean().optional(),
   replaceTargetData: z.boolean().optional(),
   stopLocalAfterResponse: z.boolean().optional(),
   bootstrapTarget: hostMigrationBootstrapTargetSchema.optional(),
@@ -101,6 +134,10 @@ export const hostMigrationMoveResultSchema = z.discriminatedUnion('moved', [
     moved: z.literal(true),
     counts: hostMigrationCountsSchema,
     runner: hostMigrationRunnerSchema.optional(),
+    targetRunner: hostMigrationRunnerSchema.optional(),
+    targetRunnerBootstrapped: z.boolean().optional(),
+    targetRunnerError: z.string().optional(),
+    repointedRunners: z.array(hostMigrationRepointResultSchema).optional(),
     bootstrapped: z.boolean().optional(),
     targetOrigin: z.string().url().optional(),
     healthVerified: z.boolean().optional(),

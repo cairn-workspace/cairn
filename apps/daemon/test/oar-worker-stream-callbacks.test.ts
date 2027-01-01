@@ -93,6 +93,7 @@ describe('startOarWorkerMachineStream callback forwarding (#6726)', () => {
       onScriptWatchStop: rec('onScriptWatchStop'),
       onWake: rec('onWake'),
       onShutdown: rec('onShutdown'),
+      onRepoint: rec('onRepoint'),
     };
 
     const hex64 = 'a'.repeat(64);
@@ -199,6 +200,13 @@ describe('startOarWorkerMachineStream callback forwarding (#6726)', () => {
       },
       { type: 'machine.watch.script.stop', watchId: 'w1' },
       { type: 'wake' },
+      {
+        type: 'machine.repoint',
+        serverUrl: 'https://new-server.example.com:8787',
+        machineId: 'm-new',
+        token: 'a'.repeat(64),
+        teamId: 'team-1',
+      },
       { type: 'shutdown' },
     ];
 

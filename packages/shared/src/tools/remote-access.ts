@@ -257,6 +257,7 @@ export const tailnetPeerSchema = z.object({
   id: z.string().min(1).max(128),
   name: z.string().min(1).max(253),
   os: z.string().min(1).max(32),
+  address: z.string().min(1).max(253).nullable().optional(),
   online: z.boolean(),
   lastSeen: epochMs.nullable(),
   sshHostKeys: z.array(z.string().max(512)).max(8),

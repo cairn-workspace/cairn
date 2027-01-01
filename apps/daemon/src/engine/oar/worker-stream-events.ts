@@ -151,6 +151,9 @@ export interface OarWorkerStreamCallbackOptions {
   readonly onAccountSync?: (event: MachineAccountSyncStreamEvent) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
+  readonly onRepoint?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.repoint' }>,
+  ) => void | Promise<void>;
 }
 
 export interface OarWorkerStreamEventHandlerOptions extends OarWorkerStreamCallbackOptions {
@@ -185,6 +188,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'shutdown':
         options.onShutdown?.();
+        return;
+      case 'machine.repoint':
+        runAsync(() => options.onRepoint?.(event));
         return;
       case 'computer': {
         const call = normalizeOarComputerCall(event.call);

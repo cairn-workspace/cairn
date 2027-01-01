@@ -2993,7 +2993,19 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "fallbackServerUrls": {
+      "items": {
+        "format": "uri",
+        "type": "string",
+      },
+      "maxItems": 8,
+      "type": "array",
+    },
     "machineId": {
+      "type": "string",
+    },
+    "repointedFrom": {
+      "format": "uri",
       "type": "string",
     },
     "serverUrl": {
@@ -4588,6 +4600,45 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
       },
       "required": [
         "type",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "fallbackServerUrls": {
+          "items": {
+            "format": "uri",
+            "type": "string",
+          },
+          "maxItems": 8,
+          "type": "array",
+        },
+        "machineId": {
+          "type": "string",
+        },
+        "serverUrl": {
+          "format": "uri",
+          "type": "string",
+        },
+        "teamId": {
+          "type": "string",
+        },
+        "token": {
+          "minLength": 1,
+          "type": "string",
+        },
+        "type": {
+          "const": "machine.repoint",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "serverUrl",
+        "machineId",
+        "token",
+        "teamId",
       ],
       "type": "object",
     },
@@ -11592,11 +11643,23 @@ exports[`body/envelope schema snapshots > machineJson > machineJson.json 1`] = `
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "fallbackServerUrls": {
+      "items": {
+        "format": "uri",
+        "type": "string",
+      },
+      "maxItems": 8,
+      "type": "array",
+    },
     "hostKey": {
       "pattern": "^[a-f0-9]{64}$",
       "type": "string",
     },
     "machineId": {
+      "type": "string",
+    },
+    "repointedFrom": {
+      "format": "uri",
       "type": "string",
     },
     "serverUrl": {

@@ -502,6 +502,7 @@ export interface SignIn {
   url: string;
   secret: string;
   deviceName: string;
+  runTasksHere?: boolean;
 }
 
 export const sessionBridge: {

@@ -1250,6 +1250,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onScriptWatchStop: (event) => {
         handled.push(event.type);
       },
+      onRepoint: (event) => {
+        handled.push(event.type);
+      },
     } as Parameters<typeof createOarWorkerStreamEventHandler>[0]);
 
     const samples: Record<string, MachineStreamEvent> = {
@@ -1520,6 +1523,13 @@ describe('foreground OAR machine presence heartbeat', () => {
       'machine.watch.script.stop': {
         type: 'machine.watch.script.stop',
         watchId: 'watch-1',
+      },
+      'machine.repoint': {
+        type: 'machine.repoint',
+        serverUrl: 'https://new-server.example.test:8787',
+        machineId: 'm-repoint-1',
+        token: 'a'.repeat(64),
+        teamId: 'team-1',
       },
     };
 

@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import { hostname } from 'node:os';
+import { hostname, networkInterfaces } from 'node:os';
 import { join, resolve } from 'node:path';
 import { ENV_VARS, registerSecretValues } from '@cairn/shared';
 import { reapCredentialProfiles } from '@cairn/shared/credential-profile';
@@ -46,7 +46,13 @@ import { environmentIdPathOf, loadOrCreateEnvironmentId } from './lib/environmen
 import { applyServerHttpTimeouts } from './lib/http-timeouts.js';
 import { createServerLogger } from './lib/logger.js';
 import { listenOwnerChannel, ownerChannelFromEnv } from './lib/owner-channel.js';
+import {
+  buildRemoteRoutes,
+  pickPreferredPairingOrigin,
+  readTailscaleServeStatus,
+} from './lib/remote-routes.js';
 import { createKeyfileSecretBox } from './lib/secret-box.js';
+import { isStandaloneTailscaleBinary, resolveTailscaleBinary } from './lib/tailscale-cli.js';
 import { closeUnclaimedUpgrades } from './lib/upgrade-claims.js';
 import { localWorkspaceRoot } from './lib/workspace-root.js';
 import { browserScreensOf } from './machines/browser-screen.js';
@@ -70,6 +76,7 @@ import {
   registerServerAccountsForDb,
   ServerAccountsManager,
 } from './machines/server-host-accounts.js';
+import { discoverSystemTailnetPeers, readSshConfigForPeer } from './machines/tailnet-discovery.js';
 import { transcribeGatewayOf } from './machines/transcribe-gateway.js';
 import {
   AUTODREAM_BACKGROUND_TICK_MS,
@@ -430,22 +437,38 @@ const ctx: AppContext = {
         },
   logger,
 };
+const tailscaleBin = resolveTailscaleBinary();
 const runnerBootstrap = createRunnerBootstrap({
   db,
   box: secretBox,
   machineDeps: { ...ctx, box: secretBox },
   enrollments: ctx.enrollments,
   teamId: seeded.team.id,
-  serverUrl: async () => config.webOrigin,
-  discoverPeers: async () => ({ state: 'unavailable' as const, peers: [] }),
-  runSsh: async (input) => {
-    if (input.transport === 'ssh') {
-      return spawnRunnerSsh({ bin: 'ssh', prefixArgs: [], ...input });
-    }
-    throw new Error('Tailscale is not connected');
+  serverUrl: async () => {
+    const tailscaleServeJson = await readTailscaleServeStatus();
+    const remoteRoutes = buildRemoteRoutes(environmentId, {
+      listenHost: config.host,
+      listenPort: config.port,
+      interfaces: networkInterfaces(),
+      tailscaleServeJson,
+    });
+    return pickPreferredPairingOrigin(remoteRoutes.routes, config.webOrigin) ?? config.webOrigin;
   },
-  peerHostKeys: async () => null,
-  tailscaleSshAvailable: false,
+  discoverPeers: () => discoverSystemTailnetPeers({ bin: tailscaleBin }),
+  runSsh: async (input) => {
+    if (input.transport === 'tailscale') {
+      return spawnRunnerSsh({ bin: tailscaleBin, prefixArgs: [], ...input });
+    }
+    return spawnRunnerSsh({ bin: 'ssh', prefixArgs: [], ...input });
+  },
+  peerHostKeys: async (peerId) => {
+    const snapshot = await discoverSystemTailnetPeers({ bin: tailscaleBin });
+    const match = snapshot.peers.find((peer) => peer.id === peerId);
+    return match ? match.sshHostKeys : null;
+  },
+  resolveSshConfig: (peer) =>
+    readSshConfigForPeer([...peer.tailscaleIPs, ...(peer.dnsName ? [peer.dnsName] : [])]),
+  tailscaleSshAvailable: isStandaloneTailscaleBinary(tailscaleBin),
 });
 if (ctx.remote !== undefined) ctx.remote.runnerBootstrap = runnerBootstrap;
 const localApi = createLocalApiService(
