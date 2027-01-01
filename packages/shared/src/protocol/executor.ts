@@ -58,6 +58,7 @@ export const machineJsonSchema = z.object({
   token: z.string().regex(MACHINE_TOKEN_PATTERN).optional(),
   teamId: recordId,
   serverUrl: z.string(),
+  fallbackServerUrls: z.array(z.string().url()).max(8).optional(),
   repointedFrom: z.string().url().optional(),
   hostKey: hostKeySchema.optional(),
 });

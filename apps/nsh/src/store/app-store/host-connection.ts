@@ -9,7 +9,8 @@ import { clearHostOutbox, flushOfflineOutboxForHost, hydrateOfflineOutbox, setOu
 import { flushPendingArtifactNotes, reloadArtifactNotes } from "./artifact-notes";
 import { flushMutationOutboxForHost, hydrateMutationOutbox, setMutationOutboxCallbacks } from "./mutation-outbox";
 import { batch, Storage } from "nsh";
-import { fetchBootstrapIfChanged, loadLocalHostConfig, moveHostData, type MoveHostOptions, pairWithCode, signInWithPassword, signInWithToken, signOutDevice } from "../../api/cairn-client";
+import { fetchBootstrapIfChanged, fetchRunnerInstallRoutes, loadLocalHostConfig, moveHostData, type MoveHostOptions, pairWithCode, signInWithPassword, signInWithToken, signOutDevice } from "../../api/cairn-client";
+import { isLoopbackOrigin } from "../../lib/remote-url";
 import { resolveBootstrapTargetOrigin, toMigrationSummary } from "../../features/settings/cloud-migration-form";
 import { setLocalHostReattachHandler } from "../../api/http";
 import type { HostConfig } from "../../api/types";
@@ -28,14 +29,30 @@ import { loadCurrentMessages } from "./session-messages";
 import { bootstrapEtagByHost, sessionSyncState } from "./session-sync-state";
 import { ensureLiveStream, refreshBootstrapQuiet, scheduleBootstrapRefresh, settleBootstrapFlight, setWorkspaceData, stopLiveStream, syncFollowedConversation } from "./sessions";
 
+function sanitizeFallbackUrls(primaryUrl: string, raw: readonly string[] | undefined): string[] {
+  const cleanPrimary = primaryUrl.trim().replace(/\/+$/, "");
+  const out: string[] = [];
+  const seen = new Set<string>([cleanPrimary]);
+  for (const item of raw ?? []) {
+    if (typeof item !== "string") continue;
+    const clean = item.trim().replace(/\/+$/, "");
+    if (!clean || seen.has(clean) || isLoopbackOrigin(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+  }
+  return out.slice(0, 8);
+}
+
 function normalizeHostEntry(parsed: Partial<SavedHostEntry>): SavedHostEntry | null {
   if (parsed.source === "this-computer") return savedThisComputer;
   if (!parsed.url || !parsed.token) return null;
   const cleanUrl = parsed.url.replace(/\/+$/, "");
+  const fallbackUrls = sanitizeFallbackUrls(cleanUrl, (parsed as Partial<HostConfig>).fallbackUrls);
   return {
     id: parsed.id ?? cleanUrl,
     name: parsed.name ?? cleanUrl,
     url: cleanUrl,
+    ...(fallbackUrls.length > 0 ? { fallbackUrls } : {}),
     token: parsed.token,
     source: parsed.source ?? "paired",
     deviceId: parsed.deviceId,
@@ -46,6 +63,7 @@ function normalizeHostEntry(parsed: Partial<SavedHostEntry>): SavedHostEntry | n
 
 function sameHostEntry(a: SavedHostEntry, b: SavedHostEntry): boolean {
   if (a.source === "this-computer" || b.source === "this-computer") return a.source === b.source;
+  if (a.environmentId && b.environmentId && a.environmentId === b.environmentId) return true;
   return a.id === b.id || (a.url ?? "").replace(/\/+$/, "") === (b.url ?? "").replace(/\/+$/, "");
 }
 
@@ -54,8 +72,23 @@ function mergeHostIntoList(list: readonly SavedHostEntry[], entry: SavedHostEntr
     entry.source === "this-computer" ? savedThisComputer : { ...entry, url: entry.url.replace(/\/+$/, "") };
   const idx = list.findIndex((item) => sameHostEntry(item, stored));
   if (idx === -1) return [...list, stored];
+  const prev = list[idx]!;
+  const merged =
+    stored.source === "this-computer" || prev.source === "this-computer"
+      ? stored
+      : (() => {
+          const fallbackUrls = sanitizeFallbackUrls(stored.url, [
+            ...(stored.fallbackUrls ?? []),
+            prev.url,
+            ...(prev.fallbackUrls ?? []),
+          ]);
+          return {
+            ...stored,
+            ...(fallbackUrls.length > 0 ? { fallbackUrls } : {}),
+          };
+        })();
   const next = list.slice();
-  next[idx] = stored;
+  next[idx] = merged;
   return next;
 }
 
@@ -470,17 +503,49 @@ export async function connect(chosen?: SavedHostEntry) {
     hostConfig.set(cfg);
     void hydrateOfflineOutbox();
     void hydrateMutationOutbox();
-    const host = cfg;
-    const cacheKey = hostCacheKey(host);
+    const hostForSync = cfg;
+    const cacheKeyForSync = hostCacheKey(cfg);
     if (!bootstrapData()) {
-      const snap = await loadCachedSnapshot(cacheKey, host.url);
+      const snap = await loadCachedSnapshot(cacheKeyForSync, hostForSync.url);
       if (snap) {
         batch(() => applyCachedSnapshot(snap.cached, snap.nextView));
         void loadCurrentMessages();
       }
     }
     await settleBootstrapFlight();
-    const loaded = await fetchBootstrapIfChanged(host, null);
+    let host = cfg;
+    let loaded: Awaited<ReturnType<typeof fetchBootstrapIfChanged>>;
+    try {
+      loaded = await fetchBootstrapIfChanged(host, null);
+    } catch (primaryErr) {
+      const fallbacks =
+        host.source !== "this-computer" && !isLoginExpired(primaryErr)
+          ? (host.fallbackUrls ?? [])
+          : [];
+      let recovered: { host: HostConfig; loaded: Awaited<ReturnType<typeof fetchBootstrapIfChanged>> } | null = null;
+      for (const altUrl of fallbacks) {
+        const candidate: HostConfig = {
+          ...host,
+          url: altUrl,
+          fallbackUrls: sanitizeFallbackUrls(altUrl, [host.url, ...fallbacks]),
+        };
+        try {
+          const altLoaded = await fetchBootstrapIfChanged(candidate, null);
+          recovered = { host: candidate, loaded: altLoaded };
+          break;
+        } catch (altErr) {
+          if (isLoginExpired(altErr)) throw altErr;
+        }
+      }
+      if (!recovered) throw primaryErr;
+      host = recovered.host;
+      loaded = recovered.loaded;
+      selectedHost.set(host);
+      hostConfig.set(host);
+      await Storage.setItem(STORAGE_KEYS.HOST, JSON.stringify(host)).catch(() => {});
+      await upsertSavedHost(host);
+    }
+    const cacheKey = hostCacheKey(host);
     const data = loaded.data;
     if (loaded.etag !== null) bootstrapEtagByHost.set(cacheKey, loaded.etag);
     stopRetrying();
@@ -559,6 +624,33 @@ export async function connect(chosen?: SavedHostEntry) {
     void flushPendingArtifactNotes(cfg);
     void refreshPendingMachineEnrollments(cfg, data.teamId);
     void loadSavedHosts();
+    if (host.source !== "this-computer") {
+      const connectedHost = host;
+      void fetchRunnerInstallRoutes(connectedHost)
+        .then(async (res) => {
+          const discovered = res.routes
+            .map((route) => route.url)
+            .concat(res.tailscale?.state === "ready" && res.tailscale.url ? [res.tailscale.url] : []);
+          const nextFallbacks = sanitizeFallbackUrls(connectedHost.url, [
+            ...(connectedHost.fallbackUrls ?? []),
+            ...discovered,
+          ]);
+          const prev = connectedHost.fallbackUrls ?? [];
+          if (
+            nextFallbacks.length === prev.length &&
+            nextFallbacks.every((url, idx) => url === prev[idx])
+          ) {
+            return;
+          }
+          const updated: HostConfig = { ...connectedHost, fallbackUrls: nextFallbacks };
+          if (hostConfig()?.id === connectedHost.id && hostConfig()?.url === connectedHost.url) {
+            hostConfig.set(updated);
+            await Storage.setItem(STORAGE_KEYS.HOST, JSON.stringify(updated)).catch(() => {});
+          }
+          await upsertSavedHost(updated);
+        })
+        .catch(() => {});
+    }
     if (host.source === "this-computer" || host.runsTasksHere) {
       startHostEventStream();
       void syncDesktopPresence();

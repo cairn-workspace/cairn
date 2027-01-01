@@ -424,11 +424,20 @@ export class MachineWakeHub {
 
   pushRepoint(
     machineId: string,
-    payload: { serverUrl: string; machineId: string; token: string; teamId: string },
+    payload: {
+      serverUrl: string;
+      fallbackServerUrls?: string[];
+      machineId: string;
+      token: string;
+      teamId: string;
+    },
   ): boolean {
     return this.sendToMachine(machineId, {
       type: 'machine.repoint',
       serverUrl: payload.serverUrl,
+      ...(payload.fallbackServerUrls !== undefined && payload.fallbackServerUrls.length > 0
+        ? { fallbackServerUrls: payload.fallbackServerUrls }
+        : {}),
       machineId: payload.machineId,
       token: payload.token,
       teamId: payload.teamId,

@@ -167,11 +167,12 @@ export function ServerConnectionSheet() {
       const tailOut: TargetServerCandidate[] = [];
       for (const peer of tailnetRes?.peers ?? []) {
         if (peer.enrolledMachineId !== null || peer.readiness === "offline") continue;
-        const cleanHost = peer.name.trim();
+        const displayName = peer.name.trim();
+        const cleanHost = (peer.address || peer.name).trim();
         if (!cleanHost) continue;
         tailOut.push({
           id: `tailnet:${peer.id}`,
-          name: cleanHost,
+          name: displayName || cleanHost,
           url: `http://${cleanHost}:8787`,
           source: "tailnet",
           sshTarget: cleanHost,

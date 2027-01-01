@@ -123,8 +123,9 @@ test("AddRunnerSheet and PairingSheet render clear separated roles on native mac
   await app.waitFor("remote-add-device-btn");
   await app.press("remote-add-device-btn");
   await app.waitFor("pairing-sheet");
-  await app.waitFor("pairing-qr");
-  expect(app.texts().join(" ")).toContain("配对客户端设备");
+  await app.waitFor("pairing-code");
+  expect(app.shows("pairing-qr")).toBe(false);
+  expect(app.texts().join(" ")).toContain("一次性登录码");
   await app.wait(500);
   await app.screenshot(`${shotDir}/05-pair-client-sheet.png`).catch(() => undefined);
 });

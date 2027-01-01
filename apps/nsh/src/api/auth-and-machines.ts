@@ -484,15 +484,26 @@ export interface TailnetPeerInfo {
   id: string;
   name: string;
   os: string;
+  address?: string | null;
   readiness: "ready" | "needs-ssh" | "offline" | "unsupported";
   reason?: string;
   lastSeen?: number | null;
   enrolledMachineId: string | null;
 }
 
+export interface TailnetBootstrapJobInfo {
+  id: string;
+  peerId: string;
+  status: string;
+  step: string;
+  message?: string | null;
+  consentUrl?: string | null;
+}
+
 export interface TailnetDiscoveryResult {
   state: string;
   peers: TailnetPeerInfo[];
+  jobs: TailnetBootstrapJobInfo[];
 }
 
 export interface LanHostInfo {
@@ -502,10 +513,15 @@ export interface LanHostInfo {
 }
 
 export async function fetchTailnetPeers(host: HostConfig): Promise<TailnetDiscoveryResult> {
-  const res = await cairnFetch<{ state?: string; peers?: TailnetPeerInfo[] }>(host, remoteTailnetPeersPath());
+  const res = await cairnFetch<{
+    state?: string;
+    peers?: TailnetPeerInfo[];
+    jobs?: TailnetBootstrapJobInfo[];
+  }>(host, remoteTailnetPeersPath());
   return {
     state: typeof res?.state === "string" ? res.state : "unknown",
     peers: Array.isArray(res?.peers) ? res.peers : [],
+    jobs: Array.isArray(res?.jobs) ? res.jobs : [],
   };
 }
 

@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { RemoteRoute } from '@cairn/shared';
 import {
   AES_256_GCM_KEY_BYTES,
   chiefIdFormat,
@@ -36,6 +37,7 @@ import { invalidateSkillHashCacheUnder, invalidateSkillScanCache } from '../inte
 import { HttpError } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
 import { newMachineToken } from '../lib/keys.js';
+import { buildRunnerFallbackUrls } from '../lib/remote-routes.js';
 import { createAesGcmEnvelopeCodec, type KeySecretBox } from '../lib/secret-box.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import { clearOarStreamTailCache } from '../runtime/oar/oar-stream-tail-cache.js';
@@ -1007,6 +1009,21 @@ export async function moveHostMigration(
     }
 
     const mintedList = Array.isArray(importJson?.runners) ? importJson.runners : [];
+    let targetFallbackServerUrls: string[] = [];
+    try {
+      const routesRes = await fetchFn(`${target}/api/remote/routes`, {
+        method: 'GET',
+        headers,
+      });
+      if (routesRes.ok) {
+        const routesJson = (await routesRes.json()) as { routes?: RemoteRoute[] };
+        if (Array.isArray(routesJson?.routes)) {
+          targetFallbackServerUrls = buildRunnerFallbackUrls(target, routesJson.routes);
+        }
+      }
+    } catch {
+      // Best-effort fallback route discovery; primary target remains valid.
+    }
     const localMinted = mintedList.find((r) => r.role === 'local');
     const runner = localMinted
       ? {
@@ -1029,6 +1046,9 @@ export async function moveHostMigration(
           token: runner.token,
           teamId: runner.teamId,
           serverUrl: target,
+          ...(targetFallbackServerUrls.length > 0
+            ? { fallbackServerUrls: targetFallbackServerUrls }
+            : {}),
         };
         writeFileSync(
           remoteRunnerCredentialPath(ctx.homeDir),
@@ -1047,6 +1067,9 @@ export async function moveHostMigration(
         body.targetMachineId !== undefined
           ? (ctx.machineHub?.pushRepoint(body.targetMachineId, {
               serverUrl: target,
+              ...(targetFallbackServerUrls.length > 0
+                ? { fallbackServerUrls: targetFallbackServerUrls }
+                : {}),
               machineId: targetMinted.machineId,
               token: targetMinted.token,
               teamId: targetMinted.teamId,
@@ -1084,6 +1107,9 @@ export async function moveHostMigration(
       delivered:
         ctx.machineHub?.pushRepoint(peer.sourceMachineId, {
           serverUrl: target,
+          ...(targetFallbackServerUrls.length > 0
+            ? { fallbackServerUrls: targetFallbackServerUrls }
+            : {}),
           machineId: peer.machineId,
           token: peer.token,
           teamId: peer.teamId,

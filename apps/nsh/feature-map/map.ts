@@ -481,7 +481,7 @@ export const FEATURES: readonly Feature[] = [
   },
   settings("remote", "连接与迁移", "remote-add-device-btn", "Unified server connection, migration wizard with target discovery, reachable addresses, and paired devices.", ["src/features/settings/RemoteSection.tsx", "src/features/settings/ServerConnectionSheet.tsx", "src/lib/paired-devices.ts"]),
   {
-    id: "pair-device", title: "配对客户端设备", after: "settings-remote", window: "settings", enter: [{ press: "remote-add-device-btn" }], shows: "pairing-sheet",
+    id: "pair-device", title: "一次性登录码", after: "settings-remote", window: "settings", enter: [{ press: "remote-add-device-btn" }], shows: "pairing-sheet",
     use: "A one-time code or QR for pairing a client phone or view/chat-only desktop.", code: ["src/features/settings/ConnectSheets.tsx"],
   },
   {

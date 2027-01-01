@@ -115,6 +115,9 @@ async function enrollMachineIfNeeded(options: {
       token: enrolled.token,
       teamId: enrolled.teamId,
       serverUrl: enrolled.serverUrl,
+      ...(enrolled.fallbackServerUrls !== undefined && enrolled.fallbackServerUrls.length > 0
+        ? { fallbackServerUrls: enrolled.fallbackServerUrls }
+        : {}),
       ...(hostKey !== undefined ? { hostKey } : {}),
     };
     saveMachineJson(options.paths, machineJson);
@@ -149,6 +152,9 @@ async function enrollMachineIfNeeded(options: {
     token: enrolled.token,
     teamId: enrolled.teamId,
     serverUrl: enrolled.serverUrl,
+    ...(enrolled.fallbackServerUrls !== undefined && enrolled.fallbackServerUrls.length > 0
+      ? { fallbackServerUrls: enrolled.fallbackServerUrls }
+      : {}),
     ...(hostKey !== undefined ? { hostKey } : {}),
   };
   options.logger.raw(`Enrolled in team ${machineJson.teamId} (machine ${machineJson.machineId})`);
@@ -162,6 +168,8 @@ export async function authenticatedMachineClient(options: {
   readonly signal: AbortSignal;
   readonly fetchImpl?: typeof fetch;
 }): Promise<AuthenticatedMachineClient> {
+  const saved = loadMachineJson(options.paths);
+  const initialFallbacks = saved?.fallbackServerUrls ?? options.config.fallbackServerUrls;
   const credential = new RunnerCredential({
     paths: options.paths,
     fetchImpl: options.fetchImpl ?? fetch,
@@ -169,14 +177,22 @@ export async function authenticatedMachineClient(options: {
   });
   const client = new MachineClient({
     serverUrl: options.config.serverUrl,
+    ...(initialFallbacks !== undefined && initialFallbacks.length > 0
+      ? { fallbackServerUrls: initialFallbacks }
+      : {}),
+    onServerUrlChange: (nextUrl) => {
+      credential.setOrigin(nextUrl);
+      options.logger.machine(`switched server route to ${nextUrl}`);
+    },
     getToken: () => credential.bearer(),
     fetchImpl: credential.fetch,
     onUnauthorized: () => credential.refresh(),
   });
   const machineJson = await credential.start(await enrollMachineIfNeeded({ ...options, client }));
+  client.setFallbackServerUrls(machineJson.fallbackServerUrls ?? options.config.fallbackServerUrls);
   return {
     machineId: machineJson.machineId,
-    serverUrl: machineJson.serverUrl,
+    serverUrl: client.serverUrl,
     authHeader: () => credential.authorization(),
     client,
     stop: () => credential.stop(),

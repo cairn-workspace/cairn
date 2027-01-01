@@ -13,6 +13,7 @@ import { loadMachineJson, statePaths } from './state.js';
 
 export const daemonConfigSchema = z.object({
   serverUrl: z.string(),
+  fallbackServerUrls: z.array(z.string()).optional(),
   apiKey: z.string().optional(),
   teamId: z.string().optional(),
   name: z.string(),
@@ -26,6 +27,7 @@ export type DaemonConfig = z.infer<typeof daemonConfigSchema>;
 
 export interface DaemonConfigInput {
   serverUrl?: string;
+  fallbackServerUrls?: string[];
   apiKey?: string;
   teamId?: string;
   name?: string;
@@ -69,8 +71,20 @@ export function loadDaemonConfig(
     savedMachine.repointedFrom.replace(/\/+$/, '') === explicitServerUrl
       ? savedMachine.serverUrl
       : undefined;
-  const serverUrl =
-    repointOverride ?? explicitServerUrl ?? savedMachine?.serverUrl ?? DEFAULT_SERVER_URL;
+  const serverUrl = (
+    repointOverride ??
+    explicitServerUrl ??
+    savedMachine?.serverUrl ??
+    DEFAULT_SERVER_URL
+  ).replace(/\/+$/, '');
+  const rawFallbacks = input.fallbackServerUrls ?? savedMachine?.fallbackServerUrls ?? [];
+  const fallbackServerUrls = [
+    ...new Set(
+      rawFallbacks
+        .map((url) => url.trim().replace(/\/+$/, ''))
+        .filter((url) => url !== '' && url !== serverUrl),
+    ),
+  ].slice(0, 8);
   const skillsDir = resolve(
     input.skillsDir ?? join(homedir(), WORKSPACE_MARKERS.agentsDir, 'skills'),
   );
@@ -82,7 +96,8 @@ export function loadDaemonConfig(
       ? hookTimeoutParsed
       : WORKSPACE_HOOK_TIMEOUT_MS);
   return daemonConfigSchema.parse({
-    serverUrl: serverUrl.replace(/\/$/, ''),
+    serverUrl,
+    ...(fallbackServerUrls.length > 0 ? { fallbackServerUrls } : {}),
     ...(apiKey !== undefined ? { apiKey } : {}),
     ...(teamId !== undefined ? { teamId } : {}),
     name: input.name ?? hostname(),

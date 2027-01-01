@@ -2993,6 +2993,14 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "fallbackServerUrls": {
+      "items": {
+        "format": "uri",
+        "type": "string",
+      },
+      "maxItems": 8,
+      "type": "array",
+    },
     "machineId": {
       "type": "string",
     },
@@ -4598,6 +4606,14 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
     {
       "additionalProperties": false,
       "properties": {
+        "fallbackServerUrls": {
+          "items": {
+            "format": "uri",
+            "type": "string",
+          },
+          "maxItems": 8,
+          "type": "array",
+        },
         "machineId": {
           "type": "string",
         },
@@ -11627,6 +11643,14 @@ exports[`body/envelope schema snapshots > machineJson > machineJson.json 1`] = `
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "fallbackServerUrls": {
+      "items": {
+        "format": "uri",
+        "type": "string",
+      },
+      "maxItems": 8,
+      "type": "array",
+    },
     "hostKey": {
       "pattern": "^[a-f0-9]{64}$",
       "type": "string",

@@ -129,6 +129,7 @@ export const zhCNMachinesSection = {
   "machinesSec.tailnetCanAdd": "可直接添加",
   "machinesSec.tailnetNeedSsh": "需开启 SSH",
   "machinesSec.tailnetManual": "需手动安装",
+  "machinesSec.tailnetConsentBtn": "去 Tailscale 确认",
   "machinesSec.oneClickConnect": "一键接入",
   "machinesSec.cliStep1": "1. 安装 CLI（适用于无桌面 Linux / VPS）",
   "machinesSec.copyInstall": "复制安装命令",

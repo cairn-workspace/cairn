@@ -869,11 +869,19 @@ export function createRunnerStreamHandlers(options: {
       }
       const nextUrl = event.serverUrl.replace(/\/+$/, '');
       const prevUrl = options.serverUrl.replace(/\/+$/, '');
+      const fallbackServerUrls = [
+        ...new Set(
+          (event.fallbackServerUrls ?? [])
+            .map((url) => url.trim().replace(/\/+$/, ''))
+            .filter((url) => url !== '' && url !== nextUrl),
+        ),
+      ].slice(0, 8);
       saveMachineJson(options.paths, {
         machineId: event.machineId,
         token: event.token,
         teamId: event.teamId,
         serverUrl: nextUrl,
+        ...(fallbackServerUrls.length > 0 ? { fallbackServerUrls } : {}),
         repointedFrom: prevUrl,
       });
       options.logger.machine(`repointed runner from ${prevUrl} to ${nextUrl} (${event.machineId})`);

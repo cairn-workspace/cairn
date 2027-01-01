@@ -1,10 +1,11 @@
-import { effect, signal, Text, untracked, View } from "nsh";
+import { effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 import {
   confirmMachineEnrollment,
   fetchRunnerInstallRoutes,
   fetchTailnetPeers,
   startTailnetBootstrapJob,
+  type TailnetBootstrapJobInfo,
   type TailnetPeerInfo,
 } from "../../api/cairn-client";
 import { t } from "../../i18n";
@@ -33,6 +34,7 @@ export function AddRunnerSheet(props: { open: boolean; onClose: () => void }) {
   const candidates = signal<RunnerInstallCandidate[]>([]);
   const pickedOrigin = signal("");
   const tailnetPeers = signal<TailnetPeerInfo[]>([]);
+  const tailnetJobs = signal<TailnetBootstrapJobInfo[]>([]);
   const tailnetLoading = signal(false);
   const bootstrappingPeerId = signal("");
   const approveCode = signal("");
@@ -45,9 +47,11 @@ export function AddRunnerSheet(props: { open: boolean; onClose: () => void }) {
     void fetchTailnetPeers(host)
       .then((res) => {
         tailnetPeers.set(res.peers);
+        tailnetJobs.set(Array.isArray(res.jobs) ? res.jobs : []);
       })
       .catch(() => {
         tailnetPeers.set([]);
+        tailnetJobs.set([]);
       })
       .finally(() => tailnetLoading.set(false));
   };
@@ -167,6 +171,7 @@ export function AddRunnerSheet(props: { open: boolean; onClose: () => void }) {
             <Each of={tailnetPeers()} key={(p) => p.id}>
               {(p) => {
                 const canAdd = () => p().readiness === "ready" && p().enrolledMachineId === null;
+                const latestJob = () => tailnetJobs().find((j) => j.peerId === p().id) ?? null;
                 const badge = () =>
                   p().enrolledMachineId !== null
                     ? t("machinesSec.connectedBadge")
@@ -177,24 +182,43 @@ export function AddRunnerSheet(props: { open: boolean; onClose: () => void }) {
                         : p().readiness === "offline"
                           ? t("machinesSec.offline")
                           : t("machinesSec.tailnetManual");
+                const subtitle = () =>
+                  `${p().os}${p().address ? ` · ${p().address}` : ""} · ${badge()}`;
                 return (
                   <View
                     testID={`tailnet-peer-${p().id}`}
-                    class="flex-row items-center gap-2.5 px-3.5 py-2.5 border-b-[0.5px] border-hairline/60 last:border-b-0"
+                    class="gap-1.5 px-3.5 py-2.5 border-b-[0.5px] border-hairline/60 last:border-b-0"
                   >
-                    <Icon name={p().os === "linux" ? "server" : "laptop"} size={16} tone="muted" />
-                    <View class="flex-1 min-w-0 gap-0.5">
-                      <ClippedText class="text-[13px] font-medium text-foreground" text={p().name} />
-                      <ClippedText class="text-[12px] text-muted-foreground" text={`${p().os} · ${badge()}`} />
+                    <View class="flex-row items-center gap-2.5">
+                      <Icon name={p().os === "linux" ? "server" : "laptop"} size={16} tone="muted" />
+                      <View class="flex-1 min-w-0 gap-0.5">
+                        <ClippedText class="text-[13px] font-medium text-foreground" text={p().name} />
+                        <ClippedText class="text-[12px] text-muted-foreground" text={subtitle()} />
+                      </View>
+                      <If when={latestJob()?.consentUrl}>
+                        <MacButton
+                          testID={`tailnet-consent-${p().id}`}
+                          label={t("machinesSec.tailnetConsentBtn")}
+                          onPress={() => {
+                            const url = latestJob()?.consentUrl;
+                            if (url) void openUrl(url);
+                          }}
+                        />
+                      </If>
+                      <If when={canAdd() && !latestJob()?.consentUrl}>
+                        <MacButton
+                          testID={`tailnet-add-${p().id}`}
+                          label={t("machinesSec.oneClickConnect")}
+                          busy={bootstrappingPeerId() === p().id}
+                          disabled={Boolean(bootstrappingPeerId())}
+                          onPress={() => void bootstrapPeer(p())}
+                        />
+                      </If>
                     </View>
-                    <If when={canAdd()}>
-                      <MacButton
-                        testID={`tailnet-add-${p().id}`}
-                        label={t("machinesSec.oneClickConnect")}
-                        busy={bootstrappingPeerId() === p().id}
-                        disabled={Boolean(bootstrappingPeerId())}
-                        onPress={() => void bootstrapPeer(p())}
-                      />
+                    <If when={latestJob()?.status === "failed" && Boolean(latestJob()?.message)}>
+                      <Text class="pl-6 text-[11px] text-status-waiting">
+                        {latestJob()?.message ?? ""}
+                      </Text>
                     </If>
                   </View>
                 );

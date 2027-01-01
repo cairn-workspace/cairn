@@ -276,25 +276,9 @@ function PairingSheet() {
       onClose={close}
     >
       <View class="gap-3">
-        <If when={pairLink() !== ""}>
-          <SheetCard>
-            <View class="items-center gap-2.5 py-4">
-              <Image
-                testID="pairing-qr"
-                accessibilityLabel={t("connect.pairQrLabel")}
-                src={qrImage(pairLink())}
-                style={{ width: 176, height: 176, borderRadius: 10 }}
-              />
-              <Text class="text-[12px] text-muted-foreground">{t("connect.pairScanHint")}</Text>
-              <CopyButton
-                testID="pairing-copy-link"
-                text={() => pairLink()}
-                label={t("connect.copyPairLink")}
-                copiedLabel={t("connect.copiedPairLink")}
-              />
-            </View>
-          </SheetCard>
-        </If>
+        <Text class="px-0.5 text-[12px] leading-[17px] text-muted-foreground">
+          {t("connect.loginCodeIntro")}
+        </Text>
         <If when={activeUrl() === ""}>
           <SheetCard>
             <View testID="pairing-no-remote-url" class="gap-1 py-3">
@@ -344,6 +328,16 @@ function PairingSheet() {
             </Text>
             <CopyButton text={() => pairingCode()?.code ?? ""} label={t("connect.copyPairCode")} copiedLabel={t("connect.copiedPairCode")} />
           </SheetRow>
+          <If when={pairLink() !== ""}>
+            <SheetRow label={t("connect.pairLinkLabel")}>
+              <CopyButton
+                testID="pairing-copy-link"
+                text={() => pairLink()}
+                label={t("connect.copyPairLink")}
+                copiedLabel={t("connect.copiedPairLink")}
+              />
+            </SheetRow>
+          </If>
         </SheetCard>
       </View>
     </FormSheet>

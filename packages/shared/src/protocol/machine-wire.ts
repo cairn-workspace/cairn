@@ -588,6 +588,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('machine.repoint'),
     serverUrl: z.string().url(),
+    fallbackServerUrls: z.array(z.string().url()).max(8).optional(),
     machineId: recordId,
     token: z.string().min(1),
     teamId: recordId,

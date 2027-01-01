@@ -86,7 +86,7 @@ test("Machines and Connections & Migration stay separate with deduplicated contr
   const foldedTexts = app.texts();
   expect(foldedTexts.filter((line) => line === "本机")).toHaveLength(0);
   expect(foldedTexts.join(" ")).not.toContain("点右上角 + 添加");
-  expect(foldedTexts.join(" ")).toContain("使用上方「配对客户端」连接手机或其他电脑");
+  expect(foldedTexts.join(" ")).toContain("点击上方「生成登录码」在其他电脑或网页端登录");
 
   expect(foldedTexts).toContain("https://mac-mini.tail123.ts.net");
   expect(foldedTexts).toContain("http://192.168.1.20:8787");
