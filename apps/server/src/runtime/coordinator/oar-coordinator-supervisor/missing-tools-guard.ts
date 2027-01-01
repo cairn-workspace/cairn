@@ -119,7 +119,7 @@ export function checkMissingCoordinatorToolsTurn(
     readonly userPrompt: string;
     readonly invokedToolCount: number;
     readonly provider: string;
-    readonly model: string;
+    readonly model?: string | undefined;
   },
 ): {
   readonly error: string;
@@ -147,6 +147,6 @@ export function checkMissingCoordinatorToolsTurn(
   return {
     failureCode: 'model_unavailable',
     match,
-    error: `Coordinator model ${input.model.includes('/') ? input.model : `${input.provider}/${input.model}`} cannot see Cairn tools (${match.detail}). Switch to another model to continue.`,
+    error: `Coordinator model ${!input.model ? input.provider : input.model.includes('/') ? input.model : `${input.provider}/${input.model}`} cannot see Cairn tools (${match.detail}). Switch to another model to continue.`,
   };
 }

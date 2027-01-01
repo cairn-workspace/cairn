@@ -217,24 +217,24 @@ describe('coordinator missing Cairn tools guard (#9190)', () => {
         threadId,
         state: 'consumed',
         entryId: 'entry-9190',
-        kind: 'message',
+        kind: 'initial',
         content: 'dispatch task',
         ownerMessageIds: ['m-1'],
         createdAt: now + 10,
-        updatedAt: now + 10,
       })
       .run();
     const stepRow = coordinatorTurnRow(
       {
+        id: 'ci-9190',
         stepId,
         threadId,
-        state: 'claimed',
+        state: 'consumed',
         content: 'dispatch task',
         ownerMessageIds: ['m-1'],
         createdAt: now + 10,
       },
       { projectId: null },
-      { status: 'running', claimedAt: now + 10 },
+      { status: 'claimed', claimedAt: now + 10 },
     );
     settleCoordinatorTurn(
       {
@@ -243,6 +243,9 @@ describe('coordinator missing Cairn tools guard (#9190)', () => {
         hub: s.hub,
         convHub: s.convHub,
         machineHub: s.machineHub,
+        reposDir: s.reposDir,
+        attachmentsDir: s.attachmentsDir,
+        skillsDir: s.skillsDir,
         user: s.user,
       },
       stepRow,

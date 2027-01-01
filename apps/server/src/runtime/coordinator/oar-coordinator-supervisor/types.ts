@@ -1,5 +1,5 @@
 import type { HarnessDegradation, RawEvent } from '@cairn/oar-runtime';
-import type { MessageTokenUsage, SecretBox, UserRecord } from '@cairn/shared';
+import type { MessageTokenUsage, SecretBox, StepFailureCode, UserRecord } from '@cairn/shared';
 import type { Logger } from 'pino';
 import type { ProviderCredentialStateMachine } from '../../../accounts/providers/provider-state-machine.js';
 import type { Db } from '../../../db/client.js';
