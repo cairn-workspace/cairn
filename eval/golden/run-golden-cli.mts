@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { attachPictures, DISPATCH_CASES, type DispatchCase, type Outcome, readTeam } from './dispatch-cases.mts';
+import { GEMINI_KEY_PATH, judgeTurn, type Judgement } from './judge.mts';
 import { type StandInAgent, StandIns } from './stand-ins.mts';
 
 const REPO = process.env.EVAL_REPO_DIR || join(import.meta.dirname, '../..');
@@ -246,8 +247,28 @@ async function exportRealSessionSnapshot(
 const serverRequire = createRequire(`${REPO}/apps/server/package.json`);
 const Database = serverRequire('better-sqlite3') as new (path: string, opts?: Record<string, unknown>) => { prepare: (sql: string) => { all: (...args: unknown[]) => unknown[]; get: (...args: unknown[]) => unknown; run: (...args: unknown[]) => unknown }; close: () => void };
 
-const FREE_PROVIDER = process.env.EVAL_PROVIDER ?? 'codebuddy';
-const FREE_MODEL = process.env.EVAL_MODEL ?? 'hy4.1-flash';
+/** Without EVAL_PROVIDER every run uses the same free model, so results can be compared. */
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+const USES_DEFAULT_MODEL = process.env.EVAL_PROVIDER === undefined;
+if (USES_DEFAULT_MODEL) {
+  process.env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
+    provider: {
+      gemfree: {
+        npm: '@ai-sdk/google',
+        name: 'Gemini free',
+        options: { apiKey: `{file:${GEMINI_KEY_PATH}}` },
+        models: {
+          [DEFAULT_MODEL]: { name: DEFAULT_MODEL, tool_call: true, limit: { context: 1_000_000, output: 32_000 } },
+        },
+      },
+    },
+  });
+}
+/** The free plan counts by the minute, so the default model runs one case at a time with a rest. */
+const REST_BETWEEN_RUNS_MS = USES_DEFAULT_MODEL ? 30_000 : 0;
+
+const FREE_PROVIDER = process.env.EVAL_PROVIDER ?? 'opencode';
+const FREE_MODEL = process.env.EVAL_MODEL ?? `gemfree/${DEFAULT_MODEL}`;
 const FREE_RUNTIME = FREE_PROVIDER.startsWith('acp:') ? 'acp' : FREE_PROVIDER;
 const FREE_ACCOUNT_VENDOR = FREE_PROVIDER.startsWith('acp:') ? FREE_PROVIDER.slice(4) : FREE_PROVIDER;
 
@@ -338,6 +359,8 @@ export interface JourneyResult {
   boundaries: string[];
   evidence: Record<string, unknown>;
   error?: string;
+  /** What a model thinks of each reply, in the order of `turns`; reported, never a check. */
+  judged?: Array<Judgement | null>;
   runs?: Array<Pick<JourneyResult, 'status' | 'durationMs' | 'gaps' | 'error'>>;
 }
 
@@ -2247,6 +2270,8 @@ function requireFreeDisk(): void {
   }
 }
 
+let runsStarted = 0;
+
 async function runRepeated(
   id: string,
   fn: () => Promise<JourneyResult>,
@@ -2254,6 +2279,7 @@ async function runRepeated(
 ): Promise<JourneyResult> {
   const results: JourneyResult[] = [];
   for (let n = 0; n < repeats; n++) {
+    if (runsStarted++ > 0) await new Promise((r) => setTimeout(r, REST_BETWEEN_RUNS_MS));
     const startedAt = Date.now();
     const res = await fn().catch(
       (err): JourneyResult => ({
@@ -2450,6 +2476,19 @@ export async function runDispatchCase(spec: DispatchCase, options: DispatchRunOp
   }
 }
 
+async function judgeTurns(turns: readonly TurnEvidence[]): Promise<Array<Judgement | null>> {
+  const judged: Array<Judgement | null> = [];
+  for (const turn of turns) {
+    try {
+      judged.push(turn.assistantReply.trim() === '' ? null : await judgeTurn(turn));
+    } catch (err) {
+      console.log(`    [not judged] ${err instanceof Error ? err.message : String(err)}`);
+      judged.push(null);
+    }
+  }
+  return judged;
+}
+
 async function main() {
   const only = process.argv.slice(2).map((s) => s.toUpperCase());
   const runners: Array<[string, () => Promise<JourneyResult>]> = [
@@ -2476,8 +2515,11 @@ async function main() {
   const selected = runners.filter(([id]) => only.length === 0 || only.includes(id));
   const unknown = only.filter((id) => !runners.some(([known]) => known === id));
   if (unknown.length > 0) throw new Error(`unknown case: ${unknown.join(', ')}`);
+  if (USES_DEFAULT_MODEL && !existsSync(GEMINI_KEY_PATH)) {
+    throw new Error(`Put the Gemini API key in ${GEMINI_KEY_PATH}, or name another free model with EVAL_PROVIDER and EVAL_MODEL.`);
+  }
   requireFreeDisk();
-  const concurrency = Math.max(1, Number(process.env.EVAL_CONCURRENCY ?? 2));
+  const concurrency = Math.max(1, Number(process.env.EVAL_CONCURRENCY ?? (USES_DEFAULT_MODEL ? 1 : 2)));
   const repeats = Math.max(1, Number(process.env.EVAL_REPEATS ?? 1));
   const branch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).trim();
   let cursor = 0;
@@ -2487,6 +2529,7 @@ async function main() {
       const [id, fn] = selected[idx]!;
       console.log(`\n========== ${id} (pure cairn local-api CLI real stack, pool=${concurrency}) ==========`);
       const res = await runRepeated(id, fn, repeats);
+      if (existsSync(GEMINI_KEY_PATH)) res.judged = await judgeTurns(res.turns);
       existing.results[id] = res;
       existing.meta = {
         updatedAt: new Date().toISOString(),
@@ -2496,7 +2539,7 @@ async function main() {
         mode: `real-isolated-server + real-daemon + pure cairn local-api CLI (concurrency=${concurrency}, repeats=${repeats})`,
       };
       writeJsonAtomic(OUT_PATH, existing);
-      console.log(`==> ${id}: ${res.status.toUpperCase()} (${Math.round(res.durationMs / 1000)}s) gaps=[${res.gaps.join(', ')}]`);
+      console.log(`==> ${id}: ${res.status.toUpperCase()} (${Math.round(res.durationMs / 1000)}s) gaps=[${res.gaps.join(', ')}]${res.judged ? ` judged=${JSON.stringify(res.judged)}` : ''}`);
     }
   };
   await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, selected.length)) }, () => runWorker()));
