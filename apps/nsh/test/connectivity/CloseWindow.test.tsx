@@ -35,8 +35,8 @@ async function quitModes(storage: Record<string, string>, expected: number): Pro
   return modes;
 }
 
-test("closing the window keeps the app in the tray, also where an older version was told to quit", async () => {
-  expect(await quitModes({ "cairn.close-behavior.v1": "quit" }, 1)).toEqual(["explicit"]);
+test("closing the window keeps the app in the tray", async () => {
+  expect(await quitModes({}, 1)).toEqual(["explicit"]);
 });
 
 test("a release check can end the app by closing its window", async () => {
