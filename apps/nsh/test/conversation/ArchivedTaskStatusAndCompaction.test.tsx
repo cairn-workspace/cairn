@@ -243,11 +243,11 @@ async function openReproApp() {
 test("archived task status stays consistent across reported group, inline mention, hover card, right panel, and opens transcript; compaction summary offers retry", async () => {
   const { app, getCompactionCalls } = await openReproApp();
 
-  if (!app.shows("tasks-section-archived") && app.shows("right-toggle-btn")) {
+  if (!app.shows("tasks-section-ended") && app.shows("right-toggle-btn")) {
     await app.press("right-toggle-btn");
   }
-  await app.waitFor("tasks-section-archived");
-  await app.press("tasks-section-archived");
+  await app.waitFor("tasks-section-ended");
+  await app.press("tasks-section-ended");
   await app.waitFor("task-row-t-arch");
 
   const helpCount = app.count("task-help");

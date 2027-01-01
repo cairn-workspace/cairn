@@ -150,10 +150,7 @@ export function taskAsk(todo: CairnTodo): string {
 
 const isSaidByHeading = (section: string | null | undefined, standing: string) =>
   (section === "working" && standing === t("format.phase.running")) ||
-  (section === "failed" && standing === t("format.phase.failed")) ||
-  (section === "resolved" && standing === t("format.phase.done")) ||
-  (section === "stopped" && standing === t("format.phase.stopped")) ||
-  (section === "archived" && standing === t("format.phase.closed"));
+  (section === "resolved" && standing === t("format.phase.done"));
 
 export function rowDetail(todo: CairnTodo, projectName: string): string {
   const archived = isArchivedSidebarTodo(todo);

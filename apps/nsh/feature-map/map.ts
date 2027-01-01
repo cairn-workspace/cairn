@@ -190,7 +190,7 @@ export const FEATURES: readonly Feature[] = [
     use: "Before the first record: state, model and computer, one per line. The link `cairn://todo/<id>` opens any task too.", code: ["src/features/tasks/TaskBeforeLog.tsx"],
   },
   {
-    id: "task-archived", title: "已归档任务", given: "task-archived", after: "panel-tasks", enter: [{ press: "tasks-section-archived" }, { press: "task-row-t-arch" }], shows: "task-archived-overlay", also: ["task-archived-restore-btn"],
+    id: "task-archived", title: "已归档任务", given: "task-archived", after: "panel-tasks", enter: [{ press: "tasks-section-ended" }, { press: "task-row-t-arch" }], shows: "task-archived-overlay", also: ["task-archived-restore-btn"],
     use: "Archived tasks open read-only with a frosted restore overlay over the composer; `task-archived-restore-btn` restores the task so it can continue.", code: ["src/features/tasks/TaskThreadTab.tsx", "src/features/shell/RightPanel.tsx", "src/features/tasks/TaskSelectionBar.tsx"],
   },
   {
@@ -248,7 +248,7 @@ export const FEATURES: readonly Feature[] = [
     use: "Untick what to keep; ⌘↩ clears the rest and reports what was freed.", code: ["src/features/settings/DiskCleanupSheet.tsx"],
   },
   {
-    id: "panel-tasks", title: "右侧面板 → 任务", enter: [{ key: "alt+shift+mod+t" }], shows: "tasks-section-needs_input", also: ["right-panel"],
+    id: "panel-tasks", title: "右侧面板 → 任务", enter: [{ key: "alt+shift+mod+t" }], shows: "tasks-section-needs_you", also: ["right-panel"],
     use: "Every task by state. ⌘. shows or hides the panel, ⌘W closes the tab, ⌘1–9 picks a tab.", code: ["src/features/shell/RightPanel.tsx"],
   },
   {

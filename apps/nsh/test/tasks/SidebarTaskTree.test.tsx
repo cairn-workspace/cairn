@@ -98,23 +98,19 @@ test("left sidebar hides completed/archived tasks, folds up_next >3, and right p
   await app.waitFor("worker-row-coord-up-4");
 
   await app.press("right-toggle-btn");
-  await app.waitFor("tasks-section-resolved");
-  await app.waitFor("tasks-section-archived");
+  await app.waitFor("tasks-section-ended");
   expect(app.shows("task-row-coord-done-1")).toBe(false);
   expect(app.shows("task-row-p1-arch-1")).toBe(false);
-  expect(app.texts()).toContain("已完成 · 2");
-  expect(app.texts()).toContain("已归档 · 2");
+  expect(["tasks-section-needs_you", "tasks-section-in_progress", "tasks-section-ended"].map((id) => app.count(id))).toEqual([1, 1, 1]);
+  expect(app.texts()).toContain("已结束");
   expect(app.texts()).not.toContain("已解决");
 
   await app.wait(600);
   await maybeShoot(app, "02-right-panel-history-collapsed");
 
-  await app.press("tasks-section-resolved");
+  await app.press("tasks-section-ended");
   await app.waitFor("task-row-coord-done-1");
   await app.waitFor("task-row-p1-merged-1");
-  expect(app.shows("task-row-p1-arch-1")).toBe(false);
-
-  await app.press("tasks-section-archived");
   await app.waitFor("task-row-p1-closed-1");
   await app.waitFor("task-row-p1-arch-1");
 

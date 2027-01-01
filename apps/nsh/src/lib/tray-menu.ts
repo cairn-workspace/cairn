@@ -1,6 +1,7 @@
 import type { MenuItem } from "nsh/desktop";
 import type { CairnMachine, CairnTodo } from "../api/types";
 import { t } from "../i18n";
+import { taskTone } from "./task-standing";
 import { deviceName, machineActivity } from "./format";
 
 export const TRAY_MAX_ROWS = 6;
@@ -26,13 +27,15 @@ export interface TrayMenuActions {
 }
 
 const SHOWN_SECTIONS: Record<string, string> = {
-  needs_input: "questionmark.circle",
-  failed: "exclamationmark.triangle",
-  working: "circle.dashed",
+  needs_you: "questionmark.circle",
+  in_progress: "circle.dashed",
 };
 
+const symbolOf = (group: string, todo: CairnTodo): string | undefined =>
+  taskTone(todo) === "error" ? "exclamationmark.triangle" : SHOWN_SECTIONS[group];
+
 export function trayWaitingCount(sections: readonly TraySection[]): number {
-  return sections.find((s) => s.id === "needs_input")?.items.length ?? 0;
+  return sections.find((s) => s.id === "needs_you")?.items.length ?? 0;
 }
 
 export function trayMenuItems(input: TrayMenuInput, actions: TrayMenuActions): MenuItem[] {
@@ -45,7 +48,7 @@ export function trayMenuItems(input: TrayMenuInput, actions: TrayMenuActions): M
   for (const section of shown) {
     items.push({ label: `${section.label} ${section.items.length}`, disabled: true });
     for (const todo of section.items.slice(0, TRAY_MAX_ROWS)) {
-      items.push({ label: todo.title, symbol: SHOWN_SECTIONS[section.id], onSelect: () => actions.openTask(todo) });
+      items.push({ label: todo.title, symbol: symbolOf(section.id, todo), onSelect: () => actions.openTask(todo) });
     }
     if (section.items.length > TRAY_MAX_ROWS) {
       items.push({ label: t("tray.moreItems", { count: section.items.length - TRAY_MAX_ROWS }), onSelect: actions.openCoordinator });
