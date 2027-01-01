@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import type { CairnTodo, OarStreamRecord } from "../src/api/types";
+import type { CairnTodo, HostConfig, OarStreamRecord } from "../src/api/types";
 import { bootstrapData, hostConfig } from "../src/store/app-store/state";
 import {
   disposeAllTaskThreads,
@@ -10,6 +10,13 @@ import {
 } from "../src/store/app-store/task-threads";
 
 const BASE_AT = 1_798_700_000_000;
+const TEST_HOST: HostConfig = {
+  id: "h-9207",
+  name: "Test Host",
+  url: "http://127.0.0.1:4199",
+  token: "tok",
+  source: "manual",
+};
 
 function mkRec(
   seq: number,
@@ -35,9 +42,7 @@ function mkTodo(id: string, oarSessionId: string): CairnTodo {
     phase: "building",
     oarSessionId,
     projectId: "proj-1",
-    createdAt: BASE_AT,
-    updatedAt: BASE_AT,
-  } as unknown as CairnTodo;
+  };
 }
 
 test("task thread uses turn-aware paging without limit=200 and reopens instantly with afterSeq delta", async () => {
@@ -50,7 +55,7 @@ test("task thread uses turn-aware paging without limit=200 and reopens instantly
     ...Array.from({ length: 240 }, (_, i) => mkRec(502 + i, "thinking", { text: `thought-${i}` })),
     mkRec(742, "assistant", { text: "Fixed it.", final: true }),
   ];
-  let resolveReopenFetch: (() => void) | null = null;
+  const reopenGate: { resolve: (() => void) | null } = { resolve: null };
   let holdNextRecordsFetch = false;
 
   globalThis.fetch = (async (input: string | URL | Request) => {
@@ -60,7 +65,7 @@ test("task thread uses turn-aware paging without limit=200 and reopens instantly
       if (holdNextRecordsFetch) {
         holdNextRecordsFetch = false;
         await new Promise<void>((resolve) => {
-          resolveReopenFetch = resolve;
+          reopenGate.resolve = resolve;
         });
       }
       const parsed = new URL(url);
@@ -119,7 +124,7 @@ test("task thread uses turn-aware paging without limit=200 and reopens instantly
 
   try {
     disposeAllTaskThreads();
-    hostConfig.set({ url: "http://127.0.0.1:4199", token: "tok" });
+    hostConfig.set(TEST_HOST);
     bootstrapData.set({ projects: [], todos: [mkTodo("todo-9207", "s-9207")] } as never);
 
     await ensureTaskThreadLoaded("todo-9207");
@@ -151,7 +156,7 @@ test("task thread uses turn-aware paging without limit=200 and reopens instantly
     expect(immediate.records.length).toBeGreaterThan(240);
     expect(immediate.records.at(-1)?.globalSeq).toBe(742);
 
-    resolveReopenFetch?.();
+    reopenGate.resolve?.();
     await reopenPromise;
 
     const reopenRecordsUrl = requestedUrls.find((u) => u.includes("/records"));
@@ -237,7 +242,7 @@ test("oar-session-cache enforces LRU eviction and falls back to full reload when
       earlierExhausted: false,
       loadedEarlier: false,
     });
-    hostConfig.set({ url: "http://127.0.0.1:4199", token: "tok" });
+    hostConfig.set(TEST_HOST);
     bootstrapData.set({ projects: [], todos: [mkTodo("todo-reset", "s-reset")] } as never);
 
     await ensureTaskThreadLoaded("todo-reset");
