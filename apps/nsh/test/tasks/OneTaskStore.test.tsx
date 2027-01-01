@@ -1,10 +1,18 @@
 import { expect, test, type StubRequest, type StubResponse } from "nsh/test";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
+import { richTimelineFixture } from "../conversation/rich-timeline-fixture";
 import { open } from "../open-app";
 
-const rec = (sessionId: string, globalSeq: number, text: string) => ({
-  sessionId, runEpoch: 1, oarSeq: globalSeq, globalSeq, at: 1_790_000_000_000 + globalSeq * 1000, kind: "assistant", payload: { text },
-});
+/** Thinking, tool calls and long replies, then a last reply that names its task. */
+const recordsOf = (n: number) => {
+  const sessionId = `oar-t${n}`;
+  const at = richTimelineFixture.now;
+  const last = [
+    { runEpoch: 1, oarSeq: 10, globalSeq: 10, at, kind: "user", payload: { text: "总结一下" } },
+    { runEpoch: 1, oarSeq: 11, globalSeq: 11, at, kind: "assistant", payload: { text: `任务 ${n} 的回复` } },
+  ];
+  return [...richTimelineFixture.workerRecords, ...last].map((record) => ({ ...record, sessionId }));
+};
 const task = (n: number) => ({
   id: `t${n}`, title: `任务 ${n}`, projectId: "p1", section: "working", phase: "building", seqNum: n, oarSessionId: `oar-t${n}`,
   execution: { runtime: "claude", machineId: "m1" },
@@ -23,7 +31,7 @@ async function start(view: unknown) {
   const records = (n: number) => (req: StubRequest): StubResponse => {
     reads.push(req.url);
     const fresh = req.url.includes("afterSeq=");
-    return { status: 200, body: { records: fresh ? [] : [rec(`oar-t${n}`, 1, `任务 ${n} 的回复`)], summary: {}, latestGlobalSeq: 1, nativeAgents: [] } };
+    return { status: 200, body: { records: fresh ? [] : recordsOf(n), summary: {}, latestGlobalSeq: 11, nativeAgents: [] } };
   };
   const app = await open("../../App.tsx", {
     platform: "macos", width: 1280, height: 820,
