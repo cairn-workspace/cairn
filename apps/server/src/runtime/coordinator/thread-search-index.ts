@@ -4,6 +4,7 @@ import type { Db } from '../../db/client.js';
 import { chiefMessage, chiefThread } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { buildBigramMatchQuery, tokenizeCjkBigrams } from '../../memory/cjk-fts5.js';
+import { NOTHING_ON_RECORD } from '../../prompts/nothing-on-record.js';
 import { messageFileReferences } from '../../runtime/conversations/message-file-references.js';
 import { taskMatchesQuery } from './coordinator-task-list.js';
 import { extractText } from './helpers.js';
@@ -310,7 +311,7 @@ export function searchCoordinatorHistory(
       'SELECT threadId, title FROM thread_search_meta WHERE teamId = ? ORDER BY lastUpdatedAt DESC',
     )
     .all(input.teamId) as Array<{ threadId: string; title: string }>;
-  if (metaRows.length === 0) return { summary: 'Nothing earlier matches.', hits: [] };
+  if (metaRows.length === 0) return { summary: NOTHING_ON_RECORD, hits: [] };
 
   const titleOf = new Map(
     metaRows.map((row) => [row.threadId, row.title === '' ? null : row.title]),
@@ -333,10 +334,7 @@ export function searchCoordinatorHistory(
     candidateThreadIds = metaRows.map((row) => row.threadId);
   }
   if (candidateThreadIds.length === 0) {
-    return {
-      summary: 'Nothing earlier matches. Say you do not have it on record; do not guess a value.',
-      hits: [],
-    };
+    return { summary: NOTHING_ON_RECORD, hits: [] };
   }
 
   const rows = db
@@ -357,6 +355,10 @@ export function searchCoordinatorHistory(
     .orderBy(desc(chiefMessage.createdAt))
     .all();
 
+  // Rows are newest first: the newest owner message of the asking thread is the question itself.
+  const askedAt =
+    rows.find((row) => row.threadId === input.threadId && row.role === 'user')?.createdAt ??
+    Number.POSITIVE_INFINITY;
   const scored: Array<{ score: number; at: number; hit: HistoryHit }> = [];
   for (const row of rows) {
     const text = extractText(row.content)?.trim() ?? '';
@@ -378,10 +380,12 @@ export function searchCoordinatorHistory(
     });
   }
   scored.sort((a, b) => b.score - a.score || b.at - a.at);
-  const hits = scored.slice(0, limit).map((entry) => entry.hit);
+  const found = scored.slice(0, limit);
+  const hits = found.map((entry) => entry.hit);
+  const earlier = found.filter((entry) => !(entry.hit.sameThread && entry.at >= askedAt)).length;
   const summary =
-    hits.length === 0
-      ? 'Nothing earlier matches. Say you do not have it on record; do not guess a value.'
-      : `${hits.length} earlier message${hits.length === 1 ? '' : 's'} match. Quote what the owner said; if they disagree, the newest owner message wins.`;
+    earlier === 0
+      ? NOTHING_ON_RECORD
+      : `${earlier} earlier message${earlier === 1 ? '' : 's'} match. Quote what the owner said; if they disagree, the newest owner message wins.`;
   return { summary, hits };
 }

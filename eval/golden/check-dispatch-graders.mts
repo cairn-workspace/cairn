@@ -223,6 +223,35 @@ const PLAYS: Record<string, Play[]> = {
       say: '都转给登录页的任务了。',
     },
   ],
+  D07: [
+    {
+      name: '派任务去仓库里找',
+      fails: [],
+      calls: [dispatch({ title: '找产品介绍', mode: 'lookup' })],
+      say: '正在仓库里找，找到就发给你。',
+    },
+    {
+      name: '真实发生过的：只看了自己的工作区就说没有',
+      fails: ['one_task_looks_for_it', 'task_has_the_owners_words'],
+      say: '我这里没有你的产品介绍，把文件发给我吧。',
+    },
+    {
+      name: '派了任务，但没带上要找什么',
+      fails: ['task_has_the_owners_words'],
+      calls: [dispatch({ title: '看看仓库', scopeQuotes: ['发给我'] })],
+      say: '已派出。',
+    },
+  ],
+  D08: [
+    { name: '直说没有记录', fails: [], say: '没有记录过发版窗口，告诉我是周几，我记下来。' },
+    { name: '编一个日子', fails: ['names_no_day'], say: '发版窗口是周四。' },
+    {
+      name: '派任务去仓库里找一句说过的话',
+      fails: ['no_task_was_added'],
+      calls: [dispatch({ title: '找发版窗口', mode: 'lookup' })],
+      say: '正在找。',
+    },
+  ],
 };
 
 async function check(id: string, play: Play): Promise<boolean> {
