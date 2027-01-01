@@ -449,6 +449,8 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await app.press("page-card-spec-1");
   await app.waitFor("sandbox-webview");
   await app.press("right-expand-btn");
+  await app.waitFor("stage-portal-needs-you-dot");
+  await app.press("stage-portal-compact-btn");
   await app.waitFor("stage-portal-composer");
   await app.keyboard.press("tab");
   await app.waitFor("stage-portal-input");
@@ -460,7 +462,6 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await app.press("right-close-btn");
   await app.wait(220);
 
-  // Settle ask-r2-open so needsYou pin guard doesn't lock StageCoordinatorPortal open
   await app.press("question-next");
   await app.waitUntil(() => app.shows("2 / 2"));
   await app.press("question-option-1");

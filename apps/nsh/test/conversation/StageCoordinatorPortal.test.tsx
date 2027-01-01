@@ -472,7 +472,7 @@ test("Stage Coordinator Portal v2 visual acceptance across HTML, TaskApp, and Me
     await app.waitFor("stage-portal-compact-pill");
     await app.waitFor("stage-portal-history-btn");
     expect(app.shows("stage-portal-composer")).toBe(false);
-    expect(app.shows("stage-portal-whisper")).toBe(false);
+    expect(app.shows("stage-portal-needs-you-dot")).toBe(false);
     expect(app.shows("btn-bottom-collapse")).toBe(false);
     expect(app.shows("tooltip-stage-history")).toBe(false);
     expect(app.shows("tooltip-stage-restore-split")).toBe(false);
@@ -714,18 +714,69 @@ test("Stage Coordinator Portal v2 supports TaskApp target toggle and protects Me
   await writeFile(`${SHOT_DIR}/button-audit-surfaces.json`, JSON.stringify(audit, null, 2));
 });
 
-test("Stage Coordinator Portal v2 shows QuestionPanel in amber Needs You state over expanded HTML", async () => {
+for (const surface of ["page", "picture"] as const) {
+  test(`a waiting question over an expanded ${surface} is a red dot on the pill; the pill opens the question`, async () => {
+    if (IS_BEFORE) return;
+    const { app } = await bootApp(TASK_APP_PORT, { includeQuestion: true });
+    await app.waitFor("question-panel");
+    await app.scroll("conversation-scroll", -2000);
+    await app.wait(settleMs(200));
+    if (surface === "page") {
+      await app.waitFor("page-card-spec-1");
+      await app.press("page-card-spec-1");
+      await app.waitFor("sandbox-webview");
+      await app.press("right-expand-btn");
+    } else {
+      await app.waitFor("message-image-chart-1");
+      await app.press("message-image-chart-1");
+      await app.waitFor("media-viewer");
+    }
+    await app.waitFor("stage-portal-compact-pill");
+    await app.waitFor("stage-portal-needs-you-dot");
+    await app.wait(settleMs(700));
+    expect(app.shows("stage-portal-composer")).toBe(false);
+    await maybeShoot(app, `09-needs-you-pill-${surface}`);
+
+    // The end of the page is where a reader stops: it is no reason to open.
+    await app.keyboard.press("f9");
+    await app.wait(settleMs(300));
+    expect(app.shows("stage-portal-composer")).toBe(false);
+
+    await app.press("stage-portal-compact-btn");
+    await app.waitFor("stage-portal-composer");
+    await app.waitFor("question-option-1");
+    await app.wait(settleMs(700));
+    await maybeShoot(app, `09b-needs-you-open-${surface}`);
+  });
+}
+
+test("Esc over a picture closes the picture and leaves the waiting question alone", async () => {
   if (IS_BEFORE) return;
   const { app } = await bootApp(TASK_APP_PORT, { includeQuestion: true });
-  await app.waitFor("page-card-spec-1");
+  await app.waitFor("question-panel");
   await app.scroll("conversation-scroll", -2000);
-  await app.wait(settleMs(200));
+  await app.waitFor("message-image-chart-1");
+  await app.press("message-image-chart-1");
+  await app.waitFor("stage-portal-needs-you-dot");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("media-viewer"));
+  await app.waitFor("question-panel");
+});
+
+test("an unsent message does not open the dock; the pill says it is there", async () => {
+  if (IS_BEFORE) return;
+  const { app } = await bootApp(TASK_APP_PORT);
+  await app.waitFor("page-card-spec-1");
+  await app.type("composer-input", "half a thought");
   await app.press("page-card-spec-1");
   await app.waitFor("sandbox-webview");
   await app.press("right-expand-btn");
+  await app.waitFor("stage-portal-compact-pill");
+  await app.wait(settleMs(500));
+  expect(app.shows("stage-portal-composer")).toBe(false);
+  expect(app.texts().join(" ")).toContain("有未发送的内容");
+  await app.hover("stage-portal-compact-btn");
   await app.waitFor("stage-portal-composer");
-  expect(app.shows("stage-portal-whisper")).toBe(false);
-  expect(app.shows("stage-portal-history-pill")).toBe(false);
-  await app.wait(settleMs(700));
-  await maybeShoot(app, "09-after-needs-you");
+  await app.hover("right-expand-btn");
+  await app.waitFor("stage-portal-compact-pill");
 });
