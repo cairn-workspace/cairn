@@ -580,7 +580,7 @@ test("a turn that could not run says why under the message, and can be retried o
       body: {
         messages: [
           { id: "u1", role: "user", content: "在吗" },
-          failedTurn("e1", `Coordinator quota exhausted on every account; next usable at ${back.toISOString()}`),
+          ...(answered ? [] : [failedTurn("e1", `Coordinator quota exhausted on every account; next usable at ${back.toISOString()}`)]),
           ...(answered ? [{ id: "a1", role: "assistant", content: "在的" }] : []),
         ],
       },
@@ -588,10 +588,12 @@ test("a turn that could not run says why under the message, and can be retried o
     "POST *chief/threads/coord-1/retry": () => {
       retried += 1;
       answered = true;
-      return { status: 200, body: {} };
+      return { status: 200, body: { retried: 1, clearedMessageIds: ["e1"] } };
     },
   });
   await app.waitFor("turn-failure");
+  expect(app.texts().join(" ")).toContain("Antigravity 的额度用完了，");
+  expect(app.texts().join(" ")).not.toContain("现在要用");
   const at = `${String(back.getHours()).padStart(2, "0")}:${String(back.getMinutes()).padStart(2, "0")} 恢复`;
   expect(app.texts().some((text) => text.includes(at))).toBe(true);
   const line = app.layout("turn-failure")!;
@@ -602,9 +604,62 @@ test("a turn that could not run says why under the message, and can be retried o
   await app.press("turn-failure-retry");
   await app.waitFor("在的");
   expect(retried).toBe(1);
-  expect(app.shows("turn-failure-retry")).toBe(false);
-  expect(app.texts().join(" ")).toContain("Antigravity 的额度用完了，");
-  expect(app.texts().join(" ")).not.toContain("现在要用");
+  expect(app.shows("turn-failure")).toBe(false);
+});
+
+test("Retry stays on the newest cut-off turn after a newer message, and waits while the Coordinator replies", async () => {
+  let retried = 0;
+  let running = true;
+  let refuse = true;
+  const app = await start({
+    "GET *api/bootstrap": {
+      status: 200,
+      body: { ...BOOTSTRAP, chiefThreads: [...BOOTSTRAP.chiefThreads, { id: "proj-1", title: "cairn", projectId: "p1" }] },
+    },
+    "GET *api/conversations/*": (req) => req.url.includes("proj-1") ? { status: 200, body: { messages: [] } } : ({
+      status: 200,
+      body: {
+        messages: [
+          { id: "u0", role: "user", content: "先看看日报" },
+          failedTurn("e0", "runtime exited unexpectedly"),
+          { id: "u1", role: "user", content: "把登录页改成邮箱登录" },
+          ...(retried > 1 ? [] : [failedTurn("e1", "runtime exited unexpectedly")]),
+          { id: "u2", role: "user", content: "现在几点" },
+          { id: "a2", role: "assistant", content: "三点半" },
+          ...(retried > 1 ? [{ id: "a1", role: "assistant", content: "登录页改好了" }] : []),
+        ],
+        activeRun: running ? { phase: "chief" } : null,
+      },
+    }),
+    "POST *chief/threads/coord-1/retry": () => {
+      retried += 1;
+      if (refuse) return { status: 503, body: { error: { message: "busy" } } };
+      return { status: 200, body: { retried: 1, clearedMessageIds: ["e1"] } };
+    },
+  });
+  await app.waitFor("三点半");
+  expect(app.count("turn-failure")).toBe(2);
+  expect(app.count("turn-failure-retry")).toBe(1);
+  const shown = app.texts();
+  expect(shown.indexOf("重试")).toBeGreaterThan(shown.indexOf("把登录页改成邮箱登录"));
+  expect(shown.indexOf("重试")).toBeLessThan(shown.indexOf("现在几点"));
+
+  expect(app.enabled("turn-failure-retry")).toBe(false);
+
+  running = false;
+  await app.press("project-open-p1");
+  await app.waitUntil(() => !app.shows("turn-failure-retry"));
+  await app.press("nav-coordinator");
+  await app.waitUntil(() => app.shows("turn-failure-retry") && app.enabled("turn-failure-retry"));
+  await app.press("turn-failure-retry");
+  await app.waitUntil(() => retried === 1 && app.texts().includes("重试"));
+  expect(app.texts().join(" ")).toContain("重试失败");
+
+  refuse = false;
+  await app.press("turn-failure-retry");
+  await app.waitFor("登录页改好了");
+  expect(retried).toBe(2);
+  expect(app.count("turn-failure")).toBe(1);
 });
 
 test("a failed turn offers the model list", async () => {

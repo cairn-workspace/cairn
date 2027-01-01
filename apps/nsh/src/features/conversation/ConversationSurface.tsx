@@ -30,6 +30,7 @@ import { createSelectionHandlers } from "../../lib/transcript-pane";
 import { extractChangedFiles, mergeChangedFilesWithPaths } from "../../lib/turn-summary";
 import { type PlacedWork, interleaveCoordinatorWork, projectWorkTrace, type TraceItem, visibleReply, type WorkStep, hasCheckoutWorkStep, taskReceiptChangedFiles, type StepTokenUsage } from "../../lib/work-trace";
 import {
+  activeRun,
   activeView,
   artifacts,
   connectionState,
@@ -549,6 +550,10 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
     }
     return out;
   });
+  const replying = () => Boolean(activeRun() && (activeRun() as { phase?: string }).phase !== "holding_updates");
+  const newestFailureId = computed(
+    () => props.visibleMessages().findLast((m) => turnFailureOf(m.content))?.id ?? null,
+  );
   const coalescedMessages = computed(() => {
     const list = props.visibleMessages();
     const blocked = blockedIds();
@@ -816,7 +821,8 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
                           <View class={isUser() ? "items-end" : "items-start gap-2"}>
                           <TurnFailureRow
                             message={m()}
-                            latest={props.visibleMessages().at(-1)?.id === tail().id}
+                            latest={newestFailureId() === m().id}
+                            busy={replying()}
                             onSwapModel={() => modelPickerOpen.set(true)}
                           />
                           <If when={offlineNotice()}>
