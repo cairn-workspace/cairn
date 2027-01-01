@@ -1,5 +1,6 @@
 import { effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
+import { notifyTranscriptMediaLoaded } from "../../lib/transcript-follow";
 import { t } from "../../i18n";
 import { type ConnectorCardContent, safeConnectorActionUrl } from "../../lib/code-card";
 import { githubPermissionsText } from "../../lib/github-permissions";
@@ -106,6 +107,10 @@ export function ConnectorCard(props: { card: ConnectorCardContent }) {
   const permissionsOpened = signal(false);
   const reason = () => props.card.reason ?? "connect";
   const actionUrl = () => safeConnectorActionUrl(props.card.actionUrl);
+  const reopen = () => {
+    reopened.set(true);
+    notifyTranscriptMediaLoaded();
+  };
   const asking = () => props.card.status === "waiting" || (reopened() && props.card.status === "declined");
   const directoryEntry = () => findDirectoryEntry(props.card);
   const matchedConnected = () => findConnectedMatch(props.card);
@@ -222,7 +227,7 @@ export function ConnectorCard(props: { card: ConnectorCardContent }) {
       style={{ borderCurve: "continuous" }}
       class={`mt-1 max-w-full self-start overflow-hidden rounded-[16px] ${CARD_ROW.fill} ${asking() ? "w-[520px]" : ""}`}
     >
-      <If when={asking()} else={<Receipt card={props.card} onReopen={() => reopened.set(true)} />}>
+      <If when={asking()} else={<Receipt card={props.card} onReopen={reopen} />}>
         <View class="gap-3 p-2.5">
           <View class="flex-row items-start gap-3">
             <AppBrandTile slug={props.card.slug} name={props.card.name} logoUrl={props.card.logoUrl ?? null} size={28} />
