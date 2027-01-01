@@ -745,6 +745,12 @@ test('SegmentButton uses instant hover styling without FILL.idle fade lag', () =
   assert.match(block, /hover:bg-foreground\/\[0\.055\]/);
 });
 
+test('the selected fill of SegmentedControl slides without a layout animation, which would carry every view resized in the same commit', () => {
+  const text = readFileSync(join(APP, 'src/ui/option-row.tsx'), 'utf8');
+  assert.equal(/animateLayout|configureLayoutAnimation/.test(text), false);
+  assert.match(text, /transitionProperty: "clip-path"/);
+});
+
 test('RightTabTrack lives inside RightPanel instead of RightToolbar and rightPanelTargetGeometry is retired', () => {
   const text = readFileSync(join(APP, 'src/features/shell/RightPanel.tsx'), 'utf8');
   const toolbarStart = text.indexOf('export function RightToolbar(');

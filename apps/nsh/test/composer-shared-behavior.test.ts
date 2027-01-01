@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { mainComposerControlsWidth } from "../src/lib/composer-layout";
-import { defaultEffortFor, effortDisplayLabel } from "../src/lib/format";
+import { effortDisplayLabel } from "../src/lib/format";
 import {
   composerBottomControlsWidth,
   quotedComposerBody,
@@ -30,7 +30,6 @@ test("quotedComposerBody and withOptionalQuote match legacy quote template inclu
 });
 
 test("composerBottomControlsWidth matches ConversationPane, TaskThreadTab, and SideChatTab legacy width formulas", () => {
-  const fixedEffortLevels = ["low", "medium", "high"];
   const cases = [
     { hasContextRing: true, hasVoiceButton: true, question: { canDismiss: () => true }, modelLabel: "DeepSeek V4", hasModelChoice: true, level: "high" as string | null },
     { hasContextRing: true, hasVoiceButton: false, question: { canDismiss: () => false }, modelLabel: "Claude Sonnet", hasModelChoice: true, level: null },
@@ -46,23 +45,15 @@ test("composerBottomControlsWidth matches ConversationPane, TaskThreadTab, and S
       modelLabel: c.modelLabel,
       effortLabel: c.hasModelChoice ? effortDisplayLabel(c.level ?? null) : "",
     });
-    const next = composerBottomControlsWidth({ ...c, thinkingLevel: c.level });
+    const next = composerBottomControlsWidth({ ...c, thinkingLevels: c.level ? [c.level] : null });
     expect(next).toBe(legacy);
   }
+});
 
-  // TaskThreadTab / SideChatTab legacy: choice.thinkingLevel ?? defaultEffortFor(...)
-  for (const c of cases) {
-    const legacyLevel = c.level ?? defaultEffortFor(fixedEffortLevels, "medium");
-    const legacy = mainComposerControlsWidth({
-      hasContextRing: c.hasContextRing,
-      hasVoiceButton: c.hasVoiceButton,
-      question: c.question ? { canDismiss: c.question.canDismiss() } : null,
-      modelLabel: c.modelLabel,
-      effortLabel: c.hasModelChoice ? effortDisplayLabel(legacyLevel) : "",
-    });
-    const next = composerBottomControlsWidth({ ...c, thinkingLevel: legacyLevel });
-    expect(next).toBe(legacy);
-  }
+test("the room kept for the effort is the same whichever is chosen", () => {
+  const input = { hasContextRing: false, hasVoiceButton: true, question: null, modelLabel: "GPT", hasModelChoice: true };
+  const shortest = composerBottomControlsWidth({ ...input, thinkingLevels: ["low"] });
+  expect(composerBottomControlsWidth({ ...input, thinkingLevels: ["low", "medium", "high"] })).toBe(shortest);
 });
 
 test("draft clear/restore predicates match legacy truthiness on strings across all outcomes", () => {

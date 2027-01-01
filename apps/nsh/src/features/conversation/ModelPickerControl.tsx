@@ -282,8 +282,11 @@ export function ModelPickerControl(props: {
 
   const choose = (m: PickedModelOption) => {
     if (m.available === false) return;
-    props.onOpenChange(false);
-    query.set("");
+    const effortIsNext = (m.thinkingLevels?.length ?? 0) > 1 && !isCurrent(m.provider, m.modelId, m.label);
+    if (!effortIsNext) {
+      props.onOpenChange(false);
+      query.set("");
+    }
     props.onChooseModel(m);
   };
 

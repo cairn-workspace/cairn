@@ -21,7 +21,6 @@ import {
   shouldRestoreDraftText,
   withOptionalQuote,
 } from "../../lib/composer-shared-behavior";
-import { defaultEffortFor } from "../../lib/format";
 import { mentionsAsText } from "../../lib/mentions";
 import { drawnPagesOf } from "../../lib/message-attachments";
 import {
@@ -278,9 +277,7 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
         question: null,
         modelLabel: activeModelChoice()?.label || t("composer.selectModel"),
         hasModelChoice: Boolean(activeModelChoice()),
-        thinkingLevel:
-          activeModelChoice()?.thinkingLevel ??
-          defaultEffortFor(modelMeta()?.thinkingLevels, modelMeta()?.thinkingDefault),
+        thinkingLevels: modelMeta()?.thinkingLevels,
       }),
       attachments: scopedComposer.attachmentsCount() + (quoted() ? 1 : 0),
       voiceActive: voice.active(),

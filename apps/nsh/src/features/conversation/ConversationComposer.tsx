@@ -167,7 +167,7 @@ export function isMainComposerSingleRow(input: {
       question: input.question,
       modelLabel: selectedModelLabel() || t("modelPicker.emptyDefault"),
       hasModelChoice: Boolean(selectedModelChoice()),
-      thinkingLevel: selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null,
+      thinkingLevels: currentModelMeta()?.thinkingLevels,
     }),
     attachments: pendingAttachments().length + (quotedSnippet() ? 1 : 0),
     voiceActive: input.voiceActive,

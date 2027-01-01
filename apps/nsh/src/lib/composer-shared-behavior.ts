@@ -21,15 +21,20 @@ export function composerBottomControlsWidth(input: {
   question: DismissibleQuestionLike | null | undefined;
   modelLabel: string;
   hasModelChoice: boolean;
-  thinkingLevel: string | null | undefined;
+  thinkingLevels: readonly string[] | null | undefined;
 }): number {
-  return mainComposerControlsWidth({
-    hasContextRing: input.hasContextRing,
-    hasVoiceButton: input.hasVoiceButton,
-    question: input.question ? { canDismiss: input.question.canDismiss() } : null,
-    modelLabel: input.modelLabel,
-    effortLabel: input.hasModelChoice ? effortDisplayLabel(input.thinkingLevel ?? null) : "",
-  });
+  const efforts = input.thinkingLevels?.length ? input.thinkingLevels : [null];
+  const labels = input.hasModelChoice ? efforts.map((level) => effortDisplayLabel(level)) : [""];
+  const widths = labels.map((effortLabel) =>
+    mainComposerControlsWidth({
+      hasContextRing: input.hasContextRing,
+      hasVoiceButton: input.hasVoiceButton,
+      question: input.question ? { canDismiss: input.question.canDismiss() } : null,
+      modelLabel: input.modelLabel,
+      effortLabel,
+    }),
+  );
+  return Math.min(...widths);
 }
 
 export function quotedComposerBody(quoteText: string, body: string): string {
