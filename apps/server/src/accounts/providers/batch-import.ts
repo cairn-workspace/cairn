@@ -196,7 +196,7 @@ export async function batchImportApiKeys(
         api: meta.api,
         authHeader: meta.authHeader,
         apiKey: entry.apiKey,
-        models: [],
+        models: meta.models ? [...meta.models] : [],
       },
     });
     existingSecrets.add(`${meta.baseUrl}\0${entry.apiKey}`);

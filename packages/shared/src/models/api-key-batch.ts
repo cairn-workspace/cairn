@@ -3,6 +3,7 @@ import {
   PROVIDER_PRESET_LABELS,
   PROVIDER_PRESET_META,
   type ProviderApi,
+  type ProviderModel,
 } from './provider-preset-meta.js';
 
 export type ApiKeyBatchInvalidReason =
@@ -95,6 +96,7 @@ export interface BatchVendorEndpointMeta {
   readonly baseUrl: string;
   readonly api: ProviderApi;
   readonly authHeader: boolean;
+  readonly models?: readonly ProviderModel[];
 }
 
 const EXTRA_BATCH_VENDOR_META: Readonly<Record<string, BatchVendorEndpointMeta>> = Object.freeze({
@@ -102,6 +104,12 @@ const EXTRA_BATCH_VENDOR_META: Readonly<Record<string, BatchVendorEndpointMeta>>
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
     api: 'openai-completions',
     authHeader: false,
+    models: [
+      { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite', free: true },
+      { id: 'gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash-Lite', free: true },
+      { id: 'gemini-helium', name: 'Gemini Helium', free: true },
+      { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', free: true },
+    ],
   },
 });
 
@@ -120,10 +128,10 @@ export function resolveBatchVendorMeta(vendor: string): BatchVendorEndpointMeta 
 export function detectApiKeyVendor(envKey: string | null, apiKey: string): string | null {
   if (envKey) {
     const mapped = ENV_KEY_TO_VENDOR[envKey.toUpperCase()];
-    if (mapped && resolveBatchVendorMeta(mapped)) return mapped;
+    if (mapped) return resolveBatchVendorMeta(mapped) ? mapped : null;
   }
   for (const [prefix, vendor] of PREFIX_VENDOR_RULES) {
-    if (apiKey.startsWith(prefix) && resolveBatchVendorMeta(vendor)) return vendor;
+    if (apiKey.startsWith(prefix)) return resolveBatchVendorMeta(vendor) ? vendor : null;
   }
   return null;
 }

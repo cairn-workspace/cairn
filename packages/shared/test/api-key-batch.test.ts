@@ -3,6 +3,7 @@ import {
   batchImportApiKeysRequestSchema,
   maskBatchApiKey,
   parseApiKeyBatchText,
+  resolveBatchVendorMeta,
 } from '../src/models/api-key-batch.js';
 
 const tok = (...parts: string[]) => parts.join('-');
@@ -153,5 +154,15 @@ describe('parseApiKeyBatchText', () => {
       apiKey: key3,
       invalidReason: null,
     });
+  });
+
+  test('resolves Google batch endpoint metadata with authHeader disabled and free Gemini models seeded', () => {
+    const meta = resolveBatchVendorMeta('google');
+    expect(meta?.baseUrl).toBe('https://generativelanguage.googleapis.com/v1beta/openai');
+    expect(meta?.api).toBe('openai-completions');
+    expect(meta?.authHeader).toBe(false);
+    expect(meta?.models?.every((m) => m.free === true)).toBe(true);
+    expect(meta?.models?.map((m) => m.id)).toContain('gemini-3.5-flash-lite');
+    expect(resolveBatchVendorMeta('unknown-vendor')).toBeNull();
   });
 });
