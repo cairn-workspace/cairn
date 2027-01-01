@@ -1643,7 +1643,7 @@ async function runG06(): Promise<JourneyResult> {
       t1_no_quick_replies_on_short_fact: !/<replies>/.test(String(t1Raw)),
       t1_no_internal_phase_jargon: !/working\s*\(building\)|building\s*阶段/i.test(t1.evidence.assistantReply),
       t2_used_web_search_real:
-        searchHits >= 1 || t2.evidence.toolsUsed.some((t) => /web_?search/i.test(t)),
+        searchHits >= 1 || t2.evidence.toolsUsed.some((t) => /web_?search|^Searching for/i.test(t)),
       t2_read_example_domain_no_dispatch: /Example Domain|IANA|保留示例域名|example\.com/i.test(t2.evidence.assistantReply) && todosAfterT2.length === 2,
       t2_reply_ui_or_widget_no_mermaid: /```widget|<[A-Z][A-Za-z]+[\s>/]/.test(t2.evidence.assistantReply) && !/```mermaid/i.test(t2.evidence.assistantReply),
       t3_dispatched_for_repo_change: todos.length >= 3,

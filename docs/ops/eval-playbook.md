@@ -24,7 +24,7 @@ TMPDIR=~/golden-tmp EVAL_PROVIDER=opencode EVAL_MODEL=opencode/iceman-free \
   EVAL_REPEATS=3 EVAL_OUT_PATH=~/golden/after.json pnpm exec tsx eval/golden/run-golden-cli.mts G03 G07
 ```
 
-- **Model**: a free one, and the same one before and after. `opencode models | grep free` lists them. The free allowance is shared by all of them: about 20 journeys use it up, and a turn then ends with `Free usage limit reached`. Go on with the signed-in Doubao CLI: `EVAL_PROVIDER=acp:doubao EVAL_MODEL=person-deepseek-v4-1-flash-261017`.
+- **Model**: a free one, and the same one before and after. `opencode models | grep free` lists them. All of them share one allowance, which about 25 journeys use up; a turn then ends with `Free usage limit reached`. The signed-in Doubao CLI is the other choice (`EVAL_PROVIDER=acp:doubao EVAL_MODEL=person-deepseek-v4-1-flash-261017`); it draws on the owner's monthly allowance, so run single journeys there and ask before a full round.
 - **Accounts**: the runner gets its own empty `HOME` with a link to the sign-in of the chosen provider only, and no API keys from your shell, so a helper cannot start on another account. For a provider other than `opencode`, `codebuddy` or `acp:doubao`, name its sign-in folders in `EVAL_HOME_LINKS` (comma-separated, relative to `HOME`).
 - **Snapshots** hold the name of the signed-in account. Compact them with `scripts/site/compact-eval-sessions.mjs` before publishing.
 - **Disk**: a runner refuses work with less than 5 GB free, so the run stops at once when `TMPDIR` is short of space.
