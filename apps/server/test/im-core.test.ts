@@ -1,3 +1,4 @@
+import { serverText } from '@cairn/shared';
 import { and, asc, desc, eq, like, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
@@ -31,8 +32,10 @@ import { upsertChiefRow } from '../src/machines/machine-deps.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { executeAction } from '../src/runtime/actions/action-registry.js';
 import {
+  EFFECT_CLAIM_STALE_MS,
   effectDedupeKey,
   effectRegistry,
+  reconcileEffects,
   recordEffect,
   runEffectRow,
 } from '../src/runtime/actions/external-effects.js';
@@ -701,6 +704,104 @@ describe('restart and send queue', () => {
       .where(and(eq(externalEffect.kind, 'im-send'), eq(externalEffect.state, 'delivered')))
       .all();
     expect(delivered.length).toBeGreaterThan(0);
+  });
+
+  const restartWith = (overrides: Partial<ImEnv> = {}) =>
+    createImService({
+      db: s.db,
+      hub: s.hub,
+      machineHub: s.machineHub,
+      convHub: s.convHub,
+      box: s.secretBox,
+      user: s.user,
+      env: { ...env(), ...overrides },
+      attachmentsDir: s.attachmentsDir,
+      reposDir: s.reposDir,
+      adapters: { slack: adapter },
+    });
+  const finishTurnWith = (target: ImService, content: string) => {
+    sessions.at(-1)?.handlers.onMessage(inbound('55', `ask for ${content}`));
+    const stepRow = latestChiefStep();
+    claimTurn(stepRow.id);
+    upsertChiefRow(
+      { db: s.db },
+      {
+        id: `asst-${content}`,
+        threadId: stepRow.buildId,
+        role: 'assistant',
+        content,
+        createdAt: nowMs() + 1,
+      },
+    );
+    settleTurn(stepRow.id);
+    target.runtime.turnFinished(stepById(stepRow.id));
+  };
+  const imEffect = (text: string) =>
+    s.db
+      .select()
+      .from(externalEffect)
+      .where(eq(externalEffect.kind, 'im-send'))
+      .all()
+      .find((row) => (row.payload as { text: string }).text === text);
+  const sentTexts = () => sessions.flatMap((session) => session.sent).map((msg) => msg.text);
+
+  test('a server that dies while it waits to try again sends the message after the restart', async () => {
+    await connectAndPair('55');
+    await service.shutdown();
+    // This server never wakes from its first back-off: it was killed there.
+    const killed = restartWith({ sleep: () => new Promise<void>(() => {}) });
+    await killed.resume();
+    const down = sessions.at(-1);
+    if (down === undefined) throw new Error('expected a session');
+    down.failWith = new ImSendError('retry', 'socket hang up');
+    finishTurnWith(killed, 'the report');
+    await vi.waitFor(() => expect(down.sendCount).toBe(1));
+    await vi.waitFor(() =>
+      expect(imEffect('the report')).toMatchObject({
+        state: 'pending',
+        lastError: 'socket hang up',
+      }),
+    );
+    expect(imEffect('the report')?.dueAt).toBeGreaterThan(nowMs() + 4_000);
+
+    s.db
+      .update(externalEffect)
+      .set({ dueAt: nowMs() - 1 })
+      .run();
+    const restarted = restartWith();
+    await restarted.resume();
+    await vi.waitFor(() => expect(sentTexts()).toContain('the report'));
+    expect(sentTexts().filter((text) => text === 'the report')).toHaveLength(1);
+    expect(imEffect('the report')).toMatchObject({ state: 'delivered' });
+    await restarted.shutdown();
+  });
+
+  test('a send cut off in flight is reported in its chat once and never sent again', async () => {
+    await connectAndPair('55');
+    const session = sessions[0];
+    if (session === undefined) throw new Error('expected a session');
+    session.onSend = async (msg) => {
+      if (msg.text === 'cut off') return new Promise<void>(() => {});
+      session.sent.push(msg);
+    };
+    finishTurnWith(service, 'cut off');
+    await vi.waitFor(() => expect(imEffect('cut off')).toMatchObject({ state: 'sending' }));
+    await service.shutdown();
+
+    const restarted = restartWith();
+    await restarted.resume();
+    const later = nowMs() + EFFECT_CLAIM_STALE_MS + 1;
+    await reconcileEffects(s.db, effectRegistry, later);
+    await reconcileEffects(s.db, effectRegistry, later + EFFECT_CLAIM_STALE_MS);
+    await vi.waitFor(() => expect(sessions.at(-1)?.sent).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(imEffect('cut off')).toMatchObject({ state: 'interrupted' });
+    expect(sentTexts()).toHaveLength(1);
+    expect(sentTexts()[0]).toBe(
+      serverText(s.user.locale ?? 'zh', 'im_send_unconfirmed', { text: 'cut off' }),
+    );
+    await restarted.shutdown();
   });
 
   test('an outward-acted im send is never re-run when the turn finishes twice', async () => {

@@ -118,6 +118,10 @@ export const SERVER_TEXT = {
   },
   im_failure_skills: { zh: '技能服务连不上', en: 'the skills service is unreachable' },
   im_failure_unknown: { zh: '服务没有记录原因', en: 'the service recorded no reason' },
+  im_send_unconfirmed: {
+    zh: '发送这条消息时 Cairn 中断了，不确定你有没有收到：「{text}」',
+    en: 'Cairn was interrupted while sending this message and cannot tell whether you got it: "{text}"',
+  },
   im_card_processed: { zh: '已处理', en: 'Done' },
   im_card_processed_period: { zh: '已处理。', en: 'Done.' },
   im_card_already_handled: {

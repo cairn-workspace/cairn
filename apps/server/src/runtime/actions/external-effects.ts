@@ -13,9 +13,27 @@ export type EffectPolicy = 'probe' | 'replay-safe' | 'unsafe';
 export type EffectProbeVerdict =
   { verdict: 'delivered'; receipt?: unknown } | { verdict: 'unsent' } | { verdict: 'unknown' };
 
+/** A live sender wakes before the drain may take its row, or every wait would start its tries over. */
+const PAUSE_TAKEOVER_GRACE_MS = 5_000;
+
+export interface EffectClaim {
+  /**
+   * Wait before trying again. Nothing is in flight meanwhile, so the row goes back to `pending`:
+   * if the server dies here, the next one sends it instead of having to doubt it. Resolves false
+   * when the row was cancelled or claimed by another sender in the meantime.
+   */
+  pause(
+    waitMs: number,
+    lastError: string,
+    sleep: (ms: number) => Promise<unknown>,
+  ): Promise<boolean>;
+}
+
 export interface EffectKindDef {
   policy: EffectPolicy;
-  send?: (row: EffectRow, db: Db) => Promise<unknown>;
+  send?: (row: EffectRow, db: Db, claim: EffectClaim) => Promise<unknown>;
+  /** The server died with a try in flight, and nothing will send this row again. */
+  onInterrupted?: (row: EffectRow, db: Db) => void;
   probe?: (row: EffectRow) => Promise<EffectProbeVerdict>;
   scopeGone?: (db: Db, row: EffectRow) => boolean;
 }
@@ -215,14 +233,31 @@ export async function runEffectRow(
   if (def?.send === undefined) return 'skipped';
   const claimed = claimEffect(db, id, now);
   if (claimed === null) return 'skipped';
+  let fence = claimed.claimFence ?? now;
+  const claim: EffectClaim = {
+    async pause(waitMs, lastError, sleep) {
+      const released = markEffectAttempt(db, id, fence, {
+        state: 'pending',
+        dueAt: nowMs() + waitMs + PAUSE_TAKEOVER_GRACE_MS,
+        lastError,
+        countAttempt: false,
+      });
+      if (!released) return false;
+      await sleep(waitMs);
+      const again = claimEffect(db, id);
+      if (again === null) return false;
+      fence = again.claimFence ?? fence;
+      return true;
+    },
+  };
   try {
-    const receipt = await def.send(claimed, db);
-    markEffectDelivered(db, id, claimed.claimFence ?? now, receipt ?? null);
+    const receipt = await def.send(claimed, db, claim);
+    markEffectDelivered(db, id, fence, receipt ?? null);
     noteEffectHealth(db, claimed.kind, true);
     return 'delivered';
   } catch (err) {
     const next = settleSendError(err, claimed.attempts, nowMs());
-    markEffectAttempt(db, id, claimed.claimFence ?? now, next);
+    markEffectAttempt(db, id, fence, next);
     if ((next.state === 'pending' ? next.countAttempt : next.countHealth) !== false)
       noteEffectHealth(db, claimed.kind, false);
     return next.state === 'failed' ? 'failed' : 'pending';
@@ -382,7 +417,10 @@ export async function reconcileEffects(
             ),
           )
           .run().changes > 0;
-      if (updated) tally.interrupted += 1;
+      if (updated) {
+        tally.interrupted += 1;
+        registry.get(row.kind)?.onInterrupted?.(row, db);
+      }
     }
   }
   const pending = db.select().from(externalEffect).where(eq(externalEffect.state, 'pending')).all();
