@@ -21,6 +21,7 @@ import {
   OAR_APPROVAL_SESSION_PREFIX,
   OAR_QUESTION_SESSION_PREFIX,
 } from '../runtime/oar/oar-card-markers.js';
+import { restsOnResult } from '../runtime/tasks/phase.js';
 import { automaticRetryOwed } from '../runtime/tasks/retry-policy.js';
 
 type TodoRow = typeof todo.$inferSelect;
@@ -261,7 +262,11 @@ function workOwnership(db: Db, row: TodoRow, prefetch?: OwnershipPrefetch): Owne
     };
   }
   if (row.phase === 'needs_input') {
-    return { owner: 'owner', reason: 'question', workKey: `needs_input:${phaseWork(row)}` };
+    return {
+      owner: 'owner',
+      reason: restsOnResult(row) ? 'result' : 'question',
+      workKey: `needs_input:${phaseWork(row)}`,
+    };
   }
   if (row.phase === 'waiting_merge') {
     return { owner: 'owner', reason: 'waiting_merge', workKey: `waiting_merge:${phaseWork(row)}` };

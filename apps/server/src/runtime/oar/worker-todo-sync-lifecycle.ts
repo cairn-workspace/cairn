@@ -400,10 +400,10 @@ async function syncOarWorkerTodoStatusInner(
             : settledShip?.state === 'shipped' ||
                 currentRecord.hasChanges ||
                 landedOnBase ||
-                currentRecord.phase === 'waiting_merge' ||
-                currentRecord.mode === 'lookup'
+                currentRecord.phase === 'waiting_merge'
               ? 'done'
               : currentRecord.mode === 'plan' ||
+                  currentRecord.mode === 'lookup' ||
                   deps.quietWakes === true ||
                   (sessionRow.parentChiefThreadId === null &&
                     !hasWatchingCoordinator(deps.db, currentRecord.teamId, currentRecord.id))

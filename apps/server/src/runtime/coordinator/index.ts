@@ -5,7 +5,7 @@ import {
   type PromptCacheAuditSummary,
   summarizePromptCacheAudit,
 } from '@cairn/shared/prompt-cache-audit';
-import { and, desc, eq, inArray, isNull, notLike } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, notLike } from 'drizzle-orm';
 import { ProviderCredentialStateMachine } from '../../accounts/providers/provider-state-machine.js';
 import {
   attachment,
@@ -405,7 +405,13 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
               ? txDeps.db
                   .select({ id: todo.id, latestBuildId: todo.latestBuildId })
                   .from(todo)
-                  .where(and(inArray(todo.id, referencedTodoIds), eq(todo.phase, 'needs_input')))
+                  .where(
+                    and(
+                      inArray(todo.id, referencedTodoIds),
+                      eq(todo.phase, 'needs_input'),
+                      ne(todo.mode, 'lookup'),
+                    ),
+                  )
                   .all()
               : [];
           const needsInputSessionIds = needsInputTodos

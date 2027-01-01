@@ -21,7 +21,7 @@ import {
   type BuildDeps,
   sendBuildSteer,
 } from '../../runtime/tasks/builds.js';
-import { PhaseTransitionError } from '../../runtime/tasks/phase.js';
+import { PhaseTransitionError, restsOnResult } from '../../runtime/tasks/phase.js';
 import { getTodo } from '../../runtime/tasks/todo-read.js';
 import { writeTodoPhase } from '../../runtime/tasks/todo-writers.js';
 import { projectOfTodo } from '../../state/projects/git.js';
@@ -445,7 +445,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
         ? todoRow.phase === 'needs_input' &&
           todoRow.latestBuildId !== null &&
           hasPendingTaskCard(deps.db, todoRow.latestBuildId)
-        : SCHEDULE_GATE_PHASES.has(todoRow.phase);
+        : SCHEDULE_GATE_PHASES.has(todoRow.phase) && !restsOnResult(todoRow);
       if (deferForGate) {
         try {
           const next = isRecurring(row.kind)
@@ -660,7 +660,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
           row.todoId === null
             ? undefined
             : deps.db
-                .select({ phase: todo.phase, latestBuildId: todo.latestBuildId })
+                .select({ mode: todo.mode, phase: todo.phase, latestBuildId: todo.latestBuildId })
                 .from(todo)
                 .where(eq(todo.id, row.todoId))
                 .get();
@@ -670,7 +670,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
             ? task.phase === 'needs_input' &&
               task.latestBuildId !== null &&
               hasPendingTaskCard(deps.db, task.latestBuildId)
-            : SCHEDULE_GATE_PHASES.has(task.phase));
+            : SCHEDULE_GATE_PHASES.has(task.phase) && !restsOnResult(task));
         if (isWorkerSchedule(row.createdBy) && deferForGate) {
           updateNextRunAtIfUnmoved(
             deps,
