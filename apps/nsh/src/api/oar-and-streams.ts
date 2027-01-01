@@ -44,7 +44,7 @@ export async function fetchOarRecords(
     summary?: { subagentPaths?: string[][] };
     latestGlobalSeq?: number;
     nextBeforeSeq?: number | null;
-  }>(host, oarSessionRecordsPath(sessionId, { viewKind: "worker", limit, beforeSeq, afterSeq }));
+  }>(host, oarSessionRecordsPath(sessionId, { viewKind: "worker", limit, beforeSeq, afterSeq, fold: afterSeq === undefined ? "1" : undefined }));
   return {
     nativeAgents: Array.isArray(data.summary?.subagentPaths)
       ? data.summary.subagentPaths.filter(

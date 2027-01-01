@@ -4,10 +4,14 @@ import type { OarStreamRecord } from "../src/api/types";
 import { createOarWsMultiplexer } from "../src/lib/oar-ws-multiplexer";
 import {
   capLiveRecords,
+  cursorAfterCap,
   createOarRecordBatcher,
   isBatchableStreamRecord,
+  joinNewestPage,
+  mergeRecords,
   MAX_LIVE_OAR_RECORDS,
 } from "../src/lib/record-stream";
+import { foldRecords } from "../../../packages/shared/src/protocol/stream-fold";
 import { groupOarRecords } from "../src/lib/work-trace";
 import {
   followTaskSteps,
@@ -49,6 +53,32 @@ test("capLiveRecords bounds live stream arrays while preserving hasEarlier globa
 
   const small = input.slice(0, 100);
   expect(capLiveRecords(small)).toBe(small);
+});
+
+const word = (seq: number) =>
+  mkRec(seq, "thinking", { frameType: "agent_thought_chunk", content: { kind: "text", text: `${seq} ` } });
+const words = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => word(from + i));
+
+test("a long thought does not push the conversation out of the live view", () => {
+  let live = [mkRec(1, "user", { text: "ask" }), mkRec(2, "tool", { toolCallId: "a", stage: "started" })];
+  for (let from = 3; from < 5000; from += 50) live = capLiveRecords(mergeRecords(live, words(from, from + 49)));
+  expect(live.map((r) => r.kind)).toEqual(["user", "tool", "thinking"]);
+});
+
+test("a page that overlaps what is shown repeats no word and loses none", () => {
+  const all = [mkRec(1, "user", { text: "ask" }), ...words(2, 60)];
+  const whole = JSON.stringify(foldRecords(all));
+  const shown = mergeRecords([], all.slice(0, 30));
+  expect(JSON.stringify(joinNewestPage(shown, foldRecords(all)))).toBe(whole);
+  expect(JSON.stringify(mergeRecords(foldRecords(all), all.slice(20, 40)))).toBe(whole);
+  expect(JSON.stringify(mergeRecords(shown, all.slice(30)))).toBe(whole);
+});
+
+test("what the cap drops can be loaded again", () => {
+  const tools = Array.from({ length: 2000 }, (_, i) => mkRec(i + 1, "tool", {}));
+  const shown = capLiveRecords(tools);
+  expect(cursorAfterCap(tools, shown)).toEqual({ nextBeforeSeq: shown[0]!.globalSeq, exhausted: false });
+  expect(cursorAfterCap(shown, capLiveRecords(shown))).toBeNull();
 });
 
 test("createOarRecordBatcher coalesces streaming deltas and flushes immediately on boundaries", async () => {
