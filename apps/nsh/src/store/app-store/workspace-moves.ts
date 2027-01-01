@@ -1,6 +1,7 @@
 import { untracked } from "nsh";
 import { isCompletedSidebarTodo } from "../../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import type { CairnBootstrap } from "../../api/types";
+import { keepUnchanged } from "../../lib/keep-unchanged";
 import { animateLayout } from "../../lib/animate-layout";
 import {
   activeRightTabId,
@@ -74,5 +75,5 @@ export function showWorkspace(
   ) {
     animateLayout("spring");
   }
-  bootstrapData.set(data);
+  bootstrapData.set(keepUnchanged(shown, data));
 }
