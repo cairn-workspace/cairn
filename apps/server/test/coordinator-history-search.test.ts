@@ -67,6 +67,19 @@ describe('coordinator search_history', () => {
     expect(result.summary).toContain('`dispatch_task`');
   });
 
+  test('does not count the message that asks as an earlier one', () => {
+    const h = harness();
+    h.say('user', '上周的产品介绍先放着', 7);
+    h.say('user', '把我写的产品介绍发我', 0);
+    h.say('assistant', '我先找找产品介绍', 0);
+    const find = (query: string) =>
+      searchCoordinatorHistory(h.s.db, { teamId: h.s.team.id, threadId: h.threadId, query });
+    expect(find('产品介绍').summary).toContain('1 earlier message match');
+    const onlyTheAsk = find('发我');
+    expect(onlyTheAsk.hits.map((hit) => hit.text)).toEqual(['把我写的产品介绍发我']);
+    expect(onlyTheAsk.summary).toContain('`dispatch_task`');
+  });
+
   test('never returns another team, and rejects an empty query', () => {
     const h = harness();
     h.s.db.insert(team).values({ id: 'team-other', name: 'Other', createdAt: 1 }).run();
@@ -156,6 +169,10 @@ describe('coordinator search_history', () => {
       memoryWrite: vi.fn(() => ({ ok: true })),
       automations: vi.fn(() => ({ ok: true })),
     });
+    const memory = tools.find((entry) => entry.name === 'memory_search');
+    expect(JSON.stringify(await memory?.invoke({ query: '产品介绍' }))).toContain(
+      '`dispatch_task`',
+    );
     const tool = tools.find((entry) => entry.name === 'search_history');
     expect(tool).toBeDefined();
     expect(COORDINATOR_CORE_TOOL_NAMES as readonly string[]).not.toContain('search_history');
