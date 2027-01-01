@@ -1,5 +1,20 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statfsSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { once } from 'node:events';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
@@ -7,7 +22,7 @@ import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { attachPictures, DISPATCH_CASES, type DispatchCase, type Outcome, readTeam } from './dispatch-cases.mts';
-import { GEMINI_KEY_PATH, judgeTurn, type Judgement } from './judge.mts';
+import { GEMINI_KEY_PATH, type Judgement, judgeTurn, loadGeminiKeyPool } from './judge.mts';
 import { type StandInAgent, StandIns } from './stand-ins.mts';
 
 const REPO = process.env.EVAL_REPO_DIR || join(import.meta.dirname, '../..');
@@ -229,6 +244,7 @@ async function exportRealSessionSnapshot(
     attachments: exportedAttachments,
     coordinatorSessions,
     taskThreads,
+    turns: result.turns,
     toolCalls: result.toolCalls,
     evidence: result.evidence,
   };
@@ -250,22 +266,39 @@ const Database = serverRequire('better-sqlite3') as new (path: string, opts?: Re
 /** Without EVAL_PROVIDER every run uses the same free model, so results can be compared. */
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const USES_DEFAULT_MODEL = process.env.EVAL_PROVIDER === undefined;
+const GEMINI_KEY_POOL = existsSync(GEMINI_KEY_PATH) ? loadGeminiKeyPool(GEMINI_KEY_PATH) : [];
+const ACTIVE_GEMINI_KEY_PATH = join(tmpdir(), `cairn-eval-active-gemini-${process.pid}.key`);
+function rotateCandidateGeminiKey(runIndex: number): void {
+  if (!USES_DEFAULT_MODEL || GEMINI_KEY_POOL.length === 0) return;
+  const selected = GEMINI_KEY_POOL[runIndex % GEMINI_KEY_POOL.length]!;
+  writeFileSync(ACTIVE_GEMINI_KEY_PATH, `${selected}\n`, { mode: 0o600 });
+  chmodSync(ACTIVE_GEMINI_KEY_PATH, 0o600);
+}
 if (USES_DEFAULT_MODEL) {
+  rotateCandidateGeminiKey(0);
   process.env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
     provider: {
       gemfree: {
         npm: '@ai-sdk/google',
         name: 'Gemini free',
-        options: { apiKey: `{file:${GEMINI_KEY_PATH}}` },
+        options: {
+          apiKey: `{file:${GEMINI_KEY_POOL.length > 0 ? ACTIVE_GEMINI_KEY_PATH : GEMINI_KEY_PATH}}`,
+        },
         models: {
-          [DEFAULT_MODEL]: { name: DEFAULT_MODEL, tool_call: true, limit: { context: 1_000_000, output: 32_000 } },
+          [DEFAULT_MODEL]: {
+            name: DEFAULT_MODEL,
+            tool_call: true,
+            limit: { context: 1_000_000, output: 32_000 },
+          },
         },
       },
     },
   });
 }
-/** The free plan counts by the minute, so the default model runs one case at a time with a rest. */
-const REST_BETWEEN_RUNS_MS = USES_DEFAULT_MODEL ? 30_000 : 0;
+/** The free plan counts by the minute; multiple keys in gemini.key share the pacing proportionally. */
+const REST_BETWEEN_RUNS_MS = USES_DEFAULT_MODEL
+  ? Math.ceil(30_000 / Math.max(1, GEMINI_KEY_POOL.length))
+  : 0;
 
 const FREE_PROVIDER = process.env.EVAL_PROVIDER ?? 'opencode';
 const FREE_MODEL = process.env.EVAL_MODEL ?? `gemfree/${DEFAULT_MODEL}`;
@@ -2279,7 +2312,9 @@ async function runRepeated(
 ): Promise<JourneyResult> {
   const results: JourneyResult[] = [];
   for (let n = 0; n < repeats; n++) {
-    if (runsStarted++ > 0) await new Promise((r) => setTimeout(r, REST_BETWEEN_RUNS_MS));
+    const runIdx = runsStarted++;
+    rotateCandidateGeminiKey(runIdx);
+    if (runIdx > 0) await new Promise((r) => setTimeout(r, REST_BETWEEN_RUNS_MS));
     const startedAt = Date.now();
     const res = await fn().catch(
       (err): JourneyResult => ({
@@ -2490,7 +2525,12 @@ async function judgeTurns(turns: readonly TurnEvidence[]): Promise<Array<Judgeme
 }
 
 async function main() {
-  const only = process.argv.slice(2).map((s) => s.toUpperCase());
+  const rawArgs = process.argv.slice(2);
+  const skipJudge =
+    rawArgs.includes('--no-judge') ||
+    process.env.EVAL_SKIP_JUDGE === '1' ||
+    process.env.EVAL_SKIP_JUDGE === 'true';
+  const only = rawArgs.filter((s) => s !== '--no-judge').map((s) => s.toUpperCase());
   const runners: Array<[string, () => Promise<JourneyResult>]> = [
     ['G01', runG01],
     ['G02', runG02],
@@ -2529,7 +2569,7 @@ async function main() {
       const [id, fn] = selected[idx]!;
       console.log(`\n========== ${id} (pure cairn local-api CLI real stack, pool=${concurrency}) ==========`);
       const res = await runRepeated(id, fn, repeats);
-      if (existsSync(GEMINI_KEY_PATH)) res.judged = await judgeTurns(res.turns);
+      if (!skipJudge && GEMINI_KEY_POOL.length > 0) res.judged = await judgeTurns(res.turns);
       existing.results[id] = res;
       existing.meta = {
         updatedAt: new Date().toISOString(),
