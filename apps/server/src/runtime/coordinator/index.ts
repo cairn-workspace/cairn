@@ -499,7 +499,11 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
                   ? 'stopped'
                   : 'failed',
             ...(result.error !== undefined ? { errorMessage: result.error } : {}),
-            ...(block !== null ? { failureCode: block.reason } : {}),
+            ...(result.failureCode !== undefined
+              ? { failureCode: result.failureCode }
+              : block !== null
+                ? { failureCode: block.reason }
+                : {}),
             sessionId: result.sessionId,
           },
           {

@@ -69,6 +69,7 @@ export interface CoordinatorTurnResult {
   readonly minReplyCreatedAt?: number;
   readonly tokenUsage?: MessageTokenUsage;
   readonly error?: string;
+  readonly failureCode?: StepFailureCode;
 }
 
 export type AppendSystemPromptLoader = (args: {

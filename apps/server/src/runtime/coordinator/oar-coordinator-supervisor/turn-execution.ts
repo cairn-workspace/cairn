@@ -9,6 +9,7 @@ import {
   createRepliesTailReader,
   isAcpHistoryOnlySessionError,
   type StepActivity,
+  type StepFailureCode,
 } from '@cairn/shared';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
 import { and, asc, eq, sql } from 'drizzle-orm';
@@ -54,6 +55,7 @@ import {
   scheduleBackgroundCompaction,
   schedulePreTtlIdleCompaction,
 } from './compaction.js';
+import { checkMissingCoordinatorToolsTurn } from './missing-tools-guard.js';
 import { useModelChangeSummary } from './model-change-summary.js';
 import { buildNativeToolAuditCard, isNativeNonMcpToolCall } from './native-tool-audit.js';
 import { isShortNonSubstantiveOpeningDraft } from './opening-draft.js';
@@ -1122,7 +1124,8 @@ export async function executeTurn(
       break;
     }
 
-    const finalStatus = terminalStatus ?? 'completed';
+    let finalStatus: 'completed' | 'failed' | 'aborted' = terminalStatus ?? 'completed';
+    let terminalFailureCode: StepFailureCode | undefined;
     if (finalStatus === 'failed' && isAcpHistoryOnlySessionError(terminalError)) {
       await reopenFreshSession(state, managed).catch((error: unknown) => {
         state.deps.logger?.warn?.(
@@ -1136,7 +1139,35 @@ export async function executeTurn(
         );
       });
     }
-    const finalAssistantText = assistantText.trim();
+    let finalAssistantText = assistantText.trim();
+    const missingToolsGuard =
+      finalStatus === 'completed' && !sawToolCall && toolOrder.length === 0
+        ? checkMissingCoordinatorToolsTurn(state.deps.db, {
+            assistantText: finalAssistantText,
+            userPrompt: promptText,
+            invokedToolCount: 0,
+            provider,
+            model: managed.model,
+          })
+        : null;
+    if (missingToolsGuard !== null) {
+      finalStatus = 'failed';
+      finalAssistantText = '';
+      sealedSegments.length = 0;
+      terminalError = missingToolsGuard.error;
+      terminalFailureCode = missingToolsGuard.failureCode;
+      state.deps.logger?.warn?.(
+        {
+          event: 'oar_coordinator_missing_tools_detected',
+          sessionId: managed.sessionId,
+          threadId: managed.threadId,
+          provider,
+          model: managed.model,
+          kind: missingToolsGuard.match.kind,
+        },
+        missingToolsGuard.error,
+      );
+    }
     recordTurnTelemetry({
       state,
       managed,
@@ -1183,6 +1214,7 @@ export async function executeTurn(
       ...(minNextCreatedAt > 0 ? { minReplyCreatedAt: minNextCreatedAt } : {}),
       ...(summaryTokenUsage.total > 0 ? { tokenUsage: summaryTokenUsage } : {}),
       ...(terminalError !== undefined ? { error: terminalError } : {}),
+      ...(terminalFailureCode !== undefined ? { failureCode: terminalFailureCode } : {}),
     };
   } catch (error) {
     recordFailure(extractProviderFailureFromError(error));
