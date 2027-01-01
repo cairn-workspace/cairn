@@ -11,11 +11,16 @@ export function Reveal(props: { open: boolean; testID?: string; onClosed?: () =>
   const slide = () => {
     if (!reduceMotion()) frame?.animateLayout(REVEAL_LAYOUT);
   };
+  let shown: boolean | null = null;
   effect(() => {
     const open = props.open;
+    if (open === shown) return;
+    // It has no height yet when it is placed: an animation there would only carry what else changes in that commit.
+    const placing = shown === null;
+    shown = open;
     untracked(() => {
       if (!untracked(moving)) queueMicrotask(() => moving.set(true));
-      slide();
+      if (!placing) slide();
       void motion.play({ keyframes: { opacity: [open ? 1 : 0] }, duration: REVEAL_MS, easing: "easeOut" }).then(({ finished }) => {
         if (!finished) return;
         moving.set(!open);
@@ -35,9 +40,15 @@ export function Reveal(props: { open: boolean; testID?: string; onClosed?: () =>
       <View
         class="absolute left-0 right-0 top-0"
         onLayout={(e) => {
-          if (e.bounds.size.height === untracked(natural)) return;
-          slide();
-          natural.set(e.bounds.size.height);
+          const height = e.bounds.size.height;
+          if (height === untracked(natural)) return;
+          const grow = () => {
+            if (untracked(() => props.open)) slide();
+            natural.set(height);
+          };
+          // The first measure is part of the commit that placed it, with whatever else changed there.
+          if (untracked(natural) === 0) requestAnimationFrame(grow);
+          else grow();
         }}
       >
         {props.children}
