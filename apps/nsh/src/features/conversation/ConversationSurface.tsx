@@ -873,7 +873,7 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
                             <View
                               selectable={!e().pureAttachments}
                               onSelectionChange={e().pureAttachments ? undefined : selectionHandlers.onSelectionChange}
-                              selectionMenu={e().pureAttachments ? undefined : selectionHandlers.selectionMenu}
+                              contextMenu={e().pureAttachments ? undefined : selectionHandlers.contextMenu}
                               class="w-full"
                             >
                               <AssistantReply
@@ -942,7 +942,7 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
               <View
                 selectable
                 onSelectionChange={selectionHandlers.onSelectionChange}
-                selectionMenu={selectionHandlers.selectionMenu}
+                contextMenu={selectionHandlers.contextMenu}
                 class="w-full"
               >
                 <LiveReply text={liveStreamText()} onTouch={props.holdStill} reserveActions />

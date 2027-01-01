@@ -1,4 +1,5 @@
 import { effect, type ScrollEvent, type ScrollRef, signal, untracked, type ViewRef, type WheelEvent } from "nsh";
+import type { MenuItem } from "nsh/desktop";
 import { t } from "../i18n";
 import { panelResizing } from "./panel-resize";
 import { computeReplyTopScrollTarget, type TranscriptScrollController } from "./transcript-follow";
@@ -75,7 +76,10 @@ export function createSelectionHandlers(
         selectionQuote.set(null);
       }
     },
-    selectionMenu: [
+    contextMenu: [
+      { role: "copy" },
+      { role: "selectAll" },
+      { type: "separator" },
       {
         label: t("convPane.quoteFollowup"),
         symbol: "quote.bubble",
@@ -88,7 +92,7 @@ export function createSelectionHandlers(
           }
         },
       },
-    ],
+    ] satisfies MenuItem[],
   };
 }
 
