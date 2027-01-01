@@ -61,4 +61,4 @@ minimumReleaseAgeExclude:
   - "@botiverse/oar@0.145.0 || 0.154.0 || 0.159.1"
 
 patchedDependencies:
-  "@botiverse/oar@0.159.1": patches/@botiverse__oar@0.159.1.patch
+  "@botiverse/oar@0.161.0": patches/@botiverse__oar@0.161.0.patch

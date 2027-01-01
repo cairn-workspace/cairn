@@ -31,7 +31,7 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.16.1",
-    "@botiverse/oar": "0.159.1",
+    "@botiverse/oar": "0.161.0",
     "@modelcontextprotocol/server": "2.6.0",
     "@xterm/headless": "^6.0.0",
     "bonjour-service": "^1.4.4",
