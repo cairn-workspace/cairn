@@ -261,6 +261,11 @@ test("ConnectorCard handles GitHub missing permissions one-click open and in-pla
   await snap(app, "9143-03-declined.png");
 
   await app.press("connector-reopen");
+  await app.waitUntil(() => {
+    const button = app.layout("connector-connect");
+    const composer = app.layout("composer-bar");
+    return Boolean(button && composer && button.y + button.height <= composer.y);
+  });
   await app.press("connector-connect");
   await app.press("connector-connect");
   await app.waitFor("connector-receipt-connector-perm-1");
