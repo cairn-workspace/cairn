@@ -21,7 +21,10 @@ import { chiefMessage, coordinatorInput } from '../../../db/schema.js';
 import { HttpError } from '../../../lib/errors.js';
 import { newRecordId, nowMs } from '../../../lib/ids.js';
 import { markSessionMemoryDelivered } from '../../../memory/memory-prefix-cache.js';
-import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../../../prompts/coordinator.js';
+import {
+  COORDINATOR_MEMORY_FLUSH_PROMPT,
+  TOOL_ACCESS_PROBE_PROMPT,
+} from '../../../prompts/coordinator.js';
 import { writeTurnLockFile } from '../../../runtime/oar/oar-pi-turn-lock-extension.js';
 import { emitLangfuseScore } from '../../../system/runtime-otel.js';
 import { recordTurnInjection } from '../context-inspection.js';
@@ -75,9 +78,6 @@ import type {
   ManagedThreadSession,
   SupervisorState,
 } from './types.js';
-
-const TOOL_ACCESS_PROBE_PROMPT =
-  'Call the list_tasks tool once to confirm tool access, then reply OK.';
 
 async function probeCoordinatorToolAccess(
   managed: ManagedThreadSession,

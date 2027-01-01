@@ -53,3 +53,6 @@ export const DEFAULT_COORDINATOR_REANCHOR_NOTE = `[Coordinator reminder]\n${WORK
 
 export const COORDINATOR_HELPER_BOUNDARY_NOTE =
   'Pick Worker `model` from 常用模型 (`team_top_models`) when the user names one OR when a model’s role note clearly fits the task better than #1; else omit `model` (uses 1st available) and split cross-machine work into sibling tasks. Workers run their own `call_helper`; never manage/merge/expand helpers unless asked (1 brief clause; `inspect_task` for detail).';
+
+export const TOOL_ACCESS_PROBE_PROMPT =
+  'Call the list_tasks tool once to confirm tool access, then reply OK.';
