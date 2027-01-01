@@ -180,17 +180,6 @@ export const zhCNConversation = {
   "convPane.thisProjectFallback": "该项目",
   "convPane.missingSecret": "还缺 {title}",
   "convPane.stopRun": "停止运行",
-  "holdingUpdates.reason.active_chat": "对话中暂存 · 1 分钟后汇总",
-  "holdingUpdates.reason.concurrent_workers": "多任务并行 · 完成后汇总",
-  "holdingUpdates.reason.away": "暂离中 · 回来后汇总",
-  "holdingUpdates.status.done": "已完成",
-  "holdingUpdates.status.stopped": "已停止",
-  "holdingUpdates.flushNow": "立即汇总",
-  "holdingUpdates.flushing": "汇总中…",
-  "holdingUpdates.traceLabel": "已暂存 {count} 条进展",
-  "holdingUpdates.traceLabelOne": "已暂存 1 条进展",
-  "holdingUpdates.traceWakeTitle": "后台任务进展",
-  "holdingUpdates.flushFailed": "汇总暂存进展失败：{message}",
 
   "fileDrop.uploadHere": "上传到当前对话",
 

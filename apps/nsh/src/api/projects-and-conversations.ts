@@ -18,7 +18,6 @@ import type {
   GithubReposResponse,
   PatchProjectInput,
   DailyUsageResponse,
-  HoldingUpdatesState,
   HostConfig,
   MessageArrival,
   ProjectBranchesResponse,
@@ -35,29 +34,15 @@ export async function fetchMessages(
 ): Promise<{
   messages: CairnMessage[];
   activeRun?: unknown;
-  holdingUpdates?: HoldingUpdatesState | null;
 }> {
   const data = await nshApiClient(host).conversations.messages<{
     messages?: CairnMessage[];
     activeRun?: unknown;
-    holdingUpdates?: HoldingUpdatesState | null;
   }>(conversationId, limit);
   return {
     messages: Array.isArray(data.messages) ? data.messages : [],
     activeRun: data.activeRun,
-    holdingUpdates: data.holdingUpdates ?? null,
   };
-}
-
-export function flushHoldingUpdates(
-  host: HostConfig,
-  teamId: string,
-  threadId: string,
-): Promise<{ ok: boolean; flushed: boolean }> {
-  return nshApiClient(host).chief.flushHolding<{ ok: boolean; flushed: boolean }>(
-    teamId,
-    threadId,
-  );
 }
 
 export interface ClientPresenceBody {

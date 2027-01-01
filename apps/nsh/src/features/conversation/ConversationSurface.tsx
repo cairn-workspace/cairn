@@ -89,7 +89,6 @@ import { AutomationTriggerDivider } from "./AutomationTriggerDivider";
 import { focusComposer, modelPickerOpen } from "./ConversationComposer";
 import { HelperTrace } from "./ConversationMenus";
 import { AssistantReply, CoordinatorWork, LiveReply, ModelSwitchDivider, OarRecordRow, RunnerOfflineNoticeCard, TurnFailureRow } from "./ConversationMessageParts";
-import { HoldingWorkTrace } from "./HoldingUpdatesIndicator";
 import { PageCard, UserBubble } from "./MessageAttachments";
 import { QuestionInConversation, type QuestionSession } from "./QuestionPanel";
 import { AccountSwitchedDivider, CompactionSummaryDivider, QuotaExhaustedDivider } from "./QuotaRecapDivider";
@@ -947,7 +946,6 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
           </View>
         </If>
         <OwnBrowserSetupPanel messages={messages()} onSend={(text) => void submitMessage(text, undefined, undefined, { includeComposerAttachments: false })} />
-        <HoldingWorkTrace />
       </View>
     </>
   );

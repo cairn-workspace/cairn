@@ -68,7 +68,7 @@ const HOLDING_STATE = {
   ],
 };
 
-test("places HoldingWorkTrace strictly below ReplyChips and keeps order when expanded", async () => {
+test("held updates leave no row under the suggested answers", async () => {
   const app = await open("../../App.tsx", {
     platform: "macos",
     width: 1280,
@@ -87,46 +87,6 @@ test("places HoldingWorkTrace strictly below ReplyChips and keeps order when exp
   });
 
   await app.waitFor("quick-replies");
-  await app.waitFor("holding-work-trace");
-
-  const repliesBox = app.layout("quick-replies");
-  const holdingBox = app.layout("holding-work-trace");
-  expect(repliesBox).toBeDefined();
-  expect(holdingBox).toBeDefined();
-  expect(repliesBox!.y + repliesBox!.height).toBeLessThanOrEqual(holdingBox!.y);
-
-  await capture(app, "transcript-tail-order-collapsed");
-
-  await app.press("holding-work-trace-toggle");
-  await app.waitFor("holding-work-trace-meta");
-
-  const repliesAfter = app.layout("quick-replies");
-  const holdingAfter = app.layout("holding-work-trace");
-  expect(repliesAfter).toBeDefined();
-  expect(holdingAfter).toBeDefined();
-  expect(repliesAfter!.y + repliesAfter!.height).toBeLessThanOrEqual(holdingAfter!.y);
-
-  await capture(app, "transcript-tail-order-expanded");
-});
-
-test("renders ReplyChips without HoldingWorkTrace when no buffered progress exists", async () => {
-  const app = await open("../../App.tsx", {
-    platform: "macos",
-    width: 1280,
-    height: 820,
-    storage: SIGNED_IN,
-    network: {
-      ...NETWORK,
-      "GET *api/conversations/coord-1/messages*": {
-        status: 200,
-        body: {
-          messages: BASE_MESSAGES,
-        },
-      },
-    },
-  });
-
-  await app.waitFor("quick-replies");
-  expect(app.layout("quick-replies")).toBeDefined();
   expect(app.shows("holding-work-trace")).toBe(false);
+  await capture(app, "transcript-tail-held");
 });
