@@ -10,6 +10,10 @@ const USED_UP_PHRASES = [
   'You are out of credits',
   '402 Payment Required',
   '积分不足',
+  '今日免费次数已用尽',
+  'Free usage limit reached. Connect a provider to keep going.',
+  'Free usage exceeded, subscribe to continue',
+  "You've run out of usage",
 ] as const;
 
 describe('used-up allowance SSOT recognition', () => {

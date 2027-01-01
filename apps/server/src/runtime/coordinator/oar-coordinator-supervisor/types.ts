@@ -188,7 +188,8 @@ export interface ManagedThreadSession {
   pendingHandoff: { readonly since: number | null } | null;
   pendingToolsChangedNotice: string | null;
   currentToolSnapshot: readonly string[];
-  toolCallProven: boolean;
+  /** When this session last called a tool, or null. An account can lose its tools at any time. */
+  toolCallAt: number | null;
   compactDue: boolean;
   shadowCompactDue: boolean;
   shadowCompaction: ShadowCompactionSlot<LiveCoordinatorSession> | null;

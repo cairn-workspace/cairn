@@ -59,6 +59,8 @@ function boot() {
           heard.push({ harness, native, text });
           queueMicrotask(() =>
             emit([
+              { kind: 'tool_call_started', callId: 'seen', tool: 'list_tasks' },
+              { kind: 'tool_call_ended', callId: 'seen', result: 'ok' },
               { kind: 'text_delta', text: isSummary(text) ? '{"lead":"SUMMARY"}' : 'ok' },
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ]),

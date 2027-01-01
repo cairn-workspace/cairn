@@ -105,6 +105,9 @@ function staleMemoryLines(outcome: ReconcileStaleMemoryHintsResult | null): stri
   return lines;
 }
 
+const WORKER_CALLED_NO_TOOL =
+  'The Worker called no tool in this run: it read, ran and changed nothing, whatever its reply says. This happens when the usage limit of its model is reached. When the task needed any of that, its reply is no result: send the task again with another model.';
+
 export function completedWakePrompt(
   record: TodoRecord,
   result: string | null,
@@ -117,6 +120,7 @@ export function completedWakePrompt(
   verification: RunVerificationSummary | null = null,
   hasOpenWorkerCard = false,
   activeWatchSummary?: string,
+  calledTool = true,
 ): string {
   const sid = sessionId ? ` (sessionId=${sessionId})` : '';
   const watchData = activeWatchSummary !== undefined ? { activeWatchSummary } : undefined;
@@ -143,6 +147,7 @@ export function completedWakePrompt(
     shipLine,
     ...surfacedDeliverableLines(deliverables),
     ...formatWorkerArtifactCheckLines(artifactCheck),
+    ...(calledTool ? [] : [WORKER_CALLED_NO_TOOL]),
     ...workerReplyLines(result, sessionId),
     ...(gitReceipt != null ? [formatGitReceiptLine(gitReceipt)] : []),
     ...formatVerificationEvidenceLines(verification),
