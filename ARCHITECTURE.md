@@ -108,7 +108,7 @@ flowchart TD
 | `scripts/gates/nsh-reachable-baseline.json` | 0 | 0 entries |
 | `scripts/gates/nsh-ui-ssot-baseline.json` | 0 | 0 files |
 | `scripts/gates/platform-parity-ratchet.json` | 0 | ts=0, rust=0 |
-| `scripts/gates/type-escape-baseline.json` | 2 | asUnknownAs=1, asAny=0, biomeIgnore=1 |
+| `scripts/gates/type-escape-baseline.json` | 1 | asUnknownAs=0, asAny=0, biomeIgnore=1 |
 <!-- END:DIRECTORY-TOPOLOGY -->
 
 ## Where to read next
