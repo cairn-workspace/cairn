@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import * as appStore from "../src/store/app-store";
 import * as machinesStore from "../src/store/app-store/machines";
+import * as mainTaskStore from "../src/store/app-store/main-task";
 import * as modelsStore from "../src/store/app-store/models";
 import * as oarStreamsStore from "../src/store/app-store/oar-streams";
 import * as panelsStore from "../src/store/app-store/panels";
@@ -20,7 +21,7 @@ test("app-store facade re-exports the exact same signal and action instances fro
   expect(appStore.bootstrapData).toBe(stateStore.bootstrapData);
   expect(appStore.activeView).toBe(stateStore.activeView);
   expect(appStore.messages).toBe(stateStore.messages);
-  expect(appStore.oarRecords).toBe(stateStore.oarRecords);
+  expect(appStore.oarRecords).toBe(mainTaskStore.oarRecords);
   expect(appStore.toggleSidebar).toBe(uiStateStore.toggleSidebar);
   expect(appStore.ZOOM_STEPS).toBe(uiStateStore.ZOOM_STEPS);
   expect(appStore.modelCatalog).toBe(modelsStore.modelCatalog);
@@ -30,7 +31,7 @@ test("app-store facade re-exports the exact same signal and action instances fro
   expect(appStore.SERVER_HOST_ID).toBe(machinesStore.SERVER_HOST_ID);
   expect(appStore.accountLogin).toBe(machinesStore.accountLogin);
   expect(appStore.coordinatorRecords).toBe(oarStreamsStore.coordinatorRecords);
-  expect(appStore.loadEarlierRecords).toBe(oarStreamsStore.loadEarlierRecords);
+  expect(appStore.loadEarlierRecords).toBe(mainTaskStore.loadEarlierRecords);
   expect(appStore.loadSchedules).toBe(settingsStore.loadSchedules);
   expect(appStore.openSettings).toBe(settingsStore.openSettings);
   expect(appStore.DEFAULT_PROJECT_GROUP).toBe(projectsStore.DEFAULT_PROJECT_GROUP);
