@@ -14,6 +14,7 @@ import {
   selectActiveTeamMachines,
 } from '../../machines/machine-display.js';
 import { type OarStreamStore, oarStreamPath } from '../../runtime/oar/oar-stream-store.js';
+import { restsOnResult } from '../tasks/phase.js';
 import { safeTaskLink } from './helpers.js';
 
 export const TASK_LIST_SECTIONS = [
@@ -49,6 +50,7 @@ export type CoordinatorTaskStatus =
   | 'waiting_for_machine'
   | 'rate_limited'
   | 'waiting_input'
+  | 'result_ready'
   | 'waiting_merge'
   | 'done'
   | 'failed'
@@ -556,7 +558,9 @@ export async function listCoordinatorTasks(
       link: safeTaskLink(row.todo),
       project: row.projectName ?? null,
       section,
-      status: ownerFacingTaskStatus(row.todo.phase, row.session?.status ?? null),
+      status: restsOnResult(row.todo)
+        ? 'result_ready'
+        : ownerFacingTaskStatus(row.todo.phase, row.session?.status ?? null),
       archived: row.todo.archivedAt !== null,
       sessionStatus: row.session?.status ?? null,
       machine: host,
@@ -690,6 +694,7 @@ export function undispatchedTaskView(
       sourceRef: todo.sourceRef,
       request: todo.request,
       spec: todo.spec,
+      mode: todo.mode,
       phase: todo.phase,
       supersededBy: todo.supersededBy,
       latestBuildId: todo.latestBuildId,
@@ -711,7 +716,7 @@ export function undispatchedTaskView(
       todoId: row.id,
       title: row.title,
       link,
-      status: ownerFacingTaskStatus(row.phase, null),
+      status: restsOnResult(row) ? 'result_ready' : ownerFacingTaskStatus(row.phase, null),
       section: sectionOf(row.phase, row.supersededBy),
       request,
     },

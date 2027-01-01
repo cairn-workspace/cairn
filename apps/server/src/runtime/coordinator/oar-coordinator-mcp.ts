@@ -335,7 +335,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             type: 'array',
             items: { type: 'string', enum: [...TASK_LIST_SECTIONS] },
             description:
-              'Status groups to include: working (queued or running), needs_input (waiting for the owner), failed, up_next (recorded, not started), resolved (done, stopped or closed).',
+              'Status groups to include: working (queued or running), needs_input (waiting for the owner; status result_ready is a finished research task whose result the owner has not settled yet), failed, up_next (recorded, not started), resolved (done, stopped or closed).',
           },
           query: {
             type: 'string',

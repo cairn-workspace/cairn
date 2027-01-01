@@ -14,6 +14,7 @@ import { chief, chiefMessage, project, session, todo } from '../../db/schema.js'
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { readActiveTodoWatches } from '../../state/schedules/todo-watch-state.js';
 import type { ConversationStreamHub } from '../../system/events.js';
+import { restsOnResult } from '../tasks/phase.js';
 import { upsertChiefMessage } from './coordinator-store.js';
 
 export interface HeldWakeItem {
@@ -183,13 +184,14 @@ export function classifyBatchItemsFromDb(
   const allTodoIds = [...new Set([...entries.map((e) => e.todoId), ...watchedTodoIds])];
   const todosById = new Map<
     string,
-    { id: string; title: string; phase: string; latestBuildId: string | null }
+    { id: string; title: string; mode: string; phase: string; latestBuildId: string | null }
   >();
   if (allTodoIds.length > 0) {
     for (const row of root
       .select({
         id: todo.id,
         title: todo.title,
+        mode: todo.mode,
         phase: todo.phase,
         latestBuildId: todo.latestBuildId,
         archivedAt: todo.archivedAt,
@@ -209,6 +211,7 @@ export function classifyBatchItemsFromDb(
       todosById.set(row.id, {
         id: row.id,
         title: row.title,
+        mode: row.mode,
         phase: row.phase,
         latestBuildId: row.latestBuildId,
       });
@@ -230,8 +233,9 @@ export function classifyBatchItemsFromDb(
   );
 
   const selfWatching = readActiveTodoWatches(root, [...todosById.keys()]);
-  const needsOwner = (row: { id: string; phase: string }): boolean =>
-    row.phase === 'needs_input' || (row.phase === 'waiting_merge' && !selfWatching.has(row.id));
+  const needsOwner = (row: { id: string; mode: string; phase: string }): boolean =>
+    (row.phase === 'needs_input' && !restsOnResult(row)) ||
+    (row.phase === 'waiting_merge' && !selfWatching.has(row.id));
 
   const items: BatchSummaryItem[] = [];
   const seen = new Set<string>();

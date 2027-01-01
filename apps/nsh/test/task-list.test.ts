@@ -10,6 +10,7 @@ const todo = (over: Partial<CairnTodo>): CairnTodo => ({ id: "t", title: "修复
 test("each thing the owner has to do has its own words", () => {
   expect(taskStanding(todo({ phase: "needs_input", section: "needs_input" }))).toBe("待回答");
   expect(taskStanding(todo({ phase: "confirm", section: "needs_input" }))).toBe("待确认");
+  expect(taskStanding(todo({ mode: "lookup", phase: "needs_input", section: "needs_input" }))).toBe("结论待看");
   expect(taskStanding(todo({ phase: "waiting_merge", section: "needs_input", hasChanges: true }))).toBe("待合并");
 });
 
@@ -34,6 +35,7 @@ test("a row in the task list names its project and leaves out what its heading a
 test("waiting_merge renders git-merge sign, stuck conflict renders x-circle, and every task is in one of three groups", () => {
   expect(signOf(todo({ phase: "waiting_merge", section: "needs_input" }))).toEqual({ state: "git-merge", tone: "waiting" });
   expect(signOf(todo({ phase: "needs_input", section: "needs_input" }))).toEqual({ state: "help", tone: "waiting" });
+  expect(signOf(todo({ mode: "lookup", phase: "needs_input", section: "needs_input" }))).toEqual({ state: "check-circle", tone: "waiting" });
   expect(signOf(todo({ phase: "waiting_merge", section: "needs_input", ship: { state: "shipping", at: 1 } }))).toEqual({ state: "turning", tone: "muted" });
   expect(signOf(todo({ phase: "waiting_merge", section: "needs_input", mergeConflict: { state: "stuck", files: [], reason: "conflict" } }))).toEqual({ state: "x-circle", tone: "error" });
 

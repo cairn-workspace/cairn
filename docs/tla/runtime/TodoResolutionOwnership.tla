@@ -52,9 +52,10 @@ WorkerFinishZeroDiff ==
   /\ ~hasChanges
   /\ ~pendingCard
   /\ workerFinished' = TRUE
-  /\ IF AllowWorkerAutoDoneZeroDiff \/ (Mode = "lookup" /\ ~AllowLookupZeroDiffStuckBuilding)
+  /\ IF AllowWorkerAutoDoneZeroDiff
      THEN phase' = "done"
-     ELSE IF Mode = "plan" \/ (~watched /\ ~AllowUnwatchedZeroDiffStuckBuilding)
+     ELSE IF Mode = "plan" \/ (Mode = "lookup" /\ ~AllowLookupZeroDiffStuckBuilding)
+             \/ (~watched /\ ~AllowUnwatchedZeroDiffStuckBuilding)
           THEN phase' = "confirm"
           ELSE phase' = "building"
   /\ UNCHANGED <<hasChanges, merged, pendingCard, ownerQuoteVerified, wakeOutcome, wakeFailed, watched>>
@@ -104,7 +105,7 @@ CoordCompleteTask ==
   /\ phase \in {"building", "confirm", "waiting_merge", "needs_input"}
   /\ (AllowDoneWithPendingCard \/ ~pendingCard)
   /\ (AllowDoneWhileUnmerged \/ ~hasChanges \/ merged)
-  /\ (AllowClosePlanWithoutQuote \/ Mode /= "plan" \/ ownerQuoteVerified)
+  /\ (AllowClosePlanWithoutQuote \/ Mode \notin {"plan", "lookup"} \/ ownerQuoteVerified)
   /\ phase' = "done"
   /\ UNCHANGED <<hasChanges, merged, pendingCard, ownerQuoteVerified, wakeOutcome, wakeFailed, watched, workerFinished>>
 
@@ -156,8 +157,9 @@ NoWorkerAutoDoneZeroDiff ==
   (phase = "done" /\ wakeOutcome = "pending" /\ ~wakeFailed) =>
     ((~hasChanges => FALSE) /\ (Mode = "plan" => ownerQuoteVerified))
 
-LookupZeroDiffSettlesDone ==
-  (Mode = "lookup" /\ workerFinished /\ ~hasChanges /\ ~pendingCard) => phase = "done"
+LookupResultWaitsForOwner ==
+  (Mode = "lookup" /\ workerFinished /\ ~hasChanges /\ ~pendingCard) =>
+    (phase = "confirm" \/ (phase = "done" /\ ownerQuoteVerified))
 
 IdleDisposeNeverStopsCompleted ==
   workerFinished => phase /= "stopped"
@@ -168,7 +170,7 @@ Safety ==
   /\ NoDoneWithPendingCard
   /\ PlanDoneRequiresQuote
   /\ UnwatchedZeroDiffNotStuckBuilding
-  /\ LookupZeroDiffSettlesDone
+  /\ LookupResultWaitsForOwner
   /\ IdleDisposeNeverStopsCompleted
 
 =============================================================================

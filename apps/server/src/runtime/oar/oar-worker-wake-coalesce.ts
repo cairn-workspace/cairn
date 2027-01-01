@@ -35,6 +35,7 @@ import {
   registerHeldWorkerWake,
 } from '../coordinator/holding-updates.js';
 import { activeWatchTodoIds } from '../coordinator/watch-store.js';
+import { restsOnResult } from '../tasks/phase.js';
 import { WAKE_PROMPT_PREFIX } from './turn-provenance.js';
 
 export const OAR_COALESCED_WAKE_MAX_CHARS = 24_000;
@@ -366,6 +367,7 @@ export function enqueueCoalescedWorkerWake(
       .select({
         id: todo.id,
         title: todo.title,
+        mode: todo.mode,
         phase: todo.phase,
         latestBuildId: todo.latestBuildId,
         sourceTodo: todo.sourceTodo,
@@ -387,7 +389,7 @@ export function enqueueCoalescedWorkerWake(
             .get()?.status ?? null)
         : null;
     needsOwnerAction =
-      currentTodoRow?.phase === 'needs_input' ||
+      (currentTodoRow?.phase === 'needs_input' && !restsOnResult(currentTodoRow)) ||
       (currentSessionStatus !== null && URGENT_SESSION_STATUSES.has(currentSessionStatus));
     isFailureUrgent = entry.status === 'failed' || currentTodoRow?.phase === 'failed';
 

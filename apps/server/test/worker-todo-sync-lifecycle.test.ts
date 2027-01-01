@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { chiefThread, session, todo as todoTable } from '../src/db/schema.js';
 import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { deliveryFact } from '../src/runtime/coordinator/delivery-fact.js';
+import { renderWakeState, wakeStateToken } from '../src/runtime/coordinator/wake-state.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import {
   markReconciledWorkerTodoFailed,
@@ -17,7 +18,7 @@ import {
   hasUnmergedRepoChanges,
   reconcileLandedWaitingMergeTodos,
 } from '../src/runtime/oar/worker-todo-sync-state.js';
-import { sectionOf } from '../src/system/owner-state.js';
+import { ownershipOf, sectionOf } from '../src/system/owner-state.js';
 import { bootServer, seedResearchProject, type TestServer } from './helpers.js';
 
 const disposables: Array<() => void> = [];
@@ -451,7 +452,7 @@ describe('worker-todo-sync-lifecycle', () => {
     }
   });
 
-  test('lookup worker settles cleanly to done on zero-diff completion and idle disposal never flips completed tasks to stopped (#8959)', async () => {
+  test('a finished lookup keeps its result for the user until they settle it, and idle disposal never flips it to stopped (#8959, #9237)', async () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     const store = new OarStreamStore({ db: s.db, streamsDir: join(s.dataDir, 'oar-streams') });
@@ -505,7 +506,17 @@ describe('worker-todo-sync-lifecycle', () => {
       'completed',
       { fromStatus: 'active' },
     );
-    expect(doneRec?.phase).toBe('done');
+    expect(doneRec?.phase).toBe('needs_input');
+    const rested = s.db.select().from(todoTable).where(eq(todoTable.id, 'todo-lookup-1')).get();
+    if (rested === undefined) throw new Error('the lookup row is missing');
+    expect(ownershipOf(s.db, rested)).toMatchObject({ owner: 'owner', reason: 'result' });
+    const wake = renderWakeState(
+      s.db,
+      `${wakeStateToken('headline-worker', rested.id)} ${wakeStateToken('closing', rested.id)}`,
+    );
+    expect(wake).toContain('its result is ready');
+    expect(wake).toContain('archive_tasks');
+    expect(wake).not.toContain('ask_user');
 
     const afterDispose = await syncOarWorkerTodoStatus(
       deps,
@@ -513,7 +524,7 @@ describe('worker-todo-sync-lifecycle', () => {
       'disposed',
       { fromStatus: 'warm_idle' },
     );
-    expect(afterDispose?.phase).toBe('done');
+    expect(afterDispose?.phase).toBe('needs_input');
 
     s.db
       .insert(session)
