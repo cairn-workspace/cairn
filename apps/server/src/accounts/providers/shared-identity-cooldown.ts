@@ -4,8 +4,6 @@ import {
   type MachineAccountEntry,
   type MachineCapabilities,
   type MachineStreamEvent,
-  type ModelHolds,
-  normalizeModelHoldKey,
   type QuotaGroup,
   type QuotaGroupHold,
   quotaRenewedSinceHold,
@@ -34,13 +32,9 @@ export function sharedCooldownKey(input: {
   readonly machineId: string;
   readonly accountId: string;
   readonly quotaGroup: QuotaGroup | null;
-  readonly modelKey?: string | null | undefined;
 }): string {
   const normalized = normalizeAccountIdentity(input.identity);
-  const scopeKey =
-    input.modelKey !== undefined && input.modelKey !== null && input.modelKey !== ''
-      ? `model:${normalizeModelHoldKey(input.modelKey)}`
-      : (input.quotaGroup ?? '*');
+  const scopeKey = input.quotaGroup ?? '*';
   if (normalized !== null) {
     return `id:${input.vendor}:${normalized}:${scopeKey}`;
   }
@@ -53,19 +47,7 @@ export function applyQuotaHoldToAccount(
   limitedUntil: number,
   cooldownUntil: number,
   now: number,
-  modelKey?: string | null | undefined,
 ): MachineAccountEntry {
-  const normalizedModel =
-    quotaGroup === null && modelKey !== undefined && modelKey !== null && modelKey.trim() !== ''
-      ? normalizeModelHoldKey(modelKey)
-      : null;
-  if (normalizedModel !== null) {
-    const nextModelHolds: ModelHolds = {
-      ...acc.modelHolds,
-      [normalizedModel]: { limitedUntil, cooldownUntil, heldAt: now },
-    };
-    return { ...acc, modelHolds: nextModelHolds };
-  }
   const held: MachineAccountEntry =
     quotaGroup === null
       ? { ...acc, limitedUntil, cooldownUntil, heldAt: now }
@@ -133,7 +115,6 @@ export function propagateSharedIdentityHold(
     readonly vendor: AccountVendor;
     readonly normalizedIdentity: string;
     readonly quotaGroup: QuotaGroup | null;
-    readonly modelKey?: string | null | undefined;
     readonly limitedUntil: number;
     readonly cooldownUntil: number;
     readonly now: number;
@@ -167,7 +148,6 @@ export function propagateSharedIdentityHold(
         input.limitedUntil,
         input.cooldownUntil,
         input.now,
-        input.modelKey,
       );
     });
     if (!changed) continue;
@@ -191,9 +171,6 @@ export function propagateSharedIdentityHold(
         limitedUntil: input.limitedUntil,
         cooldownUntil: input.cooldownUntil,
         ...(input.quotaGroup !== null ? { quotaGroup: input.quotaGroup } : {}),
-        ...(input.quotaGroup === null && input.modelKey
-          ? { model: normalizeModelHoldKey(input.modelKey) }
-          : {}),
       });
     }
     ctx.hub.publish(sibling.teamId, () => ({
@@ -313,32 +290,6 @@ export function reconcileSharedIdentityCooldownsOnPresence(
                   ),
                 );
               }
-            }
-          }
-        }
-
-        if (updatedSib.modelHolds !== undefined) {
-          for (const [modelKey, mHold] of Object.entries(updatedSib.modelHolds)) {
-            if (!isHoldActive(mHold, input.now)) continue;
-            const base = inheritedById.get(matchingReported.id) ?? matchingReported;
-            const currentM = base.modelHolds?.[modelKey];
-            const nextLim = Math.max(currentM?.limitedUntil ?? 0, mHold.limitedUntil ?? 0);
-            const nextCool = Math.max(currentM?.cooldownUntil ?? 0, mHold.cooldownUntil ?? 0);
-            if (
-              nextLim > (currentM?.limitedUntil ?? 0) ||
-              nextCool > (currentM?.cooldownUntil ?? 0)
-            ) {
-              inheritedById.set(
-                matchingReported.id,
-                applyQuotaHoldToAccount(
-                  base,
-                  null,
-                  nextLim || nextCool,
-                  nextCool || nextLim,
-                  mHold.heldAt ?? input.now,
-                  modelKey,
-                ),
-              );
             }
           }
         }

@@ -102,7 +102,7 @@ describe('weighted SWRR routing, stickiness, and coordinator headroom reserve', 
   test('enforces 85% coordinator headroom reserve for workers while allowing coordinator up to 95%/100%', () => {
     const pool: MachineVendorAccounts = {
       activeAccountId: 'a1',
-      routingMode: 'order',
+      routingMode: 'balanced',
       accounts: [
         makeAccount('a1', { usage: makeUsage([{ id: '5h', usedPercent: 90 }]) }),
         makeAccount('a2', { usage: makeUsage([{ id: '5h', usedPercent: 20 }]) }),
@@ -128,7 +128,7 @@ describe('weighted SWRR routing, stickiness, and coordinator headroom reserve', 
 
     const noSparePool: MachineVendorAccounts = {
       activeAccountId: 'a1',
-      routingMode: 'order',
+      routingMode: 'balanced',
       accounts: [
         makeAccount('a1', { usage: makeUsage([{ id: '5h', usedPercent: 90 }]) }),
         makeAccount('a2', { paused: true, usage: makeUsage([{ id: '5h', usedPercent: 10 }]) }),
@@ -194,7 +194,7 @@ describe('anti-ping-pong, 30s vendor circuit breaker, CAS validation, and remova
   test('enforces MAX_ACCOUNT_SWITCHES_PER_TURN = 2 and never bounces back to tried accounts', () => {
     const pool: MachineVendorAccounts = {
       activeAccountId: 'a1',
-      routingMode: 'order',
+      routingMode: 'balanced',
       accounts: [makeAccount('a1'), makeAccount('a2'), makeAccount('a3'), makeAccount('a4')],
     };
     const scope = { vendor: 'claude' as const, model: 'claude-sonnet-4-6' };
@@ -500,7 +500,7 @@ describe('anti-ping-pong, 30s vendor circuit breaker, CAS validation, and remova
     fc.assert(
       fc.property(
         fc.array(accountArb, { minLength: 1, maxLength: 4 }),
-        fc.constantFrom<'order' | 'balanced'>('order', 'balanced'),
+        fc.constantFrom<'manual' | 'balanced'>('manual', 'balanced'),
         fc.constantFrom<'worker' | 'coordinator'>('worker', 'coordinator'),
         fc.array(fc.constantFrom('open', 'switch', 'prune'), { minLength: 1, maxLength: 8 }),
         (rawAccounts, routingMode, role, ops) => {

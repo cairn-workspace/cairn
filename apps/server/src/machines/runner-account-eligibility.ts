@@ -78,65 +78,28 @@ function hasQuotaToSpare(
   return hasHeadroomForRole(entry, now, scope, role);
 }
 
-function hasKnownQuota(entry: MachineAccountEntry): boolean {
-  return (entry.usage?.windows?.length ?? 0) > 0;
-}
-
 function pickFromTier(
   tier: readonly MachineAccountEntry[],
   options: {
     readonly activeAccountId: string | null;
     readonly selectionMode: AccountRoutingMode;
-    readonly role: AccountRoutingRole;
     readonly now: number;
-    readonly machineId: string;
     readonly scope?: AccountQuotaScope | undefined;
     readonly inFlightByAccountId?: ReadonlyMap<string, number> | undefined;
     readonly preferActive: boolean;
   },
 ): MachineAccountEntry | null {
   if (tier.length === 0) return null;
-  if (options.selectionMode === 'balanced') {
-    return selectBalancedAccount(tier, {
-      now: options.now,
-      scope: options.scope,
-      inFlightByAccountId: options.inFlightByAccountId,
-      activeAccountId: options.activeAccountId,
-      preferActive: options.preferActive,
-    });
-  }
   if (options.selectionMode === 'manual') {
-    if (options.activeAccountId !== null) {
-      const active = tier.find((entry) => entry.id === options.activeAccountId);
-      if (active !== undefined) return active;
-    }
-    return tier[0] ?? null;
+    return tier.find((entry) => entry.id === options.activeAccountId) ?? tier[0] ?? null;
   }
-  if (
-    options.role === 'worker' &&
-    options.inFlightByAccountId !== undefined &&
-    tier.length > 1 &&
-    tier.every((entry) => !hasKnownQuota(entry))
-  ) {
-    let minInFlight = Number.POSITIVE_INFINITY;
-    for (const entry of tier) {
-      const count = options.inFlightByAccountId.get(entry.id) ?? 0;
-      if (count < minInFlight) minInFlight = count;
-    }
-    const leastLoaded = tier.filter(
-      (entry) => (options.inFlightByAccountId?.get(entry.id) ?? 0) === minInFlight,
-    );
-    if (options.preferActive && options.activeAccountId !== null) {
-      const active = leastLoaded.find((entry) => entry.id === options.activeAccountId);
-      if (active !== undefined) return active;
-    }
-    return leastLoaded[0] ?? null;
-  }
-  if (options.preferActive && options.activeAccountId !== null) {
-    const active = tier.find((entry) => entry.id === options.activeAccountId);
-    if (active !== undefined) return active;
-  }
-  return tier[0] ?? null;
+  return selectBalancedAccount(tier, {
+    now: options.now,
+    scope: options.scope,
+    inFlightByAccountId: options.inFlightByAccountId,
+    activeAccountId: options.activeAccountId,
+    preferActive: options.preferActive,
+  });
 }
 
 export function chooseRunnerVendorAccount(
@@ -215,8 +178,6 @@ export function chooseRunnerVendorAccount(
     activeAccountId: vendorAccounts.activeAccountId,
     selectionMode,
     now: options.now,
-    role,
-    machineId,
     scope: options.scope,
     inFlightByAccountId: options.inFlightByAccountId,
     preferActive: true,
@@ -270,8 +231,6 @@ export function resolveNextRunnerVendorAccount(
     activeAccountId: null,
     selectionMode,
     now,
-    role,
-    machineId,
     scope,
     inFlightByAccountId: options?.inFlightByAccountId,
     preferActive: false,

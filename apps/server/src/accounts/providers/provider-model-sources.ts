@@ -18,7 +18,6 @@ import {
   orderByKeys,
   type StoredSubscriptionModels,
   storedSubscriptionModelsSchema,
-  usesPerModelQuotaHolds,
 } from '@cairn/shared';
 import { asc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -321,43 +320,11 @@ function listVendorModelSources(
   ): { vendor: AccountVendor | null; source: ModelSource } => {
     const source = offerChosenModels(listed, vendor);
     const account = sourceAccount(source);
-    const sourceRunnable = runnable(source);
-    const row = source.machineId !== undefined ? machinesById.get(source.machineId) : undefined;
-    const invRuntimeId = source.runtime === 'claude-code' ? 'claude' : source.runtime;
-    const hasConfiguredProvider =
-      (source.provider !== undefined && configuredHarnessProviderIds.has(source.provider)) ||
-      configuredHarnessProviderIds.has(source.runtime) ||
-      configuredHarnessProviderIds.has(invRuntimeId);
-    const isPerModelVendor =
-      source.runtime !== 'pi' && vendor !== null && usesPerModelQuotaHolds(vendor);
-    const models = isPerModelVendor
-      ? source.models.map((m) => {
-          if (m.liveness === 'dead' || m.updateRequired !== undefined) {
-            return { ...m, runnable: false };
-          }
-          if (!sourceRunnable) {
-            return { ...m, runnable: false };
-          }
-          if (hasConfiguredProvider) {
-            return { ...m, runnable: true };
-          }
-          if (row === undefined) {
-            return { ...m, runnable: false };
-          }
-          const usable = runnerHasUsableVendorAccount(row.capabilities?.accounts, vendor, {
-            switchesAccounts,
-            model: m.id,
-            now,
-          });
-          return { ...m, runnable: usable === true };
-        })
-      : source.models;
     return {
       vendor,
       source: {
         ...source,
-        models,
-        runnable: sourceRunnable,
+        runnable: runnable(source),
         ...(account !== undefined ? { account } : {}),
       },
     };

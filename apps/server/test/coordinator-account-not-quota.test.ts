@@ -50,21 +50,9 @@ describe('the Coordinator account pool says exhausted only for quota', () => {
     expect(select(s, 'hy4flash', now).kind).not.toBe('exhausted');
   });
 
-  test('the free model quota hold does not stop the paid model', () => {
+  test('a remembered CodeBuddy limit does not stop the Coordinator', () => {
     const now = Date.now();
-    const s = seedCodebuddy([
-      codebuddy({ groupHolds: { free: { limitedUntil: now + HOUR_MS, cooldownUntil: now } } }),
-    ]);
+    const s = seedCodebuddy([codebuddy({ state: 'limited', limitedUntil: now + HOUR_MS })]);
     expect(select(s, 'hy4flash', now).kind).toBe('selected');
-    expect(select(s, 'hy4flash-free', now)).toMatchObject({
-      kind: 'exhausted',
-      retryAt: now + HOUR_MS,
-    });
-  });
-
-  test('a real account-wide quota hold is still exhausted with its reset time', () => {
-    const now = Date.now();
-    const s = seedCodebuddy([codebuddy({ limitedUntil: now + HOUR_MS })]);
-    expect(select(s, 'hy4flash', now)).toMatchObject({ kind: 'exhausted', retryAt: now + HOUR_MS });
   });
 });

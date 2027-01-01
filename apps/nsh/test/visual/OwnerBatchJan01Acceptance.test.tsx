@@ -172,10 +172,6 @@ function makeBootstrap() {
                       },
                     ],
                   },
-                  modelHolds: {
-                    "hy4.1-flash": { limitedUntil: NOW + 12 * HOUR, heldAt: NOW },
-                    hy4: { limitedUntil: NOW + 12 * HOUR, heldAt: NOW },
-                  },
                 },
               ],
             },
