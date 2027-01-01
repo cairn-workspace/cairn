@@ -4,15 +4,7 @@ import {
 } from "../../../../packages/shared/src/protocol/stream";
 import { isCairnMcpServerName, unwrapCairnToolCall } from "../../../../packages/shared/src/tools/tool-call";
 import type { OarStreamRecord } from "../api/types";
-import { t } from "../i18n";
 import { type ToolId, undoes } from "../i18n/tools";
-import { approvalOf } from "./approval";
-import { codeCardOf, connectorCardOf } from "./code-card";
-import { ownBrowserSetupCallOf } from "./own-browser-setup";
-import { questionCardOf } from "./pending-question";
-import { reportedTaskOf } from "./reported-tasks";
-import { secretCardOf } from "./secret-card";
-import { takeoverCardOf } from "./takeover-card";
 import { displayRaw, formatToolOutput } from "./tool-payload";
 import {
   type DescribedTool,
@@ -32,6 +24,9 @@ import {
   shortPath,
   str,
 } from "./work-trace-types";
+
+const callIdOf = (p: Data): string =>
+  str(p.toolCallId, p.tool_call_id, p.callId, p.call_id, p.tool_use_id, p.id);
 
 const askedQuestions = (a: Data): Data[] =>
   Array.isArray(a.questions) ? a.questions.map(obj) : a.question && a.options ? [a] : [];

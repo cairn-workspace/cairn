@@ -23,6 +23,15 @@ import {
 } from "../../../../packages/shared/src/protocol/worker-hand-back";
 import { TOOL_NAMES } from "../../../../packages/shared/src/protocol/tool-names";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
+import type { ToolId } from "../i18n/tools";
+import { approvalOf } from "./approval";
+import { codeCardOf, connectorCardOf } from "./code-card";
+import { ownBrowserSetupCallOf } from "./own-browser-setup";
+import { questionCardOf } from "./pending-question";
+import { reportedTaskOf } from "./reported-tasks";
+import { secretCardOf } from "./secret-card";
+import { takeoverCardOf } from "./takeover-card";
+import { displayRaw } from "./tool-payload";
 import {
   describeTool,
   isQuotaErrorPayload,
@@ -282,9 +291,6 @@ function workUnderway(items: TraceItem[]): TraceItem | undefined {
   const work = items[items.reduce((n, item, i) => (item.kind === "user" ? n : i), -1)];
   return work?.kind === "work" && isRunning(work) ? work : undefined;
 }
-
-const callIdOf = (p: Data): string =>
-  str(p.toolCallId, p.tool_call_id, p.callId, p.call_id, p.tool_use_id, p.id);
 
 function resumeReplayFilter(): (rec: OarStreamRecord) => boolean {
   let session = "";
