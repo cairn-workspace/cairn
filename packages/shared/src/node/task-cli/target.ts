@@ -278,6 +278,23 @@ function parseHostTarget(
   }
   if (/^[^/\s]+:\d+$/.test(trimmed) || /^[A-Za-z0-9.-]+$/.test(trimmed)) {
     const baseUrl = `${trimmed.endsWith(':443') ? 'https' : 'http'}://${trimmed}`;
+    let parsed: URL;
+    try {
+      parsed = new URL(baseUrl);
+    } catch {
+      throw new TaskCliError(
+        `Invalid HTTP target: ${trimmed}`,
+        TASK_CLI_EXIT.usage,
+        'INVALID_TARGET',
+      );
+    }
+    if (!parsed.hostname) {
+      throw new TaskCliError(
+        `Invalid HTTP target: ${trimmed}`,
+        TASK_CLI_EXIT.usage,
+        'INVALID_TARGET',
+      );
+    }
     return { transport: 'http', baseUrl, token, homeDir, display: baseUrl };
   }
   throw new TaskCliError(
@@ -288,6 +305,20 @@ function parseHostTarget(
 }
 
 export function resolveTaskTarget(input: ResolveTargetInput): ResolvedTaskTarget {
+  if (input.homeFlag !== undefined && input.homeFlag.trim() === '') {
+    throw new TaskCliError(
+      '--home requires a non-empty value.',
+      TASK_CLI_EXIT.usage,
+      'INVALID_TARGET',
+    );
+  }
+  if (input.hostFlag !== undefined && input.hostFlag.trim() === '') {
+    throw new TaskCliError(
+      '--host requires a non-empty value.',
+      TASK_CLI_EXIT.usage,
+      'INVALID_TARGET',
+    );
+  }
   const flagHome = nonEmpty(input.homeFlag);
   const flagHost = nonEmpty(input.hostFlag);
   const envHome = nonEmpty(input.env[ENV_VARS.home]);

@@ -93,6 +93,7 @@ import {
   goBack,
   goForward,
   handleDeepLink,
+  checkPendingGithubPermissionsNow,
   loadSettingsSection,
   refreshBootstrapQuiet,
   refreshNotificationPermission,
@@ -147,6 +148,7 @@ function refreshOnReturn() {
       void refreshBootstrapQuiet();
       void refreshNotificationPermission();
       if (settingsOpen() && settingsSection() === "apps") void loadSettingsSection("apps");
+      checkPendingGithubPermissionsNow();
     }
     away = state !== "active";
   });

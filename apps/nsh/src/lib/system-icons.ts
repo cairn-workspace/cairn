@@ -5,7 +5,7 @@ import { ALL_SF_SYMBOLS } from "../ui/icon-registry";
 
 const SETTINGS_PANES = "/System/Library/ExtensionKit/Extensions";
 
-const SYSTEM_ICON_SOURCES = {
+export const SYSTEM_ICON_SOURCES = {
   "mac-mini": ["com.apple.macmini-2024", "com.apple.macmini"],
   "mac-studio": ["com.apple.macstudio"],
   "mac-pro": ["com.apple.macpro-2019", "com.apple.macpro"],
@@ -20,6 +20,21 @@ const SYSTEM_ICON_SOURCES = {
   notifications: [`${SETTINGS_PANES}/NotificationsSettings.appex`],
   screenshot: ["/System/Applications/Utilities/Screenshot.app"],
   safari: ["/System/Cryptexes/App/System/Applications/Safari.app", "/Applications/Safari.app"],
+  "settings-general": [`${SETTINGS_PANES}/GeneralSettings.appex`, "/System/Applications/System Settings.app"],
+  "settings-folder": ["/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericFolderIcon.icns", "public.folder"],
+  "settings-models": ["/System/Applications/Siri AI.app", `${SETTINGS_PANES}/SiriPreferenceExtension.appex`, "/System/Applications/Siri.app"],
+  "settings-monitor": [`${SETTINGS_PANES}/DisplaysExt.appex`],
+  "settings-globe": [`${SETTINGS_PANES}/Network.appex`],
+  "settings-layers": ["/System/Applications/Shortcuts.app"],
+  "settings-clock": ["/System/Applications/Clock.app"],
+  "settings-usage": [`${SETTINGS_PANES}/ScreenTimePreferencesExtension.appex`],
+  "settings-sliders": [`${SETTINGS_PANES}/ControlCenterSettings.appex`],
+  "settings-search": [`${SETTINGS_PANES}/SpotlightPreferenceExtension.appex`],
+  "settings-message": ["/System/Applications/Messages.app"],
+  "settings-key": ["/System/Applications/Passwords.app", `${SETTINGS_PANES}/Touch ID & Password.appex`],
+  "settings-microphone": ["/System/Applications/VoiceMemos.app", `${SETTINGS_PANES}/Sound.appex`],
+  "settings-route": ["/System/Applications/Utilities/Console.app"],
+  "settings-file-text": ["/System/Applications/Notes.app", "/System/Applications/TextEdit.app"],
 } as const;
 
 export type SystemIconName = keyof typeof SYSTEM_ICON_SOURCES;
@@ -172,7 +187,12 @@ ObjC.import("AppKit");
 function iconOf(source) {
   const workspace = $.NSWorkspace.sharedWorkspace;
   if (source.startsWith("/")) {
-    return $.NSFileManager.defaultManager.fileExistsAtPath(source) ? workspace.iconForFile(source) : null;
+    if (!$.NSFileManager.defaultManager.fileExistsAtPath(source)) return null;
+    if (source.endsWith(".icns")) {
+      const loaded = $.NSImage.alloc.initWithContentsOfFile(source);
+      return loaded.isNil() ? null : loaded;
+    }
+    return workspace.iconForFile(source);
   }
   const type = $.NSClassFromString("UTType").typeWithIdentifier(source);
   return type.isNil() ? null : workspace.iconForContentType(type);

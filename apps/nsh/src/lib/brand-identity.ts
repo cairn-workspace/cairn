@@ -43,6 +43,7 @@ const FAMILY_BY_VENDOR: readonly (readonly [string, RegExp])[] = [
 const PRESET_MARK: Record<string, string> = {
   "ollama-local": "ollama",
   "github-copilot": "github-copilot",
+  copilot: "github-copilot",
   "openai-codex": "openai",
   xai: "xai",
   "amazon-bedrock": "bedrock",
@@ -129,6 +130,9 @@ export function engineBrand(runtime: string | null | undefined): BrandRef {
   if (norm === "pi" || norm === "cairn") return { kind: "mark", key: "pi" };
   if (norm === "opencode" || norm === "opencode-go") return { kind: "mark", key: "opencode" };
   if (norm === "minimax-code") return { kind: "mark", key: "minimax" };
+  if (norm === "copilot" || norm === "github-copilot") return { kind: "mark", key: "github-copilot" };
+  if (norm === "xai") return { kind: "mark", key: "xai" };
+  if (norm === "z-ai") return { kind: "mark", key: "zhipu" };
   return { kind: "harness", key: norm };
 }
 

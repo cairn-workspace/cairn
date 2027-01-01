@@ -1,6 +1,6 @@
 import { CLIENT_ERROR_CODES, canWorkerSpawnSubworker } from '@cairn/shared';
 import { cleanupHelperWorktree, createHelperWorktree } from './git-workspace.js';
-import { buildHelperSpawnOptions } from './readonly-runtime.js';
+import { buildHelperSpawnOptions, normalizeHelperTarget } from './readonly-runtime.js';
 import {
   type CallHelperInput,
   type CallHelperResult,
@@ -196,8 +196,14 @@ async function waitAndStartQueuedHelper(
 
 export async function callHelperImpl(
   ctx: HelperCrewContext,
-  input: CallHelperInput,
+  rawInput: CallHelperInput,
 ): Promise<CallHelperResult> {
+  const normalizedTarget = normalizeHelperTarget(rawInput.runtime, rawInput.model);
+  const input: CallHelperInput = {
+    ...rawInput,
+    runtime: normalizedTarget.runtime,
+    ...(normalizedTarget.model !== undefined ? { model: normalizedTarget.model } : {}),
+  };
   if (ctx.closed) {
     return {
       ok: false,

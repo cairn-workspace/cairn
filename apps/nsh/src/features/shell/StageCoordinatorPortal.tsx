@@ -96,13 +96,13 @@ import {
   toggleRightExpanded,
 } from "../../store/app-store";
 import { AppScroll } from "../../ui/app-scroll";
-import { FloatingSurface } from "../../ui/floating-primitives";
+import { FloatingSurface, OnDarkBackdrop } from "../../ui/floating-primitives";
 import { LoadingLine, ShimmerText } from "../../ui/loading";
 import { NativeTooltip } from "../../ui/native-tooltip";
 import { rightExpandSlide, rightSlide, sidebarSlide } from "../../ui/panel-slide";
 import { ContextRing } from "../../ui/primitives";
 import { Reveal } from "../../ui/reveal";
-import { FILL, glassOverPage } from "../../ui/surface-tokens";
+import { FILL, glassOverPage, mediaOverlayGlassStyle } from "../../ui/surface-tokens";
 import { MEASURE } from "../../ui/typography-tokens";
 import { renderAnnotateGlassPill } from "../preview/AnnotatedPage";
 import { ComposerSuggestionPanel, createComposerSuggestions } from "../conversation/ComposerSuggestions";
@@ -888,7 +888,12 @@ export function StageCoordinatorPortal() {
               }}
             >
               <View class="pb-2">
-              <FloatingSurface preset="popover" testID="stage-portal-tail-popover" style={glassOverPage()} class="w-full">
+              <FloatingSurface
+                preset="popover"
+                testID="stage-portal-tail-popover"
+                style={activeOrWarmSurface().kind === "media" ? mediaOverlayGlassStyle() : glassOverPage()}
+                class="w-full"
+              >
               <View
                 onMouseMove={handleDockSwipeMove}
                 onMouseUp={resetSwipe}
@@ -1000,6 +1005,7 @@ export function StageCoordinatorPortal() {
             </View>
           </If>
 
+          <OnDarkBackdrop.Provider value={activeOrWarmSurface().kind === "media"}>
           <If when={portalVisible() && portalState().dock === "full" ? question() : null}>
             {(session) => (
               <View class="pb-1.5">
@@ -1026,6 +1032,7 @@ export function StageCoordinatorPortal() {
               room={portalHeight()}
             />
           </If>
+          </OnDarkBackdrop.Provider>
 
           <View
             class="min-h-11 justify-end"
@@ -1141,6 +1148,7 @@ export function StageCoordinatorPortal() {
               </If>
             }
           >
+            <OnDarkBackdrop.Provider value={activeOrWarmSurface().kind === "media"}>
             <View
               onFocus={() => {
                 if (untracked(surface)) inputFocused.set(true);
@@ -1266,6 +1274,7 @@ export function StageCoordinatorPortal() {
                 }
               </Each>
             </View>
+            </OnDarkBackdrop.Provider>
           </If>
           </View>
         </View>

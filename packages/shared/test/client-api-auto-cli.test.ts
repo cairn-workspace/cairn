@@ -160,6 +160,19 @@ describe('single-source client-api and auto-derived CLI', () => {
         buildPath: () => '/api/demo/count',
         buildBody: (input) => ({ limit: input.limit }),
       },
+      {
+        id: 'demo.get',
+        domain: 'demo',
+        action: 'get',
+        method: 'GET',
+        routeTemplate: '/api/demo/:id',
+        summary: 'Get a demo item.',
+        agentPolicy: { group: 'workspace-ops', risk: 'low' },
+        params: {
+          id: { in: 'path', type: 'string', required: true, description: 'Item ID' },
+        },
+        buildPath: (input) => `/api/demo/${encodeURIComponent(String(input.id))}`,
+      },
     ];
     const offlineIo = () => {
       const out: string[] = [];
@@ -244,6 +257,30 @@ describe('single-source client-api and auto-derived CLI', () => {
     expect(JSON.parse(extraPos.out.join(''))).toMatchObject({
       ok: false,
       code: 'UNEXPECTED_ARGUMENT',
+    });
+
+    const wsFlag = offlineIo();
+    const wsFlagCode = await runTaskCliCommand(
+      ['demo', 'get', '--id', '   ', '--json'],
+      wsFlag.io,
+      { ops: customOps },
+    );
+    expect(wsFlagCode).toBe(2);
+    expect(JSON.parse(wsFlag.out.join(''))).toMatchObject({
+      ok: false,
+      code: 'MISSING_REQUIRED_OPTION',
+    });
+
+    const wsData = offlineIo();
+    const wsDataCode = await runTaskCliCommand(
+      ['demo', 'get', '--data', '{"id":"   "}', '--json'],
+      wsData.io,
+      { ops: customOps },
+    );
+    expect(wsDataCode).toBe(2);
+    expect(JSON.parse(wsData.out.join(''))).toMatchObject({
+      ok: false,
+      code: 'MISSING_REQUIRED_OPTION',
     });
   });
 });

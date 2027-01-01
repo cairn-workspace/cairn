@@ -866,7 +866,9 @@ export async function openCoordinatorOarSession(
   const resumesDisposed = (effectivePersistedState?.phase ?? 'active') === 'disposed';
   const allocatedEpoch = resumesDisposed
     ? (effectivePersistedState?.runEpoch ?? 0) + 1
-    : (effectivePersistedState?.runEpoch ?? 1);
+    : // Nothing was persisted, yet an open that was cut off may have left records behind. Numbering
+      // from 0 in their epoch would clash with them on every try.
+      (effectivePersistedState?.runEpoch ?? opts.store.unusedRunEpoch(opts.sessionId));
   opts.store.setRunEpoch(opts.sessionId, allocatedEpoch);
 
   const lifecycle = createOarSessionLifecycle(openedSession, {

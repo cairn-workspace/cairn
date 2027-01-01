@@ -9,6 +9,14 @@ import {
   runOarWorkerSession,
 } from '../src/engine/adapter.js';
 import { setupAdapterHostBridge } from '../src/engine/adapter-host-bridge.js';
+import { oarWorkerSessionOptions } from '../src/engine/session-options.js';
+import {
+  buildCredentialFreeMcpServers,
+  buildHostToolsBridgeMcpServer,
+  type CredentialFreeStdioMcpServer,
+  type HttpMcpHostToolsRuntime,
+  supportsHttpMcpHostTools,
+} from '../src/mcp/mcp.js';
 
 const tempDirs: string[] = [];
 
@@ -186,5 +194,51 @@ describe('antigravity session MCP entries are credential-free (docs/runtimes/ant
     expect(seenMcpServers.length).toBeGreaterThan(0);
     for (const servers of seenMcpServers) assertCredentialFreeAntigravityMcp(servers);
     expect(seenEnv[0]?.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe('1');
+  });
+});
+
+describe('type-level plaintext session MCP guards (#9063)', () => {
+  it('enforces compile-time exclusion of antigravity from HTTP MCP and credential-bearing MCP entries', () => {
+    const httpRuntimeCheck = (runtime: string): HttpMcpHostToolsRuntime | null =>
+      supportsHttpMcpHostTools(runtime) ? runtime : null;
+    expect(httpRuntimeCheck('antigravity')).toBeNull();
+    expect(httpRuntimeCheck('claude')).toBe('claude');
+
+    const stdioServers: CredentialFreeStdioMcpServer[] = buildCredentialFreeMcpServers([
+      { name: 'cairn-worker', command: '/opt/cairn/cairn-runner', args: ['mcp-bridge'] },
+    ]);
+    const bridgeServer: CredentialFreeStdioMcpServer = buildHostToolsBridgeMcpServer({
+      socketPath: '/tmp/cairn-agy.sock',
+      runnerCommand: '/opt/cairn/cairn-runner',
+    });
+    const agyOpts = oarWorkerSessionOptions({ cwd: '/tmp/agy', runtime: 'antigravity' }, [
+      ...stdioServers,
+      bridgeServer,
+    ]);
+    expect(agyOpts.mcpServers).toHaveLength(2);
+
+    const httpWithHeaders = {
+      name: 'cairn-worker',
+      type: 'http' as const,
+      url: 'http://127.0.0.1:9999/mcp',
+      headers: { Authorization: 'Bearer secret' },
+    };
+    const stdioWithEnv = {
+      name: 'cairn-worker',
+      command: '/opt/cairn/cairn-runner',
+      env: { TOKEN: 'secret' },
+    };
+    const typeGuards = () => {
+      // @ts-expect-error antigravity is a plaintext MCP config runtime and cannot be an HttpMcpHostToolsRuntime
+      const badRuntime: HttpMcpHostToolsRuntime = 'antigravity';
+      // @ts-expect-error HTTP MCP server with headers is rejected by CredentialFreeStdioMcpServer
+      const badHttp: CredentialFreeStdioMcpServer = httpWithHeaders;
+      // @ts-expect-error stdio MCP server with env is rejected by CredentialFreeStdioMcpServer
+      const badEnv: CredentialFreeStdioMcpServer = stdioWithEnv;
+      // @ts-expect-error antigravity session options reject credential-bearing MCP servers
+      oarWorkerSessionOptions({ cwd: '/tmp/agy', runtime: 'antigravity' }, [httpWithHeaders]);
+      return [badRuntime, badHttp, badEnv];
+    };
+    expect(typeof typeGuards).toBe('function');
   });
 });

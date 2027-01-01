@@ -1,31 +1,60 @@
 #!/usr/bin/env node
-// Images on GitHub cannot read CSS variables, so the pink in the README art is written in from
-// apps/nsh/tokens.json. `--check` reports files that no longer match it.
+// GitHub renders SVGs as independent documents. Resolve their site tokens at build time.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { BRAND_GLYPH } from '../../packages/shared/src/ui-tokens/brand-mark.ts';
 import { INK } from '../../site/src/lib/ink.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
+const template = readFileSync(resolve(ROOT, 'site/src/components/home-template.html'), 'utf8');
+const signature = template.match(/<svg class="letters signature"[^>]*>\s*(<g[^>]*>.*?<\/g>)/);
+if (!signature) throw new Error('Missing the homepage signature');
 
-const WORDMARK = /(<path [^>]*\bstroke=")[^"]+(")/g;
-const DIAGRAM = /(--pele-(?:line|accent): )[^;]+(;)/g;
-
-export const ART = ['light', 'dark'].flatMap((theme) => [
-  { file: `docs/assets/readme/cairn-wordmark-${theme}.svg`, theme, slot: WORDMARK, slots: 2 },
-  { file: `docs/assets/architecture-en-${theme}.svg`, theme, slot: DIAGRAM, slots: 2 },
-  { file: `docs/assets/architecture-zh-${theme}.svg`, theme, slot: DIAGRAM, slots: 2 },
-]);
-
-function paint(svg, { file, theme, slot, slots }) {
-  const found = [...svg.matchAll(slot)].length;
-  if (found !== slots) throw new Error(`${file}: expected ${slots} pink slots, found ${found}`);
-  return svg.replace(slot, `$1${INK[theme].pen}$2`);
+function wordmark({ pen, foreground }) {
+  const { d, band } = BRAND_GLYPH.large;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 76" width="300" height="76" role="img" aria-label="Cairn">
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path transform="translate(0 2) scale(0.7)" d="${d}" stroke="${pen}" stroke-width="${band}"/>
+    <g transform="translate(66 6)" stroke="${foreground}" stroke-width="4.8">
+      ${signature[1]}
+    </g>
+  </g>
+</svg>
+`;
 }
 
+function diagram(theme, svg) {
+  const colors = {
+    bg: theme.card,
+    fg: theme.foreground,
+    muted: theme['muted-foreground'],
+    line: theme.pen,
+    surface: theme.background,
+    'surface-alt': theme.secondary,
+    border: theme.border,
+    accent: theme.pen,
+  };
+  for (const [name, value] of Object.entries(colors)) {
+    const field = new RegExp(`--pele-${name}: [^;]+;`, 'g');
+    if (svg.match(field)?.length !== 1) throw new Error(`Expected one --pele-${name} slot`);
+    svg = svg.replace(field, `--pele-${name}: ${value};`);
+  }
+  return svg;
+}
+
+export const ART = Object.entries(INK).flatMap(([mode, theme]) => [
+  { file: `docs/assets/readme/cairn-wordmark-${mode}.svg`, theme, paint: wordmark },
+  ...['en', 'zh'].map((lang) => ({
+    file: `docs/assets/architecture-${lang}-${mode}.svg`,
+    theme,
+    paint: diagram,
+  })),
+]);
+
 export const stale = () =>
-  ART.filter((art) => {
-    const svg = readFileSync(resolve(ROOT, art.file), 'utf8');
-    return paint(svg, art) !== svg;
+  ART.filter(({ file, paint, theme }) => {
+    const svg = readFileSync(resolve(ROOT, file), 'utf8');
+    return paint(theme, svg) !== svg;
   }).map(({ file }) => file);
 
 if (import.meta.main) {
@@ -36,9 +65,9 @@ if (import.meta.main) {
       process.exit(1);
     }
   } else {
-    for (const art of ART) {
-      const file = resolve(ROOT, art.file);
-      writeFileSync(file, paint(readFileSync(file, 'utf8'), art));
+    for (const { file, theme, paint } of ART) {
+      const dest = resolve(ROOT, file);
+      writeFileSync(dest, paint(theme, readFileSync(dest, 'utf8')));
     }
   }
 }

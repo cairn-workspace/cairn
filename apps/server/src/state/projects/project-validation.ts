@@ -30,6 +30,7 @@ export interface ProjectDeps {
   db: Db;
   reposDir: string;
   dataDir?: string;
+  convHub?: ConversationStreamHub;
   machineHub?: {
     sendToMachine?: (
       machineId: string,

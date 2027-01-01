@@ -6,6 +6,7 @@ import peleMermaidIntegration from './src/lib/pele-mermaid-integration.mjs';
 
 export default defineConfig({
   site: siteConfig.siteUrl,
+  prefetch: { prefetchAll: true, defaultStrategy: 'hover' },
   redirects: {
     '/docs': '/docs/intro/',
     '/zh-cn/docs': '/zh-cn/docs/intro/',
@@ -27,6 +28,8 @@ export default defineConfig({
       sidebar: [],
       routeMiddleware: './src/lib/manual-sidebar.mjs',
       components: {
+        LanguageSelect: './src/components/LanguageLink.astro',
+        ThemeProvider: './src/components/SiteTheme.astro',
         EditLink: './src/components/EditLink.astro',
         Header: './src/components/DocsHeader.astro',
         SiteTitle: './src/components/SiteTitle.astro',

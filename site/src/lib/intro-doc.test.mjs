@@ -31,14 +31,14 @@ test('English intro leads with one assistant for all your agents rather than mem
   assert.match(raw, /## The three pieces[\s\S]*Coordinator[\s\S]*Runner[\s\S]*thread/i);
 });
 
-test('Chinese intro leads with one assistant for all your agents rather than memory or internal jargon', () => {
+test('Chinese intro gives independent areas to different agents', () => {
   const { raw, description, firstParagraph, bullets } = parseIntro('src/content/docs/zh-cn/docs/intro.mdx');
   assert.match(description, /一个.*助手.*所有.*agents/i);
   assert.doesNotMatch(description, /agent harness|Coordinator|thread/i);
   assert.match(firstParagraph, /一个.*助手.*所有.*Agent/i);
   assert.doesNotMatch(firstParagraph, /agent harness|Coordinator|thread/i);
   assert.equal(bullets.length, 4);
-  assert.match(bullets[0], /一个助手.*所有.*agents/i);
+  assert.match(bullets[0], /一个总管.*所有.*agents.*官网.*客户端/i);
   assert.match(bullets[1], /订阅.*电脑/);
   assert.match(bullets[2], /撤不回/);
   assert.match(bullets[3], /记忆/);

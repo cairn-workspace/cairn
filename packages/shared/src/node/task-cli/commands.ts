@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { basename, resolve } from 'node:path';
 import { THINKING_LEVELS } from '../../models/thinking-levels.js';
 import { conversationStreamPath, createCairnApiClient } from '../../protocol/client-api/index.js';
+import { isSettledTodoPhase, isTerminalTodoPhase, isWaitingPhase } from '../../protocol/phase.js';
 import { executeApiSubcommand } from './api-command.js';
 import {
   flagBool,
@@ -10,7 +11,7 @@ import {
   type TaskCliSubcommand,
   taskCliUsage,
 } from './args.js';
-import { executeChatSubcommand } from './chat-commands.js';
+import { executeChatSubcommand, findCoordinatorThreadId } from './chat-commands.js';
 import { streamTaskSse, type TaskCliClientOptions, taskApiTransport } from './client.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
 import { executeInspectSubcommand } from './inspect-commands.js';
@@ -32,8 +33,8 @@ import {
   type ProjectSummary,
   readStreamText,
   requireTaskId,
+  resolveDefaultTeamId,
   type TaskCliIo,
-  TERMINAL_PHASES,
   type TodoSummary,
 } from './shared-types.js';
 import type { ResolvedTaskTarget } from './target.js';
@@ -102,6 +103,83 @@ async function resolveWorkspaceId(
   return created.id;
 }
 
+interface CoordinatorDispatchError {
+  readonly message: string;
+  readonly provider?: string;
+  readonly model?: string;
+}
+
+function parseCoordinatorTurnError(content: unknown): CoordinatorDispatchError | null {
+  let record: Record<string, unknown> | null = null;
+  if (typeof content === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(content);
+      if (parsed !== null && typeof parsed === 'object') {
+        record = parsed as Record<string, unknown>;
+      }
+    } catch {
+      return null;
+    }
+  } else if (content !== null && typeof content === 'object') {
+    record = content as Record<string, unknown>;
+  }
+  if (record === null || record.kind !== 'chief_turn_error') return null;
+  const message = typeof record.message === 'string' ? record.message.trim() : '';
+  if (message.length === 0) return null;
+  const provider =
+    typeof record.provider === 'string' && record.provider.trim().length > 0
+      ? record.provider.trim()
+      : undefined;
+  const model =
+    typeof record.model === 'string' && record.model.trim().length > 0
+      ? record.model.trim()
+      : undefined;
+  return {
+    message,
+    ...(provider !== undefined ? { provider } : {}),
+    ...(model !== undefined ? { model } : {}),
+  };
+}
+
+async function findCoordinatorDispatchError(
+  client: TaskCliClientOptions,
+  todo: TodoSummary,
+): Promise<CoordinatorDispatchError | null> {
+  try {
+    const teamId =
+      typeof todo.teamId === 'string' && todo.teamId.trim().length > 0
+        ? todo.teamId
+        : await resolveDefaultTeamId(client);
+    const threadId =
+      (todo.projectId
+        ? await findCoordinatorThreadId(client, teamId, { projectId: todo.projectId })
+        : null) ?? (await findCoordinatorThreadId(client, teamId, {}));
+    if (threadId === null) return null;
+    const api = createCairnApiClient(taskApiTransport(client));
+    const page = await api.conversations.messages<MessagesResponse>(threadId, 20);
+    const marker = `(todo:${todo.id})`;
+    let latestDispatchId: string | null = null;
+    for (let i = page.messages.length - 1; i >= 0; i -= 1) {
+      const msg = page.messages[i];
+      if (
+        msg?.role === 'user' &&
+        typeof msg.id === 'string' &&
+        contentToText(msg.content).includes(marker)
+      ) {
+        latestDispatchId = msg.id;
+        break;
+      }
+    }
+    if (latestDispatchId === null) return null;
+    const errorId = `chief-err-${latestDispatchId}`;
+    const errMsg = page.messages.find((msg) => msg.role === 'system' && msg.id === errorId);
+    if (errMsg === undefined) return null;
+    return parseCoordinatorTurnError(errMsg.content);
+  } catch {
+    return null;
+  }
+}
+
 async function waitForTask(
   client: TaskCliClientOptions,
   taskId: string,
@@ -118,8 +196,30 @@ async function waitForTask(
   const deadline = Date.now() + options.timeoutMs;
   let todo = await api.todos.get<TodoSummary>(taskId);
 
-  const settledPhases = new Set([...TERMINAL_PHASES, 'needs_input']);
-  while (!settledPhases.has(todo.phase)) {
+  while (!isSettledTodoPhase(todo.phase) && !isWaitingPhase(todo.phase)) {
+    if (todo.phase === 'todo' && conversationIdOf(todo) === null) {
+      const dispatchErr = await findCoordinatorDispatchError(client, todo);
+      if (dispatchErr !== null) {
+        todo = await api.todos.get<TodoSummary>(taskId);
+        if (todo.phase === 'todo' && conversationIdOf(todo) === null) {
+          throw new TaskCliError(
+            `Coordinator failed to dispatch task ${taskId}: ${dispatchErr.message}`,
+            TASK_CLI_EXIT.failed,
+            'COORDINATOR_DISPATCH_FAILED',
+            {
+              taskId,
+              phase: todo.phase,
+              coordinatorError: dispatchErr.message,
+              ...(dispatchErr.provider !== undefined ? { provider: dispatchErr.provider } : {}),
+              ...(dispatchErr.model !== undefined ? { model: dispatchErr.model } : {}),
+            },
+          );
+        }
+        if (isSettledTodoPhase(todo.phase) || isWaitingPhase(todo.phase)) {
+          break;
+        }
+      }
+    }
     if (Date.now() >= deadline) {
       throw new TaskCliError(
         `Timed out waiting for task ${taskId} (phase: ${todo.phase}).`,
@@ -139,8 +239,9 @@ async function waitForTask(
     output = lastAssistantOutput(page.messages);
   }
 
+  const succeeded = todo.phase === 'done' || todo.phase === 'waiting_merge';
   let structured: unknown;
-  if (options.schema !== null && todo.phase === 'done') {
+  if (options.schema !== null && succeeded) {
     const checked = validateAgainstSchema(options.schema, output);
     if (!checked.valid) {
       throw new TaskCliError(
@@ -153,7 +254,6 @@ async function waitForTask(
     structured = checked.parsed;
   }
 
-  const succeeded = todo.phase === 'done';
   if (options.quiet) {
     if (structured !== undefined) {
       io.writeOut(`${JSON.stringify(structured)}\n`);
@@ -454,7 +554,7 @@ export async function executeTaskSubcommand(
         api.instance.get<Record<string, unknown>>(),
         api.todos.ls<TodoSummary[]>(),
       ]);
-      const activeCount = tasks.filter((t) => !TERMINAL_PHASES.has(t.phase)).length;
+      const activeCount = tasks.filter((t) => !isTerminalTodoPhase(t.phase)).length;
       const summary = {
         ok: true,
         target: target.display,

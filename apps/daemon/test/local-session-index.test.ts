@@ -1023,3 +1023,54 @@ describe('local-session-index row parsers', () => {
     expect(parseSearchRow({ source: 'unknown-runtime', session_id: 's1' })).toBeNull();
   });
 });
+
+describe('session-search CLI validation and NaN limit guard (#9071)', () => {
+  it('handles non-finite and fractional search limits without SQLite datatype mismatch', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { LocalSessionIndex } = await import('../src/inventory/sessions/local-session-index.js');
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-session-limit-'));
+    try {
+      const idx = new LocalSessionIndex({
+        dbPath: join(dir, 'index.sqlite'),
+        userHome: dir,
+        enabled: true,
+        cairnDirs: [],
+      });
+      try {
+        expect(() => idx.search('hello world', { limit: Number.NaN })).not.toThrow();
+        expect(() => idx.search('hello world', { limit: Number.POSITIVE_INFINITY })).not.toThrow();
+        expect(() => idx.search('hello world', { limit: 1.5 })).not.toThrow();
+      } finally {
+        idx.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects invalid --limit and --source values in session-search CLI', async () => {
+    const { Command } = await import('commander');
+    const { registerSessionSearchCommand } = await import(
+      '../src/inventory/sessions/cli-command.js'
+    );
+    const runParse = async (argv: string[]) => {
+      const program = new Command();
+      program.exitOverride();
+      program.configureOutput({ writeOut: () => {}, writeErr: () => {} });
+      registerSessionSearchCommand(program);
+      await program.parseAsync(['node', 'cairn', 'session-search', ...argv]);
+    };
+
+    await expect(runParse(['--limit', 'abc', 'hello'])).rejects.toThrow(
+      /--limit|positive integer/i,
+    );
+    await expect(runParse(['--limit', '0', 'hello'])).rejects.toThrow(/--limit|positive integer/i);
+    await expect(runParse(['--limit', '-2', 'hello'])).rejects.toThrow(/--limit|positive integer/i);
+    await expect(runParse(['--limit', '1.5', 'hello'])).rejects.toThrow(
+      /--limit|positive integer/i,
+    );
+    await expect(runParse(['--source', 'invalid', 'hello'])).rejects.toThrow(/--source|claude/i);
+  });
+});

@@ -603,6 +603,7 @@ function seedPersistedVendorSnapshots(
           ...(meta.cooldownUntil !== undefined ? { cooldownUntil: meta.cooldownUntil } : {}),
           ...(meta.heldAt !== undefined ? { heldAt: meta.heldAt } : {}),
           ...(meta.groupHolds !== undefined ? { groupHolds: meta.groupHolds } : {}),
+          ...(meta.modelHolds !== undefined ? { modelHolds: meta.modelHolds } : {}),
         };
       });
     if (entries.length === 0) continue;
