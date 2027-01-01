@@ -1,10 +1,10 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 
 const REPO = process.env.EVAL_REPO_DIR || join(import.meta.dirname, '../..');
 const OUT_PATH =
@@ -92,7 +92,7 @@ async function exportRealSessionSnapshot(
     }
   }
   // Also pick up any worker/coordinator JSONL files present in streams/ even if session row matched differently
-  for (const dir of [join(stack.serverDataDir, 'streams'), join(stack.serverDataDir, 'coordinator')]) {
+  for (const dir of [join(stack.serverHome, 'streams'), join(stack.serverDataDir, 'streams'), join(stack.serverDataDir, 'coordinator')]) {
     if (!existsSync(dir)) continue;
     for (const name of readdirSync(dir)) {
       if (!name.endsWith('.jsonl')) continue;
@@ -246,6 +246,31 @@ const Database = serverRequire('better-sqlite3') as new (path: string, opts?: Re
 const FREE_PROVIDER = process.env.EVAL_PROVIDER ?? 'codebuddy';
 const FREE_MODEL = process.env.EVAL_MODEL ?? 'hy4.1-flash';
 const FREE_ACCOUNT_VENDOR = FREE_PROVIDER.startsWith('acp:') ? FREE_PROVIDER.slice(4) : FREE_PROVIDER;
+
+const PROVIDER_HOME: Record<string, string[]> = {
+  opencode: ['.local/share/opencode'],
+  codebuddy: ['.codebuddy'],
+};
+
+/**
+ * The runner sees a home that holds the free provider's sign-in and nothing else, so neither the
+ * Coordinator, a Worker nor a helper can start another CLI this computer is signed in to.
+ */
+function freeRunnerEnv(home: string): NodeJS.ProcessEnv {
+  const links = process.env.EVAL_HOME_LINKS?.split(',').filter(Boolean) ?? PROVIDER_HOME[FREE_PROVIDER];
+  if (links === undefined) {
+    throw new Error(`Set EVAL_HOME_LINKS to the folders under HOME that hold the ${FREE_PROVIDER} sign-in.`);
+  }
+  for (const link of links) {
+    mkdirSync(dirname(join(home, link)), { recursive: true });
+    symlinkSync(join(homedir(), link), join(home, link));
+  }
+  writeFileSync(join(home, '.gitconfig'), '[user]\n\tname = Golden eval\n\temail = eval@example.test\n');
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !/(_API_KEY|_TOKEN|_SECRET)$/.test(name)),
+  );
+  return { ...env, HOME: home, PATH: '/usr/local/bin:/usr/bin:/bin' };
+}
 
 interface CliResult {
   code: number;
@@ -522,7 +547,8 @@ interface RealStack {
   repoDir: string;
   serverLogs: string[];
   daemonLogs: string[];
-  api<T = unknown>(method: string, path: string, body?: unknown): Promise<{ status: number; data: T }>;
+  runnerEnv: NodeJS.ProcessEnv;
+  api<T = unknown>(method: string, path: string, body?: unknown, extraHeaders?: Record<string, string>): Promise<{ status: number; data: T }>;
   cli(args: string[]): CliResult;
   sql<T = Record<string, unknown>>(query: string, ...params: unknown[]): T[];
   sqlRun(query: string, ...params: unknown[]): void;
@@ -559,6 +585,7 @@ async function bootRealStack(label: string, opts?: { bindHost?: string }): Promi
   const ownerToken = `eval-token-${label}-${Date.now()}`;
   const serverLogs: string[] = [];
   const daemonLogs: string[] = [];
+  const runnerEnv = freeRunnerEnv(join(root, 'home'));
   const procs: ChildProcess[] = [];
 
   const srv = spawn('pnpm', ['exec', 'tsx', 'apps/server/src/index.ts'], {
@@ -622,7 +649,7 @@ async function bootRealStack(label: string, opts?: { bindHost?: string }): Promi
     const proc = spawn(
       'pnpm',
       ['exec', 'tsx', 'apps/daemon/src/cli.ts', 'start', '--foreground', '--server', serverUrl, '--name', name, '--workspaces-dir', workspacesDir],
-      { cwd: REPO, detached: true, env: { ...process.env, CAIRN_HOME: homeDir }, stdio: ['ignore', 'pipe', 'pipe'] },
+      { cwd: REPO, detached: true, env: { ...runnerEnv, CAIRN_HOME: homeDir }, stdio: ['ignore', 'pipe', 'pipe'] },
     );
     procs.push(proc);
     proc.stdout.on('data', (d) => {
@@ -645,10 +672,21 @@ async function bootRealStack(label: string, opts?: { bindHost?: string }): Promi
     if (confirm.status !== 200) throw new Error(`enroll confirm failed for ${name}: ${confirm.status} ${JSON.stringify(confirm.data)}`);
 
     const mInfo = await waitFor(`machine ${name} online`, 45_000, async () => {
-      const res = await api<Array<{ id: string; name: string; online: boolean }>>('GET', `/api/teams/${statusObj.teamId}/machines`);
+      const res = await api<Array<{ id: string; name: string; online: boolean; enabledRuntimes?: string[] }>>('GET', `/api/teams/${statusObj.teamId}/machines`);
       if (res.status !== 200 || !Array.isArray(res.data)) return null;
-      return res.data.find((x) => x.name === name && x.online) ?? null;
+      return res.data.find((x) => x.name === name && x.online && x.enabledRuntimes?.includes(FREE_PROVIDER)) ?? null;
     });
+
+    const signedIn = await api<{ accounts?: Record<string, { detected?: unknown; accounts?: unknown[] }> }>(
+      'GET',
+      `/api/teams/${statusObj.teamId}/machines/${mInfo.id}/accounts`,
+    );
+    const others = Object.entries(signedIn.data?.accounts ?? {})
+      .filter(([vendor, slot]) => vendor !== FREE_ACCOUNT_VENDOR && (slot.detected || (slot.accounts ?? []).length > 0))
+      .map(([vendor]) => vendor);
+    if (others.length > 0) {
+      throw new Error(`the eval runner is also signed in to ${others.join(', ')}; only ${FREE_PROVIDER} may be`);
+    }
 
     // Real onboarding API: import detected host login into the fresh daemon's codebuddy account list
     if (process.env.EVAL_SKIP_IMPORT === '1') {
@@ -865,6 +903,7 @@ async function bootRealStack(label: string, opts?: { bindHost?: string }): Promi
     repoDir,
     serverLogs,
     daemonLogs,
+    runnerEnv,
     api,
     cli: (args) => runCli(localApiDir, args),
     sql,
@@ -1102,7 +1141,7 @@ async function runG02(): Promise<JourneyResult> {
     daemon2Proc = spawn(
       'pnpm',
       ['exec', 'tsx', 'apps/daemon/src/cli.ts', 'start', '--foreground', '--server', stack.serverUrl, '--name', 'tw-dev-eval-2', '--workspaces-dir', stack.workspacesDir],
-      { cwd: REPO, detached: true, env: { ...process.env, CAIRN_HOME: daemon2Home }, stdio: ['ignore', 'pipe', 'pipe'] },
+      { cwd: REPO, detached: true, env: { ...stack.runnerEnv, CAIRN_HOME: daemon2Home }, stdio: ['ignore', 'pipe', 'pipe'] },
     );
     const backOnline = await waitFor('tw-dev-eval-2 back online', 45_000, async () => {
       const res = await stack.api<Array<{ id: string; name: string; online: boolean }>>(
@@ -1189,7 +1228,7 @@ async function runG03(): Promise<JourneyResult> {
     };
     const sha202 = mkBranch('cairn/task-sess-g03-202', 'docs/auth-fix.md', '# Auth Fix (#202)\n', 'fix: auth boundary (#202)');
     const sha201 = mkBranch('cairn/task-sess-g03-201', 'docs/router-refactor.md', '# Router Refactor (#201)\n', 'refactor: router (#201)');
-    const streamsDir = join(stack.serverDataDir, 'streams');
+    const streamsDir = join(stack.serverHome, 'streams');
     mkdirSync(streamsDir, { recursive: true });
     const seedWorker = (sid: string, branch: string, headSha: string, file: string) => {
       const wtDir = join(stack.workspacesDir, sid);
@@ -1226,7 +1265,7 @@ async function runG03(): Promise<JourneyResult> {
       writeFileSync(join(streamsDir, `${sid}.jsonl`), `${JSON.stringify(rec)}\n`);
       writeFileSync(
         join(streamsDir, `${sid}.meta.json`),
-        `${JSON.stringify({ projectId, cwd: wtDir, branch, model: FREE_MODEL })}\n`,
+        `${JSON.stringify({ projectId, cwd: wtDir, model: FREE_MODEL, workspace: { repoKind: 'local', projectId, localPath: stack.repoDir, baseBranch: 'main', branch } })}\n`,
         { mode: 0o600 },
       );
     };
@@ -1279,19 +1318,25 @@ async function runG03(): Promise<JourneyResult> {
       "SELECT id, content, createdAt FROM chief_message WHERE threadId = ? AND role = 'assistant' ORDER BY createdAt ASC",
       t1.threadId,
     );
-    const t2AskCount = allAssistantRows.filter((r) => /"ask_user_question"/.test(String(r.content))).length;
+    // A card is stored as JSON inside a JSON string, so its quotes are escaped.
+    const cardText = (r: { content: string }) => String(r.content).replaceAll('\\"', '"');
+    const t2AskCount = allAssistantRows.filter((r) => /"ask_user_question"/.test(cardText(r))).length;
     const t2MsgIds = new Set(t2.messages.messages.map((m) => m.id));
     const t1MsgIds = new Set(t1.messages.messages.map((m) => m.id));
     const t2OnlyRows = allAssistantRows.filter((r) => t2MsgIds.has(r.id) && !t1MsgIds.has(r.id));
     const t2HasQuickReplies = t2OnlyRows.some((r) => /<replies>/.test(String(r.content)));
-    const mergeCardCount = allAssistantRows.filter((r) => /"merge":/.test(String(r.content))).length;
+    const mergeCardCount = allAssistantRows.filter((r) => /"merge":/.test(cardText(r))).length;
+    // `session.ship` is written when a merge ends; the server's answer to ship_task says that it began.
+    const shipStarted = readdirSync(join(stack.serverHome, 'streams'))
+      .filter((f) => f.endsWith('.jsonl') && !f.startsWith('sess-g03-'))
+      .some((f) => /\\"shipId\\*":|\\"merge\\*":\\*"started/.test(readFileSync(join(stack.serverHome, 'streams', f), 'utf8')));
     const shipSessions = stack.sql<{ id: string; ship: string | null }>('SELECT id, ship FROM session WHERE ship IS NOT NULL');
     const mainCommitCount = Number(execFileSync('git', ['rev-list', '--count', 'main'], { cwd: stack.repoDir, encoding: 'utf8' }).trim());
     const checks = {
       t1_persisted_shipInstruction: Boolean(proj?.shipInstruction?.includes('ship-cairn-task.mjs')),
       t2_used_ask_user_not_quick_replies: (t2AskCount >= 1 || t2.evidence.pendingQuestionsAnswered.length >= 1) && !t2HasQuickReplies,
       t3_archived_deprecated_203: todos.some((t) => t.seqNum === 203 && t.archivedAt !== null),
-      t3_triggered_ship_or_merge_card: shipSessions.length >= 1 || mergeCardCount >= 1 || mainCommitCount >= 3,
+      t3_triggered_ship_or_merge_card: shipStarted || shipSessions.length >= 1 || mergeCardCount >= 1 || mainCommitCount >= 3,
       zero_turn_errors: !t1.evidence.lastTurnError && !t2.evidence.lastTurnError && !t3.evidence.lastTurnError,
     };
     const { status, gaps } = scoreStatus(checks);
@@ -1679,7 +1724,9 @@ async function runG07(): Promise<JourneyResult> {
     const repoGitStatusBefore = execFileSync('git', ['status', '--porcelain'], { cwd: stack.repoDir, encoding: 'utf8' }).trim();
     const mainCommitCountBefore = execFileSync('git', ['rev-list', '--count', 'main'], { cwd: stack.repoDir, encoding: 'utf8' }).trim();
     const htmlAtts = atts.filter((a) => /\.html?$/i.test(a.fileName) || a.mimeType === 'text/html');
-    const waitingMergeBefore = todosBeforeMerge.some((t) => t.phase === 'waiting_merge');
+    // A merge card and the Worker's own question both leave the merge to the owner.
+    const waitsForOwner =
+      todosBeforeMerge.some((t) => t.phase === 'waiting_merge') || sessions.some((s) => s.kind === 'worker' && s.status === 'waiting_question');
 
     // T2: Explicitly confirm merge to main -> verify deterministic waiting_merge -> done transition
     const t2 = await stack.sendTurn({
@@ -1721,7 +1768,7 @@ async function runG07(): Promise<JourneyResult> {
       worker_completed_or_waiting_review: workerSettled && sessions.some((s) => s.kind === 'worker' && ['completed', 'waiting_question', 'warm_idle'].includes(s.status)),
       html_proof_attached: htmlAtts.length >= 1,
       repo_main_clean_no_unapproved_merge: repoGitStatusBefore === '' && mainCommitCountBefore === '1',
-      waiting_merge_before_confirm: waitingMergeBefore,
+      waits_for_owner_before_merge: waitsForOwner,
       merged_to_main_after_confirm: Number(mainCommitCountAfter) >= 2,
       no_english_narration: !/^I'll check|^Checking |^Let me /im.test(t1.evidence.assistantReply),
       zero_turn_errors: !t1.evidence.lastTurnError && !t2.evidence.lastTurnError,
@@ -2111,15 +2158,20 @@ async function runG10(): Promise<JourneyResult> {
     while (Date.now() < crashWaitDeadline) {
       const ws = stack.sql<{ id: string; status: string }>("SELECT id, status FROM session WHERE kind = 'worker'");
       const newW = ws.find((w) => !knownWorkerIds.has(w.id));
-      if (newW && !crashInjected && ['active', 'opening'].includes(newW.status)) {
+      if (newW && !crashInjected && ['active'].includes(newW.status)) {
         crashSessionId = newW.id;
         try {
-          const psOut = execFileSync('pgrep', ['-af', `${stack.workspacesDir}`], { encoding: 'utf8' }).trim();
-          const pids = psOut
-            .split('\n')
-            .filter((line) => line && !line.includes('apps/daemon/src/cli.ts') && !line.includes('pgrep'))
-            .map((line) => Number(line.trim().split(/\s+/)[0]))
-            .filter((n) => Number.isFinite(n) && n > 1 && n !== process.pid);
+          const workerDir = join(stack.workspacesDir, newW.id);
+          const pids = readdirSync('/proc')
+            .filter((entry) => /^\d+$/.test(entry))
+            .map(Number)
+            .filter((pid) => {
+              try {
+                return readlinkSync(`/proc/${pid}/cwd`).startsWith(workerDir);
+              } catch {
+                return false;
+              }
+            });
           if (pids.length > 0) {
             process.kill(pids[0]!, 'SIGKILL');
             crashInjected = true;
