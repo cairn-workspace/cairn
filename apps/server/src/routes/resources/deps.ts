@@ -8,6 +8,7 @@ import {
   publicOAuthFetch,
 } from '../../integrations/mcp-servers.js';
 import type { AppContext } from '../../system/context.js';
+import { githubAppOf } from '../helpers.js';
 
 export function mcpDepsOf(ctx: AppContext): McpConnectorDeps {
   return {
@@ -52,6 +53,18 @@ export function connectionDeviceDepsOf(ctx: AppContext): GithubConnectionDeviceD
     fetch: ctx.githubFetch ?? globalThis.fetch,
     app: githubAppOfDeps(ctx.mcpGithubApp === undefined ? {} : { githubApp: ctx.mcpGithubApp }),
     attempts: ctx.githubConnectionDeviceStates,
+  };
+}
+
+export function githubPermissionDepsOf(ctx: AppContext) {
+  return {
+    ...githubAppOf(ctx),
+    db: ctx.db,
+    box: ctx.secretBox,
+    githubFetch: ctx.githubFetch,
+    githubBaseFetch: ctx.githubBaseFetch,
+    oauthClient: ctx.oauthClient,
+    app: githubAppOfDeps(ctx.mcpGithubApp === undefined ? {} : { githubApp: ctx.mcpGithubApp }),
   };
 }
 

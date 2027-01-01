@@ -22,6 +22,7 @@ import {
   listComposioApps,
   removeComposioApp,
 } from '../../integrations/composio-connectors.js';
+import { checkGithubInstallationPermissions } from '../../integrations/github-app-permissions.js';
 import { hasGithubConnection } from '../../integrations/github-connection.js';
 import { adoptGithubProfile } from '../../integrations/github-profile.js';
 import {
@@ -50,6 +51,7 @@ import { jsonBody, requestOrigin, requireTeam, svcOf, zodJson } from '../helpers
 import {
   composioDepsOf,
   connectionDeviceDepsOf,
+  githubPermissionDepsOf,
   mcpDepsOf,
   oauthDepsOf,
   refreshConnectorIconsOf,
@@ -229,7 +231,16 @@ export function createMcpConnectorResourceRoutes(ctx: AppContext) {
       c.header('Cache-Control', 'no-store');
       const settled = await settleInteractionCard(
         { ...svcOf(ctx), reposDir: ctx.reposDir },
-        { kind: 'connector', teamId, answer: body },
+        {
+          kind: 'connector',
+          teamId,
+          answer: body,
+          checkGithubPermissions: (installationId) =>
+            checkGithubInstallationPermissions(githubPermissionDepsOf(ctx), teamId, {
+              force: true,
+              ...(installationId !== undefined ? { installationId } : {}),
+            }),
+        },
       );
       return c.json(settled.kind === 'connector' ? settled.card : null);
     },

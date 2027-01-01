@@ -1,5 +1,6 @@
 export interface GithubPermissionCheckResult {
   readonly missingPermissions: string[];
+  readonly checkFailed?: true;
   readonly updatePermissionsUrl?: string;
 }
 

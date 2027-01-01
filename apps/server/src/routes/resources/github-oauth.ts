@@ -41,7 +41,7 @@ import {
 } from '../../lib/oauth-callback-page.js';
 import type { AppContext } from '../../system/context.js';
 import { githubAppOf, requestOrigin, requireTeam } from '../helpers.js';
-import { connectionDeviceDepsOf, oauthDepsOf } from './deps.js';
+import { connectionDeviceDepsOf, githubPermissionDepsOf, oauthDepsOf } from './deps.js';
 
 export function createGithubOAuthResourceRoutes(ctx: AppContext) {
   const oauthDeps = () => oauthDepsOf(ctx);
@@ -155,21 +155,7 @@ export function createGithubOAuthResourceRoutes(ctx: AppContext) {
       const teamId = requireTeam(ctx, c.req.param('id'));
       const status = readGithubConnectionStatus({ db: ctx.db, box: ctx.secretBox }, teamId);
       if (!status.connected) return c.json(status);
-      const app = githubAppOfDeps(
-        ctx.mcpGithubApp === undefined ? {} : { githubApp: ctx.mcpGithubApp },
-      );
-      const perms = await checkGithubInstallationPermissions(
-        {
-          ...githubAppOf(ctx),
-          db: ctx.db,
-          box: ctx.secretBox,
-          githubFetch: ctx.githubFetch,
-          githubBaseFetch: ctx.githubBaseFetch,
-          oauthClient: ctx.oauthClient,
-          app,
-        },
-        teamId,
-      );
+      const perms = await checkGithubInstallationPermissions(githubPermissionDepsOf(ctx), teamId);
       return c.json({
         ...status,
         ...(perms.missingPermissions.length > 0
@@ -258,18 +244,7 @@ export function createGithubOAuthResourceRoutes(ctx: AppContext) {
         }
       } catch (err) {
         if (isGithubForbiddenError(err)) {
-          const fields = await github403PermissionFields(
-            {
-              ...githubAppOf(ctx),
-              db: ctx.db,
-              box: ctx.secretBox,
-              githubFetch: ctx.githubFetch,
-              githubBaseFetch: ctx.githubBaseFetch,
-              oauthClient: ctx.oauthClient,
-              app,
-            },
-            teamId,
-          );
+          const fields = await github403PermissionFields(githubPermissionDepsOf(ctx), teamId);
           throw new HttpError(
             403,
             err instanceof Error ? err.message : 'GitHub permission denied',

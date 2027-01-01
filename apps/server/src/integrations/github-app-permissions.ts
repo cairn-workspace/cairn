@@ -3,6 +3,7 @@ import { HttpError } from '../lib/errors.js';
 import { type FetchLike, isGithubAppUserToken } from '../lib/github.js';
 import { githubApiBaseUrl } from '../lib/github-api-base.js';
 import {
+  clearGithubAppPermissionsCache,
   type GithubPermissionCheckResult,
   getCachedGithubAppPermissions,
   setCachedGithubAppPermissions,
@@ -82,12 +83,11 @@ export async function checkGithubInstallationPermissions(
     readonly now?: () => number;
   },
   teamId: string,
-  options?: { readonly force?: boolean },
+  options?: { readonly force?: boolean; readonly installationId?: number },
 ): Promise<GithubPermissionCheckResult> {
   const access = await teamGithubToken(deps, teamId);
-  if (!('token' in access) || !isGithubAppUserToken(access.token)) {
-    return { missingPermissions: [] };
-  }
+  if (!('token' in access)) return { missingPermissions: [], checkFailed: true };
+  if (!isGithubAppUserToken(access.token)) return { missingPermissions: [] };
   const now = deps.now ?? Date.now;
   if (!options?.force) {
     const cached = getCachedGithubAppPermissions(deps.db, teamId, access.token, now());
@@ -109,11 +109,18 @@ export async function checkGithubInstallationPermissions(
       },
       signal: AbortSignal.timeout(GITHUB_HTTP_TIMEOUT_MS),
     });
-    if (!response.ok) return { missingPermissions: [] };
+    if (!response.ok) return { missingPermissions: [], checkFailed: true };
     const payload = (await response.json()) as { installations?: unknown } | null;
     const installations = Array.isArray(payload?.installations)
       ? (payload.installations as RawInstallation[])
       : [];
+    if (options?.installationId !== undefined) {
+      const asked = installations.filter((inst) => inst.id === options.installationId);
+      if (asked.length > 0) {
+        clearGithubAppPermissionsCache(teamId, deps.db);
+        return evaluateInstallations(asked, deps.app ?? null);
+      }
+    }
     const result = evaluateInstallations(installations, deps.app ?? null);
     setCachedGithubAppPermissions(
       deps.db,
@@ -124,7 +131,7 @@ export async function checkGithubInstallationPermissions(
     );
     return result;
   } catch {
-    return { missingPermissions: [] };
+    return { missingPermissions: [], checkFailed: true };
   }
 }
 

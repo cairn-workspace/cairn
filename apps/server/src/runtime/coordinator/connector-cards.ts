@@ -15,6 +15,7 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { chiefMessage, mcpConnector } from '../../db/schema.js';
+import type { GithubPermissionCheckResult } from '../../integrations/github-app-permissions-cache.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { publishQuestion } from './coordinator-question-store.js';
@@ -170,11 +171,38 @@ function waitingRow(deps: ChiefDeps, teamId: string, requestId: string) {
   return { card, threadId: thread.id, projectId: row.projectId };
 }
 
-export function answerConnectorCard(
+export type CheckGithubPermissions = (
+  installationId: number | undefined,
+) => Promise<GithubPermissionCheckResult>;
+
+function installationIdOf(actionUrl: string | undefined): number | undefined {
+  const match = /\/installations\/(\d+)(?:\/|$)/.exec(actionUrl ?? '');
+  return match === null ? undefined : Number(match[1]);
+}
+
+async function requireGrantedPermissions(
+  card: ConnectorCardContent,
+  check: CheckGithubPermissions,
+): Promise<void> {
+  const result = await check(installationIdOf(card.actionUrl));
+  if (result.checkFailed === true) {
+    throw new HttpError(502, 'could not read the permissions from GitHub', undefined, {
+      code: 'github_permission_check_failed',
+    });
+  }
+  if (result.missingPermissions.length > 0) {
+    throw new HttpError(409, 'GitHub has not granted these permissions yet', undefined, {
+      missingPermissions: result.missingPermissions,
+    });
+  }
+}
+
+export async function answerConnectorCard(
   deps: ChiefDeps,
   teamId: string,
   answer: ConnectorRequestAnswer,
-): ConnectorCardContent {
+  checkGithubPermissions: CheckGithubPermissions,
+): Promise<ConnectorCardContent> {
   const asked = waitingRow(deps, teamId, answer.requestId).card;
   if (answer.decision === 'cancel') {
     if (asked.status !== 'waiting') {
@@ -183,6 +211,9 @@ export function answerConnectorCard(
     return settle(deps, teamId, answer.requestId, { status: 'declined' });
   }
   requireCoordinatorRule(deps, teamId);
+  if (asked.reason === 'permissions' && asked.slug === 'github') {
+    await requireGrantedPermissions(asked, checkGithubPermissions);
+  }
   const row = findTeamConnector(deps.db, teamId, asked.slug, asked.name, answer.connectorId);
   if (row === undefined) {
     if (asked.reason === 'permissions') {

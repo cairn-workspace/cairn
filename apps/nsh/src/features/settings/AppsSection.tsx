@@ -5,6 +5,7 @@ import { Clipboard, computed, openUrl, signal, Text, token, View } from "nsh";
 import { AlertDialog, Button, Input } from "nsh/base";
 import { t } from "../../i18n";
 import { buildMcpDirectory, CATEGORY_LABELS, type DirectoryAppEntry, type DirectoryCategory } from "../../lib/mcp-directory";
+import { githubPermissionsText } from "../../lib/github-permissions";
 import { formatConnectorTransport } from "../../lib/settings-presenters";
 import {
   appNeedsLogin,
@@ -198,7 +199,7 @@ function ConnectedRow(props: {
   };
   const state = () => {
     const perms = githubPerms();
-    if (perms) return t("apps.missingGithubPermissions", { permissions: perms.missing.join(", ") });
+    if (perms) return t("apps.missingGithubPermissions", { permissions: githubPermissionsText(perms.missing) });
     return appTrouble(props.app) ?? formatConnectorTransport(props.app.transport);
   };
   const startLogin = () => {

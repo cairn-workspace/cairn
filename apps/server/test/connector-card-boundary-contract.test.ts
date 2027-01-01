@@ -4,6 +4,8 @@ import { connectorCardOf, REQUEST_CONNECTOR_TOOL, REQUEST_CONNECTOR_TOOL_DEF } f
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, coordinatorInput, mcpConnector } from '../src/db/schema.js';
+import { REQUIRED_APP_PERMISSIONS } from '../src/integrations/github-app-token.js';
+import { upsertGithubConnection } from '../src/integrations/github-connection.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { H, registerChiefHarness } from './chief-harness.js';
@@ -124,6 +126,42 @@ describe('ConnectorCard blocking prompt unification and 3-tier boundary contract
     expect(card?.missingPermissions).toEqual(['actions:read', 'checks:read']);
     expect(card?.actionUrl).toBe(UPDATE_URL);
 
+    upsertGithubConnection(
+      { db: H.s.db, box: H.s.secretBox },
+      { teamId: H.teamId, login: 'octocat', accessToken: 'ghu_app_user_token', scope: '' },
+    );
+    const granted: Record<string, string> = { ...REQUIRED_APP_PERMISSIONS };
+    let reachable = true;
+    H.s.ctx.githubFetch = async () =>
+      new Response(
+        JSON.stringify({
+          installations: [
+            { id: 777, target_type: 'Organization', permissions: granted },
+            { id: 888, target_type: 'Organization', permissions: {} },
+          ],
+        }),
+        { status: reachable ? 200 : 503 },
+      );
+    const statusOf = () =>
+      connectorCardOf(
+        H.s.db.select().from(chiefMessage).where(eq(chiefMessage.id, posted.requestId)).get()
+          ?.content,
+      )?.status;
+
+    delete granted.actions;
+    const early = await answer({ decision: 'connect', requestId: posted.requestId });
+    expect(early.status).toBe(409);
+    expect(await early.json()).toMatchObject({ missingPermissions: ['actions:read'] });
+    expect(statusOf()).toBe('waiting');
+
+    granted.actions = 'read';
+    reachable = false;
+    const offline = await answer({ decision: 'connect', requestId: posted.requestId });
+    expect(offline.status).toBe(502);
+    expect(await offline.json()).toMatchObject({ code: 'github_permission_check_failed' });
+    expect(statusOf()).toBe('waiting');
+
+    reachable = true;
     const settled = await answer({ decision: 'connect', requestId: posted.requestId });
     expect(settled.status).toBe(200);
     const body = (await settled.json()) as { status: string; reason?: string };

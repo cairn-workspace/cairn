@@ -50,7 +50,7 @@ import {
 } from '../../runtime/tasks/worker-question-answer.js';
 import type { ProjectPatchDeps } from '../../state/projects/project-validation.js';
 import { answerCodeCard } from './code-cards.js';
-import { answerConnectorCard } from './connector-cards.js';
+import { answerConnectorCard, type CheckGithubPermissions } from './connector-cards.js';
 import {
   askQuestionContentOf,
   cancelQuestion,
@@ -133,6 +133,7 @@ export interface SettleConnectorCardInput {
   kind: 'connector';
   teamId: string;
   answer: ConnectorRequestAnswer;
+  checkGithubPermissions: CheckGithubPermissions;
 }
 
 export interface SettleProjectCreateCardInput {
@@ -663,7 +664,12 @@ export async function settleInteractionCard(
     return { kind: 'code', card };
   }
   if (input.kind === 'connector') {
-    const card = answerConnectorCard(deps, input.teamId, input.answer);
+    const card = await answerConnectorCard(
+      deps,
+      input.teamId,
+      input.answer,
+      input.checkGithubPermissions,
+    );
     return { kind: 'connector', card };
   }
   if (input.kind === 'project_create') {

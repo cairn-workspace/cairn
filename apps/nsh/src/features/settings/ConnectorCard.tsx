@@ -2,6 +2,7 @@ import { effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../../i18n";
 import { type ConnectorCardContent, safeConnectorActionUrl } from "../../lib/code-card";
+import { githubPermissionsText } from "../../lib/github-permissions";
 import { buildMcpDirectory, type DirectoryAppEntry } from "../../lib/mcp-directory";
 import {
   cancelGithubAuth,
@@ -77,7 +78,19 @@ function Receipt(props: { card: ConnectorCardContent; onReopen: () => void }) {
       </Text>
       <If
         when={linked()}
-        else={<MacButton testID="connector-reopen" label={t("connectorCard.connectNow")} onPress={props.onReopen} />}
+        else={
+          <MacButton
+            testID="connector-reopen"
+            label={
+              reason() === "permissions"
+                ? t("connectorCard.permissionsReopen")
+                : reason() === "reauth"
+                  ? t("connectorCard.reauth")
+                  : t("connectorCard.connectNow")
+            }
+            onPress={props.onReopen}
+          />
+        }
       >
         <Icon name="check" size={16} tone="running" />
       </If>
@@ -121,6 +134,18 @@ export function ConnectorCard(props: { card: ConnectorCardContent }) {
     });
   });
 
+  const confirmPermissions = () =>
+    action.run(
+      async () => {
+        const err = await confirmConnectorRequest(props.card.requestId, matchedConnected()?.id);
+        permissionsOpened.set(false);
+        if (err) return { ok: false, error: err };
+        reopened.set(false);
+        return { ok: true };
+      },
+      { key: "connect" },
+    );
+
   const connect = () => {
     if (action.pending()) return;
     lastAction.set("connect");
@@ -131,16 +156,7 @@ export function ConnectorCard(props: { card: ConnectorCardContent }) {
         void openUrl(url);
         return;
       }
-      return action.run(
-        async () => {
-          const err = await confirmConnectorRequest(props.card.requestId, matchedConnected()?.id);
-          if (err) return { ok: false, error: err };
-          reopened.set(false);
-          permissionsOpened.set(false);
-          return { ok: true };
-        },
-        { key: "connect" },
-      );
+      return confirmPermissions();
     }
     const existing = matchedConnected();
     if (existing !== null && reason() !== "reauth") {
@@ -196,6 +212,7 @@ export function ConnectorCard(props: { card: ConnectorCardContent }) {
 
   const retry = () => {
     if (lastAction() === "decline") void leave();
+    else if (reason() === "permissions") void confirmPermissions();
     else void connect();
   };
 
@@ -221,7 +238,7 @@ export function ConnectorCard(props: { card: ConnectorCardContent }) {
               <If when={(props.card.missingPermissions?.length ?? 0) > 0}>
                 <Text testID="connector-missing-permissions" class={CARD_ROW.detail}>
                   {t("connectorCard.missingPermissions", {
-                    permissions: (props.card.missingPermissions ?? []).join(", "),
+                    permissions: githubPermissionsText(props.card.missingPermissions ?? []),
                   })}
                 </Text>
               </If>
@@ -235,7 +252,13 @@ export function ConnectorCard(props: { card: ConnectorCardContent }) {
               class={`h-[30px] items-center justify-center rounded-full px-3 ${FILL.idle} active:bg-foreground/[0.14]`}
             >
               <Text class="text-[13px] text-foreground">
-                {reopened() || waitingOAuth() ? t("connectorCard.cancel") : t("connectorCard.decline")}
+                {reopened() || waitingOAuth()
+                  ? t("connectorCard.cancel")
+                  : reason() === "permissions"
+                    ? t("connectorCard.permissionsDecline")
+                    : reason() === "reauth"
+                      ? t("connectorCard.reauthDecline")
+                      : t("connectorCard.decline")}
               </Text>
             </Button>
             <SheetButton
