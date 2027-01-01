@@ -1,4 +1,5 @@
 import { Canvas, type CanvasRenderingContext2D, cleanup, effect, Path2D, reduceMotion, signal, untracked, View } from "nsh";
+import { isCompletedSidebarTodo } from "../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import type { CairnTodo } from "../api/types";
 import type { ThreadReportPhase } from "../lib/reported-tasks";
 import { mergeState, taskTone } from "../lib/task-standing";
@@ -124,9 +125,7 @@ export function StateSign(props: { state: SignState; tone: BrandToneKey }) {
 }
 
 export function signOf(todo: CairnTodo): { state: SignState; tone: BrandToneKey } {
-  if (todo.archivedAt != null || todo.section === "archived" || todo.section === "closed") {
-    return { state: "minus-circle", tone: "muted" };
-  }
+  if (isCompletedSidebarTodo(todo)) return { state: "check-circle", tone: "muted" };
   const tone = taskTone(todo);
   if (todo.waitingOn || todo.quotaWait) return { state: "still", tone: "muted" };
   if (todo.mergeConflict?.state === "stuck") return { state: "x-circle", tone: "error" };
@@ -137,7 +136,7 @@ export function signOf(todo: CairnTodo): { state: SignState; tone: BrandToneKey 
   if (tone === "error") return { state: "x-circle", tone };
   if (todo.phase === "queued" && todo.section !== "up_next") return { state: "turning", tone: "muted" };
   if (todo.phase === "todo" || todo.phase === "queued") return { state: "still", tone: "muted" };
-  return { state: todo.phase === "done" ? "check-circle" : "minus-circle", tone: "muted" };
+  return { state: "minus-circle", tone: "muted" };
 }
 
 export function reportSign(phase: ThreadReportPhase): { state: SignState; tone: BrandToneKey } {

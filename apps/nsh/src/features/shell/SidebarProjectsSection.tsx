@@ -32,7 +32,7 @@ import {
   selectView,
   startEditingGroup,
   startEditingProject,
-  tasksBySection,
+  tasksByGroup,
   toggleGroupFold,
   toggleProjectFold,
 } from "../../store/app-store";
@@ -302,7 +302,7 @@ export function SidebarProjectsSection() {
   const groups = computed(() => groupedProjects());
   const waitingProjectIds = computed(
     () => {
-      const waitingTodos = tasksBySection().find((s) => s.id === "needs_input")?.items ?? [];
+      const waitingTodos = tasksByGroup().find((s) => s.id === "needs_you")?.items ?? [];
       return new Set(
         waitingTodos
           .map((item) => item.projectId)
