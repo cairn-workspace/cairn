@@ -166,8 +166,6 @@ test("selecting a model from Favorites preserves effort metadata and default", a
   await app.waitUntil(() => app.requests().some((r) => r.method === "PATCH"));
   const body = JSON.parse(String(app.requests().find((r) => r.method === "PATCH")?.body));
   expect(body.thinkingLevel).toBe("medium");
-  await app.waitUntil(() => !app.shows("effort-rail"));
-  await app.press("route-model");
   await app.waitFor("effort-rail");
   expect(app.accessibility("effort-option-medium")?.selected).toBe(true);
   expect(app.accessibility("route-model")?.label ?? "").toContain("Medium");

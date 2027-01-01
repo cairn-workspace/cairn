@@ -478,7 +478,6 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   await app.press("model-provider-opencode-go");
   await app.press("model-option-deepseek-v4.1-flash");
   await app.waitFor("DeepSeek V4.1 Flash");
-  await app.press("route-model");
   await app.waitFor("effort-option-max");
   await app.press("effort-option-max");
   await app.waitUntil(() => app.requests().filter((r) => r.url.endsWith("/routing-rules/coordinator")).length === 2);
@@ -1118,8 +1117,6 @@ test("the model picker lists only usable providers, puts recently used models on
   await app.waitFor("text:已切换到 DeepSeek V4.1 Flash");
   expect(app.layout("text:已切换到 DeepSeek V4.1 Flash")!.y > app.layout("text:帮我看看今天的任务")!.y).toBe(true);
 
-  await app.press("model-picker-trigger");
-  await app.waitFor("model-option-deepseek-v4.1-flash");
   await app.press("effort-option-max");
   await app.waitFor("text:Max");
   await app.type("model-picker-search", "helium");

@@ -24,7 +24,7 @@ import {
 } from "../../lib/composer-shared-behavior";
 import { lastSentConversationText, lastSentOarText } from "../../lib/composer-recall";
 import { evalReadOnly } from "../../lib/eval-readonly";
-import { defaultEffortFor, extractMessageText, isPureSystemNoise, phaseTone } from "../../lib/format";
+import { extractMessageText, isPureSystemNoise, phaseTone } from "../../lib/format";
 import { mentionsAsText } from "../../lib/mentions";
 import { resolveRunningArrival } from "../../lib/running-arrival";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../../lib/window-shortcuts";
@@ -671,9 +671,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
         question: null,
         modelLabel: taskChoice()?.label || tr("composer.selectModel"),
         hasModelChoice: Boolean(taskChoice()),
-        thinkingLevel:
-          taskChoice()?.thinkingLevel ??
-          defaultEffortFor(taskMeta()?.thinkingLevels, taskMeta()?.thinkingDefault),
+        thinkingLevels: taskMeta()?.thinkingLevels,
       }),
       attachments: scopedComposer.attachmentsCount() + (quoted() ? 1 : 0),
       voiceActive: voice.active(),

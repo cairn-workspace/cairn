@@ -200,7 +200,7 @@ export function createQuestionComposerBridge(input: {
         question: activeQuestion(),
         modelLabel: "",
         hasModelChoice: false,
-        thinkingLevel: null,
+        thinkingLevels: null,
       }),
       attachments: attachments().length,
       voiceActive: false,
