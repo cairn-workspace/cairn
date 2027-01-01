@@ -129,7 +129,6 @@ export const zhCNSidebarPanel = {
   "taskLimit.resumes": "{limit}，恢复后自动继续",
   "taskLimit.resetsAt": "{limit}，{time} 恢复",
   "taskLimit.paused": "{limit}，任务已暂停",
-  "taskLimit.switching": "{limit}，正在换账号…",
   "taskLimit.withReason": "{limit}（{reason}）",
   "taskLimit.reason.allCoolingDown": "其余账号均在冷却中",
   "taskLimit.reason.allPaused": "其余账号已暂停",

@@ -18,6 +18,7 @@ import type { CairnArchivedSkill } from "../../api/types";
 import type { SignInWay } from "../../lib/sign-in";
 import type { PendingMachineEnrollment, MachineVendorAccounts, CairnSchedule, ConnectAppInput, ActiveView, CairnArtifact, CairnBootstrap, CairnMachine, CairnMemory, CairnMessage, CairnOarSession, CairnProject, CairnTodo, ComputerRecord, ComputerScreenResponse, ConversationUsageResponse, DailyUsageResponse, HoldingUpdatesState, HostConfig, SavedHostEntry, OarHandoffTarget, OarStreamRecord, PendingAttachment, RightPanelTab, SettingsSectionId } from "../../api/types";
 import type { DirectoryFilterCategory, RawComposioToolkit } from "../../lib/mcp-directory";
+import type { ActiveAccountSwitchEntry } from "../../lib/account-switch-notice";
 
 export const hostConfig = signal<HostConfig | null>(null);
 
@@ -89,6 +90,8 @@ export const pendingInputs = signal<{ sessionId: string; id: string; text: strin
 export const currentOarSession = signal<CairnOarSession | null>(null);
 
 export const switchingSessionAccount = signal<string | null>(null);
+
+export const activeAccountSwitches = signal<readonly ActiveAccountSwitchEntry[]>([]);
 
 export const oarRecords = signal<OarStreamRecord[]>([]);
 

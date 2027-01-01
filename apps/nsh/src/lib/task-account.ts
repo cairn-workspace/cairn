@@ -82,6 +82,36 @@ export function accountSwitchRecordOf(rec: OarStreamRecord): AccountSwitchRecord
   return accountSwitchRecordSchema.safeParse(payload).data ?? null;
 }
 
+export function taskAccountSwitchStoppedReason(
+  state: Pick<TaskAccountState, "latestActiveSwitch">,
+  automaticSwitchingEnabled: boolean | null,
+): string | null {
+  const latest = state.latestActiveSwitch;
+  if ((latest?.state === "blocked" || latest?.state === "aborted") && latest.reason && latest.reason !== "no-account") {
+    return latest.reason;
+  }
+  if (automaticSwitchingEnabled === false) return "setting-disabled";
+  return null;
+}
+
+export function isTaskAccountSwitching(
+  state: Pick<
+    TaskAccountState,
+    "switching" | "online" | "eligibleSpares" | "sessionStatus" | "latestActiveSwitch" | "rateLimited"
+  >,
+  automaticSwitchingEnabled: boolean | null,
+): boolean {
+  return (
+    state.switching ||
+    (automaticSwitchingEnabled === true &&
+      state.online &&
+      state.eligibleSpares.length > 0 &&
+      state.sessionStatus !== "rate_limited" &&
+      taskAccountSwitchStoppedReason(state, automaticSwitchingEnabled) === null &&
+      state.rateLimited)
+  );
+}
+
 export function latestAccountSwitch(
   records: readonly OarStreamRecord[],
   epoch?: number,

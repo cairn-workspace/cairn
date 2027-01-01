@@ -2,6 +2,7 @@ import { t } from "../../i18n";
 import { SSE_EVENT_TYPES } from "../../../../../packages/shared/src/protocol/sse";
 import { createLiveLink } from "../../lib/live-link";
 import { applyTeamEventPatch, createTeamSeqTracker } from "../../lib/bootstrap-patch";
+import { reduceActiveAccountSwitches } from "../../lib/account-switch-notice";
 import { infraEventToast } from "../../lib/infra-event-toast";
 import { activityLabel } from "../../lib/trace-text";
 import { showToast } from "../../lib/toast";
@@ -18,7 +19,7 @@ import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { extractMessageText } from "../../lib/format";
 import { applyIncomingStreamMessage, shouldClearActiveRunOnSettledMessage } from "../../lib/thread-ledger";
 import { resolveDefaultMachineId } from "./machines";
-import { hostConfig, bootstrapData, selectedMachineId, settingsMachineId, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, allTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, selectedMachineId, settingsMachineId, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, allTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge, activeAccountSwitches } from "./state";
 import { currentPresenceClientId } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
@@ -442,11 +443,21 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
         return;
       }
       if (seqStatus === "gap") {
+        if (activeAccountSwitches().length > 0) activeAccountSwitches.set([]);
         scheduleBootstrapRefresh();
         return;
       }
+      const nextSwitches =
+        event.type === "account_switch"
+          ? reduceActiveAccountSwitches(activeAccountSwitches(), event)
+          : activeAccountSwitches();
       const toast = infraEventToast(bootstrapData(), event);
-      if (toast) showToast(toast.message, { tone: toast.tone });
+      if (nextSwitches !== activeAccountSwitches() || toast) {
+        batch(() => {
+          if (nextSwitches !== activeAccountSwitches()) activeAccountSwitches.set(nextSwitches);
+          if (toast) showToast(toast.message, { tone: toast.tone });
+        });
+      }
       const patched = applyTeamEventPatch(bootstrapData(), event);
       if (patched.handled) {
         if (patched.changed && patched.next) {
