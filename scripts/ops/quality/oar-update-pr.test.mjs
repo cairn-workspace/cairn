@@ -7,9 +7,11 @@ import {
   buildOarUpdatePrBody,
   bumpOarVersionFiles,
   extractDtsSymbolMetadata,
+  isPrCreateForbiddenError,
   isVersionMature,
   planOarUpdatePrAction,
   runOarUpdateWorkflow,
+  syncPrToGitHub,
 } from './oar-update-pr.mjs';
 
 const makeTempDir = (prefix) => mkdtempSync(join(tmpdir(), prefix));
@@ -196,5 +198,160 @@ describe('oar-update-pr (#6840)', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('detects GitHub Actions PR creation permission errors without matching unrelated failures', () => {
+    assert.equal(
+      isPrCreateForbiddenError(
+        new Error(
+          'pull request create failed: GraphQL: GitHub Actions is not permitted to create or approve pull requests (createPullRequest)',
+        ),
+      ),
+      true,
+    );
+    assert.equal(
+      isPrCreateForbiddenError({
+        stderr: 'GraphQL: GitHub Actions is not permitted to create or approve pull requests',
+      }),
+      true,
+    );
+    assert.equal(isPrCreateForbiddenError(new Error('HTTP 500 Internal Server Error')), false);
+    assert.equal(isPrCreateForbiddenError(null), false);
+  });
+
+  it('falls back to upserting a tracking issue when gh pr create is forbidden by repo policy', () => {
+    const ghCalls = [];
+    const gitCalls = [];
+    const runGit = (args) => {
+      gitCalls.push(args);
+      if (args[0] === 'status') return 'M pnpm-lock.yaml\n';
+      return '';
+    };
+    const runGh = (args) => {
+      ghCalls.push(args);
+      if (args[0] === 'pr' && args[1] === 'list') {
+        return JSON.stringify([
+          { number: 9100, headRefName: 'chore/oar-update-0.160.0', isDraft: true },
+        ]);
+      }
+      if (args[0] === 'pr' && args[1] === 'create') {
+        const err = new Error('Command failed: gh pr create');
+        err.stderr =
+          'pull request create failed: GraphQL: GitHub Actions is not permitted to create or approve pull requests (createPullRequest)';
+        throw err;
+      }
+      if (args[0] === 'issue' && args[1] === 'list') {
+        return JSON.stringify([]);
+      }
+      if (args[0] === 'issue' && args[1] === 'create') {
+        return 'https://github.com/cairn-workspace/cairn/issues/9200\n';
+      }
+      return '';
+    };
+
+    const synced = syncPrToGitHub(
+      'cairn-workspace/cairn',
+      {
+        branch: 'chore/oar-update-0.161.0',
+        title: 'chore(oar): upgrade @botiverse/oar 0.159.1 -> 0.161.0',
+        body: 'Refs #6822\n\n## OAR Upgrade',
+        draft: true,
+        labels: ['ready-for-agent'],
+      },
+      { runGh, runGit },
+    );
+
+    assert.equal(synced.prNumber, null);
+    assert.equal(synced.prCreateForbidden, true);
+    assert.equal(synced.fallbackIssueNumber, 9200);
+    assert.equal(
+      gitCalls.some((c) => c[0] === 'push' && c.includes('chore/oar-update-0.161.0')),
+      true,
+    );
+    const issueCreate = ghCalls.find((c) => c[0] === 'issue' && c[1] === 'create');
+    assert.ok(issueCreate);
+    assert.equal(issueCreate.includes('ready-for-agent'), true);
+    const bodyIdx = issueCreate.indexOf('--body');
+    assert.match(
+      issueCreate[bodyIdx + 1],
+      /https:\/\/github\.com\/cairn-workspace\/cairn\/compare\/main\.\.\.chore\/oar-update-0\.161\.0\?expand=1/,
+    );
+    const prClose = ghCalls.find((c) => c[0] === 'pr' && c[1] === 'close');
+    assert.ok(prClose);
+    assert.equal(prClose[2], '9100');
+  });
+
+  it('updates an existing fallback tracking issue idempotently when gh pr create stays forbidden', () => {
+    const ghCalls = [];
+    const synced = syncPrToGitHub(
+      'cairn-workspace/cairn',
+      {
+        branch: 'chore/oar-update-0.161.0',
+        title: 'chore(oar): upgrade @botiverse/oar 0.159.1 -> 0.161.0',
+        body: 'Refs #6822\n\n## OAR Upgrade',
+        draft: true,
+        labels: ['ready-for-agent'],
+      },
+      {
+        runGit: () => '',
+        runGh: (args) => {
+          ghCalls.push(args);
+          if (args[0] === 'pr' && args[1] === 'list') return '[]';
+          if (args[0] === 'pr' && args[1] === 'create') {
+            throw new Error(
+              'GraphQL: GitHub Actions is not permitted to create or approve pull requests (createPullRequest)',
+            );
+          }
+          if (args[0] === 'issue' && args[1] === 'list') {
+            return JSON.stringify([
+              {
+                number: 9200,
+                title: '[OAR Upgrade] chore(oar): upgrade @botiverse/oar 0.159.1 -> 0.161.0',
+              },
+            ]);
+          }
+          return '';
+        },
+      },
+    );
+
+    assert.equal(synced.prNumber, null);
+    assert.equal(synced.prCreateForbidden, true);
+    assert.equal(synced.fallbackIssueNumber, 9200);
+    assert.equal(
+      ghCalls.some((c) => c[0] === 'issue' && c[1] === 'edit' && c[2] === '9200'),
+      true,
+    );
+    assert.equal(
+      ghCalls.some((c) => c[0] === 'issue' && c[1] === 'create'),
+      false,
+    );
+  });
+
+  it('rethrows non-permission errors from gh pr create', () => {
+    assert.throws(
+      () =>
+        syncPrToGitHub(
+          'cairn-workspace/cairn',
+          {
+            branch: 'chore/oar-update-0.161.0',
+            title: 'chore(oar): upgrade @botiverse/oar 0.159.1 -> 0.161.0',
+            body: 'Refs #6822',
+            draft: false,
+            labels: [],
+          },
+          {
+            runGit: () => '',
+            runGh: (args) => {
+              if (args[0] === 'pr' && args[1] === 'list') return '[]';
+              if (args[0] === 'pr' && args[1] === 'create') {
+                throw new Error('HTTP 500 Internal Server Error');
+              }
+              return '';
+            },
+          },
+        ),
+      /HTTP 500 Internal Server Error/,
+    );
   });
 });
