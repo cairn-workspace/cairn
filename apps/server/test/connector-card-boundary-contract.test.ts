@@ -4,6 +4,7 @@ import { connectorCardOf, REQUEST_CONNECTOR_TOOL, REQUEST_CONNECTOR_TOOL_DEF } f
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, coordinatorInput, mcpConnector } from '../src/db/schema.js';
+import { upsertGithubConnection } from '../src/integrations/github-connection.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { H, registerChiefHarness } from './chief-harness.js';
@@ -95,6 +96,35 @@ describe('ConnectorCard blocking prompt unification and 3-tier boundary contract
 
   test('allows posting and settling a permissions ConnectorCard for an already-connected GitHub integration', async () => {
     insertConnector('github', 'GitHub', 'connected');
+    upsertGithubConnection(
+      { db: H.s.db, box: H.s.secretBox },
+      { teamId: H.teamId, login: 'octocat', accessToken: 'ghu_boundary_contract_token', scope: '' },
+    );
+    H.s.ctx.githubFetch = async () =>
+      new Response(
+        JSON.stringify({
+          total_count: 1,
+          installations: [
+            {
+              id: 777,
+              app_slug: 'cairnwright',
+              target_type: 'Organization',
+              permissions: {
+                actions: 'read',
+                checks: 'read',
+                contents: 'write',
+                issue_fields: 'read',
+                issues: 'write',
+                metadata: 'read',
+                pull_requests: 'write',
+                statuses: 'read',
+                workflows: 'write',
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
 
     const badUrl = await ask({
       connector: 'github',

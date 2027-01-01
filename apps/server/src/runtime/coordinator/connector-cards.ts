@@ -15,6 +15,8 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { chiefMessage, mcpConnector } from '../../db/schema.js';
+import { verifyGithubInstallationPermissions } from '../../integrations/github-app-permissions.js';
+import type { GithubTokenDeps } from '../../integrations/github-connection.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { publishQuestion } from './coordinator-question-store.js';
@@ -170,11 +172,23 @@ function waitingRow(deps: ChiefDeps, teamId: string, requestId: string) {
   return { card, threadId: thread.id, projectId: row.projectId };
 }
 
-export function answerConnectorCard(
-  deps: ChiefDeps,
+export type ConnectorCardAnswerDeps = ChiefDeps &
+  Partial<Omit<GithubTokenDeps, 'db'>> & {
+    readonly githubApp?: Readonly<{ slug: string }> | null;
+  };
+
+function isGithubPermissionsCard(card: ConnectorCardContent): boolean {
+  return (
+    card.reason === 'permissions' &&
+    (card.slug.toLowerCase() === 'github' || directoryKey(card.name) === 'github')
+  );
+}
+
+export async function answerConnectorCard(
+  deps: ConnectorCardAnswerDeps,
   teamId: string,
   answer: ConnectorRequestAnswer,
-): ConnectorCardContent {
+): Promise<ConnectorCardContent> {
   const asked = waitingRow(deps, teamId, answer.requestId).card;
   if (answer.decision === 'cancel') {
     if (asked.status !== 'waiting') {
@@ -183,6 +197,48 @@ export function answerConnectorCard(
     return settle(deps, teamId, answer.requestId, { status: 'declined' });
   }
   requireCoordinatorRule(deps, teamId);
+  if (isGithubPermissionsCard(asked)) {
+    if (deps.box === undefined) {
+      throw new HttpError(
+        502,
+        'Could not verify GitHub permissions. GitHub verification is unavailable; please try again.',
+      );
+    }
+    const verified = await verifyGithubInstallationPermissions(
+      {
+        db: deps.db,
+        box: deps.box,
+        ...(deps.githubFetch !== undefined ? { githubFetch: deps.githubFetch } : {}),
+        ...(deps.githubBaseFetch !== undefined ? { githubBaseFetch: deps.githubBaseFetch } : {}),
+        ...(deps.oauthClient !== undefined ? { oauthClient: deps.oauthClient } : {}),
+        ...(deps.githubAppTokenSocket !== undefined
+          ? { githubAppTokenSocket: deps.githubAppTokenSocket }
+          : {}),
+        ...(deps.githubAppIdentity !== undefined
+          ? { githubAppIdentity: deps.githubAppIdentity }
+          : {}),
+        ...(deps.githubApp !== undefined ? { app: deps.githubApp } : {}),
+      },
+      teamId,
+      asked.missingPermissions,
+    );
+    if (!verified.ok) {
+      if (verified.reason === 'not_connected') {
+        throw new HttpError(409, `connector "${asked.name}" is not connected yet`);
+      }
+      const suffix =
+        verified.status !== undefined
+          ? ` (GitHub returned HTTP ${verified.status}). Please try again.`
+          : '. GitHub could not be reached; please try again.';
+      throw new HttpError(502, `Could not verify GitHub permissions${suffix}`);
+    }
+    if (verified.missingPermissions.length > 0) {
+      throw new HttpError(
+        409,
+        `GitHub permissions are still missing: ${verified.missingPermissions.join(', ')}. Accept them on GitHub and try again.`,
+      );
+    }
+  }
   const row = findTeamConnector(deps.db, teamId, asked.slug, asked.name, answer.connectorId);
   if (row === undefined) {
     if (asked.reason === 'permissions') {

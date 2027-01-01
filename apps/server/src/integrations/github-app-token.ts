@@ -84,6 +84,27 @@ export function findMissingAppPermissions(
   return missing.sort();
 }
 
+export function findMissingRequestedPermissions(
+  granted: Readonly<Record<string, unknown>> | null | undefined,
+  requested: readonly string[],
+): string[] {
+  const missing: string[] = [];
+  for (const spec of requested) {
+    const [rawName, rawLevel] = spec.split(':');
+    const permission = rawName?.trim().toLowerCase() ?? '';
+    const requiredLevel = rawLevel?.trim().toLowerCase() ?? 'read';
+    if (permission.length === 0) continue;
+    const rawGranted = granted?.[permission];
+    const grantedRank =
+      typeof rawGranted === 'string' ? (PERMISSION_LEVEL_RANK[rawGranted.toLowerCase()] ?? 0) : 0;
+    const requiredRank = PERMISSION_LEVEL_RANK[requiredLevel] ?? 1;
+    if (grantedRank < requiredRank) {
+      missing.push(`${permission}:${requiredLevel}`);
+    }
+  }
+  return [...new Set(missing)].sort();
+}
+
 export function githubAppUpdatePermissionsUrl(
   installation: {
     readonly id?: number | null;

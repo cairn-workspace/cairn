@@ -50,7 +50,7 @@ import {
 } from '../../runtime/tasks/worker-question-answer.js';
 import type { ProjectPatchDeps } from '../../state/projects/project-validation.js';
 import { answerCodeCard } from './code-cards.js';
-import { answerConnectorCard } from './connector-cards.js';
+import { answerConnectorCard, type ConnectorCardAnswerDeps } from './connector-cards.js';
 import {
   askQuestionContentOf,
   cancelQuestion,
@@ -69,7 +69,6 @@ import { answerProjectCreateCard } from './project-create-cards.js';
 import { answerSecretCard } from './secret-cards.js';
 import {
   answerChiefQuestion,
-  type ChiefDeps,
   getChiefThread,
   requireUnarchivedProject,
   requireWritableQuestionTarget,
@@ -78,7 +77,7 @@ import {
 type SecretCardDeps = Parameters<typeof answerSecretCard>[0];
 type ProjectCreateCardDeps = Parameters<typeof answerProjectCreateCard>[0];
 
-export interface SettleInteractionCardDeps extends ChiefDeps {
+export interface SettleInteractionCardDeps extends ConnectorCardAnswerDeps {
   reposDir: string;
   dataDir?: string;
   githubAppTokenSocket?: string | null | undefined;
@@ -663,8 +662,14 @@ export async function settleInteractionCard(
     return { kind: 'code', card };
   }
   if (input.kind === 'connector') {
-    const card = answerConnectorCard(deps, input.teamId, input.answer);
-    return { kind: 'connector', card };
+    return runSerializedSettlement(
+      deps.db,
+      `connector:${input.teamId}:${input.answer.requestId}`,
+      async () => {
+        const card = await answerConnectorCard(deps, input.teamId, input.answer);
+        return { kind: 'connector' as const, card };
+      },
+    );
   }
   if (input.kind === 'project_create') {
     const card = await runSerializedSettlement(
