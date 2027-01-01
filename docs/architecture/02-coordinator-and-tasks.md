@@ -117,6 +117,16 @@ stateDiagram-v2
   - For a continuation or handoff carrying `sourceTodoId` / `supersedesTodoId` / `todoId`, `inheritTodoRequestState` (`dispatch-request-lineage.ts`) inherits the origin task's requirement, decisions, and attachments as `baseSegments` and appends only `scopedTurnSegment` (deduplicated by normalized text, not by message key, so two distinct quotes from the same chat message stay distinct) as the new-turn delta.
   - `dispatchOncePerTurn` (`oar-coordinator-mcp-task-control.ts`) includes `scopeQuote` in its per-turn dedup cache key, so two same-turn calls with the same `title` but different `scopeQuote` values never collapse into one dispatch.
 
+### Blocking Prompt Surface Boundary (Card vs Notification vs Settings)
+
+All blocking permission, connector, and expired-auth prompts follow one canonical 3-tier boundary:
+
+| Situation | Surface | Primitive |
+|---|---|---|
+| Active task or Coordinator hits a blocking missing permission, missing MCP connector, or expired OAuth/account token | **Inline interactive card** in chat (1-click action -> settle in place -> auto-resume task) | Reuse `ConnectorCard` (`packages/shared/src/protocol/connector-request.ts`, `reason`: `connect` / `permissions` / `reauth`) — never create a duplicate card component |
+| Task is parked waiting on that card and owner is away/backgrounded | **System notification** (deep-link only, no inline auth buttons; Coordinator-only) | `notifyTodo` |
+| Passive browsing in Settings or project pages | **Inline status row / 403 error action button** | `AppsSection.tsx` / `InlineErrorSlot` |
+
 ## Related Decisions
 
 - [03. Merge Queue & Delivery Pipeline](./03-merge-queue-and-delivery.md)
