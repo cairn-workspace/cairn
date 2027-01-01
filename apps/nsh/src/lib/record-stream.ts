@@ -20,7 +20,12 @@ export function isBatchableStreamRecord(rec: OarStreamRecord): boolean {
   }
   const payload = rec.payload;
   if (rec.kind === "tool") {
-    return payload?.stage === "input" || payload?.stage === "output";
+    return (
+      payload?.stage === "input" ||
+      payload?.stage === "output" ||
+      payload?.stage === "started" ||
+      payload?.stage === "ended"
+    );
   }
   if (rec.kind === "assistant") {
     return payload?.final !== true && payload?.settled !== true;
