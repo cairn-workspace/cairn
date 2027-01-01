@@ -27,7 +27,7 @@ test("accountDisplay hides raw numeric IDs, promotes custom labels, and marks qu
   expect(accountDisplay({ id: "a", identity: "ID 123456", label: "豆包" }, "doubao")).toEqual({
     primary: "豆包",
     secondary: null,
-    supportsQuota: true,
+    supportsQuota: false,
   });
   expect(accountDisplay({ id: "a2", identity: null, label: "Devin" }, "devin").supportsQuota).toBe(false);
   expect(accountDisplay({ id: "b", identity: "me@example.com", label: "工作号" }, "codex")).toEqual({
@@ -40,7 +40,7 @@ test("accountDisplay hides raw numeric IDs, promotes custom labels, and marks qu
     secondary: null,
     supportsQuota: true,
   });
-  expect(accountDisplay({ id: "d", identity: null, label: "CodeBuddy" }, "codebuddy").supportsQuota).toBe(true);
+  expect(accountDisplay({ id: "d", identity: null, label: "CodeBuddy" }, "codebuddy").supportsQuota).toBe(false);
 });
 
 test("quotaLines preserves one decimal and formats Paseo-aligned relative countdowns with absolute tooltip", () => {

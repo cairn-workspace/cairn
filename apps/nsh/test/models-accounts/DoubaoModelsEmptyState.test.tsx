@@ -95,7 +95,6 @@ test("renders truthful CLI/ACP probe timeout error and retries probe when Doubao
     },
   );
   await app.waitFor("models-doubao-probe-error");
-  expect(app.shows("models-doubao-empty-scan")).toBe(false);
   expect(app.shows("models-doubao-retry-probe")).toBe(true);
   expect(app.texts().join(" ")).toContain("the ACP agent did not answer initialize within 15000ms");
   await app.screenshot("dist/nsh-screenshots/01-doubao-probe-timeout-error.png").catch(() => undefined);
@@ -105,23 +104,7 @@ test("renders truthful CLI/ACP probe timeout error and retries probe when Doubao
   expect(refreshCalls).toBe(1);
 });
 
-test("renders web quota scan CTA when Doubao has no probe error and web quota session is missing", async () => {
-  const app = await openDoubaoModels({
-    accounts: {
-      doubao: {
-        activeAccountId: "1014187177031284",
-        accounts: [{ id: "1014187177031284", identity: "ID 1014187177031284", state: "signed-in" }],
-        canSignIn: true,
-      },
-    },
-    acp: { agents: [] },
-  });
-  await app.waitFor("models-doubao-empty-scan");
-  expect(app.shows("models-doubao-probe-error")).toBe(false);
-  await app.screenshot("dist/nsh-screenshots/02-doubao-missing-web-quota.png").catch(() => undefined);
-});
-
-test("renders generic empty offers line when Doubao web quota is synced and no probe error exists", async () => {
+test("renders generic empty offers line when Doubao has no models and no probe error exists", async () => {
   const app = await openDoubaoModels({
     accounts: {
       doubao: {
@@ -131,9 +114,6 @@ test("renders generic empty offers line when Doubao web quota is synced and no p
             id: "1014187177031284",
             identity: "ID 1014187177031284",
             state: "signed-in",
-            usage: {
-              windows: [{ id: "five_hour", usedPercent: 20, resetsAt: new Date(Date.now() + 3600_000).toISOString() }],
-            },
           },
         ],
         canSignIn: true,
@@ -143,5 +123,4 @@ test("renders generic empty offers line when Doubao web quota is synced and no p
   });
   await app.waitFor("models-empty-offers");
   expect(app.shows("models-doubao-probe-error")).toBe(false);
-  expect(app.shows("models-doubao-empty-scan")).toBe(false);
 });

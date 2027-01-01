@@ -44,6 +44,13 @@ export function accountVendorReportsQuota(vendor: AccountVendor): boolean {
   return !ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE.includes(vendor);
 }
 
+const ACCOUNT_VENDORS_WITH_HIDDEN_QUOTA: readonly AccountVendor[] = ['codebuddy', 'doubao'];
+
+/** Whether people see the quota of this vendor's accounts; routing may still read it. */
+export function accountVendorShowsQuota(vendor: AccountVendor): boolean {
+  return accountVendorReportsQuota(vendor) && !ACCOUNT_VENDORS_WITH_HIDDEN_QUOTA.includes(vendor);
+}
+
 export const ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER: readonly AccountVendor[] = [
   'codebuddy',
   'doubao',

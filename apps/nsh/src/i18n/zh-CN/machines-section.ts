@@ -167,8 +167,6 @@ export const zhCNMachinesSection = {
   "modelPicker.triggerTooltip": "模型与推理强度",
   "modelPicker.switchLabel": "切换模型与推理强度",
   "modelPicker.fastEnabled": "Fast 已开启",
-  "modelPicker.unavailable": "当前模型不可用",
-  "modelPicker.switchTo": "切换为 {label}",
   "modelPicker.emptyMatch": "没有匹配的模型",
   "modelPicker.searchPlaceholder": "搜索模型或服务商…",
 

@@ -191,7 +191,7 @@ async function openSettingsModels(app: AppHandle) {
   }
   await app.waitFor("account-m1-ag-probe", { timeout: 15_000 });
   await app.waitUntil(
-    () => app.shows("account-quota-body-ag-probe") && !app.shows("account-quota-syncing-ag-probe"),
+    () => app.shows("account-quota-body-ag-probe"),
     { timeout: 15_000 },
   );
 }
@@ -235,43 +235,35 @@ function slotHasText(app: AppHandle, i: number, text: string): boolean {
   return app.shows(`id:account-quota-slot-${i}-ag-probe >> text:${text}`);
 }
 
-function expectSlotLabels(app: AppHandle, labels: [string, string, string, string]) {
-  for (let i = 0; i < 4; i++) {
-    expect(slotHasText(app, i, labels[i] ?? "")).toBe(true);
-  }
+function expectRows(app: AppHandle, rows: readonly (readonly [label: string, value: string])[]) {
+  rows.forEach(([label, value], i) => {
+    expect(slotHasText(app, i, label)).toBe(true);
+    expect(slotHasText(app, i, value)).toBe(true);
+  });
+  expect(app.shows(`account-quota-slot-${rows.length}-ag-probe`)).toBe(false);
+  expect(app.texts()).not.toContain("—");
 }
 
-function expectSlotValues(app: AppHandle, values: [string, string, string, string], maxRightX?: number) {
-  for (let i = 0; i < 4; i++) {
-    const sel = `id:account-quota-slot-${i}-ag-probe >> text:${values[i] ?? ""}`;
-    expect(app.shows(sel)).toBe(true);
-    if (maxRightX !== undefined) {
-      const r = app.layout(sel);
-      if (!r) throw new Error(`missing text rect ${sel}`);
-      expect(r.x + r.width).toBeLessThanOrEqual(maxRightX + 1);
-    }
-  }
-}
-
-function belowSiblingIds(app: AppHandle): string[] {
-  const y = needRect(app, "account-m1-ag-probe").y;
-  return ["account-m1-ag-healthy", "account-m1-ag-next"].filter(
-    (id) => app.layout(id) !== null && needRect(app, id).y > y + 5,
-  );
-}
-
-function assertFourSlotsCleanGeometry(app: AppHandle, body: LayoutRect, expectedHeight: number, rightInsetPx: number) {
-  expect(Math.abs(body.height - expectedHeight)).toBeLessThanOrEqual(1);
-  let prevBottom = -Infinity;
-  for (const id of SLOT_IDS) {
-    const r = needRect(app, id);
+function expectRowsInside(app: AppHandle, count: number, rightInsetPx: number) {
+  const body = needRect(app, "account-quota-body-ag-probe");
+  let bottom = -Infinity;
+  for (let i = 0; i < count; i++) {
+    const r = needRect(app, `account-quota-slot-${i}-ag-probe`);
     expect(Math.round(r.height)).toBe(18);
-    expect(r.y).toBeGreaterThan(prevBottom - 0.5);
-    prevBottom = r.y + r.height;
-    expect(r.x).toBeGreaterThanOrEqual(body.x - 1);
+    expect(r.y).toBeGreaterThan(bottom - 0.5);
+    bottom = r.y + r.height;
     expect(r.x + r.width).toBeLessThanOrEqual(body.x + body.width - rightInsetPx + 1);
   }
+  expect(Math.abs(body.y + body.height - bottom)).toBeLessThanOrEqual(1);
 }
+
+const ALL_ROWS = [
+  ["Gemini · 5 小时", "81%"],
+  ["Gemini · 每周", "62%"],
+  ["Claude/GPT · 5 小时", "93%"],
+  ["Claude/GPT · 每周", "47%"],
+] as const;
+const WEEKLY_ROWS = [ALL_ROWS[1], ALL_ROWS[3]] as const;
 
 test("Pool Models: all 4 Antigravity windows stay directly visible in 4 semantic rows despite scrambled order", async () => {
   setLocale("zh-CN");
@@ -288,13 +280,11 @@ test("Pool Models: all 4 Antigravity windows stay directly visible in 4 semantic
 
   await shoot(app, "7845-pool-models-4win", true);
 
-  expectSlotValues(app, ["81%", "62%", "93%", "47%"]);
-  expectSlotLabels(app, ["Gemini · 5 小时", "Gemini · 每周", "Claude/GPT · 5 小时", "Claude/GPT · 每周"]);
-
-  assertFourSlotsCleanGeometry(app, needRect(app, "account-quota-body-ag-probe"), 84, 0);
+  expectRows(app, ALL_ROWS);
+  expectRowsInside(app, 4, 0);
 });
 
-test("Pool Models: both 5h windows expiring only empties 5h slots and keeps every slot rect fixed", async () => {
+test("Pool Models: a row goes when its window has passed, and an account without numbers shows none", async () => {
   setLocale("zh-CN");
   const ctx = await openPoolApp({
     id: "ag-probe",
@@ -305,46 +295,22 @@ test("Pool Models: both 5h windows expiring only empties 5h slots and keeps ever
   });
   const app = ctx.app;
   await openSettingsModels(app);
-  await app.waitUntil(() => app.texts().includes("47%") && app.texts().includes("81%"), {
+  await app.waitUntil(() => slotHasText(app, 3, "47%"), { timeout: 15_000 });
+
+  ctx.setProbe({ label: "PoolVis-after-exp", usage: winList(expiredFiveHours()) });
+  await app.press("models-refresh");
+  await app.waitUntil(() => app.texts().includes("PoolVis-after-exp") && slotHasText(app, 1, "47%"), {
     timeout: 15_000,
   });
-  await new Promise((r) => setTimeout(r, 300));
+  await shoot(app, "9286-models-5h-passed", true);
+  expectRows(app, WEEKLY_ROWS);
+  expectRowsInside(app, 2, 0);
 
-  const beforeSlots = Object.fromEntries(SLOT_IDS.map((id) => [id, needRect(app, id)]));
-  const beforeBody = needRect(app, "account-quota-body-ag-probe");
-
-  await assertStableAcrossTransition(
-    app,
-    { siblingTestIds: belowSiblingIds(app), actionButtonTestIds: ["account-menu-ag-probe"] },
-    async () => {
-      ctx.setProbe({
-        label: "PoolVis-after-exp",
-        state: "signed-in",
-        usage: winList(expiredFiveHours()),
-      });
-      await app.press("models-refresh");
-      await app.waitUntil(
-        () =>
-          app.texts().includes("PoolVis-after-exp") &&
-          slotHasText(app, 0, "—") &&
-          slotHasText(app, 2, "—") &&
-          !app.texts().includes("81%") &&
-          !app.texts().includes("93%"),
-        { timeout: 15_000 },
-      );
-      await new Promise((r) => setTimeout(r, 350));
-      await shoot(app, "7845-pool-models-5h-expired", true);
-    },
-  );
-
-  expectSlotValues(app, ["—", "62%", "—", "47%"]);
-  expectSlotLabels(app, ["Gemini · 5 小时", "Gemini · 每周", "Claude/GPT · 5 小时", "Claude/GPT · 每周"]);
-  expectSameRect(beforeBody, needRect(app, "account-quota-body-ag-probe"), "body");
-  for (const id of SLOT_IDS) {
-    const prev = beforeSlots[id];
-    if (!prev) throw new Error(`missing before rect ${id}`);
-    expectSameRect(prev, needRect(app, id), id);
-  }
+  ctx.setProbe({ label: "PoolVis-no-numbers", usage: winList([]) });
+  await app.press("models-refresh");
+  await app.waitUntil(() => app.texts().includes("PoolVis-no-numbers"), { timeout: 15_000 });
+  await app.waitUntil(() => !app.shows("account-quota-body-ag-probe"), { timeout: 15_000 });
+  await shoot(app, "9286-models-no-numbers", true);
 });
 
 test("Pool Models: asymmetric pool data (only 3p 5h and Gemini weekly) never cross-assigns slots", async () => {
@@ -366,12 +332,13 @@ test("Pool Models: asymmetric pool data (only 3p 5h and Gemini weekly) never cro
   await new Promise((r) => setTimeout(r, 300));
 
   await shoot(app, "7845-pool-models-asymmetric", true);
-  expectSlotValues(app, ["—", "88%", "75%", "—"]);
-  expectSlotLabels(app, ["Gemini · 5 小时", "Gemini · 每周", "Claude/GPT · 5 小时", "Claude/GPT · 每周"]);
-  assertFourSlotsCleanGeometry(app, needRect(app, "account-quota-body-ag-probe"), 84, 0);
+  expectRows(app, [
+    ["Gemini · 每周", "88%"],
+    ["Claude/GPT · 5 小时", "75%"],
+  ]);
 });
 
-test("Pool Sidebar: 4 semantic rows show all 4 quotas with zero overflow and fixed geometry", async () => {
+test("Pool Sidebar: every reported window has a row inside the popover", async () => {
   setLocale("zh-CN");
   const ctx = await openPoolApp({
     id: "ag-probe",
@@ -392,35 +359,13 @@ test("Pool Sidebar: 4 semantic rows show all 4 quotas with zero overflow and fix
   await new Promise((r) => setTimeout(r, 350));
 
   await shoot(app, "7845-pool-sidebar-4win", false);
-  expectSlotValues(app, ["81%", "62%", "93%", "47%"]);
-
-  const outer = needRect(app, "sidebar-account-quota-ag-probe");
-  assertFourSlotsCleanGeometry(app, outer, 72, 8);
-  const innerRight = outer.x + outer.width - 8;
-  expectSlotValues(app, ["81%", "62%", "93%", "47%"], innerRight);
-
-  const beforeSlots = Object.fromEntries(SLOT_IDS.map((id) => [id, needRect(app, id)]));
-  const btnIds = ["sidebar-account-btn-ag-healthy", "sidebar-account-btn-ag-next"];
-  const beforeBtns = Object.fromEntries(btnIds.map((id) => [id, needRect(app, id)]));
+  expectRows(app, ALL_ROWS);
+  expectRowsInside(app, 4, 8);
 
   ctx.setProbe({ state: "signed-in", usage: winList(expiredFiveHours()) });
   ctx.pushQuotaSse();
-  await app.waitUntil(() => slotHasText(app, 0, "—") && slotHasText(app, 2, "—"), {
-    timeout: 15_000,
-  });
-  await new Promise((r) => setTimeout(r, 350));
-
-  expectSlotValues(app, ["—", "62%", "—", "47%"]);
-  expectSameRect(outer, needRect(app, "sidebar-account-quota-ag-probe"), "sidebar-outer");
-  for (const id of SLOT_IDS) {
-    const prev = beforeSlots[id];
-    if (!prev) throw new Error(`missing before rect ${id}`);
-    expectSameRect(prev, needRect(app, id), id);
-  }
-  for (const id of btnIds) {
-    const prev = beforeBtns[id];
-    if (!prev) throw new Error(`missing before btn rect ${id}`);
-    expectSameRect(prev, needRect(app, id), id);
-  }
-  await shoot(app, "7845-pool-sidebar-after-5h", false);
+  await app.waitUntil(() => slotHasText(app, 1, "47%"), { timeout: 15_000 });
+  await shoot(app, "9286-sidebar-5h-passed", false);
+  expectRows(app, WEEKLY_ROWS);
+  expectRowsInside(app, 2, 8);
 });

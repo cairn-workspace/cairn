@@ -1,18 +1,15 @@
 import { expect, test } from "nsh/test";
 import type { CairnMachine, MachineAccountEntry } from "../src/api/types";
 import {
+  accountDisplay,
   accountQuotaBodyModel,
   antigravityPoolOfWindow,
   accountQuotaExhaustedNow,
   accountQuotaStatusTagKey,
   cachedQuotaWindowsAllExpired,
-  accountQuotaBodyHeightPx,
-  accountQuotaSlotCount,
-  QUOTA_ROW_HEIGHT_PX,
-  QUOTA_STACK_GAP_PX,
   quotaLines,
-  showQuotaSyncingPlaceholder,
 } from "../src/lib/accounts";
+import { modelQuotaBadgeText } from "../src/lib/model-quota";
 import { buildTrayStatus } from "../src/lib/tray-status";
 
 const HOUR = 3_600_000;
@@ -78,7 +75,7 @@ test("expired-cache limited vs genuinely-limited vs healthy siblings never conta
   expect(accountQuotaExhaustedNow(neverChecked, now)).toBe(true);
 });
 
-test("Antigravity tray status shows weekly remaining, neutral syncing for all-expired, exhausted only for live full", () => {
+test("Antigravity tray status shows weekly remaining, nothing for all-expired, exhausted only for live full", () => {
   const now = Date.now();
   const future = new Date(now + 3 * 86_400_000).toISOString();
   const past = new Date(now - HOUR).toISOString();
@@ -141,7 +138,7 @@ test("Antigravity tray status shows weekly remaining, neutral syncing for all-ex
   const liveFull = byId("ag-live-full");
   expect(weekly?.statusText).toBe("周 55" + PCT);
   expect(weekly?.tone).toBe("running");
-  expect(expired?.statusText).toBe("同步中");
+  expect(expired?.statusText).toBe("");
   expect(expired?.tone).toBe("neutral");
   expect(liveFull?.statusText).toBe("额度用完");
   expect(liveFull?.tone).toBe("waiting");
@@ -179,250 +176,120 @@ test("accountQuotaStatusTagKey only tags live exhaustion or auth trouble, never 
   expect(accountQuotaStatusTagKey({ id: "e3", state: "signed-out" }, now)).toBe("libAccounts.state.needsSignIn");
 });
 
-test("showQuotaSyncingPlaceholder never replaces visible bars, skips non-quota vendors and auth trouble", () => {
+function shownRows(account: MachineAccountEntry, now: number): string[] {
+  const m = accountQuotaBodyModel(account, true, now);
+  return m.kind === "rows" ? m.rows.map((row) => row.id) : [m.kind];
+}
+
+const inPool = (w: ReturnType<typeof win>, name: string) => ({ ...w, scope: { kind: "models", name } });
+
+test("an account without quota numbers shows nothing, whatever the reason", () => {
   const now = Date.now();
   const past = new Date(now - HOUR).toISOString();
-  const future = new Date(now + 2 * HOUR).toISOString();
-
-  const healthy: MachineAccountEntry = {
-    id: "ok",
-    state: "signed-in",
-    usage: { windows: [win("w", "5h", 20, 18_000_000, future)] },
-  };
-  expect(showQuotaSyncingPlaceholder(healthy, true, now)).toBe(false);
-
-  const liveFullWithWindows: MachineAccountEntry = {
-    id: "lf",
-    state: "limited",
-    usage: { windows: [win("w", "Weekly", 100, WEEK, future)] },
-  };
-  expect(showQuotaSyncingPlaceholder(liveFullWithWindows, true, now)).toBe(false);
-
-  const expiredCacheLimited: MachineAccountEntry = {
-    id: "ec",
-    state: "limited",
-    usage: { windows: [win("w", "Weekly", 100, WEEK, past)] },
-  };
-  expect(showQuotaSyncingPlaceholder(expiredCacheLimited, true, now)).toBe(true);
-
-  expect(showQuotaSyncingPlaceholder({ id: "never", state: "signed-in" }, true, now)).toBe(true);
-  expect(showQuotaSyncingPlaceholder({ id: "never-nonquota", state: "signed-in" }, false, now)).toBe(false);
-  expect(showQuotaSyncingPlaceholder({ id: "expired-auth", state: "expired" }, true, now)).toBe(false);
-  expect(showQuotaSyncingPlaceholder({ id: "needs-signin", state: "needs-sign-in" }, true, now)).toBe(false);
-  expect(
-    showQuotaSyncingPlaceholder(
-      { id: "expired-auth-stale", state: "expired", usage: { windows: [win("w", "Weekly", 100, WEEK, past)] } },
-      true,
-      now,
-    ),
-  ).toBe(false);
+  const quotaSyncs: MachineAccountEntry["quotaSync"][] = [
+    undefined,
+    { refreshing: true },
+    { refreshing: false },
+    { refreshing: false, lastError: "auth" },
+    { refreshing: false, lastError: "failed", nextRetryAt: now + 30_000 },
+  ];
+  for (const quotaSync of quotaSyncs) {
+    for (const state of ["signed-in", "limited", "unknown"]) {
+      const account: MachineAccountEntry = { id: "a", state, ...(quotaSync ? { quotaSync } : {}) };
+      expect(shownRows(account, now)).toEqual(["none"]);
+      const expired = { ...account, usage: { windows: [win("old", "5h", 100, 5 * HOUR, past)] } };
+      expect(shownRows(expired, now)).toEqual(["none"]);
+    }
+  }
+  const unsupported = accountQuotaBodyModel({ id: "u", state: "signed-in" }, false, now);
+  expect(unsupported.kind).toBe("none");
 });
 
-function slotAt(model: ReturnType<typeof accountQuotaBodyModel>, index: number) {
-  if (model.kind !== "rows") throw new Error("expected rows model");
-  const slot = model.slots[index];
-  if (!slot) throw new Error(`missing slot ${index} (len ${model.slots.length})`);
-  return slot;
-}
+test("a signed-out account offers the way back in", () => {
+  const now = Date.now();
+  for (const state of ["expired", "needs-sign-in", "signed-out", "logged-out"]) {
+    expect(shownRows({ id: state, state }, now)).toEqual(["auth"]);
+  }
+});
 
-function lineAt(model: ReturnType<typeof accountQuotaBodyModel>, index: number) {
-  const slot = slotAt(model, index);
-  if (slot.kind !== "line") throw new Error(`expected line in slot ${index}, got ${slot.kind}`);
-  return slot.line;
-}
-
-test("quota schema slot geometry and accountQuotaBodyModel form a schema-fixed state machine", () => {
+test("only reported windows become rows, in one order", () => {
   const now = Date.now();
   const past = new Date(now - HOUR).toISOString();
   const future = new Date(now + 2 * HOUR).toISOString();
-  const futureWeek = new Date(now + 4 * 24 * HOUR).toISOString();
+  const windows = [
+    inPool(win("3p-weekly", "weekly", 50, WEEK, future), "Claude and GPT models"),
+    inPool(win("3p-5h", "5h", 40, 5 * HOUR, future), "Claude and GPT models"),
+    inPool(win("gemini-weekly", "weekly", 30, WEEK, future), "Gemini Models"),
+    inPool(win("gemini-5h", "5h", 20, 5 * HOUR, future), "Gemini Models"),
+  ];
+  const account: MachineAccountEntry = { id: "agy", state: "signed-in", usage: { windows } };
+  const order = ["gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"];
+  expect(shownRows(account, now)).toEqual(order);
+  expect(shownRows({ ...account, usage: { windows: [...windows].reverse() } }, now)).toEqual(order);
 
-  expect(QUOTA_ROW_HEIGHT_PX).toBe(18);
-  expect(QUOTA_STACK_GAP_PX).toBe(4);
-  expect(accountQuotaBodyHeightPx(2, QUOTA_STACK_GAP_PX)).toBe(40);
-  expect(accountQuotaBodyHeightPx(2, 0)).toBe(36);
-  expect(accountQuotaBodyHeightPx(4, QUOTA_STACK_GAP_PX)).toBe(84);
-  expect(accountQuotaBodyHeightPx(4, 0)).toBe(72);
+  const fiveHourOver = windows.map((w) => (w.id.endsWith("5h") ? { ...w, resetsAt: past } : w));
+  expect(shownRows({ ...account, usage: { windows: fiveHourOver } }, now)).toEqual(["gemini-weekly", "3p-weekly"]);
 
-  // Slot count is pure schema: Antigravity = 4 even before any window data arrives or when expired.
-  expect(accountQuotaSlotCount({ id: "agy-empty", state: "signed-in" }, "antigravity")).toBe(4);
-  expect(accountQuotaSlotCount({ id: "plain", state: "signed-in" }, "claude-code")).toBe(2);
+  const claude = [win("5h", "5h", 35, 5 * HOUR, future), win("week", "weekly", 35, WEEK, future)];
+  const opus = { ...win("opus", "weekly", 90, WEEK, future), scope: { kind: "model", name: "Opus" } };
+  const m = accountQuotaBodyModel({ id: "c", state: "signed-in", usage: { windows: [opus, ...claude] } }, true, now);
+  if (m.kind !== "rows") throw new Error("expected rows");
+  expect(m.rows.map((r) => r.id)).toEqual(["5h", "week"]);
+  expect(m.all.length).toBe(3);
 
-  const unsupported = accountQuotaBodyModel({ id: "u", state: "signed-in" }, false, now, "antigravity");
-  expect(unsupported).toMatchObject({ kind: "unsupported", slotCount: 4 });
-
-  for (const state of ["expired", "needs-sign-in", "signed-out", "logged-out"]) {
-    const m = accountQuotaBodyModel(
-      { id: state, state, usage: { windows: [win("old", "5h", 100, 18_000_000, past)] } },
-      true,
-      now,
-      "antigravity",
-    );
-    expect(m).toMatchObject({ kind: "auth", slotCount: 4 });
-  }
-
-  for (const acc of [
-    { id: "s", state: "signed-in" },
-    { id: "unknown", state: "unknown" },
-    { id: "ec", state: "limited", usage: { windows: [win("old", "5h", 100, 18_000_000, past)] } },
-  ] as MachineAccountEntry[]) {
-    expect(accountQuotaBodyModel(acc, true, now, "antigravity")).toMatchObject({
-      kind: "syncing",
-      slotCount: 4,
-    });
-  }
-
-  const two: MachineAccountEntry = {
-    id: "two",
-    state: "signed-in",
-    usage: {
-      windows: [
-        win("5h", "5h", 35, 18_000_000, future),
-        win("week", "weekly", 35, WEEK, futureWeek),
-      ],
-    },
+  const credits: MachineAccountEntry = {
+    id: "cb",
+    state: "limited",
+    usage: { windows: [win("credits", "Credits", 88.1, 30 * 24 * HOUR, future)] },
   };
-  const twoModel = accountQuotaBodyModel(two, true, now, "claude-code");
-  expect(twoModel.kind).toBe("rows");
-  expect(lineAt(twoModel, 0).id).toBe("5h");
-  expect(lineAt(twoModel, 1).id).toBe("week");
-  if (twoModel.kind === "rows") expect(twoModel.slots.length).toBe(2);
+  expect(shownRows(credits, now)).toEqual(["credits"]);
+});
 
-  const four: MachineAccountEntry = {
-    id: "four",
-    state: "signed-in",
-    usage: {
-      windows: [
-        { ...win("g-5h", "g5h", 20, 18_000_000, future), scope: { kind: "models", name: "Gemini Models" } },
-        { ...win("g-w", "gw", 30, WEEK, futureWeek), scope: { kind: "models", name: "Gemini Models" } },
-        { ...win("c-5h", "c5h", 40, 18_000_000, future), scope: { kind: "models", name: "Claude and GPT models" } },
-        { ...win("c-w", "cw", 50, WEEK, futureWeek), scope: { kind: "models", name: "Claude and GPT models" } },
-      ],
-    },
-  };
-  const fourModel = accountQuotaBodyModel(four, true, now, "antigravity");
-  expect(fourModel.kind).toBe("rows");
-  if (fourModel.kind === "rows") expect(fourModel.slots.length).toBe(4);
-  expect([0, 1, 2, 3].map((i) => lineAt(fourModel, i).id)).toEqual(["g-5h", "g-w", "c-5h", "c-w"]);
-
-  // Shuffled server window order never swaps semantic positions or drops any window.
-  const fw = four.usage?.windows ?? [];
-  const fw0 = fw[0];
-  const fw1 = fw[1];
-  const fw2 = fw[2];
-  const fw3 = fw[3];
-  if (!fw0 || !fw1 || !fw2 || !fw3) throw new Error("expected 4 fixture windows");
-  const shuffled: MachineAccountEntry = {
-    ...four,
-    usage: { windows: [fw3, fw2, fw1, fw0] },
-  };
-  const shuffledModel = accountQuotaBodyModel(shuffled, true, now, "antigravity");
-  expect([0, 1, 2, 3].map((i) => lineAt(shuffledModel, i).id)).toEqual([
-    "g-5h",
-    "g-w",
-    "c-5h",
-    "c-w",
+test("a used-up week hides the shorter windows it makes unusable", () => {
+  const now = Date.now();
+  const future = new Date(now + 2 * HOUR).toISOString();
+  const windows = [
+    inPool(win("gemini-5h", "5h", 0, 5 * HOUR), "Gemini Models"),
+    inPool(win("gemini-weekly", "weekly", 88.3, WEEK, future), "Gemini Models"),
+    inPool(win("3p-5h", "5h", 0, 5 * HOUR), "Claude and GPT models"),
+    inPool(win("3p-weekly", "weekly", 100, WEEK, future), "Claude and GPT models"),
+  ];
+  expect(shownRows({ id: "a", state: "signed-in", usage: { windows } }, now)).toEqual([
+    "gemini-5h",
+    "gemini-weekly",
+    "3p-weekly",
   ]);
+  const opusUsedUp = [
+    win("5h", "5h", 35, 5 * HOUR, future),
+    { ...win("opus", "weekly", 100, WEEK, future), scope: { kind: "model", name: "Opus" } },
+  ];
+  expect(shownRows({ id: "b", state: "signed-in", usage: { windows: opusUsedUp } }, now)).toEqual(["5h", "opus"]);
+});
 
-  // Asymmetric partial pools: missing windows render placeholders in their OWN slot only.
-  const mixedPartial: MachineAccountEntry = {
-    id: "mixed-partial",
-    state: "limited",
-    usage: {
-      windows: [
-        { ...win("3p-5h", "5h", 25, 18_000_000, future), scope: { kind: "models", name: "Claude and GPT models" } },
-        { ...win("gemini-weekly", "weekly", 0, WEEK, futureWeek), scope: { kind: "models", name: "Gemini Models" } },
-      ],
-    },
-  };
-  const mpModel = accountQuotaBodyModel(mixedPartial, true, now, "antigravity");
-  expect(slotAt(mpModel, 0).kind).toBe("placeholder");
-  expect(lineAt(mpModel, 1).id).toBe("gemini-weekly");
-  expect(lineAt(mpModel, 2).id).toBe("3p-5h");
-  expect(slotAt(mpModel, 3).kind).toBe("placeholder");
+test("a Claude Code window named claude is not in the Claude and GPT pool", () => {
+  expect(antigravityPoolOfWindow(win("claude-five-hour", "five_hour", 10, 5 * HOUR))).toBe(null);
+});
 
-  // Both 5h windows expired while both weekly windows are still live: 5h slots empty in place, weekly untouched.
-  const both5hExpired: MachineAccountEntry = {
-    id: "both-5h-expired",
+test("CodeBuddy and Doubao accounts show no quota anywhere", () => {
+  const now = Date.now();
+  const future = new Date(now + 24 * HOUR).toISOString();
+  const account: MachineAccountEntry = {
+    id: "a1",
+    identity: "a1@example.com",
     state: "signed-in",
-    usage: {
-      windows: [
-        { ...win("gemini-5h", "5h", 100, 18_000_000, past), scope: { kind: "models", name: "Gemini Models" } },
-        { ...win("gemini-weekly", "weekly", 38, WEEK, futureWeek), scope: { kind: "models", name: "Gemini Models" } },
-        { ...win("3p-5h", "5h", 100, 18_000_000, past), scope: { kind: "models", name: "Claude and GPT models" } },
-        { ...win("3p-weekly", "weekly", 53, WEEK, futureWeek), scope: { kind: "models", name: "Claude and GPT models" } },
-      ],
-    },
+    usage: { windows: [win("credits", "Credits", 88.1, 30 * 24 * HOUR, future)] },
   };
-  const b5 = accountQuotaBodyModel(both5hExpired, true, now, "antigravity");
-  expect(b5.kind).toBe("rows");
-  if (b5.kind === "rows") expect(b5.slots.length).toBe(4);
-  expect(slotAt(b5, 0).kind).toBe("placeholder");
-  expect(lineAt(b5, 1).leftText).toBe("62");
-  expect(slotAt(b5, 2).kind).toBe("placeholder");
-  expect(lineAt(b5, 3).leftText).toBe("47");
-  // Canonical labels stay identical between placeholder and live states.
-  const b5s0 = slotAt(b5, 0);
-  if (b5s0.kind !== "placeholder") throw new Error("expected placeholder slot 0");
-  expect(b5s0.label).toBe(lineAt(fourModel, 0).label);
-
-  // Unscoped Antigravity windows (missing pool scope/id tags) still render in visible slots, never dropped.
-  const unscopedAgy: MachineAccountEntry = {
-    id: "unscoped-agy",
-    state: "signed-in",
-    usage: {
-      windows: [
-        win("agy-weekly", "weekly", 10, WEEK, futureWeek),
-        win("agy-5h", "5h", 20, 18_000_000, future),
-      ],
-    },
-  };
-  const us = accountQuotaBodyModel(unscopedAgy, true, now, "antigravity");
-  if (us.kind === "rows") expect(us.slots.length).toBe(4);
-  expect(lineAt(us, 0).id).toBe("agy-5h");
-  expect(lineAt(us, 1).id).toBe("agy-weekly");
-  expect(slotAt(us, 2).kind).toBe("placeholder");
-  expect(slotAt(us, 3).kind).toBe("placeholder");
-
-  // Claude Code single-pool windows named "claude" must NOT be treated as Antigravity 3p pool.
-  expect(
-    antigravityPoolOfWindow({ name: "five_hour", id: "claude-five-hour", usedPercent: 10, durationMs: 18_000_000 }),
-  ).toBe(null);
-
-  const partialWeekly: MachineAccountEntry = {
-    id: "partial",
-    state: "limited",
-    usage: {
-      windows: [
-        win("5h", "5h", 100, 18_000_000, past),
-        win("week", "weekly", 35, WEEK, futureWeek),
-      ],
-    },
-  };
-  const partialModel = accountQuotaBodyModel(partialWeekly, true, now, "claude-code");
-  expect(slotAt(partialModel, 0).kind).toBe("placeholder");
-  expect(lineAt(partialModel, 1).id).toBe("week");
-
-  const twoShortNoWeekly: MachineAccountEntry = {
-    id: "two-short",
-    state: "signed-in",
-    usage: {
-      windows: [
-        win("g-5h", "g5h", 10, 18_000_000, future),
-        win("c-5h", "c5h", 20, 18_000_000, future),
-      ],
-    },
-  };
-  const tsModel = accountQuotaBodyModel(twoShortNoWeekly, true, now, "claude-code");
-  expect(lineAt(tsModel, 0).id).toBe("g-5h");
-  expect(lineAt(tsModel, 1).id).toBe("c-5h");
-
-  const oneShort: MachineAccountEntry = {
-    id: "one-short",
-    state: "signed-in",
-    usage: { windows: [win("only-5h", "5h", 10, 18_000_000, future)] },
-  };
-  const osModel = accountQuotaBodyModel(oneShort, true, now, "claude-code");
-  expect(lineAt(osModel, 0).id).toBe("only-5h");
-  expect(slotAt(osModel, 1).kind).toBe("placeholder");
+  for (const vendor of ["codebuddy", "doubao"]) {
+    expect(accountDisplay(account, vendor).supportsQuota).toBe(false);
+    const machine: CairnMachine = {
+      id: "m1",
+      name: "Runner One",
+      online: true,
+      capabilities: { accounts: { [vendor]: { activeAccountId: "a1", accounts: [account] } } },
+    };
+    expect(modelQuotaBadgeText(vendor, "any-model", [machine], null, now)).toBe(null);
+    const tray = buildTrayStatus({ catalog: [], machines: [machine], hosts: [machine], selfMachineId: "m1" });
+    expect(JSON.stringify(tray.accounts)).not.toContain(PCT);
+  }
+  expect(accountDisplay(account, "claude").supportsQuota).toBe(true);
 });

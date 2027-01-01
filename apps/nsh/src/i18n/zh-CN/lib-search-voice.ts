@@ -124,7 +124,6 @@ export const zhCNLibSearchVoice = {
   "trayStatus.error": "异常",
   "trayStatus.leftPct": "剩 {pct}%",
   "trayStatus.weeklyLeft": "周 {pct}%",
-  "trayStatus.syncing": "同步中",
   "trayStatus.ok": "正常",
   "trayStatus.cpuCores": "{cores}\u00a0核",
   "trayStatus.diskFree": "余 {gb}\u00a0GB",
@@ -134,7 +133,6 @@ export const zhCNLibSearchVoice = {
   "trayStatus.runningCount": "运行中 {count}",
   "trayStatus.idle": "空闲",
   "trayStatus.cairnServer": "Cairn 服务器",
-  "trayStatus.unavailable": "不可用",
   "trayStatus.modelCount": "{count} 个模型",
 
   "usageModel.unassignedFolder": "未归属目录",

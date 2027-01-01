@@ -169,8 +169,6 @@ export const enUSMachinesSection: Record<keyof typeof zhCNMachinesSection, strin
   "modelPicker.triggerTooltip": "Model & reasoning effort",
   "modelPicker.switchLabel": "Switch model & reasoning effort",
   "modelPicker.fastEnabled": "Fast enabled",
-  "modelPicker.unavailable": "Current model unavailable",
-  "modelPicker.switchTo": "Switch to {label}",
   "modelPicker.emptyMatch": "No matching models",
   "modelPicker.searchPlaceholder": "Search models or providers…",
 
