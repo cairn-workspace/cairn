@@ -2,7 +2,7 @@ import type { QuotaBlock } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { applyOarQuotaWait, quotaWaitForSession } from '../src/accounts/providers/quota-wait.js';
-import { machine, session, todo } from '../src/db/schema.js';
+import { machine, oarSessionFollowup, session, todo } from '../src/db/schema.js';
 import {
   moveMachineVendorSessions,
   switchOarSessionAccount,
@@ -12,6 +12,7 @@ import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordin
 import { handoffOarSession } from '../src/runtime/oar/oar-session-handoff.js';
 import { oarHandoffDepsOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
 import { syncOarWorkerTodoStatus } from '../src/runtime/oar/oar-worker-todo-sync.js';
+import { resumeRelayedFollowupsOnTerminalStatus } from '../src/runtime/oar/worker-dispatch-followup-relay.js';
 import { repairStrandedWorkerTodos } from '../src/runtime/tasks/stranded-todo-repair.js';
 import { bootServer, insertMachine } from './helpers.js';
 
@@ -120,6 +121,97 @@ describe('a task whose worker ended while the sync was lost', () => {
 
     expect(w.phaseOf(recent.todoId)).toBe('building');
     expect(w.phaseOf(old.todoId)).toBe('needs_input');
+  });
+});
+
+describe('a second message after the first used up its retries', () => {
+  const REASON = 'the runtime refused to open this session';
+
+  async function failedAgain(streaks: readonly number[]) {
+    const w = world();
+    const task = await w.dispatch('task that cannot reopen');
+    const store = oarWorkerDispatchOf(w.s.ctx).store;
+    const { runEpoch } = w.sessionOf(task.workerSessionId);
+    await store.appendServerOwned({
+      sessionId: task.workerSessionId,
+      runEpoch,
+      records: [
+        {
+          oarSeq: 0,
+          at: Date.now(),
+          kind: 'error',
+          payload: { code: 'runtime_exit', failure: 'runtime_exited', reason: REASON },
+        },
+      ],
+    });
+    w.s.db
+      .update(session)
+      .set({ status: 'failed' })
+      .where(eq(session.id, task.workerSessionId))
+      .run();
+    const now = Date.now();
+    for (const [i, failureStreak] of streaks.entries()) {
+      w.s.db
+        .insert(oarSessionFollowup)
+        .values({
+          id: `followup-${i}`,
+          sessionId: task.workerSessionId,
+          teamId: w.s.team.id,
+          machineId: w.machineId,
+          clientMessageId: `message-${i}`,
+          text: `message ${i}`,
+          state: 'resuming',
+          targetEpoch: runEpoch,
+          failureStreak,
+          failureCause: failureStreak > 0 ? `unknown:${REASON}` : null,
+          createdAt: now + i,
+          updatedAt: now + i,
+        })
+        .run();
+    }
+    const settle = async () => {
+      const row = w.sessionOf(task.workerSessionId);
+      await syncOarWorkerTodoStatus(
+        oarWorkerTodoSyncDepsOf(w.s.ctx),
+        { ...row, kind: 'worker' },
+        'failed',
+        { fromStatus: 'opening' },
+      );
+      await resumeRelayedFollowupsOnTerminalStatus(oarWorkerDispatchOf(w.s.ctx), {
+        sessionId: row.id,
+        runEpoch: row.runEpoch,
+        status: 'failed',
+      });
+    };
+    return { w, task, runEpoch, settle };
+  }
+
+  test('the task shows failed instead of running with nothing behind it', async () => {
+    const { w, task, runEpoch, settle } = await failedAgain([3, 0]);
+    await settle();
+    expect(w.sessionOf(task.workerSessionId).runEpoch).toBe(runEpoch);
+    expect(w.phaseOf(task.todoId)).toBe('failed');
+  });
+
+  test('a message with retries left is still sent again', async () => {
+    const { w, task, runEpoch, settle } = await failedAgain([0]);
+    await settle();
+    expect(w.sessionOf(task.workerSessionId).runEpoch).toBe(runEpoch + 1);
+    expect(w.phaseOf(task.todoId)).toBe('building');
+  });
+
+  test('the repair settles a task that was already left running', async () => {
+    const { w, task } = await failedAgain([4, 1]);
+    w.s.db.update(oarSessionFollowup).set({ state: 'queued_offline', targetEpoch: null }).run();
+    await repairStrandedWorkerTodos(oarWorkerTodoSyncDepsOf(w.s.ctx), Date.now());
+    expect(w.phaseOf(task.todoId)).toBe('failed');
+  });
+
+  test('the repair leaves a task whose message still waits for its next try', async () => {
+    const { w, task } = await failedAgain([1]);
+    w.s.db.update(oarSessionFollowup).set({ state: 'queued_offline', targetEpoch: null }).run();
+    await repairStrandedWorkerTodos(oarWorkerTodoSyncDepsOf(w.s.ctx), Date.now());
+    expect(w.phaseOf(task.todoId)).toBe('building');
   });
 });
 

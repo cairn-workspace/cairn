@@ -75,12 +75,18 @@ export function epochFailure(
   };
 }
 
-export function failedEpochRetryStopped(deps: OarWorkerDispatchDeps, row: SessionRow): boolean {
+function retriesUsedUp(followups: readonly { failureStreak: number }[]): boolean {
+  return followups.some((followup) => followup.failureStreak >= RETRY_STREAK_LIMIT);
+}
+
+export function failedEpochRetryStopped(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store'>,
+  row: Pick<SessionRow, 'id' | 'status' | 'runEpoch'>,
+): boolean {
   if (row.status !== 'failed') return false;
   return (
-    listPendingFollowupsForSession(deps.db, row.id).some(
-      (followup) => followup.failureStreak >= RETRY_STREAK_LIMIT,
-    ) || epochFailure(deps.store, row.id, row.runEpoch).deterministic
+    retriesUsedUp(listPendingFollowupsForSession(deps.db, row.id)) ||
+    epochFailure(deps.store, row.id, row.runEpoch).deterministic
   );
 }
 
@@ -97,19 +103,20 @@ export function planTerminalFollowups(
 ): TerminalFollowupPlan[] {
   const hadProgress = epochHasExecutionEvidence(deps.store, input.sessionId, input.runEpoch);
   const failure =
-    input.status === 'failed' && !hadProgress
-      ? epochFailure(deps.store, input.sessionId, input.runEpoch)
-      : null;
+    input.status === 'failed' ? epochFailure(deps.store, input.sessionId, input.runEpoch) : null;
+  const pending = listPendingFollowupsForSession(deps.db, input.sessionId);
   const plans: TerminalFollowupPlan[] = [];
-  for (const followup of listPendingFollowupsForSession(deps.db, input.sessionId)) {
+  for (const followup of pending) {
     if (followup.targetEpoch !== input.runEpoch) continue;
     if (followup.state === 'resuming' && hadProgress) {
       plans.push({ followup, delivered: true, retry: false });
     } else if (failure === null) {
+      plans.push({ followup, delivered: false, retry: true });
+    } else if (hadProgress) {
       plans.push({
         followup,
         delivered: false,
-        ...(input.status === 'failed' ? { streak: { failureStreak: 0, failureCause: null } } : {}),
+        streak: { failureStreak: 0, failureCause: null },
         retry: true,
       });
     } else {
@@ -119,9 +126,18 @@ export function planTerminalFollowups(
         followup,
         delivered: false,
         streak: { failureStreak, failureCause: failure.cause },
-        retry: !failure.deterministic && failureStreak < RETRY_STREAK_LIMIT,
+        retry: true,
       });
     }
   }
-  return plans;
+  if (failure === null) return plans;
+  // One follow-up out of retries stops the whole session, so a newer one is not retried either.
+  const planOf = new Map(plans.map((plan) => [plan.followup.id, plan]));
+  const after = pending.flatMap((followup) => {
+    const plan = planOf.get(followup.id);
+    return plan?.delivered === true ? [] : [plan?.streak ?? followup];
+  });
+  return failure.deterministic || retriesUsedUp(after)
+    ? plans.map((plan) => ({ ...plan, retry: false }))
+    : plans;
 }
