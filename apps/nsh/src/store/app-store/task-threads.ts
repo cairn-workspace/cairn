@@ -41,8 +41,9 @@ import {
   resolveNextEarlierCursor,
 } from "../../lib/record-stream";
 import { showToast } from "../../lib/toast";
+import { pruneActiveAccountSwitchesForSession } from "../../lib/account-switch-notice";
 import { childrenOf, type ChildSession } from "../../lib/work-trace";
-import { allTodos, errorText, hostConfig, prepareScopedAttachmentsForSend, taskAttachmentScope, sessionBridge } from "./state";
+import { allTodos, errorText, hostConfig, prepareScopedAttachmentsForSend, taskAttachmentScope, sessionBridge, activeAccountSwitches } from "./state";
 
 export interface TaskThreadHelperView {
   session: ChildSession;
@@ -306,6 +307,7 @@ function receiveThreadRecords(host: HostConfig, todoId: string, sessionId: strin
     scheduleThreadChildrenRefresh(host, todoId);
     void fetchOarSession(host, sessionId)
       .then((session) => {
+        if (session) pruneSwitchState(session);
         if (session && threadStore.get(todoId)?.sessionId === sessionId) {
           patchThread(todoId, (prev) => ({ ...prev, session }));
         }
@@ -367,6 +369,7 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
       ]);
       if (threadRequests.get(todoId) !== request) return;
       if (allTodos().find((t) => t.id === todoId)?.oarSessionId !== sid) return;
+      if (sessionMeta) pruneSwitchState(sessionMeta);
       const echoed = new Set(res.records.map((r) => r.payload?.clientMessageId));
       const cursor = resolveInitialEarlierCursor(res.records, res.nextBeforeSeq);
       patchThread(todoId, (prev) => ({
@@ -662,9 +665,19 @@ function patchThreadQueued(todoId: string, sessionId: string, updater: (items: O
   });
 }
 
+function pruneSwitchState(session: CairnOarSession) {
+  const next = pruneActiveAccountSwitchesForSession(
+    activeAccountSwitches(),
+    session.id,
+    Boolean(session.switchingAccount),
+  );
+  if (next !== activeAccountSwitches()) activeAccountSwitches.set(next);
+}
+
 function refreshTaskThreadSession(host: HostConfig, todoId: string, sessionId: string) {
   void fetchOarSession(host, sessionId)
     .then((session) => {
+      if (session) pruneSwitchState(session);
       if (session && threadStore.get(todoId)?.sessionId === sessionId) {
         patchThread(todoId, (prev) => ({ ...prev, session }));
       }
@@ -764,6 +777,7 @@ export async function stopTaskThreadRun(todoId: string): Promise<void> {
 }
 
 export function updateTaskThreadSession(sessionId: string, session: CairnOarSession): void {
+  pruneSwitchState(session);
   const all = readTaskThreadsSnapshot();
   let changed = false;
   const next: Record<string, TaskThreadState> = { ...all };

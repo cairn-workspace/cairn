@@ -14,7 +14,7 @@ import { resolveBootstrapTargetOrigin, toMigrationSummary } from "../../features
 import { setLocalHostReattachHandler } from "../../api/http";
 import type { HostConfig } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
-import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, oarRecords, foldedProjects, clearAllPendingAttachments, computerScreenSessions, selectedMachineId, selectedBrowserMachineId, settingsOpen, onboardingOpen, settingsCache, currentConversationId, serverAccounts, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, errorText, occupiedServer, lastMigrationSummary, providerOrderOverride, settledQuestions, sessionBridge, type SignIn } from "./state";
+import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, oarRecords, foldedProjects, clearAllPendingAttachments, computerScreenSessions, selectedMachineId, selectedBrowserMachineId, settingsOpen, onboardingOpen, settingsCache, currentConversationId, serverAccounts, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, errorText, occupiedServer, lastMigrationSummary, providerOrderOverride, settledQuestions, sessionBridge, activeAccountSwitches, type SignIn } from "./state";
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { runLocalReattachWithBackoff } from "./local-reattach-backoff";
 import { closeWorkerStream, closeHelper, refreshCurrentOarSession, closeCoordinatorStream } from "./oar-streams";
@@ -132,7 +132,10 @@ export async function switchToSavedHost(id: string): Promise<boolean> {
       resetLocalHostState();
       void stopThisComputer().catch(() => {});
     }
-    if (prev && !sameHostEntry(prev, toStore)) resetCollapsedQuestionsState();
+    if (prev && !sameHostEntry(prev, toStore)) {
+      resetCollapsedQuestionsState();
+      activeAccountSwitches.set([]);
+    }
     needsPairing.set(false);
     await connectAndBootstrap(toStore);
     return true;
@@ -168,6 +171,7 @@ async function connectWith(request: () => Promise<HostConfig | null>): Promise<b
     await upsertSavedHost(toStore);
     if (cfg.source !== "this-computer" && !cfg.runsTasksHere) {
       resetLocalHostState();
+      activeAccountSwitches.set([]);
       void stopThisComputer().catch(() => {});
     }
     await connectAndBootstrap(cfg);
@@ -321,6 +325,7 @@ export async function signOutHost() {
   disposeAllTaskThreads();
   onSessionSwitch(null);
   resetCollapsedQuestionsState();
+  activeAccountSwitches.set([]);
   batch(() => {
     hostConfig.set(null);
     selectedHost.set(null);

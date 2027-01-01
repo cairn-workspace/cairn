@@ -5,6 +5,7 @@ import { traceLocale, errorText } from "./state";
 import { showToast } from "../../lib/toast";
 import { childrenOf, type ChildSession } from "../../lib/work-trace";
 import { formatHandoffError, normalizeHandoffTargets } from "../../lib/machine-handoff";
+import { pruneActiveAccountSwitchesForSession } from "../../lib/account-switch-notice";
 import { oarSessionsPath } from "../../../../../packages/shared/src/protocol/client-api/index";
 import { cairnFetch, fetchOarHandoffTargets, fetchOarRecords, fetchOarSession, handoffOarSession, sendOarInput, withdrawOarInput } from "../../api/cairn-client";
 import { batch, computed, signal } from "nsh";
@@ -21,7 +22,7 @@ import {
   resolveInitialEarlierCursor,
   resolveNextEarlierCursor,
 } from "../../lib/record-stream";
-import { hostConfig, activeView, helperSessions, nativeAgents, helperView, oarReconnecting, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, earlierLoading, earlierError, handoffTargets, handoffTargetsLoading, handoffTargetsError, handoffBusyMachineId, handoffError, currentTodo, currentConversationId, sessionBridge, messages } from "./state";
+import { hostConfig, activeView, helperSessions, nativeAgents, helperView, oarReconnecting, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, earlierLoading, earlierError, handoffTargets, handoffTargetsLoading, handoffTargetsError, handoffBusyMachineId, handoffError, currentTodo, currentConversationId, sessionBridge, messages, activeAccountSwitches } from "./state";
 
 interface FollowedSession {
   sessionId: string;
@@ -125,11 +126,21 @@ function dropEchoedInputs(records: OarStreamRecord[]) {
   }
 }
 
+function pruneSwitchState(session: { id: string; switchingAccount?: boolean }) {
+  const next = pruneActiveAccountSwitchesForSession(
+    activeAccountSwitches(),
+    session.id,
+    Boolean(session.switchingAccount),
+  );
+  if (next !== activeAccountSwitches()) activeAccountSwitches.set(next);
+}
+
 export function refreshCurrentOarSession(host: HostConfig) {
   const activeSid = currentTodo()?.oarSessionId;
   if (!activeSid || activeView().kind !== "worker") return;
   void fetchOarSession(host, activeSid)
     .then((session) => {
+      if (session) pruneSwitchState(session);
       if (session && currentTodo()?.oarSessionId === activeSid) currentOarSession.set(session);
     })
     .catch(() => {});
@@ -155,6 +166,7 @@ function receiveWorkerRecords(host: HostConfig, records: OarStreamRecord[]) {
     if (activeSid) {
       void fetchOarSession(host, activeSid)
         .then((session) => {
+          if (session) pruneSwitchState(session);
           if (session && currentTodo()?.oarSessionId === activeSid) currentOarSession.set(session);
         })
         .catch(() => {});
@@ -184,7 +196,10 @@ export async function loadWorkerRecords(host: HostConfig, id: string) {
       fetchOarSession(host, id).catch(() => null),
     ]);
     if (request !== recordRequest || currentTodo()?.oarSessionId !== id) return;
-    if (sessionMeta) currentOarSession.set(sessionMeta);
+    if (sessionMeta) {
+      pruneSwitchState(sessionMeta);
+      currentOarSession.set(sessionMeta);
+    }
     const cursor = resolveInitialEarlierCursor(res.records, res.nextBeforeSeq);
     batch(() => {
       nativeAgents.set(res.nativeAgents);

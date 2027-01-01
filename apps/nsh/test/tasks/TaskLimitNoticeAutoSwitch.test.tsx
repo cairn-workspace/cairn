@@ -330,10 +330,15 @@ test("visual acceptance: auto-switch hides manual switch button, clears stale ep
   await app.press("right-expand-btn");
   await new Promise((r) => setTimeout(r, 400));
   if (!isBeforeCapture) {
-    await app.waitFor("task-limit-line");
+    expect(app.shows("task-limit-line")).toBe(false);
+    expect(app.shows("task-account-limit-notice")).toBe(false);
     expect(app.shows("task-account-limit-switch-acct-2")).toBe(false);
     expect(app.shows("task-account-limit-switch-menu")).toBe(false);
-    expect(app.texts().join(" ")).toContain("正在换账号");
+    await app.waitFor("account-switch-notice");
+    expect(app.texts().join(" ")).toContain("Work A 额度用完，正在换账号");
+    const box = app.layout("account-switch-notice")!;
+    expect(box.y).toBeGreaterThanOrEqual(40);
+    expect(box.x + box.width).toBeLessThanOrEqual(1280);
   }
   await captureStep(app, "9046-01-switching-in-flight", { label: "自动换号进行中" });
 
@@ -341,6 +346,7 @@ test("visual acceptance: auto-switch hides manual switch button, clears stale ep
   await app.press("任务二：进入新轮次后清零");
   await new Promise((r) => setTimeout(r, 450));
   if (!isBeforeCapture) {
+    expect(app.shows("account-switch-notice")).toBe(false);
     expect(app.shows("task-account-limit-notice")).toBe(false);
     expect(app.shows("task-limit-line")).toBe(false);
   }
@@ -351,6 +357,7 @@ test("visual acceptance: auto-switch hides manual switch button, clears stale ep
   await app.waitFor("task-quota-resume-cancel");
   await new Promise((r) => setTimeout(r, 350));
   if (!isBeforeCapture) {
+    expect(app.shows("account-switch-notice")).toBe(false);
     await app.waitFor("task-limit-line");
     expect(app.shows("task-account-limit-switch-acct-2")).toBe(false);
     expect(app.shows("task-account-limit-switch-acct-3")).toBe(false);
@@ -380,6 +387,7 @@ test("visual acceptance: auto-switch hides manual switch button, clears stale ep
   await app.waitFor("task-account-limit-switch-acct-2");
   await new Promise((r) => setTimeout(r, 350));
   if (!isBeforeCapture) {
+    expect(app.shows("account-switch-notice")).toBe(false);
     expect(app.texts().join(" ")).toContain("已关闭自动换号");
   }
   await captureStep(app, "9046-04-switch-stopped-manual", { label: "关闭自动换号可手切" });

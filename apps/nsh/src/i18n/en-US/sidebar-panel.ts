@@ -131,7 +131,6 @@ export const enUSSidebarPanel: Record<keyof typeof zhCNSidebarPanel, string> = {
   "taskLimit.resumes": "{limit}; resumes when it resets",
   "taskLimit.resetsAt": "{limit}; resets {time}",
   "taskLimit.paused": "{limit}; task paused",
-  "taskLimit.switching": "{limit}; switching account…",
   "taskLimit.withReason": "{limit} ({reason})",
   "taskLimit.reason.allCoolingDown": "other accounts are cooling down",
   "taskLimit.reason.allPaused": "other accounts are paused",

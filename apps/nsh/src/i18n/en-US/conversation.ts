@@ -78,6 +78,8 @@ export const enUSConversation: Record<keyof typeof zhCNConversation, string> = {
   "backendUpdateNotice.blockedLong": "Backend update waiting on active tasks for over 30 min",
   "backendUpdateNotice.retry": "Retry",
   "backendUpdateNotice.switchFailed": "Failed to switch backend: {message}",
+  "accountSwitchNotice.switching": "{label} is out of quota; switching account…",
+  "accountSwitchNotice.switchingGeneric": "Switching account…",
 
   "btw.title": "Side Chat",
   "btw.placeholder": "Ask a follow-up without changing the main thread…",
