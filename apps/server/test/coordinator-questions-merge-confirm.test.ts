@@ -47,6 +47,15 @@ async function asked(opts: Parameters<typeof board>[0] & { park?: boolean } = {}
         body: JSON.stringify({ answers: [{ header: '合并确认', choices: [choice] }] }),
       },
     );
+  const answerText = (text: string) =>
+    t.srv.app.request(
+      `/api/teams/${t.srv.team.id}/chief/threads/${threadId}/questions/ask-merge/answer`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ answers: [{ header: '合并确认', text }] }),
+      },
+    );
   const turns = () => t.srv.db.select().from(coordinatorInput).all().length;
   const commit = async (headSha: string) => {
     const store = oarStreamStoreOf(t.srv.ctx);
@@ -89,7 +98,7 @@ async function asked(opts: Parameters<typeof board>[0] & { park?: boolean } = {}
       .all()
       .flatMap((row) => askQuestionContentOf(row.content) ?? [])
       .filter((content) => content.status === 'pending');
-  return { ...t, ask, card, pendingCards, answer, turns, commit };
+  return { ...t, ask, card, pendingCards, answer, answerText, turns, commit };
 }
 
 describe('the merge confirmation card', () => {
@@ -151,6 +160,15 @@ describe('the merge confirmation card', () => {
     expect((await t.answer('暂不合并，继续修改')).status).toBe(200);
     expect(t.task().ship ?? null).toBeNull();
     expect(t.turns()).toBe(before + 1);
+  });
+
+  test('feedback that cannot reach the worker leaves the card waiting', async () => {
+    const t = await asked();
+    await t.ask('ask-merge');
+    // The computer it ran on was removed.
+    t.srv.db.update(session).set({ machineId: null }).where(eq(session.id, 'sess_box')).run();
+    const refused = await t.answerText('暂不合并，继续修改：数字再大一点');
+    expect({ code: refused.status, card: t.card().status }).toEqual({ code: 409, card: 'pending' });
   });
 
   test('commits made after the question void the confirmation and the card asks again', async () => {
