@@ -333,15 +333,34 @@ pub(crate) fn macos_app_bundle_from_exe(exe: &Path) -> Option<PathBuf> {
     is_macos_app_bundle(&bundle).then_some(bundle)
 }
 
-fn resolve_state_root_for_exe(install_root: &Path, exe: &Path) -> PathBuf {
-    if let Some(bundle) = macos_app_bundle_from_exe(exe) {
-        if install_root.starts_with(&bundle) {
-            if let Some(data) = nsh_core::data_dir() {
-                return data;
-            }
-        }
+/// Where this version keeps `state/`. Inside a macOS app bundle it is the data folder `data_dir`:
+/// a file in the bundle changes the released app, and a patch update then refuses it.
+fn resolve_state_root_for_exe(install_root: &Path, exe: &Path, data_dir: Option<&Path>) -> PathBuf {
+    match (macos_app_bundle_from_exe(exe), data_dir) {
+        (Some(bundle), Some(data)) if install_root.starts_with(&bundle) => data.to_path_buf(),
+        _ => install_root.to_path_buf(),
     }
-    install_root.to_path_buf()
+}
+
+/// Versions up to 0.1.10803 (nsh 0.11 has no `data_dir()` inside `blocking`) wrote the
+/// `pending-boot.json` of the version they install into that version's own bundle, and their
+/// supervisor watches that file. Take it from there, and leave nothing in the bundle.
+fn commit_boot_started_from_bundle(
+    bundle_state_root: &Path,
+    state_root: &Path,
+    app_bundle: &Path,
+    now_ms: u64,
+) -> io::Result<bool> {
+    if bundle_state_root == state_root
+        || !mark_macos_boot_healthy_core(bundle_state_root, app_bundle, now_ms)?
+    {
+        return Ok(false);
+    }
+    if let Some(result) = read_update_result(bundle_state_root)? {
+        write_update_result(state_root, &result)?;
+    }
+    fs::remove_dir_all(bundle_state_root.join("state"))?;
+    Ok(true)
 }
 
 fn parse_bundle_short_version(bundle: &Path) -> Option<String> {
@@ -352,13 +371,21 @@ fn parse_bundle_short_version(bundle: &Path) -> Option<String> {
     (!raw.is_empty()).then(|| raw.to_string())
 }
 
-fn mark_boot_healthy_for_exe(install_root: &Path, exe: &Path, now_ms: u64) -> io::Result<bool> {
+fn mark_boot_healthy_for_exe(
+    install_root: &Path,
+    exe: &Path,
+    data_dir: Option<&Path>,
+    now_ms: u64,
+) -> io::Result<bool> {
     if let Some(running) = running_generation_from_exe_path(exe) {
         return mark_boot_healthy_core(install_root, Some(&running), now_ms);
     }
     if let Some(bundle) = macos_app_bundle_from_exe(exe) {
-        let state_root = resolve_state_root_for_exe(install_root, exe);
-        return mark_macos_boot_healthy_core(&state_root, &bundle, now_ms);
+        let state_root = resolve_state_root_for_exe(install_root, exe, data_dir);
+        return Ok(
+            commit_boot_started_from_bundle(install_root, &state_root, &bundle, now_ms)?
+                || mark_macos_boot_healthy_core(&state_root, &bundle, now_ms)?,
+        );
     }
     mark_boot_healthy_core(install_root, None, now_ms)
 }
@@ -1542,7 +1569,7 @@ impl VersionUpdater {
             return String::new();
         };
         let state_root = std::env::current_exe()
-            .map(|exe| resolve_state_root_for_exe(&root, &exe))
+            .map(|exe| resolve_state_root_for_exe(&root, &exe, nsh_core::data_dir().as_deref()))
             .unwrap_or(root);
         let path = state_root.join("state").join("update-result.json");
         read_update_result_json_with(|| retry_on_windows_lock(|| fs::read_to_string(&path)))
@@ -1555,7 +1582,7 @@ impl VersionUpdater {
             Err(_) => return false,
         };
         let state_root = std::env::current_exe()
-            .map(|exe| resolve_state_root_for_exe(&root, &exe))
+            .map(|exe| resolve_state_root_for_exe(&root, &exe, nsh_core::data_dir().as_deref()))
             .unwrap_or(root);
         let last = match read_update_result(&state_root) {
             Ok(r) => r,
@@ -1619,7 +1646,8 @@ impl VersionUpdater {
         generation: String,
         archive_path: String,
     ) -> Result<(), JsError> {
-        let updates_dir = nsh_core::data_dir().map(|d| d.join("updates"));
+        let data_dir = nsh_core::data_dir();
+        let updates_dir = data_dir.as_ref().map(|d| d.join("updates"));
         let work: Result<(), String> = blocking(move || {
             let root = resolve_root_or_current(&install_root).map_err(|e| e.to_string())?;
             let bridge = crate::platform::current_bridge();
@@ -1677,7 +1705,7 @@ impl VersionUpdater {
                 let _ = cleanup_unreferenced_updater_backups(&dir_root, &active_sidecar_exes);
                 refresh_macos_launch_services(&dir_root);
                 if let Some(backup_path) = backup_opt {
-                    let state_root = resolve_state_root_for_exe(&root, &exe);
+                    let state_root = resolve_state_root_for_exe(&root, &exe, data_dir.as_deref());
                     let candidate_ver = parse_bundle_short_version(&dir_root)
                         .or_else(|| (!generation.trim().is_empty()).then(|| generation.clone()))
                         .unwrap_or_else(|| "candidate".to_string());
@@ -1814,10 +1842,11 @@ impl VersionUpdater {
     /// Commits candidate boot as healthy (`update-result.json` outcome `ok`, `previous`
     /// preserved for rollback, `pending-boot.json` removed so outer stops rollback watch).
     pub async fn mark_boot_healthy(install_root: String) -> Result<bool, JsError> {
+        let data_dir = nsh_core::data_dir();
         let res: io::Result<bool> = blocking(move || {
             let root = resolve_root_or_current(&install_root)?;
             let exe = std::env::current_exe()?;
-            mark_boot_healthy_for_exe(&root, &exe, now_unix_ms())
+            mark_boot_healthy_for_exe(&root, &exe, data_dir.as_deref(), now_unix_ms())
         })
         .await
         .map_err(|e| JsError::Error(e.to_string()))?;
@@ -2685,23 +2714,23 @@ mod tests {
             stage_and_activate_core(&root, "0.1.0", &a1.to_string_lossy(), None, 20_000).unwrap();
 
         let flat_exe = root.join("Cairn.exe");
-        assert!(!mark_boot_healthy_for_exe(&root, &flat_exe, p1.switched_at_unix_ms + 50).unwrap());
+        assert!(!mark_boot_healthy_for_exe(&root, &flat_exe, None, p1.switched_at_unix_ms + 50).unwrap());
         assert!(root.join("state/pending-boot.json").is_file());
 
         let v1_exe = root.join("versions").join(&p1.generation).join("Cairn.exe");
-        assert!(mark_boot_healthy_for_exe(&root, &v1_exe, p1.switched_at_unix_ms + 60).unwrap());
+        assert!(mark_boot_healthy_for_exe(&root, &v1_exe, None, p1.switched_at_unix_ms + 60).unwrap());
         assert!(!root.join("state/pending-boot.json").exists());
 
         let a2 = root.join("v2.zip");
         make_zip_archive(&a2, "v2");
         let (p2, _) =
             stage_and_activate_core(&root, "0.2.0", &a2.to_string_lossy(), None, 20_000).unwrap();
-        assert!(!mark_boot_healthy_for_exe(&root, &v1_exe, p2.switched_at_unix_ms + 50).unwrap());
+        assert!(!mark_boot_healthy_for_exe(&root, &v1_exe, None, p2.switched_at_unix_ms + 50).unwrap());
         assert!(root.join("state/pending-boot.json").is_file());
         assert_eq!(read_pointer(&root).unwrap().unwrap().generation, p2.generation);
 
         let v2_exe = root.join("versions").join(&p2.generation).join("Cairn.exe");
-        assert!(mark_boot_healthy_for_exe(&root, &v2_exe, p2.switched_at_unix_ms + 100).unwrap());
+        assert!(mark_boot_healthy_for_exe(&root, &v2_exe, None, p2.switched_at_unix_ms + 100).unwrap());
         assert!(!root.join("state/pending-boot.json").exists());
         let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
@@ -3213,6 +3242,53 @@ mod tests {
         assert_eq!(res.outcome, UpdateOutcome::Ok);
         assert_eq!(res.generation, "0.2.0");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// The new version starts while the supervisor of the version that installed it watches
+    /// `pending-boot.json` in `started_from`.
+    #[cfg(unix)]
+    fn macos_start_after_update(tag: &str, started_from: impl Fn(&Path, &Path) -> PathBuf) {
+        let root = temp_dir(tag);
+        let bundle = root.join("Cairn.app");
+        let data = root.join("data");
+        let archive = root.join("download-0.2.0.tar.gz");
+        make_fake_macos_app_bundle(&bundle, "0.1.0");
+        make_macos_bundle_tar_gz(&archive, "0.2.0");
+        let backup = install_macos_app_bundle_with_rollback_backup(&bundle, &archive)
+            .unwrap()
+            .expect("rollback backup preserved");
+        let install_root = bundle.join("Contents").join("MacOS");
+        let watched = started_from(&install_root, &data);
+        write_macos_pending_boot(
+            &watched, "0.2.0", "0.1.0", &archive, &bundle, &backup, 20_000, 1000,
+        )
+        .unwrap();
+
+        let exe = install_root.join("Cairn");
+        assert!(
+            mark_boot_healthy_for_exe(&install_root, &exe, Some(&data), 2000).unwrap(),
+            "the new version must report its healthy start where the old one looks"
+        );
+
+        assert!(!watched.join("state").join("pending-boot.json").exists());
+        assert!(!install_root.join("state").exists(), "nothing stays in the released app");
+        let result = read_update_result(&data).unwrap().unwrap();
+        assert_eq!(result.outcome, UpdateOutcome::Ok);
+        assert_eq!(result.generation, "0.2.0");
+        assert!(!mark_boot_healthy_for_exe(&install_root, &exe, Some(&data), 3000).unwrap());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn macos_update_from_a_version_that_keeps_its_state_in_the_bundle_stays() {
+        macos_start_after_update("macos-from-bundle", |install_root, _| install_root.to_path_buf());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn macos_update_from_a_version_that_keeps_its_state_in_the_data_folder_stays() {
+        macos_start_after_update("macos-from-data", |_, data| data.to_path_buf());
     }
 
     #[cfg(unix)]
