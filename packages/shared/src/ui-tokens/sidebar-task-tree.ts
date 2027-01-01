@@ -41,9 +41,7 @@ export function isArchivedSidebarTodo(todo: SidebarTaskCandidate): boolean {
   return phase.includes('archived') || phase.includes('closed');
 }
 
-export function classifySidebarTodo(
-  todo: SidebarTaskCandidate,
-): SidebarActiveGroup | 'completed' {
+export function classifySidebarTodo(todo: SidebarTaskCandidate): SidebarActiveGroup | 'completed' {
   if (isCompletedSidebarTodo(todo)) return 'completed';
   const section = (todo.section ?? '').trim().toLowerCase();
   if (section === 'failed') return 'failed';
