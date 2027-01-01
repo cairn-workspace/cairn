@@ -23,7 +23,7 @@ import { InlineErrorSlot } from "../../ui/feedback";
 import { FoldChevron } from "../../ui/fold-chevron";
 import { DeviceMark } from "../../ui/icons";
 import { SkeletonRows } from "../../ui/loading";
-import { LocalBadge, MacButton, SettingsGroup, SettingsRow, StatusDot } from "../../ui/primitives";
+import { MacButton, SettingsGroup, SettingsRow, StatusDot } from "../../ui/primitives";
 import { RowMenuButton } from "../../ui/settings-parts";
 import { confirmThen } from "./GeneralSection";
 import { RemoteAccessGuideSheet } from "./RemoteAccessGuideSheet";
@@ -34,6 +34,7 @@ export const relayGuideOpen = signal(false);
 
 export function RemoteSection() {
   const showWebSessions = signal(false);
+  const showMoreRoutes = signal(false);
   const remoteAction = useFallibleAction<string>();
   const entry = () => settingsCache().remote;
   const here = () => hostConfig()?.source === "this-computer";
@@ -50,23 +51,68 @@ export function RemoteSection() {
   const routes = () => {
     const raw = (entry()?.data as { routes?: Record<string, unknown> } | undefined)?.routes;
     if (!raw || typeof raw !== "object") return [];
-    const list: { label: string; url: string }[] = [];
-    for (const [k, v] of Object.entries(raw)) {
-      if (typeof v === "string" && v.startsWith("http")) list.push({ label: k, url: v });
-      else if (Array.isArray(v)) {
-        for (const item of v) {
-          if (typeof item === "string" && item.startsWith("http")) list.push({ label: k, url: item });
-          else if (item && typeof item === "object" && typeof (item as { url?: unknown }).url === "string") {
-            const obj = item as { label?: string; kind?: string; url: string };
-            list.push({ label: obj.label ?? obj.kind ?? k, url: obj.url });
+    const list: { kind: string; label: string; url: string }[] = [];
+    const formatRouteLabel = (kind: string, explicit?: string) => {
+      if (explicit) return explicit;
+      if (kind === "tailnet" || kind === "tailscale") return t("settings.remote.routeLabelTailscale");
+      if (kind === "lan") return t("settings.remote.routeLabelLan");
+      return kind;
+    };
+    const pushItem = (kind: string, url: string, explicitLabel?: string) => {
+      if (!url.startsWith("http") || list.some((existing) => existing.url === url)) return;
+      list.push({ kind, label: formatRouteLabel(kind, explicitLabel), url });
+    };
+    if (Array.isArray(raw)) {
+      for (const item of raw) {
+        if (item && typeof item === "object" && typeof (item as { url?: unknown }).url === "string") {
+          const obj = item as { label?: string; kind?: string; url: string };
+          pushItem(obj.kind ?? "lan", obj.url, obj.label);
+        }
+      }
+    } else {
+      for (const [k, v] of Object.entries(raw)) {
+        if (typeof v === "string") pushItem(k, v);
+        else if (Array.isArray(v)) {
+          for (const item of v) {
+            if (typeof item === "string") pushItem(k, item);
+            else if (item && typeof item === "object" && typeof (item as { url?: unknown }).url === "string") {
+              const obj = item as { label?: string; kind?: string; url: string };
+              pushItem(obj.kind ?? k, obj.url, obj.label);
+            }
           }
         }
       }
     }
     if (list.length === 0 && hostConfig()?.url && !isLoopbackOrigin(hostConfig()!.url)) {
-      list.push({ label: t("settings.remote.currentServer"), url: hostConfig()!.url });
+      list.push({ kind: "host", label: t("settings.remote.currentServer"), url: hostConfig()!.url });
     }
-    return list;
+    const rankOf = (item: { kind: string; url: string }) => {
+      const isTailnet = item.kind === "tailnet" || item.kind === "tailscale";
+      const isHttps = item.url.startsWith("https://");
+      if (isTailnet && isHttps) return 0;
+      if (isTailnet) return 1;
+      if (item.kind === "lan" && isHttps) return 2;
+      if (item.kind === "lan") return 3;
+      return 4;
+    };
+    return [...list].sort((a, b) => rankOf(a) - rankOf(b));
+  };
+
+  const partitionedRoutes = () => {
+    const all = entry()?.data ? routes() : [];
+    const primary: { kind: string; label: string; url: string }[] = [];
+    const secondary: { kind: string; label: string; url: string }[] = [];
+    const seenPrimaryKinds = new Set<string>();
+    for (const item of all) {
+      const bucket = item.kind === "tailnet" || item.kind === "tailscale" ? "tailnet" : "lan";
+      if (!seenPrimaryKinds.has(bucket) && primary.length < 2) {
+        seenPrimaryKinds.add(bucket);
+        primary.push(item);
+      } else {
+        secondary.push(item);
+      }
+    }
+    return { primary, secondary };
   };
 
   const presented = () => {
@@ -177,9 +223,6 @@ export function RemoteSection() {
               <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
                 {here() ? t("settings.account.dataLocal") : t("settings.remote.currentServer")}
               </Text>
-              <If when={here()}>
-                <LocalBadge />
-              </If>
             </View>
             <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
               {here() ? t("settings.account.dataLocalDesc") : (hostConfig()?.url ?? t("settings.account.disconnected"))}
@@ -266,13 +309,36 @@ export function RemoteSection() {
         <If when={Boolean(entry()?.data) && routes().length === 0}>
           <SettingsRow label={t("settings.remote.noRoutes")} description={t("settings.remote.noRoutesDesc")} />
         </If>
-        <Each of={entry()?.data ? routes() : []} key={(r) => `${r.label}:${r.url}`}>
+        <Each of={partitionedRoutes().primary} key={(r) => `${r.label}:${r.url}`}>
           {(r) => (
             <SettingsRow label={r().url} description={r().label}>
               <CopyButton testID={`copy-route-${r().label}`} text={() => r().url} label={t("settings.remote.copyUrl")} copiedLabel={t("settings.remote.copiedUrl")} />
             </SettingsRow>
           )}
         </Each>
+        <If when={partitionedRoutes().secondary.length > 0}>
+          <View class="border-b-[0.5px] border-hairline py-2">
+            <Button
+              testID="remote-more-routes-toggle"
+              onPress={() => showMoreRoutes.update((v) => !v)}
+              class="flex-row items-center gap-1.5 self-start py-0.5"
+            >
+              <FoldChevron open={showMoreRoutes()} />
+              <Text class="text-[12px] text-muted-foreground">
+                {t("settings.remote.moreRoutes", { count: partitionedRoutes().secondary.length })}
+              </Text>
+            </Button>
+          </View>
+          <If when={showMoreRoutes()}>
+            <Each of={partitionedRoutes().secondary} key={(r) => `${r.label}:${r.url}`}>
+              {(r) => (
+                <SettingsRow label={r().url} description={r().label}>
+                  <CopyButton testID={`copy-route-${r().label}`} text={() => r().url} label={t("settings.remote.copyUrl")} copiedLabel={t("settings.remote.copiedUrl")} />
+                </SettingsRow>
+              )}
+            </Each>
+          </If>
+        </If>
         <SettingsRow label={t("settings.remote.guideRow")} description={t("settings.remote.guideRowDesc")}>
           <MacButton
             testID="remote-access-guide-btn"

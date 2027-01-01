@@ -322,6 +322,13 @@ export class OarStreamStore implements RecordStream {
     return reconciled;
   }
 
+  /** The first epoch at or after the session's own that has no record on disk yet. */
+  unusedRunEpoch(sessionId: string): number {
+    const row = this.requireSession(sessionId);
+    const used = Object.keys(this.cache.positionFor(row).cursors).map(Number);
+    return Math.max(row.runEpoch, ...used.map((epoch) => epoch + 1));
+  }
+
   /**
    * Server-side epoch allocation for in-process Coordinator sessions: persist the epoch the
    * next run will stream and open the row for it, so every report is admitted against the row

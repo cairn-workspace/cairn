@@ -36,6 +36,11 @@ import { workerBrowserScopeKey } from '@cairn/shared/agent-browser-session';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { readDeviceKey } from '@cairn/shared/runner-credential';
 import { prepareFileAttachment } from '../machine/attach-file.js';
+import {
+  abortableSleep,
+  isTransientMachineFetchError,
+  TRANSIENT_MACHINE_HTTP_STATUSES,
+} from '../machine/client.js';
 import type { DaemonConfig } from '../machine/config.js';
 import { RunnerAccess } from '../machine/credential.js';
 import { loadMachineJson, type StatePaths } from '../machine/state.js';
@@ -236,6 +241,36 @@ export function workerToolTransport(
       }
       return (await response.json()) as T;
     },
+  };
+}
+
+const SERVER_AWAY_RETRY_BASE_MS = 250;
+const SERVER_AWAY_RETRY_CAP_MS = 5_000;
+
+/**
+ * A worker that starts while the server restarts waits for it, as a running one does with its
+ * events: its failure could not be reported before the server is back either. An answer from the
+ * server, a refusal included, ends the wait, and so does the runner's own shutdown.
+ */
+export function waitForServer<I, O>(
+  call: (input: I) => Promise<O>,
+  signal: AbortSignal,
+): (input: I) => Promise<O> {
+  return async (input) => {
+    for (let delayMs = SERVER_AWAY_RETRY_BASE_MS; ; ) {
+      try {
+        return await call(input);
+      } catch (error) {
+        const away =
+          error instanceof HostToolRejectedError
+            ? TRANSIENT_MACHINE_HTTP_STATUSES.includes(error.status)
+            : isTransientMachineFetchError(error);
+        if (!away || signal.aborted) throw error;
+        await abortableSleep(delayMs, signal);
+        if (signal.aborted) throw error;
+        delayMs = Math.min(delayMs * 2, SERVER_AWAY_RETRY_CAP_MS);
+      }
+    }
   };
 }
 

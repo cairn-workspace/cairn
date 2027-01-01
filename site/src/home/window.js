@@ -4,7 +4,7 @@ const LOOK_EVERY_MS = 100;
 const frames = (doc) =>
   doc ? [doc, ...[...doc.querySelectorAll('iframe')].flatMap((f) => frames(f.contentDocument))] : [];
 
-export function productWindow(root, { saveData = false } = {}) {
+export function productWindow(root, onError) {
   const frame = root.querySelector('iframe');
   let ready = false;
   let playing = false;
@@ -24,14 +24,18 @@ export function productWindow(root, { saveData = false } = {}) {
       ready = true;
       root.classList.add('live');
       tell();
-    } else if (Date.now() - since < READY_WITHIN_MS) setTimeout(look, LOOK_EVERY_MS, since);
+    } else if (frame.contentDocument?.querySelector('#status button') || Date.now() - since >= READY_WITHIN_MS) {
+      playing = false;
+      frame.removeAttribute('src');
+      onError();
+    } else setTimeout(look, LOOK_EVERY_MS, since);
   }
 
   return {
     play(next) {
       if (next === playing) return;
       playing = next;
-      if (playing && !frame.src && !saveData) {
+      if (playing && !frame.src) {
         frame.src = frame.dataset.src;
         look(Date.now());
       } else tell();

@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" class="pele pele-flowchart" viewBox="0 0 643 1586" width="643" height="1586" style="max-width:100%;height:auto;--_bg:var(--pele-bg,#fff);--_fg:var(--pele-fg,#1f1f1f);--_m:var(--pele-muted,#6e6e6e);--_l:var(--pele-line,#1f1f1f);--_s:var(--pele-surface,#f3f3f3);--_a:var(--pele-surface-alt,#e6e6e6);--_b:var(--pele-border,#8a8a8a);--_c:var(--pele-accent,#5b7bd5);color:var(--_fg);--_r:var(--pele-radius,4px);--_fm:var(--pele-font-mono,ui-monospace, &quot;SF Mono&quot;, Menlo, Monaco, Consolas, monospace);font:13px sans-serif;letter-spacing:normal;word-spacing:normal;text-transform:none;direction:ltr;font-family:var(--pele-font,-apple-system, BlinkMacSystemFont, system-ui, &quot;Segoe UI&quot;, &quot;PingFang SC&quot;, &quot;Hiragino Sans GB&quot;, &quot;Microsoft YaHei&quot;, sans-serif)" fill="var(--_fg)" role="graphics-document document" aria-roledescription="flowchart"><style>
 svg {
-  --pele-bg: #242424;
-  --pele-fg: #ededec;
-  --pele-muted: #b4b4b2;
-  --pele-line: #ff6fa3;
-  --pele-surface: #191919;
-  --pele-surface-alt: #262626;
-  --pele-border: rgba(255,255,255,0.17);
-  --pele-accent: #ff6fa3;
+  --pele-bg: #222829;
+  --pele-fg: #eeeee9;
+  --pele-muted: #bac4c1;
+  --pele-line: #a1d7c9;
+  --pele-surface: #171b1c;
+  --pele-surface-alt: #293130;
+  --pele-border: #374041;
+  --pele-accent: #a1d7c9;
   --pele-critical: #f09a88;
   --pele-error: #f09a88;
   --pele-font: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;

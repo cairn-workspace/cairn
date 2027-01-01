@@ -138,3 +138,94 @@ test("ConnectorCard renders waiting offer, error with zero layout shift, decline
   expect(app.shows("connector-reopen")).toBe(false);
   await snap(app, "05-connected.png");
 });
+
+test("ConnectorCard handles GitHub missing permissions one-click open and in-place settlement with zero layout shift", async () => {
+  const updateUrl =
+    "https://github.com/organizations/acme-org/settings/installations/777/permissions/update";
+  let cardState: Record<string, unknown> = {
+    kind: "request_connector",
+    requestId: "connector-perm-1",
+    status: "waiting",
+    reason: "permissions",
+    slug: "github",
+    name: "GitHub",
+    description: "Read CI checks and pull request statuses for this repository",
+    missingPermissions: ["actions:read", "checks:read"],
+    actionUrl: updateUrl,
+    logoUrl: null,
+    askedFor: ["owner-perm-1"],
+  };
+  const fixture = createRichTimelineFixture();
+
+  const app = await open("../App.tsx", {
+    platform: "macos",
+    width: 1200,
+    height: 820,
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
+    network: {
+      "GET *api/bootstrap": () => ({
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen" },
+          githubLogin: "octocat",
+          projects: [{ id: "proj-1", name: "Cairn", path: "/tmp/cairn" }],
+          todos: [],
+          machines: [],
+          chiefThreads: [{ id: "chief-1", projectId: null }],
+          coordinatorChief: { threadId: "chief-1" },
+          mcpConnectors: [
+            {
+              id: "conn-github",
+              slug: "github",
+              label: "GitHub",
+              catalogId: "github",
+              status: "connected",
+              transport: "http",
+              origin: "cairn",
+            },
+          ],
+        },
+      }),
+      "GET *mcp-connectors": () => ({ status: 200, body: { connectors: [] } }),
+      "GET *conversations/chief-1/messages*": () => ({
+        status: 200,
+        body: {
+          messages: [
+            ...fixture.coordinatorMessages,
+            { id: "owner-perm-1", role: "user", content: "Check why CI failed on PR #42", createdAt: fixture.now + 1 },
+            { id: "connector-perm-1", role: "assistant", content: JSON.stringify(cardState), createdAt: fixture.now + 2 },
+          ],
+        },
+      }),
+      "GET *oar/sessions*": () => ({ status: 200, body: { sessions: [], records: [], hasMore: false } }),
+      "POST *connector-requests": () => {
+        cardState = {
+          ...cardState,
+          status: "connected",
+          connected: { connectorId: "conn-github", label: "GitHub" },
+        };
+        return { status: 200, body: cardState };
+      },
+    },
+  });
+
+  await app.waitFor("connector-card-connector-perm-1");
+  await app.waitFor("connector-missing-permissions");
+  await snap(app, "8977-01-permissions-waiting.png");
+
+  const beforeOpen = captureLayoutSnapshot(app, {
+    siblingTestIds: ["connector-missing-permissions"],
+  });
+  await app.press("connector-connect");
+  expect(app.openedUrls()).toContain(updateUrl);
+  const afterOpen = captureLayoutSnapshot(app, {
+    siblingTestIds: ["connector-missing-permissions"],
+  });
+  assertZeroLayoutShift(beforeOpen, afterOpen, 1);
+  await snap(app, "8977-02-permissions-opened.png");
+
+  await app.press("connector-connect");
+  await app.waitFor("connector-receipt-connector-perm-1");
+  await snap(app, "8977-03-permissions-settled.png");
+});

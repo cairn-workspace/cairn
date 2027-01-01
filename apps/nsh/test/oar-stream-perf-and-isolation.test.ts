@@ -62,10 +62,11 @@ test("createOarRecordBatcher coalesces streaming deltas and flushes immediately 
   expect(isBatchableStreamRecord(mkRec(5, "tool", { stage: "output" }))).toBe(true);
   expect(isBatchableStreamRecord(mkRec(6, "assistant", { delta: "hi" }))).toBe(true);
   expect(isBatchableStreamRecord(mkRec(7, "assistant", { text: "done", final: true }))).toBe(false);
-  expect(isBatchableStreamRecord(mkRec(8, "tool", { stage: "started" }))).toBe(false);
-  expect(isBatchableStreamRecord(mkRec(9, "tool"))).toBe(false);
-  expect(isBatchableStreamRecord(mkRec(10, "lifecycle"))).toBe(false);
-  expect(isBatchableStreamRecord(mkRec(11, "user"))).toBe(false);
+  expect(isBatchableStreamRecord(mkRec(8, "tool", { stage: "started" }))).toBe(true);
+  expect(isBatchableStreamRecord(mkRec(9, "tool", { stage: "ended" }))).toBe(true);
+  expect(isBatchableStreamRecord(mkRec(10, "tool"))).toBe(false);
+  expect(isBatchableStreamRecord(mkRec(11, "lifecycle"))).toBe(false);
+  expect(isBatchableStreamRecord(mkRec(12, "user"))).toBe(false);
 
   batcher.push([mkRec(1, "thinking")]);
   batcher.push([mkRec(2, "usage"), mkRec(3, "tool", { stage: "output" })]);
@@ -74,16 +75,23 @@ test("createOarRecordBatcher coalesces streaming deltas and flushes immediately 
   expect(flushes).toHaveLength(1);
   expect(flushes[0]?.map((r) => r.globalSeq)).toEqual([1, 2, 3]);
 
-  batcher.push([mkRec(4, "thinking")]);
+  batcher.push([mkRec(4, "tool", { stage: "ended", callId: "c1" })]);
+  batcher.push([mkRec(5, "tool", { stage: "started", callId: "c2" })]);
   expect(flushes).toHaveLength(1);
-  batcher.push([mkRec(5, "tool", { stage: "started" })]);
+  await new Promise((r) => setTimeout(r, 70));
   expect(flushes).toHaveLength(2);
   expect(flushes[1]?.map((r) => r.globalSeq)).toEqual([4, 5]);
 
-  batcher.push([mkRec(6, "raw")]);
-  batcher.close();
+  batcher.push([mkRec(6, "thinking")]);
+  expect(flushes).toHaveLength(2);
+  batcher.push([mkRec(7, "lifecycle", { event: "turn_completed" })]);
   expect(flushes).toHaveLength(3);
-  expect(flushes[2]?.map((r) => r.globalSeq)).toEqual([6]);
+  expect(flushes[2]?.map((r) => r.globalSeq)).toEqual([6, 7]);
+
+  batcher.push([mkRec(8, "raw")]);
+  batcher.close();
+  expect(flushes).toHaveLength(4);
+  expect(flushes[3]?.map((r) => r.globalSeq)).toEqual([8]);
 });
 
 test("taskThreadOf isolates reactive updates per todoId", () => {
@@ -204,4 +212,55 @@ test("multiplexer keeps single subscription when consumer closes before resubscr
   expect(mux.activeSessionCount()).toBe(1);
   sub2.close();
   mux.dispose();
+});
+
+test("groupOarRecords preserves object identity for unchanged TraceItems and WorkSteps across flushes", () => {
+  const recs: OarStreamRecord[] = [];
+  let seq = 1;
+  for (let i = 0; i < 40; i += 1) {
+    recs.push(mkRec(seq++, "user", { text: `prompt-${i}` }));
+    recs.push(mkRec(seq++, "lifecycle", { event: "turn_started" }));
+    recs.push(mkRec(seq++, "tool", { stage: "started", callId: `c-${i}-1`, tool: "bash", title: `run-${i}-1` }));
+    recs.push(mkRec(seq++, "tool", { stage: "ended", callId: `c-${i}-1`, ok: true, output: `out-${i}-1` }));
+    recs.push(mkRec(seq++, "assistant", { text: `reply-${i}`, final: true }));
+    recs.push(mkRec(seq++, "lifecycle", { event: "turn_completed" }));
+  }
+  recs.push(mkRec(seq++, "user", { text: "active-prompt" }));
+  recs.push(mkRec(seq++, "lifecycle", { event: "turn_started" }));
+  recs.push(mkRec(seq++, "tool", { stage: "started", callId: "active-1", tool: "bash", title: "step-1" }));
+  recs.push(mkRec(seq++, "tool", { stage: "ended", callId: "active-1", ok: true, output: "done-1" }));
+  recs.push(mkRec(seq++, "tool", { stage: "started", callId: "active-2", tool: "bash", title: "step-2" }));
+
+  const first = groupOarRecords(recs, true);
+  const unchanged = groupOarRecords(recs, true, first);
+  expect(unchanged).toBe(first);
+
+  const nextRecs = [
+    ...recs,
+    mkRec(seq++, "tool", { stage: "output", callId: "active-2", text: "streaming chunk" }),
+  ];
+  const second = groupOarRecords(nextRecs, true, first);
+  expect(second).not.toBe(first);
+  expect(second.length).toBe(first.length);
+  for (let i = 0; i < first.length - 1; i += 1) {
+    expect(second[i]).toBe(first[i]);
+  }
+  const firstActiveWork = first.at(-1)!;
+  const secondActiveWork = second.at(-1)!;
+  expect(secondActiveWork).not.toBe(firstActiveWork);
+  expect(secondActiveWork.steps?.[0]).toBe(firstActiveWork.steps?.[0]);
+  expect(secondActiveWork.steps?.[1]).not.toBe(firstActiveWork.steps?.[1]);
+  expect(secondActiveWork.steps?.[1]?.detail).toContain("streaming chunk");
+
+  const finalRecs = [
+    ...nextRecs,
+    mkRec(seq++, "tool", { stage: "ended", callId: "active-2", ok: true, output: "streaming chunk\ndone-2" }),
+    mkRec(seq++, "tool", { stage: "started", callId: "active-3", tool: "bash", title: "step-3" }),
+  ];
+  const third = groupOarRecords(finalRecs, true, second);
+  const thirdActiveWork = third.at(-1)!;
+  expect(thirdActiveWork.steps?.[0]).toBe(firstActiveWork.steps?.[0]);
+  expect(thirdActiveWork.steps?.[1]).not.toBe(secondActiveWork.steps?.[1]);
+  expect(thirdActiveWork.steps?.[1]?.status).toBe("done");
+  expect(thirdActiveWork.steps?.[2]?.status).toBe("running");
 });

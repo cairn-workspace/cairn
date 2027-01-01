@@ -75,6 +75,7 @@ import {
 } from './worker-todo-sync-prompts.js';
 import {
   assistantTextOf,
+  completionWasAnnounced,
   directTerminalPhase,
   endMergeTurn,
   failureTextOf,
@@ -238,6 +239,7 @@ async function syncOarWorkerTodoStatusInner(
       runEpoch: session.runEpoch,
       ship: session.ship,
       parentChiefThreadId: session.parentChiefThreadId,
+      closedAt: session.closedAt,
     })
     .from(session)
     .where(eq(session.id, sessionRow.id))
@@ -265,6 +267,15 @@ async function syncOarWorkerTodoStatusInner(
     (!resumedFromLive &&
       !(status === 'completed' && latestRecord.phase === 'stopped') &&
       (latestRecord.phase === status || isEndedPhase(latestRecord.phase)))
+  ) {
+    return latestRecord;
+  }
+  // The report and the sweep can both be here for one completion. Nothing below awaits before the
+  // wake is written, so whoever comes second sees it.
+  if (
+    status === 'completed' &&
+    typeof dbSession?.closedAt === 'number' &&
+    completionWasAnnounced(deps.db, record.id, dbSession.closedAt)
   ) {
     return latestRecord;
   }
