@@ -1,5 +1,5 @@
-import { existsSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { BoundGitCredentials } from '@cairn/shared';
 import { gitCredentialEnv, machineGitEnv, removeWorktree } from '@cairn/shared/git';
 import { repositoryCacheRefPrefix } from '@cairn/shared/repo-cache';
@@ -49,8 +49,11 @@ export const gitWorktreePrim = {
   ): Promise<void> {
     const env = cred ? gitCredentialEnv(cred) : machineGitEnv();
     const signalOpt = options.signal !== undefined ? { signal: options.signal } : {};
+    const parentDir = dirname(dir);
+    mkdirSync(parentDir, { recursive: true });
     if (!options.bare) {
       await runGitOk(['clone', '--end-of-options', url, dir], {
+        cwd: parentDir,
         env,
         timeoutMs: NET_TIMEOUT_MS,
         ...signalOpt,
@@ -61,7 +64,7 @@ export const gitWorktreePrim = {
     if (usePartial) {
       const partialRes = await runGit(
         ['clone', '--bare', '--filter=blob:none', '--end-of-options', url, dir],
-        { env, timeoutMs: NET_TIMEOUT_MS, ...signalOpt },
+        { cwd: parentDir, env, timeoutMs: NET_TIMEOUT_MS, ...signalOpt },
       );
       if (partialRes.code === 0) {
         await runGit(['config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*'], {
@@ -74,6 +77,7 @@ export const gitWorktreePrim = {
       rmSync(dir, { recursive: true, force: true });
     }
     await runGitOk(['clone', '--bare', '--end-of-options', url, dir], {
+      cwd: parentDir,
       env,
       timeoutMs: NET_TIMEOUT_MS,
       ...signalOpt,
