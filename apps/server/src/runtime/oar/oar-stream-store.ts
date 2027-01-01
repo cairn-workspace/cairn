@@ -64,6 +64,7 @@ import {
   admitOarSessionWrite,
   type CreateOarSessionIfAbsentInput,
   type CreateOarSessionInput,
+  frameKeyOf,
   type ListOarSessionsInput,
   OAR_OPENING_TIMEOUT_MS,
   type OarSessionListener,
@@ -435,7 +436,9 @@ export class OarStreamStore implements RecordStream {
     }
     const position = this.cache.positionFor(row, options);
     const key = String(input.runEpoch);
-    let cursor = position.cursors[key] ?? -1;
+    const sender = serverOwned ? position.cursors : position.runnerCursors;
+    let cursor = sender[key] ?? -1;
+    let storedSeq = position.cursors[key] ?? -1;
     let nextGlobalSeq = position.maxGlobalSeq + 1;
     let duplicates = 0;
     const expectedBranch = this.readSessionMetadata(input.sessionId)?.workspace?.branch ?? null;
@@ -448,7 +451,7 @@ export class OarStreamStore implements RecordStream {
         kind: record.kind,
         payload: redacted.value,
       });
-      const frameKey = `${input.runEpoch}:${record.oarSeq}`;
+      const frameKey = frameKeyOf(input.runEpoch, record.oarSeq, serverOwned);
       if (record.oarSeq <= cursor) {
         if (position.fingerprints.get(frameKey) !== fingerprint) {
           throw new StreamSequenceConflictError(
@@ -465,11 +468,13 @@ export class OarStreamStore implements RecordStream {
           record.oarSeq,
         );
       }
+      storedSeq += 1;
       accepted.push({
         v: STREAM_RECORD_FORMAT_VERSION,
+        ...(serverOwned ? { serverOwned: true as const } : {}),
         sessionId: input.sessionId,
         runEpoch: input.runEpoch,
-        oarSeq: record.oarSeq,
+        oarSeq: storedSeq,
         globalSeq: nextGlobalSeq,
         at: record.at,
         kind: record.kind,
@@ -506,7 +511,8 @@ export class OarStreamStore implements RecordStream {
       for (const [frameKey, fingerprint] of acceptedFingerprints) {
         position.fingerprints.set(frameKey, fingerprint);
       }
-      position.cursors[key] = cursor;
+      position.cursors[key] = storedSeq;
+      if (!serverOwned) position.runnerCursors[key] = cursor;
       const prevMaxGlobalSeq = position.maxGlobalSeq;
       position.maxGlobalSeq = accepted[accepted.length - 1]?.globalSeq ?? position.maxGlobalSeq;
       position.syncedGlobalSeq = position.maxGlobalSeq;
@@ -557,7 +563,7 @@ export class OarStreamStore implements RecordStream {
         updatedAt: this.now(),
         extra: {
           nextGlobalSeq: position.maxGlobalSeq + 1,
-          epochCursors: { ...position.cursors },
+          epochCursors: { ...position.runnerCursors },
         },
       });
       this.publish(input.sessionId, {

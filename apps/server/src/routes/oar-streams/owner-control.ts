@@ -67,6 +67,7 @@ import {
   settleOarWorkerTodoStopped,
 } from '../../runtime/oar/oar-worker-todo-sync.js';
 import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
+import { appendServerOarRecords } from '../../runtime/oar/worker-dispatch-followup-store.js';
 import { sendOarWorkerControl } from '../../runtime/tasks/queued-send.js';
 import { endMergeOfStoppedSession } from '../../runtime/tasks/task-ship.js';
 import { markArtifactNotesSent } from '../../state/artifacts/artifact-notes.js';
@@ -416,23 +417,10 @@ async function stopOarSessionByOwner(
   }
   const now = Date.now();
   try {
-    const store = oarStreamStoreOf(ctx);
-    const epochRecords = store
-      .readAll(sessionId)
-      .filter((record) => record.runEpoch === row.runEpoch);
-    const last = epochRecords[epochRecords.length - 1];
-    const oarSeq = (last?.oarSeq ?? -1) + 1;
-    await store.append({
+    await appendServerOarRecords(oarStreamStoreOf(ctx), {
       sessionId,
       runEpoch: row.runEpoch,
-      records: [
-        {
-          oarSeq,
-          at: now,
-          kind: 'lifecycle',
-          payload: { event: 'turn_aborted', reason: 'owner_abort' },
-        },
-      ],
+      records: [{ kind: 'lifecycle', payload: { event: 'turn_aborted', reason: 'owner_abort' } }],
     });
   } catch (err) {
     ctx.logger?.warn({ err, sessionId }, 'failed to append owner abort lifecycle record');

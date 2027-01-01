@@ -55,7 +55,7 @@ import { SentMention } from "../../ui/mention-chip";
 import { ReplyChips } from "../../ui/reply-chips";
 import { Reveal, SmoothDockSwitch } from "../../ui/reveal";
 import { FILL, glassOverPage, OPTION_ROW } from "../../ui/surface-tokens";
-import { withLatinSpaces } from "../../lib/task-standing";
+import { questionWords, withLatinSpaces } from "../../lib/task-standing";
 import {
   isOptionVisuallyHighlighted,
   resolveActiveShortcutTarget,
@@ -754,7 +754,7 @@ export function QuestionPanel(props: {
                     class="min-w-0 shrink text-[12px] font-medium text-foreground"
                     style={{ numberOfLines: 1, maxWidth: 180 }}
                   >
-                    {withLatinSpaces(mentionsAsText(prompt().question))}
+                    {questionWords(mentionsAsText(prompt().question))}
                   </Text>
                   <If when={total() > 1}>
                     <Text
@@ -901,7 +901,7 @@ export function QuestionPanel(props: {
         <AppScroll testID="question-body-scroll" fadeEdges style={{ maxHeight: 200 }}>
         <View testID="question-text" class="px-2 pb-2 pt-1.5">
           <FindableText
-            plain={withLatinSpaces(prompt().question)}
+            plain={questionWords(prompt().question)}
             attachments={promptAttachmentPool()}
             trailingAttachments={trailingAttachments()}
             class="text-[14px] leading-[23px] text-foreground"
@@ -1143,7 +1143,7 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
               <View testID="suggested-question" class="min-w-0 shrink">
                 <FindableText
                   findKey={`question-${props.card.requestId}-${index()}`}
-                  plain={withLatinSpaces(question().question)}
+                  plain={questionWords(question().question)}
                   attachments={poolFor(question().attachments)}
                   trailingAttachments={trailingFor(index())}
                   class="text-[14px] leading-[23px] font-medium text-foreground"

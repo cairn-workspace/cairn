@@ -33,6 +33,7 @@ import type {
   StreamFileFingerprint,
   StreamPosition,
 } from './oar-stream-store-types.js';
+import { frameKeyOf } from './oar-stream-store-types.js';
 import {
   invalidateOarStreamTail,
   recordOarStreamTailAppend,
@@ -103,6 +104,7 @@ export class OarStreamCache {
       }
       const emptyPosition: StreamPosition = {
         cursors: {},
+        runnerCursors: {},
         fingerprints: new Map(),
         maxGlobalSeq: 0,
         syncedGlobalSeq: 0,
@@ -117,6 +119,7 @@ export class OarStreamCache {
     const records = this.readFileRecords(row.id, { healTornTail: true });
     const position: StreamPosition = {
       cursors: {},
+      runnerCursors: {},
       fingerprints: new Map(),
       maxGlobalSeq: 0,
       syncedGlobalSeq: 0,
@@ -134,8 +137,11 @@ export class OarStreamCache {
         );
       }
       position.cursors[key] = record.oarSeq;
+      const serverOwned = record.serverOwned === true;
+      const runnerSeq = (position.runnerCursors[key] ?? -1) + 1;
+      if (!serverOwned) position.runnerCursors[key] = runnerSeq;
       position.fingerprints.set(
-        `${record.runEpoch}:${record.oarSeq}`,
+        frameKeyOf(record.runEpoch, serverOwned ? record.oarSeq : runnerSeq, serverOwned),
         fingerprintFrame({ at: record.at, kind: record.kind, payload: record.payload }),
       );
       position.maxGlobalSeq = record.globalSeq;
