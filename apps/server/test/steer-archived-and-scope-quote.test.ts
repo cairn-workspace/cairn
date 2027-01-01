@@ -426,6 +426,44 @@ describe('dispatch_task scopeQuotes verbatim slicing, attachment binding & anti-
     expect(third).not.toHaveProperty('ownerFilesNotSent');
   });
 
+  test('knows a picture by its id or its name, however the rest of its line was copied', async () => {
+    const { s } = createRig();
+    const threadId = 'chief-scope-miscopied';
+    const token = (name: string) => `![${name}.png](attachment:${s.team.id}/att-${name}-2.png)`;
+    const [login, price, chart] = ['login', 'price', 'chart'].map(token) as [
+      string,
+      string,
+      string,
+    ];
+    seedOwnerTurn(
+      s,
+      threadId,
+      'msg-miscopied',
+      `登录页的按钮偏了。价格页也修一下\n${login}\n${price}\n${chart}`,
+    );
+    const deps = depsOf(s, threadId, ['msg-miscopied'], 'turn-miscopied');
+    const runtime = createCoordinatorDispatchRuntime(deps);
+    const dispatch = async (args: Record<string, unknown>) =>
+      (await handleDispatchTask(deps, runtime, args)) as Record<string, unknown>;
+
+    const first = await dispatch({
+      title: '修复登录按钮',
+      scopeQuotes: ['登录页的按钮偏了。', login.replace('.png)', ')')],
+    });
+    expect(first.ownerFilesNotSent).toEqual([price, chart]);
+
+    const second = await dispatch({
+      title: '修复价格页',
+      scopeQuotes: [`价格页也修一下\nprice.png`],
+      ownerMessageIds: ['msg-miscopied'],
+    });
+    expect(second.ownerFilesNotSent).toEqual([chart]);
+
+    await expect(dispatch({ title: '别的', scopeQuotes: ['other.png'] })).rejects.toThrow(
+      /copied verbatim/,
+    );
+  });
+
   test('says nothing about files when the whole message goes to one task', async () => {
     const { s } = createRig();
     const threadId = 'chief-scope-whole';
