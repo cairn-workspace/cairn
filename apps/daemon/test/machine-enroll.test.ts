@@ -463,3 +463,54 @@ test('browser enrollment stores pollSecret privately, sends it on poll, and fail
   expect(existsSync(join(second.home, 'enroll.json'))).toBe(false);
   releaseTestTempDir(second.home);
 });
+
+test('enrollThroughBrowser persists fallbackServerUrls to machine.json when returned by server', async () => {
+  const { home, paths } = world();
+  const client = {
+    enrollStart: async () => ({ enrollId: 'e-fb', url: AUTHORIZE, code: 'FB12-3456' }),
+    enrollPoll: async () => ({
+      status: 'authorized' as const,
+      machine: {
+        ...machine(),
+        fallbackServerUrls: ['https://box.tail.ts.net', 'http://192.168.1.20:8787'],
+      },
+    }),
+  };
+  const enrolled = await enrollThroughBrowser(client, paths, SERVER, 'omarchy', {
+    now: () => 1_000,
+    sleep: async () => {},
+    log: () => {},
+  });
+  expect(enrolled.fallbackServerUrls).toEqual([
+    'https://box.tail.ts.net',
+    'http://192.168.1.20:8787',
+  ]);
+  expect(
+    (JSON.parse(readFileSync(paths.machineJson, 'utf8')) as { fallbackServerUrls?: string[] })
+      .fallbackServerUrls,
+  ).toEqual(['https://box.tail.ts.net', 'http://192.168.1.20:8787']);
+  releaseTestTempDir(home);
+
+  const withoutFallback = world();
+  await enrollThroughBrowser(
+    {
+      enrollStart: async () => ({ enrollId: 'e-nofb', url: AUTHORIZE, code: 'NF12-3456' }),
+      enrollPoll: async () => ({
+        status: 'authorized' as const,
+        machine: machine(),
+      }),
+    },
+    withoutFallback.paths,
+    SERVER,
+    'omarchy',
+    { now: () => 1_000, sleep: async () => {}, log: () => {} },
+  );
+  expect(
+    (
+      JSON.parse(readFileSync(withoutFallback.paths.machineJson, 'utf8')) as {
+        fallbackServerUrls?: string[];
+      }
+    ).fallbackServerUrls,
+  ).toBeUndefined();
+  releaseTestTempDir(withoutFallback.home);
+});
