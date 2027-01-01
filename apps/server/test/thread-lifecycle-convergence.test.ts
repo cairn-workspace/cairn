@@ -25,6 +25,7 @@ import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import {
   clearSmartPresenceAndHolding,
   getThreadHoldingUpdates,
+  PRESENCE_AWAY_THRESHOLD_MS,
 } from '../src/runtime/coordinator/holding-updates.js';
 import { classifyBatchItemsFromDb } from '../src/runtime/coordinator/holding-updates-summary.js';
 import { supersedePriorFailedTodos } from '../src/runtime/coordinator/oar-coordinator-mcp-todo-link.js';
@@ -302,6 +303,7 @@ describe('thread lifecycle convergence (#8107)', () => {
       status: 'failed',
       body: 'opening_timeout',
       scopeProjectId: projectId,
+      createdAt: Date.now() + PRESENCE_AWAY_THRESHOLD_MS + 1_000,
     });
     expect(getThreadHoldingUpdates(srv.db, threadId)?.todoIds).toContain(failedPrior.id);
 
