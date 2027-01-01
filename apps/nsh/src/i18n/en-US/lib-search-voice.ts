@@ -126,7 +126,6 @@ export const enUSLibSearchVoice: Record<keyof typeof zhCNLibSearchVoice, string>
   "trayStatus.error": "Error",
   "trayStatus.leftPct": "{pct}% left",
   "trayStatus.weeklyLeft": "Wk {pct}%",
-  "trayStatus.syncing": "Syncing",
   "trayStatus.ok": "OK",
   "trayStatus.cpuCores": "{cores}\u00a0cores",
   "trayStatus.diskFree": "{gb}\u00a0GB free",
@@ -136,7 +135,6 @@ export const enUSLibSearchVoice: Record<keyof typeof zhCNLibSearchVoice, string>
   "trayStatus.runningCount": "Running {count}",
   "trayStatus.idle": "Idle",
   "trayStatus.cairnServer": "Cairn Server",
-  "trayStatus.unavailable": "Unavailable",
   "trayStatus.modelCount": "{count} model(s)",
 
   "usageModel.unassignedFolder": "Unassigned folder",

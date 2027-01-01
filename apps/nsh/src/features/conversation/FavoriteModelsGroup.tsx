@@ -35,7 +35,6 @@ function FavoriteModelRow(props: {
   last: boolean;
   onStar: () => void;
   onReorder: (draggedId: string, targetId: string, edge: DropEdge) => void;
-  onInspectProvider?: (provider: string) => void;
 }) {
   const editing = signal(false);
   const noteDraft = signal("");
@@ -43,7 +42,6 @@ function FavoriteModelRow(props: {
 
   const isFree = () => props.entry.free === true || isFreeModel(props.entry.modelId, props.entry.label);
   const displayLabel = () => (isFree() ? stripFreeModelLabel(props.entry.label) : props.entry.label);
-  const unavailable = () => !props.entry.available;
 
   const beginEdit = () => {
     if (editing() || !props.entry.starred) return;
@@ -93,12 +91,10 @@ function FavoriteModelRow(props: {
           alwaysVisible
           onToggle={props.onStar}
         />
-        <View class={unavailable() ? "opacity-50" : ""}>
-          <ModelMark provider={props.entry.provider} modelId={props.entry.modelId} size={15} />
-        </View>
+        <ModelMark provider={props.entry.provider} modelId={props.entry.modelId} size={15} />
         <Text
           testID={`favorite-model-label-${props.entry.modelId}`}
-          class={`min-w-0 shrink text-[13px] font-medium ${unavailable() ? "text-muted-foreground" : "text-foreground"}`}
+          class="min-w-0 shrink text-[13px] font-medium text-foreground"
           style={{ numberOfLines: 1 }}
         >
           {displayLabel()}
@@ -110,23 +106,6 @@ function FavoriteModelRow(props: {
           <Tag testID={`favorite-primary-badge-${props.entry.modelId}`} label={t("models.favoritePrimary")} />
         </If>
         <View class="min-w-0 flex-1 flex-row items-center justify-end gap-1.5">
-          <If when={unavailable()}>
-            <If
-              when={Boolean(props.onInspectProvider)}
-              else={
-                <Tag testID={`favorite-model-unavailable-${props.entry.modelId}`} label={t("models.unavailable")} />
-              }
-            >
-              <NativePressButton
-                testID={`favorite-model-unavailable-${props.entry.modelId}`}
-                accessibilityLabel={t("models.unavailable")}
-                onPressDown={() => props.onInspectProvider?.(props.entry.provider)}
-                class="shrink-0 rounded-[5px]"
-              >
-                <Tag label={t("models.unavailable")} />
-              </NativePressButton>
-            </If>
-          </If>
           <If when={!editing()}>
             <If when={saveAction.succeeded()}>
               <Text testID={`favorite-role-saved-${props.entry.modelId}`} class="shrink-0 text-[11px] text-status-running">
@@ -183,7 +162,7 @@ function FavoriteModelRow(props: {
 }
 
 export function FavoriteModelsPane(
-  props: { onInspectProvider?: (provider: string) => void; onPinTab?: () => void } = {},
+  props: { onPinTab?: () => void } = {},
 ) {
   const kept = signal<ResolvedFavoriteModel[] | null>(null);
   const live = () => favoriteModelRows();
@@ -289,7 +268,6 @@ export function FavoriteModelsPane(
                 last={index() === rows().length - 1}
                 onStar={keepRows}
                 onReorder={handleReorder}
-                onInspectProvider={props.onInspectProvider}
               />
             )}
           </Each>

@@ -16,7 +16,7 @@ import type {
 import { t } from "../../i18n";
 import { evalReadOnly } from "../../lib/eval-readonly";
 import { deviceName, machineActivity, providerName } from "../../lib/format";
-import { accountQuotaBodyHeightPx, accountQuotaSlotCount, accountQuotaStatusTagKey } from "../../lib/accounts";
+import { accountQuotaStatusTagKey } from "../../lib/accounts";
 import { partitionMachineVendors } from "../../lib/machine-popover";
 import {
   collectActiveRuntimeUpdates,
@@ -457,26 +457,15 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                                       <Icon name="check" size={16} tone="fg" />
                                     </If>
                                   </Button>
-                                  <View
-                                    testID={`sidebar-account-quota-${acc().id}`}
-                                    class="px-2"
-                                    style={
-                                      vendor() === "doubao"
-                                        ? { minHeight: accountQuotaBodyHeightPx(accountQuotaSlotCount(acc(), vendor()), 0) }
-                                        : { height: accountQuotaBodyHeightPx(accountQuotaSlotCount(acc(), vendor()), 0) }
-                                    }
-                                  >
-                                    <AccountQuotaBodyContent
-                                      account={acc()}
-                                      accountId={acc().id}
-                                      vendor={vendor()}
-                                      hostId={m().id}
-                                      hostName={deviceName(m())}
-                                      hostOnline={m().online}
-                                      window="main"
-                                      barWidth={64}
-                                    />
-                                  </View>
+                                  <AccountQuotaBodyContent
+                                    account={acc()}
+                                    vendor={vendor()}
+                                    hostId={m().id}
+                                    hostName={deviceName(m())}
+                                    window="main"
+                                    barWidth={64}
+                                    boxClass="px-2"
+                                  />
                                 </View>
                               );
                             }}

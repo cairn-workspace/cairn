@@ -145,7 +145,7 @@ export function startAccountLogin(
   teamId: string,
   hostId: string,
   vendor: string,
-  options: { mode?: "import" | "replace" | "web_quota"; accountId?: string; label?: string } = {},
+  options: { mode?: "import" | "replace"; accountId?: string; label?: string } = {},
 ): Promise<{ loginId: string }> {
   return cairnFetch(host, `${accountsPath(teamId, hostId)}/${encodeURIComponent(vendor)}/login`, {
     method: "POST",

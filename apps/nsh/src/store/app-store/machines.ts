@@ -12,7 +12,7 @@ import { accountDisplay, pruneAccountFromMap, pruneMachineAccountFromBootstrap }
 import { joinWords } from "../../lib/task-standing";
 import { evaluateRunnerSwitchWarning, resolveActiveRunnerModel, runnerSwitchToast } from "../../lib/runner-precheck";
 import { showToast } from "../../lib/toast";
-import { accountVendorReportsQuota, idOfAccountIdIdentity, isAccountVendor } from "../../../../../packages/shared/src/models/runner-accounts";
+import { accountVendorShowsQuota, idOfAccountIdIdentity, isAccountVendor } from "../../../../../packages/shared/src/models/runner-accounts";
 import { batch, computed, openUrl, signal } from "nsh";
 import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, putTeamHarnessVersions, redeemLimitReset, refreshAccountLogins, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
 import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
@@ -333,7 +333,7 @@ export interface AccountLogin {
   hostName: string;
   vendor: string;
   window: LoginSheetWindow;
-  mode?: "import" | "replace" | "web_quota";
+  mode?: "import" | "replace";
   accountId?: string;
   label?: string;
   loginId?: string;
@@ -502,8 +502,8 @@ async function followAccountLogin(host: HostConfig, teamId: string, loginId: str
       else await refreshAccounts(hostId);
       return;
     }
-    accountLogin.set({ ...current, status, checkingCode: current.checkingCode && (status.state === "enter-code" || (current.mode === "web_quota" && status.state === "scan")) });
-    if (status.url && status.url !== opened && current.mode !== "web_quota") {
+    accountLogin.set({ ...current, status, checkingCode: current.checkingCode && status.state === "enter-code" });
+    if (status.url && status.url !== opened) {
       opened = status.url;
       await openUrl(status.url).catch(() => {});
     }
@@ -524,7 +524,7 @@ async function followNewAccount(
   accountId: string,
   loginId: string,
 ) {
-  const waits = !isAccountVendor(vendor) || accountVendorReportsQuota(vendor);
+  const waits = !isAccountVendor(vendor) || accountVendorShowsQuota(vendor);
   if (waits) quotaPending.update((ids) => new Set([...ids, accountId]));
   const deadline = Date.now() + 60_000;
   try {

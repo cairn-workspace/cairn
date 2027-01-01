@@ -3,7 +3,7 @@ import {
   type AccountQuotaScope,
   filterEligibleSpareAccounts,
 } from "../../../../packages/shared/src/models/account-switch-eligibility";
-import { isAccountVendor } from "../../../../packages/shared/src/models/runner-accounts";
+import { accountVendorShowsQuota, isAccountVendor } from "../../../../packages/shared/src/models/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, MachineAccountWindow } from "../api/types";
 
 const FIVE_HOUR_MS = 18_000_000;
@@ -83,7 +83,7 @@ export function modelQuotaBadgeText(
   now: number = Date.now(),
 ): string | null {
   const vendor = resolveVendor(provider);
-  if (!vendor || !isAccountVendor(vendor)) return null;
+  if (!vendor || !isAccountVendor(vendor) || !accountVendorShowsQuota(vendor)) return null;
   const hosts = serverHost ? [...machines, serverHost] : [...machines];
   const candidates: MachineAccountEntry[] = [];
   for (const host of hosts) {

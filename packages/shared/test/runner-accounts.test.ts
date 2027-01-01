@@ -12,6 +12,7 @@ import {
   accountSwitchedContentSchema,
   accountSwitchRecordSchema,
   accountVendorReportsQuota,
+  accountVendorShowsQuota,
   accountVendorSignsInOncePerRunner,
   DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS,
   isAccountVendor,
@@ -362,5 +363,14 @@ describe('P1 Coding Plan and subscription account vendors (#6490)', () => {
     expect(accountVendorOfHarnessRuntime('mcode')).toBe('minimax-code');
     expect(accountVendorOfHarnessRuntime('qodercli')).toBe('qoder');
     expect(accountVendorOfHarnessRuntime('droid')).toBe('factory');
+  });
+
+  it('people see the quota of a vendor that reports it, except CodeBuddy and Doubao', () => {
+    for (const vendor of ACCOUNT_VENDORS) {
+      const hidden = vendor === 'codebuddy' || vendor === 'doubao';
+      expect(accountVendorShowsQuota(vendor), vendor).toBe(
+        accountVendorReportsQuota(vendor) && !hidden,
+      );
+    }
   });
 });

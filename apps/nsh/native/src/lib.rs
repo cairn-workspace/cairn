@@ -9,7 +9,6 @@ pub mod version_migration;
 pub mod version_store;
 mod version_updater;
 mod system_voice;
-mod web_cookies;
 
 #[native_module("cairn/native")]
 fn module(registry: &mut Registry) {
@@ -18,7 +17,6 @@ fn module(registry: &mut Registry) {
     registry.module::<microphone::Microphone>();
     registry.module::<system_voice::SystemVoice>();
     registry.module::<version_updater::VersionUpdater>();
-    registry.module::<web_cookies::WebCookies>();
     platform::install_platform_services();
 }
 

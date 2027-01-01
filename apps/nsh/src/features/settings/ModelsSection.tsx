@@ -17,16 +17,11 @@ import {
   connectedAccountsOnHosts,
   isNonRunnableModelSource,
   isUnconnectedVendorSource,
-  accountQuotaBodyHeightPx,
-  accountQuotaSlotCount,
-  QUOTA_STACK_GAP_PX,
   doubaoEmptyModelsReason,
   sourceOfVendor,
 } from "../../lib/accounts";
 import { defaultEffortFor, providerName } from "../../lib/format";
 import {
-  isModelUnavailable,
-  pickFallbackAvailableModel,
   projectsWithModelOverride,
 } from "../../lib/model-settings";
 import { buildProviderOrderPayload, sortByProviderOrder } from "../../lib/provider-order";
@@ -71,8 +66,6 @@ import {
   AccountQuotaBodyContent,
   AccountStatusTag,
   accountDisplayHosts,
-  activeDoubaoWebQuotaLogin,
-  beginDoubaoWebQuotaSync,
   DetectedAccountImportRow,
   hostTitle,
   removeAccount,
@@ -114,9 +107,7 @@ const sources = computed<Source[]>(() => {
     if (group.models.length === 0) continue;
     const key = PROVIDER_SOLD_BY[group.key] ?? group.key;
     if (isUnconnectedVendorSource(group.key, configuredProviderKeys, hosts)) continue;
-    // Vendor sources with connected accounts still show their catalog models when the
-    // source is temporarily non-runnable: ModelLine already renders the unavailable badge
-    // instead of hiding every model behind a misleading empty-offers placeholder line.
+    // A source with a connected account keeps its models listed even while it cannot run.
     if (group.runnable !== true) {
       const v = accountVendorOf(key);
       if (!v || connectedAccountsOnHosts(hosts, v).length === 0) continue;
@@ -179,8 +170,6 @@ function DefaultModel(props: { onAddProvider: () => void }) {
       pending.set(null);
     }
   };
-  const unavailable = () => isModelUnavailable(route(), modelCatalog(), settings()?.ruleIssues);
-  const fallback = () => (unavailable() ? pickFallbackAvailableModel(modelCatalog(), route()) : null);
   const needsSetup = () => pickableModelGroups().length === 0 && (!route() || sources().length === 0);
 
   return (
@@ -190,22 +179,10 @@ function DefaultModel(props: { onAddProvider: () => void }) {
         description={
           needsSetup()
             ? t("models.defaultHintEmpty")
-            : unavailable()
-              ? t("models.defaultHintUnavailable")
-              : t("models.defaultHintActive")
+            : t("models.defaultHintActive")
         }
       >
         <View class="flex-row items-center gap-2">
-          <If when={needsSetup() ? null : fallback()}>
-            {(fb) => (
-              <MacButton
-                testID="route-model-switch-fallback"
-                label={t("models.switchFallback", { label: fb().label })}
-                disabled={pending() !== null}
-                onPress={() => void save({ provider: fb().provider, modelId: fb().modelId, level: defaultEffortFor(fb().thinkingLevels, fb().thinkingDefault) })}
-              />
-            )}
-          </If>
           <ModelPickerControl
             open={pickerOpen()}
             onOpenChange={(open) => pickerOpen.set(open)}
@@ -396,22 +373,6 @@ function AccountRow(props: {
                   initial: info().primary,
                 }),
             },
-            ...(props.vendor === "doubao"
-              ? [
-                  {
-                    label: t("models.actionWebQuotaSync"),
-                    disabled: !props.host.online,
-                    onSelect: () =>
-                      void beginDoubaoWebQuotaSync({
-                        hostId: props.host.id,
-                        hostName: hostTitle(props.host),
-                        accountId: props.account.id,
-                        label: info().primary,
-                        window: "settings",
-                      }),
-                  },
-                ]
-              : []),
             {
               label: t("models.actionRelogin"),
               disabled: !props.host.online,
@@ -434,27 +395,14 @@ function AccountRow(props: {
           ]}
         />
       </View>
-      <View
-        testID={`account-quota-body-${props.account.id}`}
-        class="flex-col"
-        style={
-          props.vendor === "doubao"
-            ? { minHeight: accountQuotaBodyHeightPx(accountQuotaSlotCount(props.account, props.vendor), QUOTA_STACK_GAP_PX) }
-            : { height: accountQuotaBodyHeightPx(accountQuotaSlotCount(props.account, props.vendor), QUOTA_STACK_GAP_PX) }
-        }
-      >
-        <AccountQuotaBodyContent
-          account={props.account}
-          accountId={props.account.id}
-          vendor={props.vendor}
-          hostId={props.host.id}
-          hostName={hostTitle(props.host)}
-          hostOnline={props.host.online}
-          supportsQuota={info().supportsQuota}
-          barWidth={props.barWidth ?? 72}
-          gapClass="gap-1"
-        />
-      </View>
+      <AccountQuotaBodyContent
+        account={props.account}
+        vendor={props.vendor}
+        hostId={props.host.id}
+        hostName={hostTitle(props.host)}
+        barWidth={props.barWidth ?? 72}
+        gapClass="gap-1"
+      />
       <LimitResetRow host={props.host} vendor={props.vendor} account={props.account} name={info().primary} />
     </ReorderableRow>
   );
@@ -596,7 +544,7 @@ function ModelLine(props: {
   subscriptionVendor?: string | null;
   onPinSource?: () => void;
 }) {
-  const canTest = () => Boolean(props.providerId || props.subscriptionVendor) && props.model.runnable !== false;
+  const canTest = () => Boolean(props.providerId || props.subscriptionVendor);
   const isFree = () => props.model.free === true || isFreeModel(props.model.modelId, props.model.label);
   const displayLabel = () => (isFree() ? stripFreeModelLabel(props.model.label) : props.model.label);
 
@@ -609,16 +557,11 @@ function ModelLine(props: {
       <If when={isFree()}>
         <Tag testID={`model-free-badge-${props.model.modelId}`} label="Free" />
       </If>
-      <If when={props.model.runnable === false}>
-        <Text class="shrink-0 text-[11px] text-muted-foreground">{t("models.unavailable")}</Text>
-      </If>
-      <If when={props.model.runnable !== false}>
-        <FavoriteStar
-          testID={`model-favorite-${props.model.modelId}`}
-          model={props.model}
-          onToggle={props.onPinSource}
-        />
-      </If>
+      <FavoriteStar
+        testID={`model-favorite-${props.model.modelId}`}
+        model={props.model}
+        onToggle={props.onPinSource}
+      />
       <If when={canTest()}>
         <ConnectionTest
           inRow
@@ -734,41 +677,7 @@ export function ModelsSection(props: { viewportHeight?: number } = {}) {
   );
   const adding = signal(false);
   const retryingProbe = signal(false);
-  const doubaoEmptyScanAction = useFallibleAction();
   const doubaoEmptyReason = computed(() => doubaoEmptyModelsReason(accountDisplayHosts()));
-  const doubaoEmptyTarget = () => {
-    const connected = connectedAccountsOnHosts(accountDisplayHosts(), "doubao")[0];
-    if (!connected) return null;
-    const account =
-      connected.slot.accounts.find((a) => a.id === connected.slot.activeAccountId) ??
-      connected.slot.accounts[0] ??
-      null;
-    return { host: connected.host, account };
-  };
-  const doubaoEmptyActive = () => {
-    const target = doubaoEmptyTarget();
-    if (!target) return null;
-    return activeDoubaoWebQuotaLogin({ hostId: target.host.id, accountId: target.account?.id });
-  };
-  const doubaoEmptyBusy = () => {
-    const state = doubaoEmptyActive()?.status.state;
-    return doubaoEmptyScanAction.pending() || state === "starting" || state === "scan";
-  };
-  const startDoubaoEmptyScan = () => {
-    const target = doubaoEmptyTarget();
-    if (!target || !target.host.online || doubaoEmptyBusy()) return;
-    void doubaoEmptyScanAction.run(
-      () =>
-        beginDoubaoWebQuotaSync({
-          hostId: target.host.id,
-          hostName: hostTitle(target.host),
-          accountId: target.account?.id,
-          label: target.account ? accountDisplay(target.account, "doubao").primary : undefined,
-          window: "settings",
-        }),
-      { fallbackError: t("accountParts.quotaWebFailed") },
-    );
-  };
   const retryDoubaoProbe = async () => {
     if (retryingProbe()) return;
     retryingProbe.set(true);
@@ -978,7 +887,6 @@ export function ModelsSection(props: { viewportHeight?: number } = {}) {
                   onPinTab={() => {
                     if (!picked()) picked.set("__favorites__");
                   }}
-                  onInspectProvider={(provider) => picked.set(PROVIDER_SOLD_BY[provider] ?? provider)}
                 />
               </If>
               <If when={!isFavoritesActive()}>
@@ -1023,35 +931,6 @@ export function ModelsSection(props: { viewportHeight?: number } = {}) {
                       retryLabel={retryingProbe() ? t("models.retryingProbe") : t("models.retryProbe")}
                       retryTestID="models-doubao-retry-probe"
                     />
-                    <If when={source().offers.length === 0 && source().vendor === "doubao" && doubaoEmptyReason().kind === "needs-web-quota"}>
-                      <View class="flex-col items-center gap-2.5 py-4">
-                        <Text class="text-center text-[12px] text-muted-foreground">
-                          {t("models.doubaoModelsNeedQuota")}
-                        </Text>
-                        <MacButton
-                          testID="models-doubao-empty-scan"
-                          label={
-                            doubaoEmptyActive()?.status.state === "scan"
-                              ? t("accountParts.quotaWebWaiting")
-                              : doubaoEmptyBusy()
-                                ? t("accountParts.quotaWebFetching")
-                                : t("accountParts.quotaWebAction")
-                          }
-                          busy={doubaoEmptyBusy()}
-                          disabled={doubaoEmptyBusy() || !doubaoEmptyTarget()?.host.online}
-                          onPress={startDoubaoEmptyScan}
-                        />
-                        <InlineErrorSlot
-                          compact
-                          slotHeight={36}
-                          slotTestID="models-doubao-empty-scan-error-slot"
-                          testID="models-doubao-empty-scan-error"
-                          message={doubaoEmptyScanAction.error()}
-                          onRetry={startDoubaoEmptyScan}
-                          onDismiss={doubaoEmptyScanAction.clearError}
-                        />
-                      </View>
-                    </If>
                     <Each of={source().offers} key={(o) => o.key}>
                       {(o) => (
                         <OfferModels

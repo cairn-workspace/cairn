@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   nextLocalSessionIdleMs,
   startLocalSessionAutoIndex,
@@ -55,19 +55,20 @@ describe('local session auto-index', () => {
         activeIntervalMs: 200,
         maxIdleIntervalMs: 800,
       });
-      await sleep(350);
       // Read via a separate reader pointed at the exact default CLI database file.
-      const reader = new LocalSessionIndex({
-        dbPath: join(cairnHome, 'local-sessions-index.sqlite'),
-        userHome: home,
-        enabled: true,
-      });
-      try {
-        const hits = reader.search('zebraautoidx', { source: 'claude' });
-        expect(hits.length).toBe(1);
-      } finally {
-        reader.close();
-      }
+      const hitsNow = () => {
+        const reader = new LocalSessionIndex({
+          dbPath: join(cairnHome, 'local-sessions-index.sqlite'),
+          userHome: home,
+          enabled: true,
+        });
+        try {
+          return reader.search('zebraautoidx', { source: 'claude' }).length;
+        } finally {
+          reader.close();
+        }
+      };
+      await vi.waitFor(() => expect(hitsNow()).toBe(1), { timeout: 10_000, interval: 50 });
       ac.abort();
       await sleep(100);
     } finally {

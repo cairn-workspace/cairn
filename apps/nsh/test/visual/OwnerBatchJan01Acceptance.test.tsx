@@ -353,14 +353,14 @@ test("Light mode Settings verifies CodeBuddy per-model availability and GitHub p
   await app.waitFor("composer-input");
   await app.wait(300);
 
-  // 2. Settings -> Models -> CodeBuddy (only 2 unavailable)
+  // 2. Settings -> Models -> CodeBuddy
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-nav-models");
   await app.press("settings-nav-models");
   await app.waitFor("source-codebuddy");
   await app.press("source-codebuddy");
   await app.wait(350);
-  await captureStep(app, "02-light-settings-codebuddy-models", { label: "设置页仅2个模型不可用" });
+  await captureStep(app, "02-light-settings-codebuddy-models", { label: "设置页 CodeBuddy 模型" });
 
   // 3. Settings -> Apps -> GitHub permissions pending -> polling -> granted
   await app.press("settings-nav-apps");
@@ -398,13 +398,13 @@ test("Light mode workspace verifies ModelPicker CodeBuddy, icon SSOT, small chev
   await app.waitFor("composer-input");
   await app.wait(300);
 
-  // 1. Model Picker shows CodeBuddy with 21 available + 2 unavailable & colored trigger icon
+  // 1. Model Picker shows CodeBuddy & colored trigger icon
   await app.press("model-picker-trigger");
   await app.waitFor("model-provider-codebuddy");
   await app.press("model-provider-codebuddy");
   await app.waitFor("model-option-deepseek-v4.1-flash");
   await app.wait(350);
-  await captureStep(app, "01-light-model-picker-codebuddy", { label: "模型面板显示CodeBuddy与模型级不可用" });
+  await captureStep(app, "01-light-model-picker-codebuddy", { label: "模型面板 CodeBuddy" });
   await app.keyboard.press("escape");
   await app.wait(250);
 

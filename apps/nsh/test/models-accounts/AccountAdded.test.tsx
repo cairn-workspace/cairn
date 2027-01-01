@@ -96,12 +96,11 @@ test("an added account is named at once; its quota follows in the list", async (
   await app.press("account-login-sheet-confirm");
   await app.waitUntil(() => !app.shows("account-login-sheet"));
   await app.waitFor(`account-m1-${ADDED.id}`);
-  await app.waitFor(`account-quota-pending-${ADDED.id}`);
-  expect(app.shows(`account-quota-pending-${HELD.id}`)).toBe(false);
+  expect(app.shows(`account-quota-body-${ADDED.id}`)).toBe(false);
   await app.screenshot("dist/nsh-screenshots/account-added-2-pending.png").catch(() => {});
 
   stage.now = "quota";
-  await app.waitUntil(() => !app.shows(`account-quota-pending-${ADDED.id}`));
+  await app.waitFor(`account-quota-body-${ADDED.id}`);
   expect(app.texts().filter((text) => text.includes("100%")).length).toBe(2);
   await app.screenshot("dist/nsh-screenshots/account-added-3-quota.png").catch(() => {});
 });

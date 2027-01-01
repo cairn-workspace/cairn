@@ -1,4 +1,4 @@
-import { ACCOUNT_VENDORS, PROVIDER_SOLD_BY } from "../../../../packages/shared/src/models/runner-accounts";
+import { ACCOUNT_VENDORS, accountVendorShowsQuota, isAccountVendor, PROVIDER_SOLD_BY } from "../../../../packages/shared/src/models/runner-accounts";
 import type { CairnMachine, MachineAccountEntry, ProviderModelGroup } from "../api/types";
 import { t } from "../i18n";
 import {
@@ -73,7 +73,7 @@ function accountStatusOf(account: MachineAccountEntry, vendor: string, now: numb
   const state = account.state ?? "signed-in";
   if (vendor === "antigravity") {
     if (cachedQuotaWindowsAllExpired(account, now)) {
-      return { tone: "neutral", statusText: t("trayStatus.syncing") };
+      return { tone: "neutral", statusText: "" };
     }
     if (state === "limited") return { tone: "waiting", statusText: t("trayStatus.limited") };
     const weeklyLeft = antigravityWeeklyLeft(account, now);
@@ -90,7 +90,7 @@ function accountStatusOf(account: MachineAccountEntry, vendor: string, now: numb
     return { tone: "error", statusText: t("trayStatus.needsSignIn") };
   }
   if (state === "error") return { tone: "error", statusText: t("trayStatus.error") };
-  const lines = quotaLines(account, now);
+  const lines = isAccountVendor(vendor) && !accountVendorShowsQuota(vendor) ? [] : quotaLines(account, now);
   if (lines.length > 0) {
     const minLeft = Math.min(...lines.map((l) => l.left));
     return { tone: minLeft < 15 ? "waiting" : "running", statusText: t("trayStatus.leftPct", { pct: formatQuotaPercent(minLeft) }) };
@@ -188,21 +188,15 @@ export function buildTrayStatus(input: {
     }
   }
   const providers: TrayProviderItem[] = [...providerMap.values()]
-    .filter((p) => p.vendor === null || (accountsByVendor.get(p.vendor)?.length ?? 0) === 0)
-    .map((p) => {
-      if (!p.runnable) {
-        return { key: p.key, label: p.label, vendor: p.vendor, tone: "neutral", statusText: t("trayStatus.unavailable"), modelCount: 0 };
-      }
-      return {
-        key: p.key,
-        label: p.label,
-        vendor: p.vendor,
-        tone: p.modelCount > 0 ? "running" : "neutral",
-        statusText: p.modelCount > 0 ? t("trayStatus.modelCount", { count: p.modelCount }) : t("trayStatus.unavailable"),
-        modelCount: p.modelCount,
-      };
-    });
-  providers.sort((a, b) => Number(b.tone === "running") - Number(a.tone === "running"));
+    .filter((p) => p.runnable && p.modelCount > 0 && (p.vendor === null || (accountsByVendor.get(p.vendor)?.length ?? 0) === 0))
+    .map((p) => ({
+      key: p.key,
+      label: p.label,
+      vendor: p.vendor,
+      tone: "running",
+      statusText: t("trayStatus.modelCount", { count: p.modelCount }),
+      modelCount: p.modelCount,
+    }));
 
   const selfMachine =
     input.machines.find((m) => m.id === input.selfMachineId) ??
