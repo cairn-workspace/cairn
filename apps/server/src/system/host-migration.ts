@@ -17,10 +17,13 @@ import { join } from 'node:path';
 import {
   AES_256_GCM_KEY_BYTES,
   chiefIdFormat,
+  type HostMigrationBatchEnrollRunner,
   type HostMigrationCounts,
   type HostMigrationEnrollRunner,
+  type HostMigrationMintedRunner,
   type HostMigrationMoveBody,
   type HostMigrationMoveResult,
+  type HostMigrationRepointResult,
   type HostMigrationStatus,
   hostMigrationStatusSchema,
   REMOTE_RUNNER_SUBDIR,
@@ -34,12 +37,16 @@ import { HttpError } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
 import { newMachineToken } from '../lib/keys.js';
 import { createAesGcmEnvelopeCodec, type KeySecretBox } from '../lib/secret-box.js';
+import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import { clearOarStreamTailCache } from '../runtime/oar/oar-stream-tail-cache.js';
 import {
   bootstrapCloudServerTarget,
+  bootstrapTargetRunner,
   type CloudMigrationRuntimeDeps,
   runCloudPostMoveVerificationAndCleanup,
 } from './cloud-server-migration.js';
+
+export const HOST_MIGRATION_ENROLL_RUNNERS_HEADER = 'x-cairn-enroll-runners';
 
 type SqliteDb = {
   prepare: (sql: string) => {
@@ -74,6 +81,7 @@ type HostMigrationCtx = {
   skillsDir: string;
   team: { id: string };
   user: { id: string };
+  machineHub?: MachineWakeHub;
 };
 
 const CREDENTIAL_COLUMNS: Array<{ table: string; id: string; columns: string[] }> = [
@@ -640,14 +648,78 @@ async function backUpBeforeReplace(ctx: HostMigrationCtx): Promise<void> {
   }
 }
 
+function readSourceMachines(sqlite: SqliteDb): {
+  defaultMachineId: string | null;
+  machines: Array<{
+    id: string;
+    name: string;
+    kind: string;
+    hostKey: string | null;
+    retiredAt: number | null;
+  }>;
+} {
+  let defaultMachineId: string | null = null;
+  if (hasTable(sqlite, 'team') && getColumns(sqlite, 'team').has('defaultMachineId')) {
+    const row = sqlite.prepare('SELECT defaultMachineId FROM team LIMIT 1').get() as
+      | { defaultMachineId?: string | null }
+      | undefined;
+    defaultMachineId = row?.defaultMachineId ?? null;
+  }
+  if (!hasTable(sqlite, 'machine')) {
+    return { defaultMachineId, machines: [] };
+  }
+  const cols = getColumns(sqlite, 'machine');
+  const selectHostKey = cols.has('hostKey') ? 'hostKey' : 'NULL as hostKey';
+  const selectRetiredAt = cols.has('retiredAt') ? 'retiredAt' : 'NULL as retiredAt';
+  const rows = sqlite
+    .prepare(`SELECT id, name, kind, ${selectHostKey}, ${selectRetiredAt} FROM machine`)
+    .all() as Array<{
+    id: string;
+    name: string;
+    kind: string;
+    hostKey?: string | null;
+    retiredAt?: number | null;
+  }>;
+  return {
+    defaultMachineId,
+    machines: rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      kind: r.kind,
+      hostKey: r.hostKey ?? null,
+      retiredAt: r.retiredAt ?? null,
+    })),
+  };
+}
+
+function remapProjectMachineColumns(
+  sqlite: SqliteDb,
+  sourceToNewId: ReadonlyMap<string, string>,
+): void {
+  if (sourceToNewId.size === 0 || !hasTable(sqlite, 'project')) return;
+  const cols = getColumns(sqlite, 'project');
+  for (const col of ['localMachineId', 'preferredMachineId'] as const) {
+    if (!cols.has(col)) continue;
+    const stmt = sqlite.prepare(`UPDATE project SET "${col}" = ? WHERE "${col}" = ?`);
+    for (const [oldId, newId] of sourceToNewId) {
+      stmt.run(newId, oldId);
+    }
+  }
+}
+
 export async function importHostMigrationBundle(
   ctx: HostMigrationCtx,
   bundleBytes: Buffer,
-  opts?: { enrollRunner?: HostMigrationEnrollRunner; replaceExisting?: boolean },
+  opts?: {
+    enrollRunner?: HostMigrationEnrollRunner;
+    enrollRunners?: HostMigrationBatchEnrollRunner[];
+    replaceExisting?: boolean;
+  },
 ): Promise<{
   imported: true;
   counts: HostMigrationCounts;
   runner?: { machineId: string; token: string; teamId: string };
+  runners?: HostMigrationMintedRunner[];
 }> {
   if (bundleBytes.length === 0) throw new HttpError(400, 'migration bundle is empty');
   const status = hostMigrationStatus(ctx);
@@ -669,6 +741,7 @@ export async function importHostMigrationBundle(
 
     const BetterSqlite = await loadBetterSqlite();
     let runner: { machineId: string; token: string; teamId: string } | undefined;
+    const mintedRunners: HostMigrationMintedRunner[] = [];
     const staged = new BetterSqlite(stagedDbPath);
     try {
       assertIntegrity(staged);
@@ -680,8 +753,47 @@ export async function importHostMigrationBundle(
         remapIds(staged, { teamId: ctx.team.id, userId: ctx.user.id });
         bumpNonTerminalSessionRunEpoch(staged);
         stripMachinesInStaged(staged);
-        // Mint enrollment in staged DB so it lands atomically with the copied data.
-        if (opts?.enrollRunner) {
+        // Mint enrollments in staged DB so they land atomically with the copied data.
+        const batch = opts?.enrollRunners ?? [];
+        if (batch.length > 0) {
+          const sourceToNewId = new Map<string, string>();
+          let defaultMachineId: string | null = null;
+          let targetMachineId: string | null = null;
+          let localMachineId: string | null = null;
+          for (const spec of batch) {
+            const minted = insertEnrollmentMachine(staged, ctx.team.id, {
+              name: spec.name,
+              ...(spec.hostKey ? { hostKey: spec.hostKey } : {}),
+              ...(spec.osPlatform ? { osPlatform: spec.osPlatform } : {}),
+            });
+            sourceToNewId.set(spec.sourceMachineId, minted.machineId);
+            mintedRunners.push({
+              sourceMachineId: spec.sourceMachineId,
+              role: spec.role,
+              machineId: minted.machineId,
+              token: minted.token,
+              teamId: minted.teamId,
+              name: spec.name,
+            });
+            if (spec.isDefault) defaultMachineId = minted.machineId;
+            if (spec.role === 'target') targetMachineId = minted.machineId;
+            if (spec.role === 'local') {
+              localMachineId = minted.machineId;
+              runner = minted;
+            }
+          }
+          const resolvedDefault = defaultMachineId ?? targetMachineId ?? localMachineId;
+          if (
+            resolvedDefault &&
+            hasTable(staged, 'team') &&
+            getColumns(staged, 'team').has('defaultMachineId')
+          ) {
+            staged
+              .prepare('UPDATE team SET defaultMachineId = ? WHERE id = ?')
+              .run(resolvedDefault, ctx.team.id);
+          }
+          remapProjectMachineColumns(staged, sourceToNewId);
+        } else if (opts?.enrollRunner) {
           runner = insertEnrollmentMachine(staged, ctx.team.id, opts.enrollRunner);
         }
         staged.exec('COMMIT');
@@ -721,12 +833,17 @@ export async function importHostMigrationBundle(
 
     // If runner was created in staged DB, it was copied over. Return it.
     // If enrollRunner was requested but we somehow didn't create it (shouldn't happen), create now.
-    if (opts?.enrollRunner && !runner) {
+    if (opts?.enrollRunner && !runner && mintedRunners.length === 0) {
       runner = insertEnrollmentMachine(live, ctx.team.id, opts.enrollRunner);
     }
 
     const counts = hostMigrationCounts(ctx);
-    return { imported: true as const, counts, ...(runner ? { runner } : {}) };
+    return {
+      imported: true as const,
+      counts,
+      ...(runner ? { runner } : {}),
+      ...(mintedRunners.length > 0 ? { runners: mintedRunners } : {}),
+    };
   } finally {
     rmIfExists(tmp);
   }
@@ -777,16 +894,78 @@ export async function moveHostMigration(
     return { moved: false, reason: 'target_has_data', counts: status.counts };
   }
 
+  const sourceState = readSourceMachines(sqliteOf(ctx.db));
+  const localMachineRow = sourceState.machines.find((m) => m.kind === 'local' && !m.retiredAt);
+  const targetMachineRow = body.targetMachineId
+    ? sourceState.machines.find((m) => m.id === body.targetMachineId && !m.retiredAt)
+    : undefined;
+  const shouldRepointPeers = body.repointOtherRunners !== false;
+  const otherPeerRows = shouldRepointPeers
+    ? sourceState.machines.filter(
+        (m) =>
+          !m.retiredAt &&
+          m.kind !== 'local' &&
+          m.id !== localMachineRow?.id &&
+          m.id !== body.targetMachineId,
+      )
+    : [];
+
   const { bundlePath, counts, cleanup } = await exportHostMigrationBundle(ctx);
   try {
     const bundle = readFileSync(bundlePath);
+    const enrollRunner = body.enrollLocalRunner
+      ? { name: body.runnerName ?? localMachineRow?.name ?? hostname() }
+      : undefined;
+    const batchEnroll: HostMigrationBatchEnrollRunner[] = [];
+    if (enrollRunner) {
+      batchEnroll.push({
+        sourceMachineId: localMachineRow?.id ?? '__local__',
+        role: 'local',
+        name: enrollRunner.name,
+        ...(localMachineRow?.hostKey ? { hostKey: localMachineRow.hostKey } : {}),
+        ...(localMachineRow && sourceState.defaultMachineId === localMachineRow.id
+          ? { isDefault: true }
+          : {}),
+      });
+    }
+    if (body.enrollTargetRunner) {
+      const targetFallbackName =
+        body.targetRunnerName ??
+        targetMachineRow?.name ??
+        body.bootstrapTarget?.target.replace(/^[^@]+@/, '') ??
+        new URL(target).hostname;
+      batchEnroll.push({
+        sourceMachineId: targetMachineRow?.id ?? '__target__',
+        role: 'target',
+        name: targetFallbackName,
+        ...(targetMachineRow?.hostKey ? { hostKey: targetMachineRow.hostKey } : {}),
+        ...(targetMachineRow && sourceState.defaultMachineId === targetMachineRow.id
+          ? { isDefault: true }
+          : {}),
+      });
+    }
+    for (const peer of otherPeerRows) {
+      batchEnroll.push({
+        sourceMachineId: peer.id,
+        role: 'peer',
+        name: peer.name,
+        ...(peer.hostKey ? { hostKey: peer.hostKey } : {}),
+        ...(sourceState.defaultMachineId === peer.id ? { isDefault: true } : {}),
+      });
+    }
+
     const importHeaders: Record<string, string> = {
       ...headers,
       'content-type': 'application/octet-stream',
+      ...(batchEnroll.length > 0
+        ? {
+            [HOST_MIGRATION_ENROLL_RUNNERS_HEADER]: Buffer.from(
+              JSON.stringify(batchEnroll),
+              'utf8',
+            ).toString('base64url'),
+          }
+        : {}),
     };
-    const enrollRunner = body.enrollLocalRunner
-      ? { name: body.runnerName ?? hostname() }
-      : undefined;
     const url = new URL(`${target}/api/server/host-migration/import`);
     if (enrollRunner) url.searchParams.set('enrollRunnerName', enrollRunner.name);
     if (body.replaceTargetData) url.searchParams.set('replaceExisting', '1');
@@ -800,6 +979,7 @@ export async function moveHostMigration(
       code?: string;
       counts?: HostMigrationCounts;
       runner?: { machineId: string; token: string; teamId: string };
+      runners?: HostMigrationMintedRunner[];
     };
     if (!importRes.ok) {
       // If target became non-empty between status and import, report cleanly
@@ -826,9 +1006,18 @@ export async function moveHostMigration(
       );
     }
 
-    const runner = importJson?.runner as
-      | { machineId: string; token: string; teamId: string }
-      | undefined;
+    const mintedList = Array.isArray(importJson?.runners) ? importJson.runners : [];
+    const localMinted = mintedList.find((r) => r.role === 'local');
+    const runner = localMinted
+      ? {
+          machineId: localMinted.machineId,
+          token: localMinted.token,
+          teamId: localMinted.teamId,
+        }
+      : (importJson?.runner as { machineId: string; token: string; teamId: string } | undefined);
+    const targetMinted = mintedList.find((r) => r.role === 'target');
+    const peerMintedList = mintedList.filter((r) => r.role === 'peer');
+
     if (body.enrollLocalRunner && runner) {
       // Write to remote-runner/machine.json (the single home Tauri remote mode starts from)
       // so the local runner's own homeDir/machine.json is never overwritten.
@@ -851,6 +1040,56 @@ export async function moveHostMigration(
       }
     }
 
+    let targetRunnerBootstrapped: boolean | undefined;
+    let targetRunnerError: string | undefined;
+    if (body.enrollTargetRunner && targetMinted) {
+      const repointedExisting =
+        body.targetMachineId !== undefined
+          ? (ctx.machineHub?.pushRepoint(body.targetMachineId, {
+              serverUrl: target,
+              machineId: targetMinted.machineId,
+              token: targetMinted.token,
+              teamId: targetMinted.teamId,
+            }) ?? false)
+          : false;
+      if (repointedExisting) {
+        targetRunnerBootstrapped = true;
+      } else if (body.bootstrapTarget) {
+        try {
+          await bootstrapTargetRunner(
+            body.bootstrapTarget,
+            {
+              machineId: targetMinted.machineId,
+              token: targetMinted.token,
+              teamId: targetMinted.teamId,
+              runnerName: targetMinted.name,
+            },
+            deps,
+          );
+          targetRunnerBootstrapped = true;
+        } catch (err) {
+          targetRunnerBootstrapped = false;
+          targetRunnerError = err instanceof Error ? err.message : String(err);
+          warnHostMigrationError('target runner bootstrap failed after import', err);
+        }
+      } else {
+        targetRunnerBootstrapped = false;
+      }
+    }
+
+    const repointedRunners: HostMigrationRepointResult[] = peerMintedList.map((peer) => ({
+      sourceMachineId: peer.sourceMachineId,
+      name: peer.name,
+      machineId: peer.machineId,
+      delivered:
+        ctx.machineHub?.pushRepoint(peer.sourceMachineId, {
+          serverUrl: target,
+          machineId: peer.machineId,
+          token: peer.token,
+          teamId: peer.teamId,
+        }) ?? false,
+    }));
+
     const postMove = await runCloudPostMoveVerificationAndCleanup({
       targetOrigin: target,
       headers,
@@ -870,6 +1109,18 @@ export async function moveHostMigration(
       moved: true,
       counts,
       ...(runner ? { runner } : {}),
+      ...(targetMinted
+        ? {
+            targetRunner: {
+              machineId: targetMinted.machineId,
+              token: targetMinted.token,
+              teamId: targetMinted.teamId,
+            },
+          }
+        : {}),
+      ...(targetRunnerBootstrapped !== undefined ? { targetRunnerBootstrapped } : {}),
+      ...(targetRunnerError !== undefined ? { targetRunnerError } : {}),
+      ...(repointedRunners.length > 0 ? { repointedRunners } : {}),
       ...(bootstrapOutcome
         ? { bootstrapped: true, targetOrigin: target, litestream: bootstrapOutcome.litestream }
         : {}),

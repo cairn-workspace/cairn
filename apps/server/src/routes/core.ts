@@ -5,6 +5,7 @@ import {
   DEVICE_TOKEN_PATH,
   DEVICE_TOKEN_PREFIX,
   dailyUsageQuerySchema,
+  hostMigrationBatchEnrollRunnerSchema,
   hostMigrationDeleteBodySchema,
   hostMigrationMoveBodySchema,
   isBrowserAuthExempt,
@@ -109,6 +110,7 @@ import { createSerialConnection } from '../system/events.js';
 import {
   deleteLocalHostMigrationData,
   exportHostMigrationBundle,
+  HOST_MIGRATION_ENROLL_RUNNERS_HEADER,
   importHostMigrationBundle,
   moveHostMigration,
   hostMigrationStatus as readHostMigrationStatus,
@@ -518,8 +520,26 @@ export function createCoreRoutes(ctx: AppContext) {
             ...(enrollRunnerOsPlatform ? { osPlatform: enrollRunnerOsPlatform } : {}),
           }
         : undefined;
+      const enrollRunnersHeader = c.req.header(HOST_MIGRATION_ENROLL_RUNNERS_HEADER);
+      let enrollRunners:
+        | ReturnType<typeof hostMigrationBatchEnrollRunnerSchema.parse>[]
+        | undefined;
+      if (enrollRunnersHeader) {
+        let decoded: unknown;
+        try {
+          decoded = JSON.parse(Buffer.from(enrollRunnersHeader, 'base64url').toString('utf8'));
+        } catch {
+          throw new HttpError(400, `invalid ${HOST_MIGRATION_ENROLL_RUNNERS_HEADER} header`);
+        }
+        enrollRunners = parseWith(
+          z.array(hostMigrationBatchEnrollRunnerSchema).max(64),
+          decoded,
+          HOST_MIGRATION_ENROLL_RUNNERS_HEADER,
+        );
+      }
       const result = await importHostMigrationBundle(ctx, bytes, {
         enrollRunner,
+        ...(enrollRunners ? { enrollRunners } : {}),
         replaceExisting: c.req.query('replaceExisting') === '1',
       });
       return c.json(result);

@@ -1,10 +1,16 @@
 import { effect, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
-import type { MoveHostBootstrapTransport } from "../../api/auth-and-machines";
-import { fetchLanHosts, type HostContent } from "../../api/auth-and-machines";
+import {
+  fetchLanHosts,
+  fetchTailnetPeers,
+  type HostContent,
+  type MoveHostBootstrapTransport,
+} from "../../api/auth-and-machines";
 import { discoverLanHosts } from "../../api/this-computer";
 import { t } from "../../i18n";
+import { deviceName } from "../../lib/format";
 import {
+  bootstrapData,
   connectionError,
   hostConfig,
   leaveOccupiedServer,
@@ -13,32 +19,51 @@ import {
   pairingBusy,
   replaceOccupiedServer,
   savedHosts,
+  selfMachineId,
   type SignIn,
   signInTo,
   useOccupiedServer,
 } from "../../store/app-store";
 import { InlineErrorSlot } from "../../ui/feedback";
+import { FoldChevron } from "../../ui/fold-chevron";
 import { Icon } from "../../ui/icons";
 import { LITERAL_TEXT } from "../../ui/literal-text";
 import { SHEET_INPUT } from "../../ui/fields";
 import { MacButton, SegmentedControl } from "../../ui/primitives";
+import { Button } from "nsh/base";
 import { FormSheet, SheetButton, SheetCard, SheetChoice, SheetFooter, SheetRow, ToggleSwitch } from "../../ui/settings-parts";
 import { buildMoveHostOptions, type CloudMigrationFormError, type CloudMigrationFormState, defaultCloudMigrationFormState } from "./cloud-migration-form";
 import { SignInForm } from "../shell/SignInForm";
 
 export type ServerConnectionMode = "move" | "switch";
 
+export interface ServerConnectionPreset {
+  targetMachine?: {
+    id: string;
+    name: string;
+    hostname: string | null;
+  };
+}
+
 interface TargetServerCandidate {
   id: string;
   name: string;
   url: string;
-  source: "saved" | "lan";
+  source: "saved" | "lan" | "runner" | "tailnet";
+  machineId?: string;
+  sshTarget?: string;
+  transport?: MoveHostBootstrapTransport;
 }
 
 export const serverConnectionMode = signal<ServerConnectionMode | null>(null);
+const serverConnectionPreset = signal<ServerConnectionPreset | null>(null);
 
-export function openServerConnectionSheet(mode: ServerConnectionMode): void {
+export function openServerConnectionSheet(
+  mode: ServerConnectionMode,
+  preset?: ServerConnectionPreset,
+): void {
   connectionError.set(null);
+  serverConnectionPreset.set(preset ?? null);
   serverConnectionMode.set(mode);
 }
 
@@ -105,9 +130,11 @@ function OccupiedServer(props: { content: Partial<HostContent>; onDone: () => vo
 export function ServerConnectionSheet() {
   const pickedUrl = signal("");
   const lanTargets = signal<TargetServerCandidate[]>([]);
+  const tailnetTargets = signal<TargetServerCandidate[]>([]);
   const discovering = signal(false);
   const cloudForm = signal<CloudMigrationFormState>(defaultCloudMigrationFormState());
   const cloudFormError = signal<string | null>(null);
+  const cloudOptionsOpen = signal(false);
   const moving = () => serverConnectionMode() === "move";
   const patchCloudForm = (patch: Partial<CloudMigrationFormState>) => {
     cloudFormError.set(null);
@@ -118,8 +145,11 @@ export function ServerConnectionSheet() {
     discovering.set(true);
     try {
       const host = untracked(hostConfig);
-      const fromServer = host ? await fetchLanHosts(host).catch(() => []) : [];
-      const fromLocal = host?.source === "this-computer" ? await discoverLanHosts().catch(() => []) : [];
+      const [fromServer, fromLocal, tailnetRes] = await Promise.all([
+        host ? fetchLanHosts(host).catch(() => []) : Promise.resolve([]),
+        host?.source === "this-computer" ? discoverLanHosts().catch(() => []) : Promise.resolve([]),
+        host && untracked(moving) ? fetchTailnetPeers(host).catch(() => null) : Promise.resolve(null),
+      ]);
       const seen = new Set<string>();
       const out: TargetServerCandidate[] = [];
       for (const item of [...fromServer, ...fromLocal]) {
@@ -134,6 +164,21 @@ export function ServerConnectionSheet() {
         });
       }
       lanTargets.set(out);
+      const tailOut: TargetServerCandidate[] = [];
+      for (const peer of tailnetRes?.peers ?? []) {
+        if (peer.enrolledMachineId !== null || peer.readiness === "offline") continue;
+        const cleanHost = peer.name.trim();
+        if (!cleanHost) continue;
+        tailOut.push({
+          id: `tailnet:${peer.id}`,
+          name: cleanHost,
+          url: `http://${cleanHost}:8787`,
+          source: "tailnet",
+          sshTarget: cleanHost,
+          transport: "tailscale",
+        });
+      }
+      tailnetTargets.set(tailOut);
     } finally {
       discovering.set(false);
     }
@@ -143,9 +188,24 @@ export function ServerConnectionSheet() {
     const mode = serverConnectionMode();
     if (!mode) return;
     untracked(() => {
-      pickedUrl.set("");
-      cloudForm.set(defaultCloudMigrationFormState());
+      const preset = serverConnectionPreset();
+      const baseForm = defaultCloudMigrationFormState();
+      if (mode === "move" && preset?.targetMachine) {
+        const host = (preset.targetMachine.hostname || preset.targetMachine.name || "").trim();
+        pickedUrl.set(host ? `http://${host}:8787` : "");
+        cloudForm.set({
+          ...baseForm,
+          targetMachineId: preset.targetMachine.id,
+          targetRunnerName: preset.targetMachine.name,
+          enrollTargetRunner: true,
+          sshTarget: host,
+        });
+      } else {
+        pickedUrl.set("");
+        cloudForm.set(baseForm);
+      }
       cloudFormError.set(null);
+      cloudOptionsOpen.set(false);
       void scanTargets();
     });
   });
@@ -155,6 +215,26 @@ export function ServerConnectionSheet() {
     const activeUrl = active?.url ? normalizeUrl(active.url) : "";
     const seen = new Set<string>();
     const list: TargetServerCandidate[] = [];
+    if (moving()) {
+      const selfId = selfMachineId();
+      for (const machine of bootstrapData()?.machines ?? []) {
+        if (!machine.online || machine.id === selfId || machine.kind === "local") continue;
+        const label = deviceName(machine);
+        const host = (machine.hostname || label).trim();
+        const url = host ? `http://${host}:8787` : "";
+        if (!url || seen.has(url)) continue;
+        seen.add(url);
+        list.push({
+          id: `runner:${machine.id}`,
+          name: label,
+          url,
+          source: "runner",
+          machineId: machine.id,
+          sshTarget: host,
+          transport: "tailscale",
+        });
+      }
+    }
     for (const saved of savedHosts()) {
       if (saved.source === "this-computer" || !saved.url) continue;
       const clean = normalizeUrl(saved.url);
@@ -167,11 +247,50 @@ export function ServerConnectionSheet() {
       seen.add(lan.url);
       list.push(lan);
     }
+    if (moving()) {
+      for (const peer of tailnetTargets()) {
+        if (peer.url === activeUrl || seen.has(peer.url)) continue;
+        seen.add(peer.url);
+        list.push(peer);
+      }
+    }
     return list;
+  };
+
+  const sourceLabel = (source: TargetServerCandidate["source"]) => {
+    if (source === "runner") return t("settings.server.sourceRunner");
+    if (source === "tailnet") return t("settings.server.sourceTailnet");
+    if (source === "saved") return t("settings.server.sourceSaved");
+    return t("settings.server.sourceLan");
+  };
+
+  const pickCandidate = (item: TargetServerCandidate) => {
+    pickedUrl.set(item.url);
+    if (!moving()) return;
+    if (item.source === "runner" && item.machineId) {
+      patchCloudForm({
+        targetMachineId: item.machineId,
+        targetRunnerName: item.name,
+        enrollTargetRunner: true,
+        ...(item.sshTarget ? { sshTarget: item.sshTarget } : {}),
+      });
+    } else if (item.source === "tailnet" && item.sshTarget) {
+      cloudOptionsOpen.set(true);
+      patchCloudForm({
+        targetMachineId: null,
+        targetRunnerName: item.name,
+        autoBootstrap: true,
+        transport: item.transport ?? "tailscale",
+        sshTarget: item.sshTarget,
+      });
+    } else {
+      patchCloudForm({ targetMachineId: null, targetRunnerName: "" });
+    }
   };
 
   const close = () => {
     leaveOccupiedServer();
+    serverConnectionPreset.set(null);
     serverConnectionMode.set(null);
   };
 
@@ -201,6 +320,7 @@ export function ServerConnectionSheet() {
     <FormSheet
       testID="server-sheet"
       open={serverConnectionMode() !== null}
+      width={560}
       title={occupiedServer() ? t("settings.server.occupiedTitle") : moving() ? t("settings.server.moveTitle") : t("settings.server.switchTitle")}
       icon={<Icon name="server" size={20} tone="fg" />}
       ownFooter
@@ -242,13 +362,13 @@ export function ServerConnectionSheet() {
                       {item().name}
                     </Text>
                     <Text class="text-[11px] font-mono text-muted-foreground" style={{ numberOfLines: 1 }}>
-                      {`${item().url} · ${item().source === "saved" ? t("settings.server.sourceSaved") : t("settings.server.sourceLan")}`}
+                      {`${item().url} · ${sourceLabel(item().source)}`}
                     </Text>
                   </View>
                   <MacButton
                     testID={`server-pick-${idx()}`}
                     label={t("settings.server.useTarget")}
-                    onPress={() => pickedUrl.set(item().url)}
+                    onPress={() => pickCandidate(item())}
                   />
                 </View>
               )}
@@ -257,7 +377,31 @@ export function ServerConnectionSheet() {
         </View>
         <If when={moving()}>
           <View testID="cloud-migration-options" class="pb-3 gap-1.5">
-            <Text class="px-1 text-[12px] font-medium text-muted-foreground">{t("settings.server.cloudOptionsTitle")}</Text>
+            <If when={Boolean(cloudForm().targetMachineId)}>
+              <View testID="migration-selected-runner-banner" class="rounded-[10px] border-[0.5px] border-hairline bg-card px-3 py-2">
+                <Text class="text-[12px] text-foreground">
+                  {t("settings.server.selectedRunnerBanner", { name: cloudForm().targetRunnerName || cloudForm().targetMachineId || "" })}
+                </Text>
+              </View>
+            </If>
+            <Text class="px-1 text-[12px] font-medium text-muted-foreground">{t("settings.server.rolesTitle")}</Text>
+            <SheetCard>
+              <SheetRow label={t("settings.server.targetRunnerLabel")} hint={t("settings.server.targetRunnerHint")}>
+                <ToggleSwitch testID="migration-target-runner-toggle" accessibilityLabel={t("settings.server.targetRunnerLabel")} checked={cloudForm().enrollTargetRunner} onChange={(on) => patchCloudForm({ enrollTargetRunner: on })} />
+              </SheetRow>
+              <SheetRow label={t("settings.server.localRunnerLabel")} hint={t("settings.server.localRunnerHint")}>
+                <ToggleSwitch testID="migration-local-runner-toggle" accessibilityLabel={t("settings.server.localRunnerLabel")} checked={cloudForm().enrollLocalRunner} onChange={(on) => patchCloudForm({ enrollLocalRunner: on })} />
+              </SheetRow>
+            </SheetCard>
+            <Button
+              testID="migration-cloud-options-toggle"
+              onPress={() => cloudOptionsOpen.update((v) => !v)}
+              class="flex-row items-center gap-1.5 self-start px-1 pt-1 py-0.5"
+            >
+              <FoldChevron open={cloudOptionsOpen()} />
+              <Text class="text-[12px] font-medium text-muted-foreground">{t("settings.server.cloudOptionsTitle")}</Text>
+            </Button>
+            <If when={cloudOptionsOpen()}>
             <SheetCard>
               <SheetRow label={t("settings.server.autoBootstrapLabel")} hint={t("settings.server.autoBootstrapHint")}>
                 <ToggleSwitch testID="migration-bootstrap-toggle" accessibilityLabel={t("settings.server.autoBootstrapLabel")} checked={cloudForm().autoBootstrap} onChange={(on) => patchCloudForm({ autoBootstrap: on })} />
@@ -297,6 +441,7 @@ export function ServerConnectionSheet() {
                 <ToggleSwitch testID="migration-delete-local-toggle" accessibilityLabel={t("settings.server.deleteLocalLabel")} checked={cloudForm().deleteLocalAfterVerified} onChange={(on) => patchCloudForm({ deleteLocalAfterVerified: on, ...(on ? { compactLocalBackup: true } : {}) })} />
               </SheetRow>
             </SheetCard>
+            </If>
             <InlineErrorSlot testID="migration-options-error" compact message={cloudFormError()} />
           </View>
         </If>
@@ -304,6 +449,7 @@ export function ServerConnectionSheet() {
           url={pickedUrl()}
           onUrlChange={(next) => pickedUrl.set(next)}
           label={moving() ? t("settings.server.moveConfirm") : t("settings.server.connectConfirm")}
+          showRunTasksHere={moving() ? false : undefined}
           onSubmit={submit}
           onCancel={close}
         />

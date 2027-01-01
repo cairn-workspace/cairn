@@ -198,6 +198,7 @@ export async function connectOarMachineRunner(
   isServerShutdown = () => presence.isServerShutdown();
   triggerPresenceIfConnected = () => presence.triggerPresenceIfConnected();
 
+  let repointStream = () => {};
   const handlers = createRunnerStreamHandlers({
     paths: options.paths,
     logger: options.logger,
@@ -220,6 +221,7 @@ export async function connectOarMachineRunner(
     portAllocator,
     workspaces,
     ...(options.worker?.adapter !== undefined ? { workerAdapter: options.worker.adapter } : {}),
+    onRepoint: () => repointStream(),
   });
   const unwatchAccounts = accounts.watch((change) => {
     if (change?.kind === 'progressive') {
@@ -773,6 +775,9 @@ export async function connectOarMachineRunner(
       ? { maxBackoffMs: options.worker.maxBackoffMs }
       : {}),
   });
+  repointStream = () => {
+    void stream.dispose();
+  };
   presence.setDispatcher({
     abort: (ev) => stream.dispatcher.abort(ev),
     heldSessions: () =>

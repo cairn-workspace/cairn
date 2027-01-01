@@ -585,6 +585,13 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   machineOarWorkerControlEventSchema,
   z.object({ type: z.literal('hello'), connectionId: z.string().min(1).max(64) }),
   z.object({ type: z.literal('shutdown') }),
+  z.object({
+    type: z.literal('machine.repoint'),
+    serverUrl: z.string().url(),
+    machineId: recordId,
+    token: z.string().min(1),
+    teamId: recordId,
+  }),
   workspaceFileReadEventSchema,
   workspaceTestMergeEventSchema,
   machineToolCallEventSchema,

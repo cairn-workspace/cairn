@@ -69,6 +69,8 @@ export const enUSOnboarding: Record<keyof typeof zhCNOnboarding, string> = {
   "signIn.serverUrl": "Server URL",
   "signIn.method": "Sign-in method",
   "signIn.deviceName": "This device name",
+  "signIn.runTasksHereLabel": "Also run tasks on this computer",
+  "signIn.runTasksHereHint": "Register this computer as a Runner after sign-in; turn off for client-only access",
 
   "startPage.greeting": "Hi, what would you like to move forward today?",
   "startPage.projectGreeting": "Ready to work on ",

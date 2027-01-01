@@ -203,7 +203,7 @@ export const enUSApps: Record<keyof typeof zhCNApps, string> = {
   "connect.descriptionPlaceholder": "What this secret is used for",
   "connect.secretReplaceTitle": "Replace {name}",
   "connect.newValueLabel": "New value",
-  "connect.addDeviceTitle": "Add device",
+  "connect.addDeviceTitle": "Pair client device",
   "connect.regenerate": "Regenerate",
   "connect.serverUrlLabel": "Server URL",
   "connect.copyUrl": "Copy URL",

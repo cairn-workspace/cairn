@@ -61,11 +61,16 @@ export function loadDaemonConfig(
   }
   const apiKey = input.apiKey ?? env[ENV_VARS.apiKey];
   const teamId = input.teamId;
+  const savedMachine = loadMachineJson(statePaths(home));
+  const explicitServerUrl = (input.serverUrl ?? env[ENV_VARS.server])?.replace(/\/+$/, '');
+  const repointOverride =
+    explicitServerUrl !== undefined &&
+    savedMachine?.repointedFrom !== undefined &&
+    savedMachine.repointedFrom.replace(/\/+$/, '') === explicitServerUrl
+      ? savedMachine.serverUrl
+      : undefined;
   const serverUrl =
-    input.serverUrl ??
-    env[ENV_VARS.server] ??
-    loadMachineJson(statePaths(home))?.serverUrl ??
-    DEFAULT_SERVER_URL;
+    repointOverride ?? explicitServerUrl ?? savedMachine?.serverUrl ?? DEFAULT_SERVER_URL;
   const skillsDir = resolve(
     input.skillsDir ?? join(homedir(), WORKSPACE_MARKERS.agentsDir, 'skills'),
   );

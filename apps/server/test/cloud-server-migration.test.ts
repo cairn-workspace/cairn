@@ -5,8 +5,9 @@ import * as tar from 'tar';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { openDbWithHandle } from '../src/db/client.js';
-import { project, secret } from '../src/db/schema.js';
+import { machine, project, secret } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
+import { newMachineToken } from '../src/lib/keys.js';
 import { buildCloudServerBootstrapScript } from '../src/system/cloud-server-bootstrap-script.js';
 import { moveHostMigration, remoteRunnerCredentialPath } from '../src/system/host-migration.js';
 import { verifyCompactLocalMigrationBackup } from '../src/system/host-migration-backup.js';
@@ -357,5 +358,186 @@ describe('cloud server migration', () => {
         expect(localRunnerConnected).toBe(true);
       }
     }
+  });
+
+  test('buildCloudServerBootstrapScript uses real cairn launch command, polls readiness, and emits external targetHost origin', () => {
+    const script = buildCloudServerBootstrapScript({
+      targetHost: 'cairn@macmini.tail.ts.net',
+      port: 8787,
+    });
+    expect(script).not.toContain('cairn server start');
+    expect(script).toContain('PORT="${PORT}" HOST=0.0.0.0 cairn');
+    expect(script).toContain('seq 1 20');
+    expect(script).toContain('http://macmini.tail.ts.net:8787');
+    expect(script).not.toContain('"origin":"http://127.0.0.1:8787"');
+  });
+
+  test('Scenario 2: promoting an existing online runner mints local/target/peer credentials and pushes machine.repoint', async () => {
+    const source = bootFileBacked('cloud-mig-s2-src-');
+    const target = bootFileBacked('cloud-mig-s2-tgt-');
+    seedTwoSiblingProjects(source);
+    const now = Date.now();
+    void now;
+    const localId = newRecordId();
+    const promotedId = newRecordId();
+    const onlinePeerId = newRecordId();
+    const offlinePeerId = newRecordId();
+    source.db
+      .insert(machine)
+      .values([
+        {
+          id: localId,
+          teamId: source.team.id,
+          name: 'Owner MacBook',
+          online: true,
+          tokenHash: newMachineToken().hash,
+          kind: 'local',
+        },
+        {
+          id: promotedId,
+          teamId: source.team.id,
+          name: 'Mac mini Studio',
+          online: true,
+          tokenHash: newMachineToken().hash,
+          kind: 'remote',
+          hostKey: 'a'.repeat(64),
+        },
+        {
+          id: onlinePeerId,
+          teamId: source.team.id,
+          name: 'Linux Worker',
+          online: true,
+          tokenHash: newMachineToken().hash,
+          kind: 'remote',
+          hostKey: 'b'.repeat(64),
+        },
+        {
+          id: offlinePeerId,
+          teamId: source.team.id,
+          name: 'Offline Laptop',
+          online: false,
+          tokenHash: newMachineToken().hash,
+          kind: 'remote',
+        },
+      ])
+      .run();
+
+    const pushedRepoints: Array<{ machineId: string; payload: Record<string, unknown> }> = [];
+    const fakeHub = {
+      pushRepoint: (machineId: string, payload: Record<string, unknown>) => {
+        pushedRepoints.push({ machineId, payload });
+        return machineId === promotedId || machineId === onlinePeerId;
+      },
+    };
+
+    const result = await moveHostMigration(
+      {
+        db: source.db,
+        secretBox: source.secretBox,
+        dataDir: source.dataDir,
+        homeDir: source.homeDir,
+        attachmentsDir: source.attachmentsDir,
+        skillsDir: source.skillsDir,
+        team: source.team,
+        user: source.user,
+        machineHub: fakeHub as never,
+      },
+      {
+        targetOrigin: 'http://macmini.tail.ts.net:8787',
+        enrollLocalRunner: true,
+        runnerName: 'Owner MacBook',
+        targetMachineId: promotedId,
+        enrollTargetRunner: true,
+        targetRunnerName: 'Mac mini Studio',
+        repointOtherRunners: true,
+      },
+      {
+        fetchImpl: makeTargetFetch(target),
+      },
+    );
+
+    expect(result.moved).toBe(true);
+    if (!result.moved) throw new Error('expected moved=true');
+    expect(result.targetRunnerBootstrapped).toBe(true);
+    expect(result.targetRunner).toBeDefined();
+    expect(result.runner).toBeDefined();
+    expect(result.repointedRunners).toHaveLength(2);
+    expect(
+      result.repointedRunners?.find((r) => r.sourceMachineId === onlinePeerId)?.delivered,
+    ).toBe(true);
+    expect(
+      result.repointedRunners?.find((r) => r.sourceMachineId === offlinePeerId)?.delivered,
+    ).toBe(false);
+    expect(pushedRepoints.map((p) => p.machineId)).toContain(promotedId);
+    expect(pushedRepoints.map((p) => p.machineId)).toContain(onlinePeerId);
+    const targetMachines = target.db.select().from(machine).all();
+    expect(targetMachines.map((m) => m.name).sort()).toEqual([
+      'Linux Worker',
+      'Mac mini Studio',
+      'Offline Laptop',
+      'Owner MacBook',
+    ]);
+  });
+
+  test('Scenario 3: bootstrapTarget with enrollTargetRunner=true and enrollLocalRunner=false bootstraps both server and runner via SSH', async () => {
+    const source = bootFileBacked('cloud-mig-s3-src-');
+    const target = bootFileBacked('cloud-mig-s3-tgt-');
+    seedTwoSiblingProjects(source);
+    const sshScripts: string[] = [];
+
+    const result = await moveHostMigration(
+      {
+        db: source.db,
+        secretBox: source.secretBox,
+        dataDir: source.dataDir,
+        homeDir: source.homeDir,
+        attachmentsDir: source.attachmentsDir,
+        skillsDir: source.skillsDir,
+        team: source.team,
+        user: source.user,
+      },
+      {
+        targetOrigin: 'http://cloud-box.tail.ts.net:8787',
+        enrollLocalRunner: false,
+        enrollTargetRunner: true,
+        targetRunnerName: 'cloud-box',
+        bootstrapTarget: {
+          transport: 'tailscale',
+          target: 'cloud-box.tail.ts.net',
+          loginUser: 'cairn',
+          port: 8787,
+        },
+      },
+      {
+        fetchImpl: makeTargetFetch(target),
+        runSsh: async (input) => {
+          sshScripts.push(input.script);
+          if (sshScripts.length === 1) {
+            return {
+              code: 0,
+              stdout:
+                'CAIRN_CLOUD_BOOTSTRAP {"phase":"ready","origin":"http://127.0.0.1:8787","litestreamEnabled":false,"restoreDrillTimer":"cairn-restore-drill.timer"}\n',
+              stderr: '',
+            };
+          }
+          return {
+            code: 0,
+            stdout: 'CAIRN_TARGET_RUNNER_READY\n',
+            stderr: '',
+          };
+        },
+      },
+    );
+
+    expect(result.moved).toBe(true);
+    if (!result.moved) throw new Error('expected moved=true');
+    expect(result.targetOrigin).toBe('http://cloud-box.tail.ts.net:8787');
+    expect(result.targetRunnerBootstrapped).toBe(true);
+    expect(result.targetRunner).toBeDefined();
+    expect(result.runner).toBeUndefined();
+    expect(existsSync(remoteRunnerCredentialPath(source.homeDir))).toBe(false);
+    expect(sshScripts).toHaveLength(2);
+    expect(sshScripts[1]).toContain('machine.json');
+    expect(sshScripts[1]).toContain('CAIRN_TARGET_RUNNER_READY');
   });
 });

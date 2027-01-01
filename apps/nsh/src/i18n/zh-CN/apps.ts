@@ -201,7 +201,7 @@ export const zhCNApps = {
   "connect.descriptionPlaceholder": "用来做什么",
   "connect.secretReplaceTitle": "更换 {name}",
   "connect.newValueLabel": "新的值",
-  "connect.addDeviceTitle": "添加设备",
+  "connect.addDeviceTitle": "配对客户端设备",
   "connect.regenerate": "换一个",
   "connect.serverUrlLabel": "服务器地址",
   "connect.copyUrl": "复制地址",

@@ -195,7 +195,11 @@ const SIGN_IN: Record<SignInWay, typeof pairWithCode> = {
 const requestSignIn = (signIn: SignIn) => SIGN_IN[signIn.way](signIn.url, signIn.secret, signIn.deviceName);
 
 export function signInTo(signIn: SignIn): Promise<boolean> {
-  return connectWith(() => requestSignIn(signIn));
+  return connectWith(async () => {
+    const cfg = await requestSignIn(signIn);
+    if (signIn.runTasksHere === true) return { ...cfg, runsTasksHere: true };
+    return cfg;
+  });
 }
 
 export function dismissMigrationSummary(): void {
@@ -206,6 +210,7 @@ export async function moveToServer(signIn: SignIn, options?: MoveHostOptions): P
   const from = hostConfig();
   if (from?.source !== "this-computer") return false;
   lastMigrationSummary.set(null);
+  const keepLocalRunner = options?.enrollLocalRunner !== false;
   const moved = await connectWith(async () => {
     if (options?.bootstrapTarget) {
       const bootstrapOrigin = resolveBootstrapTargetOrigin(signIn.url, options.bootstrapTarget.target);
@@ -216,7 +221,7 @@ export async function moveToServer(signIn: SignIn, options?: MoveHostOptions): P
       const release = () => (signIn.way === "token" ? Promise.resolve() : signOutDevice(to).catch(() => {}));
       if (answer.moved) {
         lastMigrationSummary.set(toMigrationSummary(resolvedOrigin, answer));
-        return { ...to, runsTasksHere: true };
+        return keepLocalRunner ? { ...to, runsTasksHere: true } : to;
       }
       occupiedServer.set({ to, content: answer.counts, release, options: { ...options, bootstrapTarget: undefined } });
       return null;
@@ -229,7 +234,7 @@ export async function moveToServer(signIn: SignIn, options?: MoveHostOptions): P
     });
     if (answer.moved) {
       lastMigrationSummary.set(toMigrationSummary(to.url ?? signIn.url, answer));
-      return { ...to, runsTasksHere: true };
+      return keepLocalRunner ? { ...to, runsTasksHere: true } : to;
     }
     occupiedServer.set({ to, content: answer.counts, release, options });
     return null;
@@ -244,11 +249,12 @@ export async function replaceOccupiedServer(): Promise<boolean> {
   const from = hostConfig();
   const target = occupiedServer();
   if (from?.source !== "this-computer" || !target) return false;
+  const keepLocalRunner = target.options?.enrollLocalRunner !== false;
   const moved = await connectWith(async () => {
     const answer = await moveHostData(from, target.to, { ...target.options, replace: true });
     if (!answer.moved) throw new Error(t("storeSessions.serverTooOld"));
     lastMigrationSummary.set(toMigrationSummary(target.to.url ?? "", answer));
-    return { ...target.to, runsTasksHere: true };
+    return keepLocalRunner ? { ...target.to, runsTasksHere: true } : target.to;
   });
   if (!moved) return false;
   occupiedServer.set(null);

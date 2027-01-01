@@ -422,6 +422,19 @@ export class MachineWakeHub {
     }
   }
 
+  pushRepoint(
+    machineId: string,
+    payload: { serverUrl: string; machineId: string; token: string; teamId: string },
+  ): boolean {
+    return this.sendToMachine(machineId, {
+      type: 'machine.repoint',
+      serverUrl: payload.serverUrl,
+      machineId: payload.machineId,
+      token: payload.token,
+      teamId: payload.teamId,
+    });
+  }
+
   releaseMachine(machineId: string): void {
     if (this.streamsByMachine.delete(machineId)) {
       for (const listener of this.disconnectListeners) listener(machineId);
