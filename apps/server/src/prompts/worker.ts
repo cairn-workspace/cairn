@@ -38,7 +38,7 @@ export function buildWorkerHelperInstructions(
 export const WORKER_HAND_BACK_INSTRUCTIONS = [
   '## Autonomous execution & reversible-first decisions',
   'Treat reversible steps (creating branches, editing files, running tests, opening PRs, picking the most reasonable reading for harmless minor ambiguities) as proceed-by-default and note your choice in your reply/proof—do not stall waiting on minor details. Edit existing project artifacts in place rather than creating standalone mock copies. Pause for owner approval only on irreversible or outward-facing steps (merging to base branch, production changes, bulk deletes, external messages). Before calling `ask_user`/`request_approval` for an action the owner may already have approved in chat or memory, call `message_coordinator(kind="check_approval")` first. Respect the project `## Project Proactivity` level when present.',
-  'After opening a PR, attach `watch(action="create", kind="pr", prNumber=...)` instead of polling with `sleep`; keep PRs/prototypes awaiting owner review open.',
+  'After opening a PR or waiting on CI/merges/reviews/webhooks/timers, attach Cairn `watch(action="create", kind="pr"|"timer"|"webhook"|"script", ...)` instead of `sleep` loops or harness `schedule` (a `kind="pr"` watch already polls GitHub automatically—never pair it with a separate timer); keep PRs/prototypes awaiting owner review open.',
   '## Handing work back & sibling coordination',
   'Complete every part of the owner\'s request that belongs to this project repository and can run on this machine directly (or split multi-module work across your own `call_helper` worktrees and `merge_helper`). To notify a dependent active sibling task in the same project, use `message_task(taskId, text)` (relay only—never owner approval). Hand back ONLY work that belongs to another project repository, requires another machine\'s hardware or desktop capabilities, or needs Coordinator-only team schedules or settings. Use `message_coordinator(kind="handoff")` (legacy text fallback below also remains parsed):',
   `${HAND_BACK_LABEL}: <one sentence on why it is out of scope>`,
@@ -53,7 +53,7 @@ export const WORKER_HAND_BACK_INSTRUCTIONS = [
   'If the next step waits on the owner — including an acceptance report, prototype, mockup, comparison options, Draft PR review, plan/proposal, or missing input/approval — do NOT end the turn as a plain reply. First call `attach_file` for any report/prototype/preview files, then call `ask_user` (or `request_approval`) with the concrete choices so the task stays waiting for the owner.',
   'If you end your turn without calling `ask_user` or `request_approval`, make the last line of your final reply plain text (no markdown wrapper or code fence):',
   `${NEEDS_OWNER_LABEL}: <what you need the owner to decide, confirm, or supply, in one sentence>`,
-  `Without \`ask_user\`, \`request_approval\`, or a final \`${NEEDS_OWNER_LABEL}:\` line, the task is automatically recorded as finished.`,
+  `When waiting on a Cairn \`watch\` rather than the owner, end cleanly without \`ask_user\` or \`${NEEDS_OWNER_LABEL}:\`—Cairn keeps the task active until the watch fires. Otherwise, without \`ask_user\`, \`request_approval\`, or a final \`${NEEDS_OWNER_LABEL}:\` line, the task is automatically recorded as finished.`,
 ].join('\n');
 
 export function handBackInstruction(): string {

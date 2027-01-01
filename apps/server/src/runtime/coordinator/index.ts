@@ -393,44 +393,6 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
               }
             }
           }
-          combinedAssistantText =
-            plan.fromClosingTool || plan.fallbackFailClosed || sealedSegments.length === 0
-              ? answerText
-              : [...sealedSegments, answerText].join('\n\n');
-          const fileSource = resolveCoordinatorReplyFileSource(
-            txDeps.db,
-            store,
-            settledRow,
-            answerText,
-          );
-          const replyId = `${CHIEF_MSG_ID_PREFIX}${row.id}`;
-          const tokenUsage = chiefTurnTokenUsageByStep(txDeps.db, row.buildId, [replyId]).get(
-            row.id,
-          );
-          const replyCreatedAt = Math.max(nowMs(), result.minReplyCreatedAt ?? 0);
-          upsertChiefRow(
-            txDeps,
-            {
-              id: replyId,
-              threadId: row.buildId,
-              role: 'assistant',
-              content: [{ type: 'text', text: answerText }],
-              createdAt: replyCreatedAt,
-              projectId: scopeProjectId,
-              ...(fileSource !== null ? { fileSource } : {}),
-              ...(tokenUsage !== undefined ? { tokenUsage } : {}),
-            },
-            !hasQueuedChiefInput(txDeps.db, row.buildId),
-          );
-          relayAutomationResultToTarget(txDeps, {
-            runThreadId: row.buildId,
-            stepId: row.id,
-            answerText,
-            suppressed: false,
-            createdAt: replyCreatedAt,
-            scopeProjectId,
-            fileSource,
-          });
           const referencedTodoIds = [
             ...new Set(
               [...answerText.matchAll(/\(todo:([^)\s]+)\)/g)]
@@ -475,13 +437,52 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
                   );
                 });
             })();
-          processedReply.persistQuickReplies(
-            replyCreatedAt,
+          const allowQuickReplies =
             !explicitNotifyOnly &&
-              !hasQuestionCard &&
-              !plan.fallbackFailClosed &&
-              !relaysNeedsInputDecision,
+            !hasQuestionCard &&
+            !plan.fallbackFailClosed &&
+            !relaysNeedsInputDecision;
+          const finalizedReply = processedReply.finalize(answerText, allowQuickReplies);
+          answerText = finalizedReply.answerText;
+          combinedAssistantText =
+            plan.fromClosingTool || plan.fallbackFailClosed || sealedSegments.length === 0
+              ? answerText
+              : [...sealedSegments, answerText].join('\n\n');
+          const fileSource = resolveCoordinatorReplyFileSource(
+            txDeps.db,
+            store,
+            settledRow,
+            answerText,
           );
+          const replyId = `${CHIEF_MSG_ID_PREFIX}${row.id}`;
+          const tokenUsage = chiefTurnTokenUsageByStep(txDeps.db, row.buildId, [replyId]).get(
+            row.id,
+          );
+          const replyCreatedAt = Math.max(nowMs(), result.minReplyCreatedAt ?? 0);
+          upsertChiefRow(
+            txDeps,
+            {
+              id: replyId,
+              threadId: row.buildId,
+              role: 'assistant',
+              content: [{ type: 'text', text: answerText }],
+              createdAt: replyCreatedAt,
+              projectId: scopeProjectId,
+              ...(fileSource !== null ? { fileSource } : {}),
+              ...(tokenUsage !== undefined ? { tokenUsage } : {}),
+            },
+            !hasQueuedChiefInput(txDeps.db, row.buildId),
+          );
+          relayAutomationResultToTarget(txDeps, {
+            runThreadId: row.buildId,
+            stepId: row.id,
+            answerText,
+            suppressed: false,
+            createdAt: replyCreatedAt,
+            scopeProjectId,
+            fileSource,
+          });
+          finalizedReply.persistQuickReplies(replyCreatedAt);
         }
         const block =
           result.status === 'failed'

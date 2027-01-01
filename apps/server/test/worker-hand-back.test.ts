@@ -87,6 +87,10 @@ describe('worker hand-back', () => {
       expect(prompt).toContain(
         'never skip a check the repository provides a command or test host for',
       );
+      expect(prompt).toContain(
+        'When waiting on a Cairn `watch` rather than the owner, end cleanly without `ask_user` or `NEEDS_OWNER:`',
+      );
+      expect(prompt).toContain('Cairn keeps the task active until the watch fires');
     } finally {
       s.dispose();
     }

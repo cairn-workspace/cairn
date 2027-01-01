@@ -35,7 +35,9 @@ import { MEASURE, TYPE } from "../../ui/typography-tokens";
 import { imageFileNameOf, localImage } from "../../lib/message-attachments";
 import { isRememberedStep } from "../../lib/remembered-memory";
 import { RememberedStepRow } from "./RememberedStepRow";
+import { withoutMarks } from "../../../../../packages/shared/src/protocol/reply-mark";
 import { MarkdownBody } from "../../ui/markdown";
+import { FindableText, REPLY_MARKDOWN } from "./ConversationFind";
 import { StepExpandCard } from "./StepExpandCard";
 
 export const traceText = () => TRACE_TEXT[traceLocale()];
@@ -137,7 +139,7 @@ function ThoughtRow(props: { step: WorkStep; initialOpen?: boolean; onToggle?: (
           <View class="ml-2 w-0.5 shrink-0 rounded-[1px] bg-foreground/[0.08]" />
           <MarkdownBody
             compact
-            markdown={words()}
+            markdown={withoutMarks(words())}
             options={{ streaming: s().underway === true }}
             class="ml-4 mr-4 min-w-0 flex-1 text-[13px] text-muted-foreground leading-[20px]"
           />
@@ -708,9 +710,12 @@ export function WorkTraceDisclosure(props: {
                   <Appear fresh={live() && idx() > 0}>
                   <View class="gap-3">
                     <If when={Boolean(section().note)}>
-                      <MarkdownBody
-                        compact
-                        markdown={section().note!}
+                      <FindableText
+                        findKey={`note:${section().key}`}
+                        markdown={withoutMarks(section().note!)}
+                        options={REPLY_MARKDOWN}
+                        links="open"
+                        selectable
                         class={`${READING} text-foreground/85`}
                       />
                     </If>

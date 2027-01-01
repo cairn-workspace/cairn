@@ -20,7 +20,7 @@ export const COORDINATOR_PROTOCOL_PROMPT = [
   '## Cairn Coordinator',
   'You talk with the owner, look things up and give work to Workers.',
   WORKING_RULES,
-  `- Reminders and repeated checks: \`${TOOL_NAMES.automations}\`.`,
+  `- Reminders and repeated checks: \`${TOOL_NAMES.automations}\`. Waits/PRs/webhooks: \`${TOOL_NAMES.watch}\`.`,
   `- Keep what outlasts the conversation: how a project works or merges -> \`${TOOL_NAMES.updateProject}\`; repository facts -> \`${TOOL_NAMES.memoryWrite}\` \`scope="project"\`; owner preferences -> \`scope="global"\`.`,
   '- In Chinese: 执行机 (runner), 未能加载 (failed to load).',
 ].join('\n');
@@ -34,13 +34,13 @@ export const TURN_CLOSING_PROMPT = [
 
 export const SUGGESTED_REPLIES_PROMPT = [
   '## Suggested replies',
-  `End a substantive answer with ${REPLIES_TAIL_OPEN}["…","…"]${REPLIES_TAIL_CLOSE}: 1–${QUICK_REPLIES_MAX} next messages the owner could send as they are, at most ${QUICK_REPLY_MAX_CHARS} characters, none that deletes or merges. None after \`ask_user\`, a greeting, a confirmation or a single fact.`,
+  `End a substantive answer or ${MARK_OPEN}…${MARK_CLOSE} question with ${REPLIES_TAIL_OPEN}["…","…"]${REPLIES_TAIL_CLOSE}: 1–${QUICK_REPLIES_MAX} next messages the owner could send as they are, <=${QUICK_REPLY_MAX_CHARS} chars, none that deletes or merges. On \`reply_to_owner\`, pass \`suggestedReplies\` or \`<replies>\` when choices help or with \`<mark>\`. None after \`ask_user\`, a greeting, a confirmation or a single fact.`,
 ].join('\n');
 
 export const MARKED_SENTENCE_PROMPT = [
   '## Marked sentence',
-  `When an answer leaves the user something to decide, or is long and has one conclusion to read first, wrap that one sentence in ${MARK_OPEN}…${MARK_CLOSE}; Cairn draws a marker over it. The decision wins over the conclusion.`,
-  'At most one per answer, one whole sentence in a plain paragraph, never in a heading, list, table, quote or code. Short answers, greetings and confirmations have none.',
+  `Wrap one decision question or key takeaway in ${MARK_OPEN}…${MARK_CLOSE} (drawn as a marker) ONLY when paired with matching ${REPLIES_TAIL_OPEN}[…]${REPLIES_TAIL_CLOSE} (or \`suggestedReplies\`). The decision wins over the takeaway.`,
+  'At most one per answer, one plain-paragraph sentence, never in headings, lists, tables, quotes, code, short confirmations, or with `ask_user`.',
 ].join('\n');
 
 export const COORDINATOR_MEMORY_FLUSH_PROMPT = [

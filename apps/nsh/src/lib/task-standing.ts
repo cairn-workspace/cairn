@@ -60,7 +60,7 @@ function asksWhileRunning(todo: CairnTodo): boolean {
 
 export function taskTone(todo: CairnTodo | null | undefined): ReturnType<typeof phaseTone> {
   if (todo && isArchivedSidebarTodo(todo)) return "done";
-  if (todo?.waitingOn?.on === "machine" || todo?.quotaWait) return "done";
+  if (todo?.waitingOn?.on === "machine" || todo?.waitingOn?.on === "watch" || todo?.quotaWait) return "done";
   const merging = todo && todo.mergeConflict?.state !== "stuck" ? mergeState(todo) : null;
   if (merging === "shipping") return "running";
   if (todo && asksWhileRunning(todo)) return "waiting";
@@ -92,6 +92,27 @@ export function quotaResumeTime(
   return formatResetMoment(wait.userResumeAt ?? wait.probeAt, now);
 }
 
+export function watchStanding(todo: CairnTodo, now = Date.now()): string {
+  const watch = todo.waitingOn?.on === "watch" ? todo.waitingOn.watch : undefined;
+  if (!watch) return t("standing.watchTimer");
+  if (watch.kind === "pr" && watch.prNumber !== undefined) {
+    return todo.phase === "waiting_merge"
+      ? t("standing.watchPrMerge", { number: watch.prNumber })
+      : t("standing.watchPr", { number: watch.prNumber });
+  }
+  const time = watch.nextRunAt !== null ? formatResetMoment(watch.nextRunAt, now) : "";
+  if (watch.kind === "script") {
+    return time ? t("standing.watchScriptAt", { time }) : t("standing.watchScript");
+  }
+  if (watch.kind === "timer") {
+    return time ? t("standing.watchTimerAt", { time }) : t("standing.watchTimer");
+  }
+  if (watch.kind === "recurring") {
+    return time ? t("standing.watchRecurringAt", { time }) : t("standing.watchRecurring");
+  }
+  return time ? t("standing.watchWebhookAt", { time }) : t("standing.watchWebhook");
+}
+
 export function taskStanding(todo: CairnTodo): string {
   if (isArchivedSidebarTodo(todo)) return t("format.phase.closed");
   if (todo.waitingOn?.on === "machine") return t("standing.waitingMachine");
@@ -112,6 +133,7 @@ export function taskStanding(todo: CairnTodo): string {
   }
   const merge = mergeStanding(todo);
   if (merge) return merge;
+  if (todo.waitingOn?.on === "watch") return watchStanding(todo);
   if (asksWhileRunning(todo)) return t("standing.needsAnswer");
   if (phaseTone(todo.phase) === "running" || todo.phase === "queued") {
     const preparing = preparingLabel(todo.execution?.preparing);

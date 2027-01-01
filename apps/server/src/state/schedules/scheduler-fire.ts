@@ -22,6 +22,7 @@ import {
   sendBuildSteer,
 } from '../../runtime/tasks/builds.js';
 import { PhaseTransitionError } from '../../runtime/tasks/phase.js';
+import { getTodo } from '../../runtime/tasks/todo-read.js';
 import { writeTodoPhase } from '../../runtime/tasks/todo-writers.js';
 import { projectOfTodo } from '../../state/projects/git.js';
 import { resolveAutomationModelChoice } from './automation-conversation.js';
@@ -165,6 +166,10 @@ function finalizePrSubscriptionAfterFire(
     })
     .where(eq(schedule.id, row.id))
     .run();
+  if (shouldDisable && row.todoId !== null) {
+    const updated = getTodo(deps, row.todoId);
+    if (updated !== null) deps.hub.publishTodoDoc(updated.teamId, updated);
+  }
   if (limitReached && prBatch?.terminal !== true) {
     const label = prSub.repo ? `${prSub.repo}#${prSub.prNumber}` : `PR #${prSub.prNumber}`;
     notifyScheduleTarget(
@@ -630,6 +635,10 @@ export function createScheduleRunner(deps: SchedulerDeps): {
         .where(scheduleArmedWhere(row.id, wake.next))
         .run();
       stopScriptWatchOnMachine(deps.machineHub, row);
+      if (row.todoId !== null) {
+        const updated = getTodo(deps, row.todoId);
+        if (updated !== null) deps.hub.publishTodoDoc(updated.teamId, updated);
+      }
     }
     notifyScheduleClock(deps.db);
   }

@@ -11,6 +11,7 @@ import {
   todoLifecycleSchema,
   todoWaitReasonSchema,
 } from './common.js';
+import { PR_SUBSCRIPTION_EVENTS, prSubscriptionEventSchema } from './event-triggers.js';
 import { stepQueueBlockedSchema } from './machine-capabilities.js';
 import { githubIssueSourceRef, parseGithubIssueSourceRef } from './project.js';
 import { quotaWaitSchema } from './step.js';
@@ -130,6 +131,17 @@ export const todoExecutionSchema = z.object({
 });
 export type TodoExecution = z.infer<typeof todoExecutionSchema>;
 
+export const todoActiveWatchSchema = z.object({
+  id: recordId,
+  kind: z.enum(['timer', 'pr', 'webhook', 'script', 'recurring']),
+  nextRunAt: epochMs.nullable(),
+  prNumber: z.number().int().positive().optional(),
+  repo: z.string().min(1).max(256).optional(),
+  events: z.array(prSubscriptionEventSchema).min(1).max(PR_SUBSCRIPTION_EVENTS.length).optional(),
+  cron: z.string().nullable().optional(),
+});
+export type TodoActiveWatch = z.infer<typeof todoActiveWatchSchema>;
+
 export const todoRecordSchema = z.object({
   id: recordId,
   teamId: recordId,
@@ -164,10 +176,11 @@ export const todoRecordSchema = z.object({
   section: todoSectionSchema.nullable().optional(),
   waitingOn: z
     .object({
-      on: z.enum(['machine', 'quota', 'github-lookup']),
+      on: z.enum(['machine', 'quota', 'github-lookup', 'watch']),
       retryAt: epochMs.nullable(),
       waitingFor: z.object({ machineId: recordId, name: z.string() }).nullable().optional(),
       blocked: stepQueueBlockedSchema.optional(),
+      watch: todoActiveWatchSchema.optional(),
     })
     .optional(),
   quotaWait: quotaWaitSchema.nullable().optional(),

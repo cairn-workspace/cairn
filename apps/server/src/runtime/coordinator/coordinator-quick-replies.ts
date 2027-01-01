@@ -1,9 +1,13 @@
 import {
   extractRepliesTail,
+  markedParagraph,
+  normalizeMarks,
   QUICK_REPLIES_KIND,
   type QuickRepliesContent,
   quickRepliesRowId,
+  sanitizeMarks,
   sanitizeQuickReplies,
+  withoutMarks,
 } from '@cairn/shared';
 import type { Db } from '../../db/client.js';
 import { nowMs } from '../../lib/ids.js';
@@ -19,6 +23,7 @@ const metrics = {
   droppedInFilter: 0,
   droppedInTailParser: 0,
   omittedByModel: 0,
+  markStrippedWithoutReplies: 0,
 };
 
 export function recordQuickRepliesTailDrop(
@@ -60,6 +65,47 @@ export function recordQuickRepliesOmitted(
   );
 }
 
+function resolveQuickReplies(
+  db: Db,
+  threadId: string,
+  replies: readonly string[],
+):
+  | { ok: true; replies: string[]; afterLanguageCount: number }
+  | { ok: false; afterLanguageCount: number; reason: string } {
+  const inOwnerLanguage = repliesInOwnerLanguage(db, threadId, replies);
+  const sanitized = sanitizeQuickReplies(inOwnerLanguage);
+  if (!sanitized.ok) {
+    return {
+      ok: false,
+      afterLanguageCount: inOwnerLanguage.length,
+      reason: inOwnerLanguage.length === 0 ? 'language_filtered' : sanitized.problem,
+    };
+  }
+  return { ok: true, replies: sanitized.replies, afterLanguageCount: inOwnerLanguage.length };
+}
+
+function writeQuickRepliesRow(
+  deps: { db: Db; convHub?: ConversationStreamHub },
+  threadId: string,
+  stepId: string,
+  replies: readonly string[],
+  options?: { minCreatedAt?: number },
+): void {
+  const row = {
+    id: quickRepliesRowId(stepId),
+    role: 'system' as const,
+    content: JSON.stringify({
+      kind: QUICK_REPLIES_KIND,
+      stepId,
+      replies: [...replies],
+    } satisfies QuickRepliesContent),
+    createdAt: Math.max(nowMs(), options?.minCreatedAt ?? 0),
+  };
+  const stored = upsertChiefMessage(deps.db, { ...row, threadId });
+  deps.convHub?.publishMessage(threadId, stored);
+  metrics.stored += 1;
+}
+
 export function storeQuickReplies(
   deps: {
     db: Db;
@@ -71,9 +117,8 @@ export function storeQuickReplies(
   replies: readonly string[],
   options?: { minCreatedAt?: number },
 ): string[] {
-  const inOwnerLanguage = repliesInOwnerLanguage(deps.db, threadId, replies);
-  const sanitized = sanitizeQuickReplies(inOwnerLanguage);
-  if (!sanitized.ok) {
+  const resolved = resolveQuickReplies(deps.db, threadId, replies);
+  if (!resolved.ok) {
     if (replies.length > 0) {
       metrics.droppedInFilter += 1;
       deps.logger?.warn(
@@ -81,8 +126,8 @@ export function storeQuickReplies(
           threadId,
           stepId,
           rawCount: replies.length,
-          afterLanguageCount: inOwnerLanguage.length,
-          reason: inOwnerLanguage.length === 0 ? 'language_filtered' : sanitized.problem,
+          afterLanguageCount: resolved.afterLanguageCount,
+          reason: resolved.reason,
           droppedCount: metrics.droppedInFilter,
         },
         'coordinator suggested replies dropped after filtering',
@@ -90,25 +135,20 @@ export function storeQuickReplies(
     }
     return [];
   }
-  const row = {
-    id: quickRepliesRowId(stepId),
-    role: 'system' as const,
-    content: JSON.stringify({
-      kind: QUICK_REPLIES_KIND,
-      stepId,
-      replies: sanitized.replies,
-    } satisfies QuickRepliesContent),
-    createdAt: Math.max(nowMs(), options?.minCreatedAt ?? 0),
-  };
-  const stored = upsertChiefMessage(deps.db, { ...row, threadId });
-  deps.convHub?.publishMessage(threadId, stored);
-  metrics.stored += 1;
-  return sanitized.replies;
+  writeQuickRepliesRow(deps, threadId, stepId, resolved.replies, options);
+  return resolved.replies;
+}
+
+export interface FinalizedCoordinatorReply {
+  readonly answerText: string;
+  readonly quickReplies: readonly string[];
+  readonly persistQuickReplies: (replyCreatedAt: number) => void;
 }
 
 export interface CoordinatorReplyPostProcessResult {
   readonly answerText: string;
   readonly attachmentIds?: readonly string[] | undefined;
+  readonly finalize: (text: string, allowQuickReplies: boolean) => FinalizedCoordinatorReply;
   readonly persistQuickReplies: (replyCreatedAt: number, allowQuickReplies: boolean) => void;
 }
 
@@ -133,7 +173,12 @@ export function postProcessCoordinatorReply(
   const extracted = extractRepliesTail(input.rawText);
   const visibleText = extracted.text.trim() || input.rawText;
   const answerText = markEscapedOutputsInReply(
-    normalizeTeamCoordinatorTaskLinks(deps.db, input.teamId, visibleText, input.scopeProjectId),
+    normalizeTeamCoordinatorTaskLinks(
+      deps.db,
+      input.teamId,
+      sanitizeMarks(normalizeMarks(visibleText)),
+      input.scopeProjectId,
+    ),
   );
   const toolOutcomeExtras = input.fromClosingTool
     ? takeTurnOutcomeDeliveryExtras(deps.db, input.stepId)
@@ -144,27 +189,65 @@ export function postProcessCoordinatorReply(
     (extracted.suggestedReplies.length > 0 ? extracted.suggestedReplies : undefined);
   const droppedCount =
     toolOutcomeExtras?.droppedCount ?? input.streamDroppedCount ?? extracted.droppedCount;
+  const resolvedReplies =
+    suggestedReplies !== undefined
+      ? resolveQuickReplies(deps.db, input.threadId, suggestedReplies)
+      : undefined;
+
+  const finalize = (text: string, allowQuickReplies: boolean): FinalizedCoordinatorReply => {
+    const canPair =
+      allowQuickReplies && resolvedReplies?.ok === true && resolvedReplies.replies.length > 0;
+    const hasMark = markedParagraph(text) !== null || /<\/?mark>/i.test(text);
+    const finalizedText = canPair ? text : withoutMarks(text);
+    if (!canPair && hasMark) {
+      metrics.markStrippedWithoutReplies += 1;
+    }
+    return {
+      answerText: finalizedText,
+      quickReplies: canPair ? resolvedReplies.replies : [],
+      persistQuickReplies: (replyCreatedAt: number) => {
+        if (!allowQuickReplies) return;
+        if (canPair) {
+          writeQuickRepliesRow(deps, input.threadId, input.stepId, resolvedReplies.replies, {
+            minCreatedAt: replyCreatedAt,
+          });
+        } else if (resolvedReplies !== undefined && !resolvedReplies.ok) {
+          if (suggestedReplies !== undefined && suggestedReplies.length > 0) {
+            metrics.droppedInFilter += 1;
+            deps.logger?.warn(
+              {
+                threadId: input.threadId,
+                stepId: input.stepId,
+                rawCount: suggestedReplies.length,
+                afterLanguageCount: resolvedReplies.afterLanguageCount,
+                reason: resolvedReplies.reason,
+                droppedCount: metrics.droppedInFilter,
+              },
+              'coordinator suggested replies dropped after filtering',
+            );
+          }
+        } else if (droppedCount > 0) {
+          recordQuickRepliesTailDrop(deps.logger, input.threadId, input.stepId, droppedCount);
+        } else if (input.resultStatus === 'completed' && finalizedText.trim().length > 0) {
+          recordQuickRepliesOmitted(
+            deps.logger,
+            input.threadId,
+            input.stepId,
+            finalizedText.trim().length,
+          );
+        }
+      },
+    };
+  };
+
   return {
     answerText,
     ...(toolOutcomeExtras?.attachmentIds !== undefined
       ? { attachmentIds: toolOutcomeExtras.attachmentIds }
       : {}),
+    finalize,
     persistQuickReplies: (replyCreatedAt: number, allowQuickReplies: boolean) => {
-      if (!allowQuickReplies) return;
-      if (suggestedReplies !== undefined) {
-        storeQuickReplies(deps, input.threadId, input.stepId, suggestedReplies, {
-          minCreatedAt: replyCreatedAt,
-        });
-      } else if (droppedCount > 0) {
-        recordQuickRepliesTailDrop(deps.logger, input.threadId, input.stepId, droppedCount);
-      } else if (input.resultStatus === 'completed' && answerText.trim().length > 0) {
-        recordQuickRepliesOmitted(
-          deps.logger,
-          input.threadId,
-          input.stepId,
-          answerText.trim().length,
-        );
-      }
+      finalize(answerText, allowQuickReplies).persistQuickReplies(replyCreatedAt);
     },
   };
 }

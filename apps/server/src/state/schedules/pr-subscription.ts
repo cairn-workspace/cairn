@@ -355,7 +355,15 @@ export function appendPrSubscriptionBatch(
     terminal: false,
     events: [],
   };
-  if (existing.events.some((ev) => ev.deliveryId === item.deliveryId)) {
+  if (
+    existing.events.some(
+      (ev) =>
+        ev.deliveryId === item.deliveryId ||
+        (item.commentId !== undefined &&
+          ev.eventKind === item.eventKind &&
+          ev.commentId === item.commentId),
+    )
+  ) {
     return { duplicate: true, serialized: JSON.stringify(existing) };
   }
   const next: PrSubscriptionBatch = {

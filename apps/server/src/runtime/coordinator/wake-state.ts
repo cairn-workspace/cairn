@@ -33,6 +33,7 @@ interface WakeStateData {
   readonly sessionId?: string;
   readonly receipt?: WakeReceipt;
   readonly hasOpenWorkerCard?: boolean;
+  readonly activeWatchSummary?: string;
 }
 
 const TOKEN_RE = /⟦wake:(headline-chief|headline-worker|delivery|closing):([^:⟧]+)(?::([^⟧]*))?⟧/g;
@@ -61,7 +62,10 @@ function headlineChief(phase: string): string {
   return phase === 'done' ? 'is done' : `is in state ${phase}, which is not done`;
 }
 
-function headlineWorker(phase: string): string {
+function headlineWorker(phase: string, activeWatchSummary?: string): string {
+  if (activeWatchSummary !== undefined && (phase === 'building' || phase === 'waiting_merge')) {
+    return `The Worker paused this turn and armed an active watch (${activeWatchSummary}); the task is still waiting on that watch, NOT completed.`;
+  }
   if (phase === 'done') return 'The Worker finished and the task is done.';
   if (phase === 'waiting_merge') {
     return 'The Worker finished with unmerged changes; the task is in waiting_merge.';
@@ -103,7 +107,11 @@ function closingInstruction(
   hasDirectOwnerFollowup = false,
   hasDeliveredFiles = false,
   existingWorkerCardId: string | null = null,
+  activeWatchSummary?: string,
 ): string {
+  if (activeWatchSummary !== undefined && (phase === 'building' || phase === 'waiting_merge')) {
+    return `The Worker paused this turn and armed an active watch (${activeWatchSummary}); the task is still waiting on that watch, NOT completed. Call no_action_needed("internal_only") unless the Worker surfaced an owner-facing update or blocker.`;
+  }
   const warnPrefix = artifactWarn
     ? `The ${WORKER_ARTIFACT_CHECK_HEADER} above found a wrong or mismatched file (or missing verification evidence). If it is already shown in the conversation, first tell the user in plain words what was attached, how it differs from what the task asked for, and whether the right file has been sent or is being made again. Use message_task if the right file is still missing. `
     : '';
@@ -178,8 +186,8 @@ export function renderWakeState(
         const row = db.select().from(todo).where(eq(todo.id, todoId)).get();
         if (row === undefined) return '(this task no longer exists)';
         if (kind === 'headline-chief') return headlineChief(row.phase);
-        if (kind === 'headline-worker') return headlineWorker(row.phase);
         const data = dataOf(raw);
+        if (kind === 'headline-worker') return headlineWorker(row.phase, data.activeWatchSummary);
         const delivery = currentDelivery(db, row, data);
         if (kind === 'closing') {
           const sessionId = row.latestBuildId ?? data.sessionId ?? null;
@@ -229,6 +237,7 @@ export function renderWakeState(
             content.includes(DIRECT_OWNER_FOLLOWUP_HEADER),
             content.includes(DELIVERED_FILES_HEADER),
             existingWorkerCardId,
+            data.activeWatchSummary,
           );
         }
         return `${delivery.text}${delivery.suffix}`;

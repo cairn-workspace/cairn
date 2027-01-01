@@ -12,6 +12,7 @@ import type {
   SecretBox,
   TaskMergeConflict,
   TaskShip,
+  TodoActiveWatch,
   TodoExecution,
   TodoRecord,
   TodoSection,
@@ -62,6 +63,7 @@ import {
   oarFailureReasonOf,
   readCachedOarStreamTailSummary,
 } from '../../runtime/oar/oar-stream-tail-cache.js';
+import { readActiveTodoWatches } from '../../state/schedules/todo-watch-state.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import {
   activeOrchestrationTodoIds,
@@ -493,6 +495,18 @@ function todoRelations(
       failureCodes.set(row.id, failureCodeOfBuild(latestBuild, now));
     }
   }
+  const activeWatchIds = rows.flatMap((row) =>
+    row.archivedAt === null &&
+    row.phase !== 'closed' &&
+    row.phase !== 'stopped' &&
+    row.phase !== 'failed'
+      ? [row.id]
+      : [],
+  );
+  const activeWatches =
+    activeWatchIds.length > 0
+      ? readActiveTodoWatches(db, activeWatchIds)
+      : new Map<string, TodoActiveWatch>();
   const orchestratingIds =
     options?.orchestratingIds !== undefined
       ? options.orchestratingIds
@@ -554,6 +568,7 @@ function todoRelations(
       failureError: failureErrors.get(row.id),
       failureCode: failureCodes.get(row.id),
       usage: usage.get(row.id),
+      activeWatch: activeWatches.get(row.id) ?? null,
       orchestrating: orchestratingIds.has(row.id),
       ownership: options?.ownershipByTodoId?.has(row.id)
         ? (options.ownershipByTodoId.get(row.id) ?? null)
@@ -568,14 +583,25 @@ function inProgressOarStatusOf(
   sessionRow: SessionRow | undefined,
   machineRow: typeof machine.$inferSelect | undefined,
   quotaWait: QuotaWait | null,
+  activeWatch: TodoActiveWatch | null,
 ): { waitingOn: TodoWaitingOn | undefined; lastProgressAt: number | undefined } {
+  const watchWait = (): TodoWaitingOn | undefined =>
+    activeWatch !== null &&
+    row.archivedAt === null &&
+    row.phase !== 'closed' &&
+    row.phase !== 'stopped' &&
+    row.phase !== 'failed' &&
+    (sessionRow === undefined ||
+      (sessionRow.status !== 'opening' && sessionRow.status !== 'active'))
+      ? { on: 'watch', retryAt: activeWatch.nextRunAt, watch: activeWatch }
+      : undefined;
   if (
     row.archivedAt !== null ||
     !(IN_PROGRESS_PHASES as readonly string[]).includes(row.phase) ||
     row.latestBuildId === null ||
     sessionRow === undefined
   ) {
-    return { waitingOn: undefined, lastProgressAt: undefined };
+    return { waitingOn: watchWait(), lastProgressAt: undefined };
   }
   const runnerOffline =
     machineRow === undefined || machineRow.retiredAt !== null || machineRow.online !== true;
@@ -604,7 +630,7 @@ function inProgressOarStatusOf(
       waitingOn:
         sessionRow.mergeConflict?.state === 'handing_back' && runnerOffline
           ? machineWait()
-          : undefined,
+          : watchWait(),
       lastProgressAt: undefined,
     };
   }
@@ -677,6 +703,7 @@ function todoRecordOf(
     failureError,
     failureCode,
     usage,
+    activeWatch,
     orchestrating,
     ownership,
   }: ReturnType<ReturnType<typeof todoRelations>>,
@@ -688,6 +715,7 @@ function todoRecordOf(
     workerSession,
     machineRow,
     workerQuotaWait,
+    activeWatch,
   );
   const retry = todoRetryStateOf(deps.db, row, latestBuild, now);
   return {
@@ -731,7 +759,14 @@ function todoRecordOf(
     owner: ownership?.owner ?? null,
     section: isActivelyShipping(row, ship)
       ? 'working'
-      : sectionOf(row, ownership, now, false, orchestrating, waitingOn !== undefined),
+      : sectionOf(
+          row,
+          ownership,
+          now,
+          false,
+          orchestrating,
+          waitingOn !== undefined && waitingOn.on !== 'watch',
+        ),
     ...(waitingOn !== undefined ? { waitingOn } : {}),
     quotaWait,
     ...(retry !== null ? { retry } : {}),

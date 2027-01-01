@@ -12,6 +12,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { machine, project, session, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import { getTodo } from '../../runtime/tasks/todo-read.js';
 import {
   createScriptWatch,
   scriptWatchCreateSchemaFields,
@@ -160,14 +161,19 @@ export function coordinatorWakeTools(deps: CoordinatorMcpDeps): HostToolDefiniti
       name: TOOL_NAMES.watch,
       alwaysLoad: true,
       description:
-        'Create or cancel a one-shot wake watch for a timer (delaySeconds/runAt), GitHub PR event (prNumber, including checks_passed/check_failed/merged/comment/review), inbound webhook callback URL, or bounded daemon-side script condition probe (kind="script", discarding noisy output until matched). Use action="create" with kind="timer"|"pr"|"webhook"|"script", or action="cancel" with watchId. For repeated timer checks, use exponential backoff (space checks further apart and stop + report after repeated unchanged checks). For open PRs, prefer kind="pr" instead of timer polling. If interval, target, timing, or alert criteria are underspecified, clarify via ask_user before creating.',
+        'Create or cancel a one-shot wake watch for a timer (delaySeconds/runAt), GitHub PR event (prNumber, including checks_passed/check_failed/merged/comment/review), inbound webhook callback URL, or bounded daemon-side script condition probe (kind="script", discarding noisy output until matched). Use action="create" with kind="timer"|"pr"|"webhook"|"script", or action="cancel" with watchId. kind="pr" polls GitHub as fallback even without webhooks, so always prefer Cairn watch over sleep loops or harness-native schedule. For repeated timer checks, use exponential backoff (space checks further apart and stop + report after repeated unchanged checks). For open PRs, prefer kind="pr" instead of timer polling. If interval, target, timing, or alert criteria are underspecified, clarify via ask_user before creating.',
       inputSchema: COORDINATOR_WATCH_TOOL_INPUT_SCHEMA,
       invoke: async (args) => {
         const input = parseWatchArgs(args);
         const hub = deps.hub ?? new TeamStreamHub();
         const defaultThreadId = deps.threadId ?? deps.sessionId;
+        const publishWatchTodo = (todoId: string | undefined) => {
+          if (deps.hub === undefined || todoId === undefined) return;
+          const updated = getTodo({ db: deps.db }, todoId);
+          if (updated !== null) deps.hub.publishTodoDoc(updated.teamId, updated);
+        };
         if (input.action === 'cancel') {
-          return cancelWatch(
+          const result = cancelWatch(
             { db: deps.db, hub, user: resolveCoordinatorUser(deps), machineHub: deps.machineHub },
             {
               teamId: deps.teamId,
@@ -176,6 +182,8 @@ export function coordinatorWakeTools(deps: CoordinatorMcpDeps): HostToolDefiniti
               chiefThreadId: input.targetThreadId ?? defaultThreadId,
             },
           );
+          publishWatchTodo(input.taskId);
+          return result;
         }
         const chiefThreadId =
           input.targetThreadId ?? (input.taskId === undefined ? defaultThreadId : undefined);
@@ -184,7 +192,7 @@ export function coordinatorWakeTools(deps: CoordinatorMcpDeps): HostToolDefiniti
           ...(input.taskId !== undefined ? { todoId: input.taskId } : {}),
         };
         if (input.kind === 'timer') {
-          return scheduleSendLater(
+          const result = scheduleSendLater(
             { db: deps.db, hub },
             {
               teamId: deps.teamId,
@@ -196,9 +204,11 @@ export function coordinatorWakeTools(deps: CoordinatorMcpDeps): HostToolDefiniti
               ...(input.delaySeconds !== undefined ? { delaySeconds: input.delaySeconds } : {}),
             },
           );
+          publishWatchTodo(input.taskId);
+          return result;
         }
         if (input.kind === 'pr') {
-          return subscribeToPrMerge(
+          const result = subscribeToPrMerge(
             { db: deps.db, hub },
             {
               teamId: deps.teamId,
@@ -218,10 +228,12 @@ export function coordinatorWakeTools(deps: CoordinatorMcpDeps): HostToolDefiniti
               ...(input.debounceMs !== undefined ? { debounceMs: input.debounceMs } : {}),
             },
           );
+          publishWatchTodo(input.taskId);
+          return result;
         }
         if (input.kind === 'script') {
           const resolved = resolveScriptWatchTarget(deps, input.taskId);
-          return createScriptWatch(
+          const result = createScriptWatch(
             { db: deps.db, hub, machineHub: deps.machineHub },
             {
               teamId: deps.teamId,
@@ -248,8 +260,10 @@ export function coordinatorWakeTools(deps: CoordinatorMcpDeps): HostToolDefiniti
                 : {}),
             },
           );
+          publishWatchTodo(input.taskId);
+          return result;
         }
-        return createWatchUrl(
+        const result = createWatchUrl(
           { db: deps.db, hub },
           {
             teamId: deps.teamId,
@@ -261,6 +275,8 @@ export function coordinatorWakeTools(deps: CoordinatorMcpDeps): HostToolDefiniti
             ...(input.filter !== undefined ? { filter: input.filter } : {}),
           },
         );
+        publishWatchTodo(input.taskId);
+        return result;
       },
     },
   ];

@@ -71,7 +71,7 @@ import { Icon, ModelMark, SourceMark } from "../../ui/icons";
 import { DividerAction, EventDivider } from "../../ui/event-divider";
 import { NoticeCard } from "../../ui/notice-card";
 import type { FindBlock } from "../../lib/conversation-find";
-import { streamingWithMarks, withoutMarks } from "../../../../../packages/shared/src/protocol/reply-mark";
+import { normalizeMarks, sanitizeMarks, streamingWithMarks, withoutMarks } from "../../../../../packages/shared/src/protocol/reply-mark";
 import { hasInlineUiTag } from "../../lib/reply-ui/inline";
 import { MarkerText } from "../../ui/marker-text";
 import { FindableText, foundIn, markdownText, markerRuns, plainFindText, REPLY_MARKDOWN } from "./ConversationFind";
@@ -127,7 +127,7 @@ function ReplyText(props: {
   return (
     <FindableText
       findKey={props.findKey}
-      markdown={props.streaming ? streamingWithMarks(props.text) : props.awaited ? props.text : withoutMarks(props.text)}
+      markdown={props.streaming ? streamingWithMarks(props.text) : props.awaited ? sanitizeMarks(props.text) : withoutMarks(props.text)}
       reports={props.reports}
       todos={props.todos}
       attachments={props.attachments}
@@ -212,7 +212,7 @@ function ReplyPartView(props: {
       <If when={marked() ? null : text()}>{(value) => <ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} streaming={props.streaming} awaited={props.awaited} scope={props.scope} onReach={props.onReach} reports={props.reports} todos={props.todos} attachments={props.replyMentions} />}</If>
       <If when={marked() ? text() : null}>
         {(value) => (
-          <If when={foundIn(findKeyOf(props.msgId, props.part.key)) ? null : markerRuns(value())} else={<ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} awaited={props.awaited} scope={props.scope} onReach={props.onReach} reports={props.reports} todos={props.todos} attachments={props.replyMentions} />}>
+          <If when={foundIn(findKeyOf(props.msgId, props.part.key)) ? null : markerRuns(normalizeMarks(value()))} else={<ReplyText text={value()} msgId={props.msgId} findKey={findKeyOf(props.msgId, props.part.key)} awaited={props.awaited} scope={props.scope} onReach={props.onReach} reports={props.reports} todos={props.todos} attachments={props.replyMentions} />}>
             {(runs) => <MarkerText runs={runs()} on={props.awaited ?? false} class={REPLY_TEXT} />}
           </If>
         )}

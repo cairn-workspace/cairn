@@ -10,10 +10,11 @@ import {
   type UserRecord,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { schedule } from '../../db/schema.js';
+import { project, schedule } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { newWebhookToken } from '../../lib/webhook-token.js';
+import { githubRepoOfProject } from '../projects/git.js';
 import {
   assertWorkerScheduleInterval,
   createSchedule,
@@ -270,7 +271,12 @@ export function buildPrSubscriptionTriggerSpec(input: {
 }
 
 export function subscribeToPrMerge(deps: ScheduleDeps, input: SubscribePrInput): ScheduleRecord {
-  const repo = input.repo?.trim();
+  let repo = input.repo?.trim() || undefined;
+  if (repo === undefined && input.projectId != null) {
+    const projectRow = deps.db.select().from(project).where(eq(project.id, input.projectId)).get();
+    const ref = githubRepoOfProject(projectRow);
+    if (ref !== null) repo = `${ref.owner}/${ref.repo}`;
+  }
   const events = normalizePrEvents(input.events);
   const label = repo ? `${repo}#${input.prNumber}` : `PR #${input.prNumber}`;
   const defaultNote =

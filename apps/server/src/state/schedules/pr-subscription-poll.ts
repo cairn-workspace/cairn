@@ -20,6 +20,7 @@ import {
   checkTallyOf,
   latestCheckRunsByName,
 } from '../../runtime/tasks/thread-pr.js';
+import { getTodo } from '../../runtime/tasks/todo-read.js';
 import { githubRepoOfProject } from '../../state/projects/git.js';
 import type { TeamStreamHub } from '../../system/events.js';
 import { ingestExternalEventTrigger, isScheduleTargetActive } from './event-triggers.js';
@@ -202,11 +203,20 @@ function alreadyRoutedDelivery(db: Db, scheduleId: string, deliveryId: string): 
   );
 }
 
-function disableSchedule(db: Db, scheduleId: string): void {
+function disableSchedule(db: Db, hub: TeamStreamHub, scheduleId: string): void {
+  const row = db
+    .select({ todoId: schedule.todoId })
+    .from(schedule)
+    .where(eq(schedule.id, scheduleId))
+    .get();
   db.update(schedule)
     .set({ enabled: false, nextRunAt: null, lastWebhookPayload: null })
     .where(eq(schedule.id, scheduleId))
     .run();
+  if (row?.todoId != null) {
+    const updated = getTodo({ db }, row.todoId);
+    if (updated !== null) hub.publishTodoDoc(updated.teamId, updated);
+  }
 }
 
 export async function pollPrSubscriptionTargets(deps: {
@@ -296,7 +306,7 @@ export async function pollPrSubscriptionTargets(deps: {
     if (!freshRow?.enabled || freshRow.pausedReason !== null) continue;
     const sub = freshRow.triggerSpec?.prSubscription;
     if (target.mode === 'subscription' && sub !== undefined && sub.wakeCount >= sub.maxWakes) {
-      disableSchedule(db, target.scheduleId);
+      disableSchedule(db, hub, target.scheduleId);
       continue;
     }
 
@@ -357,13 +367,13 @@ export async function pollPrSubscriptionTargets(deps: {
           );
         }
       } else {
-        disableSchedule(db, target.scheduleId);
+        disableSchedule(db, hub, target.scheduleId);
       }
       continue;
     }
 
     if (pull.state === 'closed') {
-      disableSchedule(db, target.scheduleId);
+      disableSchedule(db, hub, target.scheduleId);
       continue;
     }
 
