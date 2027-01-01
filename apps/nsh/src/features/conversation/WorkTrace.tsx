@@ -11,8 +11,8 @@ import { CopyButton } from "../../ui/copy-button";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { Appear } from "../../ui/appear";
-import { FoldChevron } from "../../ui/fold-chevron";
 import { Icon } from "../../ui/icons";
+import { TRACE_ROW_LABEL, TraceDisclosureTrigger } from "../../ui/trace-disclosure";
 import { openImageContextMenu } from "../../ui/image-menu";
 import { ShimmerText } from "../../ui/loading";
 import { INTERACTION_CURSOR, READING } from "../../ui/surface-tokens";
@@ -78,44 +78,23 @@ function TraceDisclosure(props: {
     >
       <If when={!props.hideTrigger}>
         <Appear fresh={props.fadeTrigger ?? false}>
-          <Button
+          <TraceDisclosureTrigger
             testID={props.testID}
-            accessibilityState={{ expanded: props.open }}
-            disabled={props.fixed}
+            variant={props.level}
+            open={props.open}
+            fixed={props.fixed}
             onPress={() => {
               holdTraceScroll();
               props.toggle();
             }}
-            style={{ userSelect: "none" }}
-            class={`group self-start max-w-full flex-row items-center ${
-              props.level === "turn"
-                ? "-mx-2 gap-1 rounded-[7px] px-2 py-2 hover:bg-foreground/[0.055] active:bg-foreground/[0.12]"
-                : "-mx-2 gap-2 px-2 py-2"
-            }`}
           >
             {props.children}
-            <If when={!props.fixed}>
-              <View
-                testID={`${props.testID}-chevron`}
-                class={`${props.level === "turn" ? "" : "-ml-1"} transition-opacity duration-150 ${
-                  props.open
-                    ? "opacity-100"
-                    : props.level === "turn"
-                      ? "opacity-55 group-hover:opacity-100 group-focus-visible:opacity-100"
-                      : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
-                }`}
-              >
-                <FoldChevron open={props.open} ms={150} />
-              </View>
-            </If>
-          </Button>
+          </TraceDisclosureTrigger>
         </Appear>
       </If>
     </Collapsible>
   );
 }
-
-const ROW_LABEL = `${TYPE.trace} text-muted-foreground`;
 
 function ThoughtRow(props: { step: WorkStep; onToggle?: (open: boolean, key: string) => void }) {
   const open = signal(false);
@@ -149,7 +128,7 @@ function ThoughtRow(props: { step: WorkStep; onToggle?: (open: boolean, key: str
         </ShimmerText>
       </If>
       <If when={!s().underway}>
-        <Text class={`shrink ${words() ? ROW_LABEL : `${TYPE.trace} text-muted-foreground`}`} style={{ numberOfLines: 1 }}>
+        <Text class={`shrink ${words() ? TRACE_ROW_LABEL : `${TYPE.trace} text-muted-foreground`}`} style={{ numberOfLines: 1 }}>
           {thoughtTitle(s(), traceLocale())}
         </Text>
       </If>
@@ -363,12 +342,12 @@ function ToolStepRow(props: { step: WorkStep; active: boolean; onToggle?: (open:
       content={<StepCard step={s()} running={running()} />}
     >
       <If when={Boolean(s().description)}>
-        <Text testID="work-tool-description" class={`shrink ${ROW_LABEL}`} style={{ numberOfLines: 1 }}>
+        <Text testID="work-tool-description" class={`shrink ${TRACE_ROW_LABEL}`} style={{ numberOfLines: 1 }}>
           {s().description}
         </Text>
       </If>
       <If when={!s().description}>
-        <Text class={`shrink-0 ${ROW_LABEL}`}>
+        <Text class={`shrink-0 ${TRACE_ROW_LABEL}`}>
           {isCheckout()
             ? traceText().workingDirCreated
             : running() && s().tool === "run"
@@ -489,7 +468,7 @@ function TraceGroup(props: GroupLook & { steps: WorkStep[] }) {
         </ShimmerText>
       </If>
       <If when={!props.current}>
-        <Text class={`shrink ${ROW_LABEL}`} style={{ numberOfLines: 1 }}>
+        <Text class={`shrink ${TRACE_ROW_LABEL}`} style={{ numberOfLines: 1 }}>
           {props.stopped ? traceText().attempted : groupTitle(props.steps, props.active, traceLocale())}
         </Text>
       </If>
@@ -751,7 +730,7 @@ export function WorkTraceDisclosure(props: {
             </View>
           }
         >
-          <Text class={`${ROW_LABEL} ${isStopped() ? "opacity-60 group-hover:opacity-100" : ""}`}>{title()}</Text>
+          <Text class={`${TRACE_ROW_LABEL} ${isStopped() ? "opacity-60 group-hover:opacity-100" : ""}`}>{title()}</Text>
         </TraceDisclosure>
         <If when={!disclosure().open && cardSteps().length > 0 && Boolean(props.renderCard)}>
           <View testID="work-trace-pinned-cards" class="gap-3 pt-3">

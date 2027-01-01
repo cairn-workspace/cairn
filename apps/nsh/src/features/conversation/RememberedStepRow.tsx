@@ -11,7 +11,7 @@ import type { WorkStep } from "../../lib/work-trace";
 import { loadMemories, memories, removeMemory, traceLocale } from "../../store/app-store";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
-import { FoldChevron } from "../../ui/fold-chevron";
+import { TRACE_ROW_LABEL, TraceDisclosureTrigger } from "../../ui/trace-disclosure";
 import { TYPE } from "../../ui/typography-tokens";
 import { StepExpandCard } from "./StepExpandCard";
 
@@ -52,18 +52,18 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
   return (
     <View testID="work-remembered-row" class="w-full">
       <View class="self-start max-w-full flex-row items-center gap-2 py-2">
-        <Button
+        <TraceDisclosureTrigger
           testID="work-remembered-toggle"
-          accessibilityState={{ expanded: open() }}
+          variant="inline"
+          open={open()}
           onPress={() => {
             holdTraceScroll();
             open.update((v) => !v);
           }}
-          class="group min-w-0 shrink flex-row items-center gap-2 -ml-2 pl-2"
         >
           <Text
             testID="work-remembered-label"
-            class={`${TYPE.trace} shrink-0 ${undone() ? "text-muted-foreground/55 line-through" : "text-muted-foreground group-hover:text-foreground"}`}
+            class={`shrink-0 ${undone() ? `${TYPE.trace} text-muted-foreground/55 line-through` : TRACE_ROW_LABEL}`}
             style={{ numberOfLines: 1 }}
           >
             {toolTitle(s(), traceLocale())}
@@ -77,12 +77,7 @@ export function RememberedStepRow(props: { step: WorkStep; active: boolean }) {
               {preview()}
             </Text>
           </If>
-          <View
-            class={`-ml-1 transition-opacity duration-150 ${open() ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"}`}
-          >
-            <FoldChevron open={open()} ms={150} />
-          </View>
-        </Button>
+        </TraceDisclosureTrigger>
         <If when={canUndo()}>
           <Button
             testID="work-remembered-undo"

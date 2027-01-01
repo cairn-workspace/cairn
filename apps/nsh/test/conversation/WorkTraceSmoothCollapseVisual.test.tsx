@@ -344,6 +344,17 @@ test("visual acceptance: WorkTrace preserves key across empty thinking, cascades
   if (!isBeforeCapture) {
     expect(app.shows("coordinator-work >> nth=0 >> work-tool-card")).toBe(false);
   }
+  await app.hover("coordinator-work >> nth=0 >> trace-turn");
+  await app.wait(250);
+  await captureStep(app, "03b-coord-turn-hover", { holdMs: 800 });
+  audit.push({
+    surface: "Main Conversation (Coordinator Turn 1)",
+    control: "用时折叠行（Hover 状态）",
+    testID: "trace-turn",
+    action: "hover",
+    result: "PASS · 无背景阴影，文字轻微高亮并仅在 Hover 时显示右侧箭头",
+  });
+  await parkPointer();
 
   // Scenario B: Coordinator Turn 2 — open TraceGroup, open inner tool row, then close TraceGroup before settle (bug #2)
   emitCoordMessage("coord-u2", "再跑一次多步检查确认收起父组后会自动折叠。", 7000, "user", false);

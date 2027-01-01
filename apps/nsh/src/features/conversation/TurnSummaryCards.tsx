@@ -7,10 +7,9 @@ import { AppScroll } from "../../ui/app-scroll";
 import { Appear } from "../../ui/appear";
 import { CopyButton } from "../../ui/copy-button";
 import { FoldChevron } from "../../ui/fold-chevron";
-import { MEASURE, TABULAR_STYLE, TYPE } from "../../ui/typography-tokens";
+import { TRACE_ROW_LABEL, TraceDisclosureTrigger } from "../../ui/trace-disclosure";
+import { MEASURE, TABULAR_STYLE } from "../../ui/typography-tokens";
 import { traceText } from "./WorkTrace";
-
-const ROW_LABEL = `${TYPE.trace} text-muted-foreground transition-colors duration-150 group-hover:text-foreground`;
 
 function fileCounts(file: ChangedFileEntry) {
   return (
@@ -199,17 +198,17 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
               </View>
             }
           >
-            <Button
+            <TraceDisclosureTrigger
               testID="files-changed-trigger"
-              accessibilityState={{ expanded: open() }}
+              chevronTestID="files-changed-chevron"
+              variant="summary"
+              open={open()}
               onPress={() => {
                 holdTraceScroll();
                 open.update((v) => !v);
               }}
-              style={{ borderCurve: "continuous" }}
-              class="group self-start max-w-full flex-row items-center gap-2 rounded-[8px] px-2 py-1.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
             >
-              <Text class={ROW_LABEL}>{traceText().filesChanged(props.files.length)}</Text>
+              <Text class={TRACE_ROW_LABEL}>{traceText().filesChanged(props.files.length)}</Text>
               <View class="flex-row items-center gap-1.5 shrink-0">
                 <If when={totalAdd() > 0}>
                   <Text class="font-mono text-[12px] text-status-running" style={TABULAR_STYLE}>
@@ -222,17 +221,7 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
                   </Text>
                 </If>
               </View>
-              <View
-                testID="files-changed-chevron"
-                class={`-ml-0.5 transition-opacity duration-150 ${
-                  open()
-                    ? "opacity-100"
-                    : "opacity-65 group-hover:opacity-100 group-focus-visible:opacity-100"
-                }`}
-              >
-                <FoldChevron open={open()} ms={150} />
-              </View>
-            </Button>
+            </TraceDisclosureTrigger>
           </Collapsible>
           </View>
         </View>
