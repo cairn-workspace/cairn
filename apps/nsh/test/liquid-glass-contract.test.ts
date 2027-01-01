@@ -1,7 +1,5 @@
 import { expect, test } from "nsh/test";
 import {
-  floatingGlassEdgeShadow,
-  floatingGlassSurfaceStyle,
   glassOverPage,
   mediaOverlayGlassStyle,
   phoneSheetPopupStyle,
@@ -25,7 +23,7 @@ function parseAlpha(color: unknown): number | null {
   return null;
 }
 
-const FLOATING_GLASS_PRESETS: SurfacePreset[] = [
+const BARE_GLASS_PRESETS: SurfacePreset[] = [
   "popover",
   "palette",
   "notice",
@@ -57,30 +55,26 @@ test("resolveGlassMaterial gates Liquid Glass, blur, and opaque fallbacks by OS 
   expect(resolveGlassMaterial("linux", "6.8")).toBe("opaque");
 });
 
-test("liquid floating surfaces keep transparent fill, tint <= 0.80, hairline shadow, and dark inset rim", () => {
-  for (const dark of [false, true]) {
-    const shadow = floatingGlassEdgeShadow(dark);
-    expect(shadow).toContain("0 0 0 0.5px rgba(0, 0, 0,");
-    expect(shadow).toContain("0 6px 20px rgba(0, 0, 0,");
-    if (dark) {
-      expect(shadow).toContain("inset 0 0 0 0.5px rgba(255, 255, 255,");
-    } else {
-      expect(shadow).not.toContain("inset ");
-    }
+test("liquid floating surfaces stay bare or lightly tinted so native specular rim and translucency remain intact", () => {
+  for (const preset of BARE_GLASS_PRESETS) {
+    expect(SURFACE_PRESETS[preset].backgroundColor).toBeUndefined();
+    expect(SURFACE_PRESETS[preset].glassTintColor).toBeUndefined();
+  }
+  expect(surfaceShellClass("question")).toBe("border-[0.5px] border-foreground/[0.14]");
 
-    for (const style of [
-      popoverGlassStyle(dark, "liquid"),
-      mediaOverlayGlassStyle(dark, "liquid"),
-      ...FLOATING_GLASS_PRESETS.map((preset) => floatingGlassSurfaceStyle(preset, dark, "liquid")),
-    ]) {
-      expect(style.backgroundColor).toBe("transparent");
-      expect(style.borderWidth).toBe(0);
-      const alpha = parseAlpha(style.glassTintColor);
-      expect(alpha).not.toBeNull();
-      expect(alpha!).toBeGreaterThan(0);
-      expect(alpha!).toBeLessThanOrEqual(0.8);
-      expect(style.boxShadow).toBe(shadow);
-    }
+  for (const dark of [false, true]) {
+    const popover = popoverGlassStyle(dark, "liquid");
+    expect(popover.backgroundColor).toBe("transparent");
+    expect(popover.borderWidth).toBe(0);
+    expect(popover.glassTintColor).toBeUndefined();
+
+    const media = mediaOverlayGlassStyle(dark, "liquid");
+    expect(media.backgroundColor).toBe("transparent");
+    expect(media.borderWidth).toBe(0);
+    const mediaAlpha = parseAlpha(media.glassTintColor);
+    expect(mediaAlpha).not.toBeNull();
+    expect(mediaAlpha!).toBeGreaterThan(0);
+    expect(mediaAlpha!).toBeLessThanOrEqual(0.3);
   }
 });
 
@@ -88,9 +82,7 @@ test("blur and opaque fallbacks enforce readable alpha limits (exempting Windows
   for (const dark of [false, true]) {
     const blur = popoverGlassStyle(dark, "blur", "macos");
     expect(blur.backdropFilter).toBeTruthy();
-    const blurAlpha = parseAlpha(blur.backgroundColor);
-    expect(blurAlpha).not.toBeNull();
-    expect(blurAlpha!).toBeLessThanOrEqual(0.8);
+    expect(parseAlpha(blur.backgroundColor)!).toBeLessThanOrEqual(0.8);
 
     const winBlur = popoverGlassStyle(dark, "blur", "windows");
     expect(winBlur.backdropFilter).toBeTruthy();
@@ -110,30 +102,18 @@ test("blur and opaque fallbacks enforce readable alpha limits (exempting Windows
     const mediaOpaque = mediaOverlayGlassStyle(dark, "opaque", "linux");
     expect(mediaOpaque.glassEffect).toBeUndefined();
     expect(parseAlpha(mediaOpaque.backgroundColor)).toBe(1);
-
-    for (const preset of FLOATING_GLASS_PRESETS) {
-      const presetBlur = floatingGlassSurfaceStyle(preset, dark, "blur", "macos");
-      expect(presetBlur.backdropFilter).toBeTruthy();
-      expect(parseAlpha(presetBlur.backgroundColor)!).toBeLessThanOrEqual(0.8);
-
-      const presetOpaque = floatingGlassSurfaceStyle(preset, dark, "opaque", "linux");
-      expect(presetOpaque.glassEffect).toBeUndefined();
-      expect(parseAlpha(presetOpaque.backgroundColor)).toBe(1);
-    }
   }
 });
 
-test("surfaces under text use regular glass while media viewer controls keep clear glass", () => {
-  for (const dark of [false, true]) {
-    const overPage = glassOverPage(dark, "liquid");
-    expect(overPage.glassEffect).toBe("regular interactive");
-    expect(overPage.backgroundColor).toBe("transparent");
-    expect(overPage.borderWidth).toBe(0);
-    expect(parseAlpha(overPage.glassTintColor)!).toBeLessThanOrEqual(0.8);
-  }
+test("surfaces under text use regular interactive bare glass while media viewer controls keep clear glass", () => {
+  const overPage = glassOverPage("liquid");
+  expect(overPage.glassEffect).toBe("regular interactive");
+  expect(overPage.backgroundColor).toBe("transparent");
+  expect(overPage.borderWidth).toBe(0);
+  expect(overPage.glassTintColor).toBeUndefined();
+
   expect(SURFACE_PRESETS.thumb.glassEffect).toBe("regular interactive");
   expect(VIEWER_CONTROL.style.glassEffect).toBe("clear interactive");
-  expect(surfaceShellClass("question")).toBe("");
 });
 
 test("iOS half-height sheets stay translucent on liquid glass while full-height and fallback sheets stay opaque", () => {

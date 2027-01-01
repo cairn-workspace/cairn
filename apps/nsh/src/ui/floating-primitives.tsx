@@ -5,7 +5,6 @@ import { Window, type WindowCloseCause, type WindowRef } from "nsh/desktop";
 import { hostWindow } from "./host-window";
 import {
   FILL,
-  floatingGlassSurfaceStyle,
   GLASS_PANE,
   isGlassPreset,
   mediaOverlayGlassStyle,
@@ -133,47 +132,15 @@ export function FloatingSurface(props: {
 }) {
   const z = () => props.zoom ?? 1;
   const onGlass = OnGlass() || isGlassPreset(props.preset);
-  const presetStyle = SURFACE_PRESETS[props.preset];
-  const hasExplicitSolidBg = () => Boolean(props.class?.includes("bg-popover"));
-  const surfaceGlassStyle = (): ViewStyle => {
-    if (!isGlassPreset(props.preset)) return {};
-    const glass = floatingGlassSurfaceStyle(props.preset);
-    if (!hasExplicitSolidBg()) return glass;
-    const { backgroundColor: _ignoredBg, ...rest } = glass;
-    return rest;
-  };
-  const propStyleObj = () => {
-    const s = props.style;
-    return s && !Array.isArray(s) && typeof s === "object" ? (s as ViewStyle) : undefined;
-  };
-  const propShadow = () => {
-    const s = propStyleObj();
-    return s && "boxShadow" in s ? s.boxShadow : undefined;
-  };
-  const innerPropsStyle = (): StyleProp<ViewStyle> => {
-    const s = propStyleObj();
-    if (!s || !("boxShadow" in s)) return props.style;
-    const { boxShadow: _ignoredShadow, ...rest } = s;
-    return rest;
-  };
-  const outerShadow = () => presetStyle.boxShadow ?? propShadow() ?? surfaceGlassStyle().boxShadow;
   const darkSurfaceStyle = () =>
-    isGlassPreset(props.preset) && OnDarkBackdrop()
-      ? { ...mediaOverlayGlassStyle(), glassEffect: presetStyle.glassEffect }
-      : undefined;
-  const innerGlassStyle = (): ViewStyle => {
-    const style = { ...surfaceGlassStyle() };
-    delete style.boxShadow;
-    return style;
-  };
-  const hasShadow = () => Boolean(outerShadow());
-  const stretchOuter = () =>
-    props.width === undefined && (Boolean(presetStyle.boxShadow) || /\bw-full\b/.test(props.class ?? ""));
+    isGlassPreset(props.preset) && OnDarkBackdrop() ? { ...mediaOverlayGlassStyle(), glassEffect: presetStyle.glassEffect } : undefined;
+  const presetStyle = SURFACE_PRESETS[props.preset];
+  const hasShadow = Boolean(presetStyle.boxShadow);
   const innerStyle: ViewStyle = { ...presetStyle };
   delete innerStyle.boxShadow;
   const overrideRadius = () => {
-    const s = propStyleObj();
-    if (s && "borderRadius" in s && typeof s.borderRadius === "number") {
+    const s = props.style;
+    if (s && !Array.isArray(s) && typeof s === "object" && "borderRadius" in s && typeof s.borderRadius === "number") {
       return s.borderRadius;
     }
     return presetStyle.borderRadius;
@@ -185,14 +152,14 @@ export function FloatingSurface(props: {
 
   const clips = surfaceShellClass(props.preset).includes("overflow-hidden");
 
-  if (!hasShadow() && !clips) {
+  if (!hasShadow && !clips) {
     return (
       <View
         testID={props.testID}
         ref={(el) => props.surfaceRef?.(el)}
         onLayout={props.onLayout}
         class={`${surfaceShellClass(props.preset)} ${props.class ?? ""}`}
-        style={[presetStyle, surfaceGlassStyle(), darkSurfaceStyle(), widthStyle(), maxWidthStyle(), heightStyle(), zoomStyle(), props.style]}
+        style={[presetStyle, darkSurfaceStyle(), widthStyle(), maxWidthStyle(), heightStyle(), zoomStyle(), props.style]}
       >
         <If when={isGlassPreset(props.preset)}>
           <GlassFill corner={Number(overrideRadius() ?? 0)} />
@@ -204,10 +171,10 @@ export function FloatingSurface(props: {
 
   return (
     <View
-      class={stretchOuter() ? "w-full" : undefined}
+      class={hasShadow && props.width === undefined ? "w-full" : undefined}
       style={[
         {
-          boxShadow: outerShadow(),
+          boxShadow: presetStyle.boxShadow,
           borderRadius: overrideRadius(),
           borderCurve: presetStyle.borderCurve,
         },
@@ -225,7 +192,7 @@ export function FloatingSurface(props: {
         ref={(el) => props.surfaceRef?.(el)}
         onLayout={props.onLayout}
         class={`${surfaceShellClass(props.preset)} ${props.class ?? ""}`}
-        style={[innerStyle, innerGlassStyle(), darkSurfaceStyle(), innerPropsStyle()]}
+        style={[innerStyle, darkSurfaceStyle(), props.style]}
       >
         <If when={!clips && isGlassPreset(props.preset)}>
           <GlassFill corner={Number(overrideRadius() ?? 0)} />

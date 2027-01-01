@@ -9,7 +9,6 @@ import { Icon } from "../../ui/icons";
 import { Spinner } from "../../ui/loading";
 import {
   FILL,
-  floatingGlassEdgeShadow,
   glassMaterial,
   glassOverPage,
   PHONE_HIG_DARK,
@@ -46,7 +45,7 @@ export function PhoneVoicePanel(props: { voice: VoiceInput; onSend: () => void }
         borderRadius: 24,
         borderCurve: "continuous",
         ...(isLiquid
-          ? { boxShadow: floatingGlassEdgeShadow(dark()) }
+          ? {}
           : {
               backgroundColor: dark() ? PHONE_HIG_DARK.card : undefined,
               borderWidth: 0.5,

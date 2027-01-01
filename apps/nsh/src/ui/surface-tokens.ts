@@ -160,80 +160,17 @@ const GLASS: ViewStyle = hasGlass
   ? { glassEffect: "regular interactive", backdropFilter: BEHIND_GLASS, borderCurve: "continuous" }
   : {};
 
-export function floatingGlassEdgeShadow(dark: boolean): string {
-  // In dark mode the light highlight must be inset so glass does not refract it into bright smears.
-  return dark
-    ? "0 0 0 0.5px rgba(0, 0, 0, 0.48), 0 6px 20px rgba(0, 0, 0, 0.42), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14)"
-    : "0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 6px 20px rgba(0, 0, 0, 0.10)";
-}
-
-const FLOATING_GLASS_TINTS: Partial<Record<SurfacePreset, { light: string; dark: string }>> = {
-  composer: { light: "rgba(255, 255, 255, 0.32)", dark: "rgba(14, 18, 24, 0.58)" },
-  menu: { light: "rgba(255, 255, 255, 0.34)", dark: "rgba(37, 37, 39, 0.42)" },
-  notice: { light: "rgba(255, 255, 255, 0.34)", dark: "rgba(37, 37, 39, 0.42)" },
-  tooltip: { light: "rgba(255, 255, 255, 0.38)", dark: "rgba(37, 37, 39, 0.46)" },
-  popover: { light: "rgba(255, 255, 255, 0.44)", dark: "rgba(37, 37, 39, 0.50)" },
-  palette: { light: "rgba(255, 255, 255, 0.44)", dark: "rgba(37, 37, 39, 0.52)" },
-  sheet: { light: "rgba(255, 255, 255, 0.48)", dark: "rgba(37, 37, 39, 0.54)" },
-  question: { light: "rgba(255, 255, 255, 0.44)", dark: "rgba(37, 37, 39, 0.54)" },
-  pill: { light: "rgba(255, 255, 255, 0.42)", dark: "rgba(28, 28, 30, 0.44)" },
-  capsule: { light: "rgba(255, 255, 255, 0.42)", dark: "rgba(28, 28, 30, 0.44)" },
-  bar: { light: "rgba(255, 255, 255, 0.42)", dark: "rgba(28, 28, 30, 0.44)" },
-};
-
 function blurFillAlpha(os: string, base: number): number {
   return os === "windows" ? 0.96 : base;
 }
 
-export function floatingGlassSurfaceStyle(
-  preset: SurfacePreset,
-  dark: boolean = colorScheme() === "dark",
-  material: GlassMaterial = glassMaterial,
-  os: string = platform.os,
-): ViewStyle {
-  if (!isGlassPreset(preset) || preset === "thumb") return {};
-  const boxShadow = floatingGlassEdgeShadow(dark);
-  const tint = FLOATING_GLASS_TINTS[preset] ?? {
-    light: "rgba(255, 255, 255, 0.34)",
-    dark: "rgba(14, 18, 24, 0.55)",
-  };
-  switch (material) {
-    case "liquid":
-      return {
-        backgroundColor: "transparent",
-        borderWidth: 0,
-        glassTintColor: dark ? tint.dark : tint.light,
-        boxShadow,
-      };
-    case "blur": {
-      const alpha = blurFillAlpha(os, 0.78);
-      return {
-        backgroundColor: dark ? `rgba(28, 28, 30, ${alpha})` : `rgba(255, 255, 255, ${alpha})`,
-        borderWidth: 0,
-        backdropFilter: "blur(24px) saturate(1.6)",
-        boxShadow,
-      };
-    }
-    case "opaque":
-      return {
-        backgroundColor: dark ? "#252527" : "#ffffff",
-        borderWidth: 0,
-        boxShadow,
-      };
-  }
-}
-
-export const glassOverPage = (
-  dark: boolean = colorScheme() === "dark",
-  material: GlassMaterial = glassMaterial,
-): ViewStyle =>
+export const glassOverPage = (material: GlassMaterial = glassMaterial): ViewStyle =>
   material === "liquid"
     ? {
         glassEffect: "regular interactive",
         backgroundColor: "transparent",
         borderWidth: 0,
         borderCurve: "continuous",
-        glassTintColor: dark ? "rgba(28, 28, 30, 0.52)" : "rgba(255, 255, 255, 0.36)",
       }
     : {};
 
@@ -242,14 +179,11 @@ export const popoverGlassStyle = (
   material: GlassMaterial = glassMaterial,
   os: string = platform.os,
 ): ViewStyle => {
-  const boxShadow = floatingGlassEdgeShadow(dark);
   switch (material) {
     case "liquid":
       return {
         backgroundColor: "transparent",
         borderWidth: 0,
-        glassTintColor: dark ? "rgba(37, 37, 39, 0.50)" : "rgba(255, 255, 255, 0.44)",
-        boxShadow,
       };
     case "blur": {
       const alpha = blurFillAlpha(os, 0.78);
@@ -257,14 +191,12 @@ export const popoverGlassStyle = (
         backgroundColor: dark ? `rgba(37, 37, 39, ${alpha})` : `rgba(255, 255, 255, ${alpha})`,
         borderWidth: 0,
         backdropFilter: "blur(24px) saturate(1.6)",
-        boxShadow,
       };
     }
     case "opaque":
       return {
         backgroundColor: dark ? "#252527" : "#ffffff",
         borderWidth: 0,
-        boxShadow,
       };
   }
 };
@@ -274,16 +206,14 @@ export const mediaOverlayGlassStyle = (
   material: GlassMaterial = glassMaterial,
   os: string = platform.os,
 ): ViewStyle => {
-  const boxShadow = floatingGlassEdgeShadow(dark);
   switch (material) {
     case "liquid":
       return {
         glassEffect: "regular interactive",
         backgroundColor: "transparent",
         borderWidth: 0,
-        glassTintColor: dark ? "rgba(28, 28, 30, 0.62)" : "rgba(255, 255, 255, 0.62)",
+        glassTintColor: dark ? "rgba(24, 24, 27, 0.28)" : "rgba(255, 255, 255, 0.24)",
         borderCurve: "continuous",
-        boxShadow,
       };
     case "blur": {
       const alpha = blurFillAlpha(os, 0.78);
@@ -292,7 +222,6 @@ export const mediaOverlayGlassStyle = (
         borderWidth: 0,
         backdropFilter: "blur(24px) saturate(1.6)",
         borderCurve: "continuous",
-        boxShadow,
       };
     }
     case "opaque":
@@ -300,7 +229,6 @@ export const mediaOverlayGlassStyle = (
         backgroundColor: dark ? "#1c1c1e" : "#ffffff",
         borderWidth: 0,
         borderCurve: "continuous",
-        boxShadow,
       };
   }
 };
@@ -380,7 +308,7 @@ export function surfaceShellClass(preset: SurfacePreset): string {
     case "capsule":
       return "";
     case "question":
-      return "";
+      return hasGlass ? "border-[0.5px] border-foreground/[0.14]" : "";
     case "bar":
       return ELEVATION.floating;
     case "card":
