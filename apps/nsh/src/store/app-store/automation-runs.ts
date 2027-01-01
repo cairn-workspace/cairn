@@ -35,8 +35,8 @@ export async function loadAutomationRuns(scheduleId: string) {
   }
 }
 
-export async function testWebhookAutomation(webhookUrl: string): Promise<WebhookTestReceipt | null> {
-  if (!webhookUrl.trim()) return null;
+export async function testWebhookAutomation(webhookUrl: string): Promise<void> {
+  if (!webhookUrl.trim()) return;
   const receipt = await sendWebhookTest(webhookUrl.trim());
   const full: WebhookTestReceipt = { url: webhookUrl.trim(), ...receipt };
   lastWebhookReceipt.set(full);
@@ -48,5 +48,4 @@ export async function testWebhookAutomation(webhookUrl: string): Promise<Webhook
   );
   const open = automationRuns().scheduleId;
   if (open) void loadAutomationRuns(open);
-  return full;
 }

@@ -1,4 +1,4 @@
-import { colorScheme, effect, signal, Text, View } from "nsh";
+import { Clipboard, colorScheme, effect, signal, Text, View } from "nsh";
 import type { MenuItem } from "nsh/desktop";
 import { AlertDialog, Button, Input } from "nsh/base";
 import type { CairnSchedule } from "../../api/types";
@@ -22,6 +22,7 @@ import {
   WEEK_ORDER,
 } from "../../lib/automation-cadence";
 import {
+  buildWebhookCurlSnippet,
   buildWebhookUrl,
   isRepoYamlSchedule,
   isWebhookSchedule,
@@ -32,13 +33,16 @@ import {
   activeProjects,
   bootstrapData,
   hostConfig,
+  lastWebhookReceipt,
   loadSchedules,
   schedules,
   schedulesError,
   schedulesStatus,
   settingsAutomationId,
   settingsQuery,
+  showToast,
   startCoordinatorDraft,
+  testWebhookAutomation,
 } from "../../store/app-store";
 import {
   removeAutomationResult,
@@ -48,7 +52,6 @@ import {
 } from "../../store/app-store/settings";
 import { AutomationRuns } from "./AutomationRuns";
 import { AutomationTargetCard, type AutomationTargetFields } from "./AutomationWhereSection";
-import { WebhookEditorBlock } from "./WebhookEditorBlock";
 import { ClippedText } from "../../ui/clipped-text";
 import { type FallibleAction, useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
@@ -291,6 +294,78 @@ function TemplateGrid(props: { templates: readonly AutomationTemplate[] }) {
         )}
       </Each>
     </CardGrid>
+  );
+}
+
+function WebhookEditorBlock(props: { webhookUrl: string | null }) {
+  const testAction = useFallibleAction();
+  const url = () => props.webhookUrl;
+  const receipt = () => {
+    const r = lastWebhookReceipt();
+    return r && url() && r.url === url() ? r : null;
+  };
+
+  return (
+    <SheetCard>
+      <View testID="automation-webhook-editor" class="px-3.5 py-3 gap-2.5">
+        <Text class="text-[12px] font-medium text-foreground">{t("automations.webhookUrlLabel")}</Text>
+        <If when={Boolean(url())}>
+          <View class="rounded-[8px] border-[0.5px] border-hairline bg-foreground/[0.03] px-2.5 py-2">
+            <Text testID="automation-webhook-url" class="font-mono text-[11px] text-foreground">
+              {url()}
+            </Text>
+          </View>
+          <View class="flex-row items-center gap-2">
+            <MacButton
+              testID="automation-webhook-copy"
+              label={t("automations.webhookCopyUrl")}
+              onPress={() => {
+                const u = url();
+                if (!u) return;
+                void Clipboard.writeText(u);
+                showToast(t("automations.webhookCopied"), { tone: "ok" });
+              }}
+            />
+            <MacButton
+              testID="automation-webhook-copy-curl"
+              label={t("automations.webhookCopyCurl")}
+              onPress={() => {
+                const u = url();
+                if (!u) return;
+                void Clipboard.writeText(buildWebhookCurlSnippet(u));
+                showToast(t("automations.webhookCopied"), { tone: "ok" });
+              }}
+            />
+            <Button
+              testID="automation-webhook-test"
+              disabled={testAction.pending()}
+              onPress={() => {
+                const u = url();
+                if (u) void testAction.run(() => testWebhookAutomation(u), { fallbackError: t("automations.actionFailed") });
+              }}
+              class={`h-7 flex-row items-center gap-1.5 rounded-[7px] px-2.5 ${FILL.idle}`}
+            >
+              <Icon name="play" size={12} tone="fg" />
+              <Text class="text-[12px] text-foreground">{t("automations.webhookTest")}</Text>
+            </Button>
+          </View>
+          <InlineErrorSlot compact testID="automation-webhook-error" message={testAction.error()} onDismiss={testAction.clearError} />
+          <If when={Boolean(receipt())}>
+            <Text
+              testID="automation-webhook-receipt"
+              class={`font-mono text-[11px] ${receipt()?.ok ? "text-status-running" : "text-status-error"}`}
+            >
+              {`HTTP ${receipt()?.status ?? 0} ${receipt()?.body ?? ""}`.trim()}
+            </Text>
+          </If>
+        </If>
+        <If when={!url()}>
+          <Text testID="automation-webhook-pending" class="text-[12px] text-muted-foreground">
+            {t("automations.webhookPendingHint")}
+          </Text>
+        </If>
+      </View>
+    </SheetCard>
   );
 }
 

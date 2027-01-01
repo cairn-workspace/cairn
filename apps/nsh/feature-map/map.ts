@@ -408,7 +408,7 @@ export const FEATURES: readonly Feature[] = [
     id: "speaker-service", title: "设置朗读服务", after: "settings-voice", window: "settings", enter: [{ press: "speaker-config-gemini" }], shows: "speaker-sheet",
     use: "API key, voice picker, key refusal check, and removal.", code: ["src/features/settings/SpeakerSettings.tsx", "src/lib/reply-speaker.ts"],
   },
-  settings("automations", "自动化", "settings-automations-section", "Scheduled messages. `automation-new` or a template opens the form.", ["src/features/settings/AutomationsSection.tsx", "src/features/settings/WebhookEditorBlock.tsx", "src/lib/automation-templates.ts"]),
+  settings("automations", "自动化", "settings-automations-section", "Scheduled messages. `automation-new` or a template opens the form.", ["src/features/settings/AutomationsSection.tsx", "src/lib/automation-templates.ts"]),
   {
     id: "automation-runs", title: "一个自动化的运行记录", after: "settings-automations", window: "settings", enter: [{ press: "automation-open-auto-1" }, { press: "automation-page-runs" }], shows: "automation-runs",
     use: "Open one automation to change it and read when it ran, how each run ended and why a run failed.", code: ["src/features/settings/AutomationRuns.tsx"],
