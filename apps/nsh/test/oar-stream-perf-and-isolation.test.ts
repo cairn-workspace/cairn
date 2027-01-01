@@ -62,8 +62,8 @@ test("createOarRecordBatcher coalesces streaming deltas and flushes immediately 
   expect(isBatchableStreamRecord(mkRec(5, "tool", { stage: "output" }))).toBe(true);
   expect(isBatchableStreamRecord(mkRec(6, "assistant", { delta: "hi" }))).toBe(true);
   expect(isBatchableStreamRecord(mkRec(7, "assistant", { text: "done", final: true }))).toBe(false);
-  expect(isBatchableStreamRecord(mkRec(8, "tool", { stage: "started" }))).toBe(false);
-  expect(isBatchableStreamRecord(mkRec(9, "tool"))).toBe(false);
+  expect(isBatchableStreamRecord(mkRec(8, "tool", { stage: "started" }))).toBe(true);
+  expect(isBatchableStreamRecord(mkRec(9, "tool", { stage: "ended" }))).toBe(true);
   expect(isBatchableStreamRecord(mkRec(10, "lifecycle"))).toBe(false);
   expect(isBatchableStreamRecord(mkRec(11, "user"))).toBe(false);
 
@@ -76,7 +76,7 @@ test("createOarRecordBatcher coalesces streaming deltas and flushes immediately 
 
   batcher.push([mkRec(4, "thinking")]);
   expect(flushes).toHaveLength(1);
-  batcher.push([mkRec(5, "tool", { stage: "started" })]);
+  batcher.push([mkRec(5, "question")]);
   expect(flushes).toHaveLength(2);
   expect(flushes[1]?.map((r) => r.globalSeq)).toEqual([4, 5]);
 
@@ -84,6 +84,16 @@ test("createOarRecordBatcher coalesces streaming deltas and flushes immediately 
   batcher.close();
   expect(flushes).toHaveLength(3);
   expect(flushes[2]?.map((r) => r.globalSeq)).toEqual([6]);
+});
+
+test("a tool that ends and the next one that starts reach the view in one update", async () => {
+  const flushes: OarStreamRecord[][] = [];
+  const batcher = createOarRecordBatcher((recs) => flushes.push(recs), 40);
+  batcher.push([mkRec(1, "tool", { stage: "ended", callId: "a" })]);
+  batcher.push([mkRec(2, "tool", { stage: "started", callId: "b" })]);
+  await new Promise((r) => setTimeout(r, 70));
+  expect(flushes.map((recs) => recs.map((r) => r.globalSeq))).toEqual([[1, 2]]);
+  batcher.close();
 });
 
 test("taskThreadOf isolates reactive updates per todoId", () => {

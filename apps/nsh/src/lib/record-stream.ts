@@ -15,15 +15,11 @@ export function capLiveRecords(
 }
 
 export function isBatchableStreamRecord(rec: OarStreamRecord): boolean {
-  if (rec.kind === "thinking" || rec.kind === "usage" || rec.kind === "raw") {
+  if (rec.kind === "thinking" || rec.kind === "usage" || rec.kind === "raw" || rec.kind === "tool") {
     return true;
   }
-  const payload = rec.payload;
-  if (rec.kind === "tool") {
-    return payload?.stage === "input" || payload?.stage === "output";
-  }
   if (rec.kind === "assistant") {
-    return payload?.final !== true && payload?.settled !== true;
+    return rec.payload?.final !== true && rec.payload?.settled !== true;
   }
   return false;
 }

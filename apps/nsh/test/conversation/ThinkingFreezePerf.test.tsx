@@ -303,14 +303,14 @@ test("groupOarRecords coalesces consecutive thinking steps across empty assistan
   expect(work!.steps!.filter((s) => s.kind === "thinking")).toHaveLength(1);
 });
 
-test("createCoordinatorChunkBatcher coalesces thinking/usage/raw chunks and flushes immediately on tool or close", async () => {
+test("createCoordinatorChunkBatcher coalesces thinking/usage/raw/tool chunks and flushes immediately on a question or close", async () => {
   const flushes: OarStreamRecord[][] = [];
   const batcher = createCoordinatorChunkBatcher((records) => flushes.push(records), 40);
   const mk = (seq: number, kind: OarStreamRecord["kind"]) =>
     ({ sessionId: "s1", runEpoch: 1, globalSeq: seq, oarSeq: seq, at: BASE_AT + seq * 10, kind, payload: {} }) as OarStreamRecord;
 
   batcher.push([mk(1, "thinking")]);
-  batcher.push([mk(2, "usage"), mk(3, "raw")]);
+  batcher.push([mk(2, "usage"), mk(3, "tool")]);
   expect(flushes).toHaveLength(0);
   await new Promise((resolve) => setTimeout(resolve, 70));
   expect(flushes).toHaveLength(1);
@@ -318,7 +318,7 @@ test("createCoordinatorChunkBatcher coalesces thinking/usage/raw chunks and flus
 
   batcher.push([mk(4, "thinking")]);
   expect(flushes).toHaveLength(1);
-  batcher.push([mk(5, "tool")]);
+  batcher.push([mk(5, "question")]);
   expect(flushes).toHaveLength(2);
   expect(flushes[1]!.map((r) => r.globalSeq)).toEqual([4, 5]);
 

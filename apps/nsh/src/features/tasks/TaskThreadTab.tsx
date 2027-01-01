@@ -61,8 +61,10 @@ import { createVoiceSounds } from "../../lib/voice-sounds";
 import {
   projectConversationTimeline,
   taskCheckoutBranch,
+  type TraceItem,
   visibleReply,
 } from "../../lib/work-trace";
+import { createTimelineReuse } from "../../lib/timeline-reuse";
 import {
   allTodos,
   answerQuestion,
@@ -158,7 +160,8 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const helper = () => thread().helperView;
   const isOar = () => Boolean(todo()?.oarSessionId);
   const running = () => Boolean(todo()?.oarSessionId) && phaseTone(todo()?.phase) === "running";
-  const groupedOar = computed(() => projectConversationTimeline({ mode: "worker", records: thread().records, active: running() }).items);
+  const reuseRows = createTimelineReuse<TraceItem>();
+  const groupedOar = computed(() => reuseRows(projectConversationTimeline({ mode: "worker", records: thread().records, active: running() }).items));
   const checkoutBranch = computed(() => taskCheckoutBranch(thread().records));
   const taskOrigin = computed(() => taskOriginConversation(todo(), bootstrapData(), traceLocale()));
   const unechoedInputs = computed(() =>
