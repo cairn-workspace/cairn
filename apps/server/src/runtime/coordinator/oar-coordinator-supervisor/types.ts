@@ -188,6 +188,7 @@ export interface ManagedThreadSession {
   pendingHandoff: { readonly since: number | null } | null;
   pendingToolsChangedNotice: string | null;
   currentToolSnapshot: readonly string[];
+  toolCallProven: boolean;
   compactDue: boolean;
   shadowCompactDue: boolean;
   shadowCompaction: ShadowCompactionSlot<LiveCoordinatorSession> | null;

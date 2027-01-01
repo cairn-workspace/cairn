@@ -8,6 +8,9 @@ import type {
 } from '@botiverse/oar';
 import { appRequestKind, appRequestText, approvalOf, userQuestionOf } from '@botiverse/oar/observe';
 import {
+  ALLOWANCE_BILLING_ERROR_RE,
+  ALLOWANCE_QUOTA_ERROR_RE,
+  ALLOWANCE_RATE_LIMIT_ERROR_RE,
   isFastModeServiceTier,
   isStandaloneAntigravityQuotaNotice,
   type StreamRecordInput,
@@ -38,12 +41,12 @@ export interface FailureClassInput {
 }
 
 const REASON_PATTERNS: ReadonlyArray<readonly [FailureClass, RegExp]> = [
+  ['billing', ALLOWANCE_BILLING_ERROR_RE],
+  ['quota', new RegExp(`${ALLOWANCE_QUOTA_ERROR_RE.source}|\\b(?:exhausted|resets? at)\\b`, 'iu')],
   [
-    'billing',
-    /\b(?:credit balance|insufficient[\s_-]*(?:credit|credits|funds|balance)|billing|payment required|402)\b/i,
+    'rate_limited',
+    new RegExp(`${ALLOWANCE_RATE_LIMIT_ERROR_RE.source}|\\b(?:429|retry[\\s_-]*after)\\b`, 'i'),
   ],
-  ['quota', /\b(?:quota|usage limit|exhausted|resets? at)\b/i],
-  ['rate_limited', /\b(?:rate[\s_-]*limit|too many requests|429|retry[\s_-]*after)\b/i],
   [
     'auth',
     /\b(?:unauthorized|invalid[\s_-]*api[\s_-]*key|authentication|401|forbidden|403|not logged in|expired token)\b/i,

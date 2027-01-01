@@ -141,6 +141,18 @@ function setupSupervisor(
           if (opts?.onPrompt) {
             opts.onPrompt({ callIndex: promptSeq, nativeId, prompt, emit });
           } else {
+            emit({
+              kind: 'tool_call_started',
+              callId: `tc-${promptSeq}`,
+              tool: 'list_tasks',
+              input: {},
+            });
+            emit({
+              kind: 'tool_call_ended',
+              callId: `tc-${promptSeq}`,
+              result: { ok: true },
+              isError: false,
+            });
             emit({ kind: 'text_delta', text: 'ok' });
             emit({ kind: 'turn_ended', outcome: { kind: 'completed' } });
           }

@@ -76,6 +76,56 @@ import type {
   SupervisorState,
 } from './types.js';
 
+const TOOL_ACCESS_PROBE_PROMPT =
+  'Call the list_tasks tool once to confirm tool access, then reply OK.';
+
+async function probeCoordinatorToolAccess(
+  managed: ManagedThreadSession,
+  signal: AbortSignal,
+): Promise<boolean> {
+  if (signal.aborted) return false;
+  let calledTool = false;
+  let resolveProbe!: () => void;
+  const probeDone = new Promise<void>((resolve) => {
+    resolveProbe = resolve;
+  });
+  const onAbort = (): void => {
+    resolveProbe();
+  };
+  const onProbeRaw = (record: RawEvent): void => {
+    if (record.kind === 'frame' && record.agentPath.length === 0) {
+      for (const event of record.body.events) {
+        if (event.kind === 'tool_call_started') {
+          calledTool = true;
+        } else if (event.kind === 'turn_ended' || event.kind === 'input_dropped') {
+          resolveProbe();
+        }
+      }
+    } else if (
+      record.kind === 'response' &&
+      (record.body.kind === 'rejected' ||
+        record.body.kind === 'exited' ||
+        record.body.kind === 'released')
+    ) {
+      resolveProbe();
+    }
+  };
+  managed.rawEventListeners.add(onProbeRaw);
+  signal.addEventListener('abort', onAbort, { once: true });
+  try {
+    const outcome = await managed.live.prompt(TOOL_ACCESS_PROBE_PROMPT);
+    if (outcome.kind === 'rejected') return false;
+    await probeDone;
+    await managed.live.waitForIdle();
+    return calledTool;
+  } catch {
+    return false;
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+    managed.rawEventListeners.delete(onProbeRaw);
+  }
+}
+
 export async function executeTurn(
   state: SupervisorState,
   managed: ManagedThreadSession,
@@ -297,7 +347,9 @@ export async function executeTurn(
     });
   };
 
+  let probingToolAccess = false;
   const onRaw = (record: RawEvent): void => {
+    if (probingToolAccess) return;
     if (heldSinceCut !== null) {
       heldSinceCut.push(record);
       return;
@@ -340,6 +392,7 @@ export async function executeTurn(
             state.deps.convHub?.publishTextDelta(managed.threadId, delta);
           }
         } else if (event.kind === 'tool_call_started') {
+          managed.toolCallProven = true;
           if (interruptReplacementRef.current !== null) {
             interruptReplacementRef.current.madeProgress = true;
           }
@@ -490,7 +543,19 @@ export async function executeTurn(
             }
           }
           if (event.outcome.kind === 'completed') {
-            terminalStatus ??= 'completed';
+            const trimmedAssistant = assistantText.trim();
+            if (trimmedAssistant !== '' && isStandaloneQuotaNoticeText(trimmedAssistant)) {
+              quotaFailure ??= {
+                failure: 'quota',
+                reason: trimmedAssistant,
+              };
+              assistantText = '';
+              sealedSegments.length = 0;
+              terminalStatus ??= 'failed';
+              terminalError ??= `quota: ${trimmedAssistant}`;
+            } else {
+              terminalStatus ??= 'completed';
+            }
           } else if (event.outcome.kind === 'aborted') {
             terminalStatus ??= 'aborted';
           } else {
@@ -498,7 +563,9 @@ export async function executeTurn(
             if (
               trimmedAssistant !== '' &&
               (isStandaloneQuotaNoticeText(trimmedAssistant) ||
-                ((event.outcome.failure === 'quota' || event.outcome.failure === 'rate_limited') &&
+                ((event.outcome.failure === 'quota' ||
+                  event.outcome.failure === 'rate_limited' ||
+                  event.outcome.failure === 'billing') &&
                   event.outcome.reason.trim().startsWith(trimmedAssistant)))
             ) {
               assistantText = '';
@@ -917,6 +984,77 @@ export async function executeTurn(
       const hasPersistedOutcome =
         input.messageId !== undefined &&
         readTurnOutcome(state.deps.db, input.messageId) !== undefined;
+      if (
+        attempt === 0 &&
+        (terminalStatus ?? 'completed') === 'completed' &&
+        !managed.toolCallProven &&
+        !sawToolCall &&
+        toolOrder.length === 0 &&
+        !hasPersistedOutcome &&
+        !turnAbortController.signal.aborted &&
+        (assistantText.trim() !== '' || sealedSegments.length > 0) &&
+        input.prompt !== COORDINATOR_MEMORY_FLUSH_PROMPT &&
+        managed.accountId !== undefined &&
+        state.deps.hub !== undefined &&
+        state.deps.user !== undefined
+      ) {
+        let proven = false;
+        probingToolAccess = true;
+        try {
+          proven = await probeCoordinatorToolAccess(managed, turnAbortController.signal);
+        } finally {
+          probingToolAccess = false;
+        }
+        if (proven) {
+          managed.toolCallProven = true;
+        } else if (!turnAbortController.signal.aborted) {
+          assistantText = '';
+          sealedSegments.length = 0;
+          const settled = settleCoordinatorQuotaFailure(
+            {
+              db: state.deps.db,
+              hub: state.deps.hub,
+              machineHub: state.deps.machineHub,
+            },
+            {
+              teamId: managed.teamId,
+              runtime: managed.runtime,
+              fromAccountId: managed.accountId,
+              boundAccountId: threadAccountId(
+                state.deps.store,
+                managed,
+                coordinatorHarnessKey(managed.runtime, managed.model),
+              ),
+              model: managed.model,
+              quotaGroup: null,
+              resetsAt: null,
+            },
+          );
+          if (settled.kind === 'switched') {
+            moveThreadToAccount(
+              state,
+              { teamId: managed.teamId, threadId: managed.threadId },
+              {
+                vendor: settled.vendor,
+                account: settled.account,
+                model: managed.model,
+                sessionId: managed.sessionId,
+              },
+            );
+            await reopenFreshSession(state, managed);
+            resetTurn();
+            quotaFailure = undefined;
+            nextPrompt = composeTurnPrompt(state, managed, combinedPromptText, {
+              handoff: { since: null },
+              includeMemoryTail: false,
+            }).text;
+            continue;
+          }
+          terminalStatus = 'failed';
+          terminalError = coordinatorAccountsExhaustedMessage(settled);
+          break;
+        }
+      }
       if (
         attempt === 0 &&
         (terminalStatus ?? 'completed') === 'completed' &&
