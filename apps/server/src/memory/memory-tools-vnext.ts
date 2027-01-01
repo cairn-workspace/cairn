@@ -7,6 +7,7 @@ import {
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { HttpError, parseWith } from '../lib/errors.js';
+import { NOTHING_ON_RECORD } from '../prompts/nothing-on-record.js';
 import {
   type ProtectedMemoryConflict,
   resolvePreWriteConflicts,
@@ -320,7 +321,7 @@ export function executeMemorySearchTool(
       total,
       ...(results.length === 0
         ? {
-            hint: 'No lexical matches found. Retry once with 2-4 concise entity/keyword terms (include both English and Chinese keywords if cross-lingual) or call memory_search with action="list" to inspect titles. If still not recorded, stop searching and state briefly in one sentence that no record exists without guessing or citing unrelated facts.',
+            hint: `No lexical matches found. Retry once with 2-4 concise entity/keyword terms (include both English and Chinese keywords if cross-lingual) or call memory_search with action="list" to inspect titles. Then: ${NOTHING_ON_RECORD}`,
           }
         : {
             guidance:
@@ -341,8 +342,7 @@ export function executeMemorySearchTool(
       documents: page.map(fileResult),
       nextCursor: offset + page.length < files.length ? encodeCursor(offset + page.length) : null,
       total: files.length,
-      guidance:
-        'Inspect titles and paths only; read at most 1-2 documents that directly match the question. Do not paginate through or bulk-read unrelated records—if none clearly match, stop immediately and state in one short sentence that no record exists without guessing or citing unrelated details.',
+      guidance: `Inspect titles and paths only; read at most 1-2 documents that directly match the question. Do not paginate through or bulk-read unrelated records. If none clearly match: ${NOTHING_ON_RECORD}`,
     };
   }
   if (input.path === undefined) throw new HttpError(400, `memory ${input.action} requires path`);

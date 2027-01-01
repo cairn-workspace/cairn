@@ -260,7 +260,7 @@ describe('memory closed-loop round-trip under 8KB MCP gate', () => {
       memorySearch.invoke({ action: 'search', query: 'unrecorded-serial-token' }),
     )) as { results: unknown[]; hint?: string };
     expect(miss.results).toHaveLength(0);
-    expect(miss.hint).toContain('stop searching');
+    expect(miss.hint).toContain('do not guess');
 
     const hit = (await Promise.resolve(
       memorySearch.invoke({ action: 'search', query: 'build-01.internal' }),

@@ -165,14 +165,16 @@ describe('coordinator search_history', () => {
       sessionId: 'coord-history',
       threadId: h.threadId,
       attachmentsDir: h.s.attachmentsDir,
-      memorySearch: vi.fn(() => ({ items: [] })),
+      dataDir: h.s.dataDir,
       memoryWrite: vi.fn(() => ({ ok: true })),
       automations: vi.fn(() => ({ ok: true })),
     });
     const memory = tools.find((entry) => entry.name === 'memory_search');
-    expect(JSON.stringify(await memory?.invoke({ query: '产品介绍' }))).toContain(
-      '`dispatch_task`',
-    );
+    for (const args of [{ query: '产品介绍' }, { action: 'list' }]) {
+      const empty = JSON.stringify(await memory?.invoke(args));
+      expect(empty).toContain('`dispatch_task`');
+      expect(empty).not.toContain('stop searching');
+    }
     const tool = tools.find((entry) => entry.name === 'search_history');
     expect(tool).toBeDefined();
     expect(COORDINATOR_CORE_TOOL_NAMES as readonly string[]).not.toContain('search_history');

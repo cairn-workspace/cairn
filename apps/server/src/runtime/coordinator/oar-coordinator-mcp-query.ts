@@ -103,7 +103,7 @@ import {
 import { postProjectCreateCard } from './project-create-cards.js';
 import { postSecretCard } from './secret-cards.js';
 import { safeTaskLink } from './service.js';
-import { NOTHING_ON_RECORD, searchCoordinatorHistory } from './thread-search-index.js';
+import { searchCoordinatorHistory } from './thread-search-index.js';
 
 function defaultMemorySearch(deps: CoordinatorMcpDeps): MemorySearchHandler {
   return (input) => {
@@ -712,7 +712,7 @@ export async function handleMemorySearch(
   const cursor = str(args, 'cursor');
   const projectId = resolveMemoryProjectId(args, deps.projectId);
   const limit = num(args, 'limit');
-  const found = await memorySearch({
+  return memorySearch({
     teamId: deps.teamId,
     action,
     projectId,
@@ -721,10 +721,6 @@ export async function handleMemorySearch(
     ...(cursor !== undefined ? { cursor } : {}),
     ...(limit !== undefined ? { limit } : {}),
   });
-  const items = (found as { items?: unknown } | null)?.items;
-  return action !== 'versions' && Array.isArray(items) && items.length === 0
-    ? { ...(found as object), summary: NOTHING_ON_RECORD }
-    : found;
 }
 export async function handleMemoryWrite(
   deps: CoordinatorMcpDeps,

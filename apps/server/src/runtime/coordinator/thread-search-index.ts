@@ -1,10 +1,10 @@
-import { TOOL_NAMES } from '@cairn/shared';
 import type BetterSqlite3 from 'better-sqlite3';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefMessage, chiefThread } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { buildBigramMatchQuery, tokenizeCjkBigrams } from '../../memory/cjk-fts5.js';
+import { NOTHING_ON_RECORD } from '../../prompts/nothing-on-record.js';
 import { messageFileReferences } from '../../runtime/conversations/message-file-references.js';
 import { taskMatchesQuery } from './coordinator-task-list.js';
 import { extractText } from './helpers.js';
@@ -288,9 +288,6 @@ function historySnippet(text: string, tokens: readonly string[]): string {
   const piece = chars.slice(start, start + HISTORY_SNIPPET_CHARS).join('');
   return `${start > 0 ? '…' : ''}${piece}${start + HISTORY_SNIPPET_CHARS < chars.length ? '…' : ''}`;
 }
-
-/** What an empty search of the history or of the memory answers. */
-export const NOTHING_ON_RECORD = `Nothing on record matches. A value the owner once gave: say so, do not guess one. A file of a project: it is in the repository, call \`${TOOL_NAMES.dispatchTask}\` now to look there.`;
 
 export function searchCoordinatorHistory(
   db: Db,
