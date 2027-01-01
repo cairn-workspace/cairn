@@ -76,6 +76,7 @@ export const zhCNConversation = {
   "backendUpdateNotice.blockedLong": "后端更新已等待运行中任务超过 30 分钟",
   "backendUpdateNotice.retry": "重试",
   "backendUpdateNotice.switchFailed": "切换后端失败：{message}",
+  "accountSwitchNotice.switching": "{label} 额度已用完，正在换账号…",
 
   "btw.title": "侧边对话",
   "btw.placeholder": "继续追问，不写入主对话…",

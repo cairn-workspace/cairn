@@ -94,7 +94,7 @@ export function TaskLimitNotice(props: {
       switchStoppedReason() === null &&
       st().rateLimited);
   const unavailableReasonText = () => {
-    if (isSwitching() || spares().length > 0 || st().otherAccounts.length === 0) return null;
+    if (spares().length > 0 || st().otherAccounts.length === 0) return null;
     switch (st().unavailableReason) {
       case "all-cooling-down":
         return t("taskLimit.reason.allCoolingDown");
@@ -111,7 +111,7 @@ export function TaskLimitNotice(props: {
     }
   };
   const stoppedReasonText = () => {
-    if (isSwitching() || spares().length === 0) return null;
+    if (spares().length === 0) return null;
     switch (switchStoppedReason()) {
       case "setting-disabled":
         return t("taskLimit.reason.settingDisabled");
@@ -143,7 +143,6 @@ export function TaskLimitNotice(props: {
   const title = () => {
     const label = limitedAccount(st()) || providerName(waiting()?.quotaWait?.providerId ?? "");
     const limit = t(waiting()?.quotaWait?.kind === "capacity" ? "taskLimit.capacity" : "taskLimit.quota", { label });
-    if (isSwitching()) return t("taskLimit.switching", { limit });
     const reason = unavailableReasonText() ?? stoppedReasonText();
     const withReason = (text: string) => (reason ? t("taskLimit.withReason", { limit: text, reason }) : text);
     if (!waiting()) return withReason(t("taskLimit.paused", { limit }));
@@ -167,10 +166,10 @@ export function TaskLimitNotice(props: {
       };
     });
 
-  const nothingToDecide = () => isSwitching() || (armed() && spares().length === 0);
+  const nothingToDecide = () => armed() && spares().length === 0;
 
   return (
-    <If when={waiting() !== null || atLimit()}>
+    <If when={!isSwitching() && (waiting() !== null || atLimit())}>
       <View class="w-full gap-1">
       <View
         testID={nothingToDecide() ? "task-limit-line" : "task-account-limit-notice"}
@@ -189,8 +188,7 @@ export function TaskLimitNotice(props: {
         >
           {title()}
         </Text>
-        <If when={!isSwitching()}>
-          <View class="shrink-0 flex-row items-center gap-1.5">
+        <View class="shrink-0 flex-row items-center gap-1.5">
             <If when={spares().length === 1}>
               {() => {
                 const spare = spares()[0]!;
@@ -276,7 +274,6 @@ export function TaskLimitNotice(props: {
               />
             </If>
           </View>
-        </If>
       </View>
       <If when={waiting() !== null}>
         <InlineErrorSlot

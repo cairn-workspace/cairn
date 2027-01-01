@@ -330,7 +330,9 @@ test("visual acceptance: auto-switch hides manual switch button, clears stale ep
   await app.press("right-expand-btn");
   await new Promise((r) => setTimeout(r, 400));
   if (!isBeforeCapture) {
-    await app.waitFor("task-limit-line");
+    await app.waitFor("account-switch-notice");
+    expect(app.shows("task-limit-line")).toBe(false);
+    expect(app.shows("task-account-limit-notice")).toBe(false);
     expect(app.shows("task-account-limit-switch-acct-2")).toBe(false);
     expect(app.shows("task-account-limit-switch-menu")).toBe(false);
     expect(app.texts().join(" ")).toContain("正在换账号");

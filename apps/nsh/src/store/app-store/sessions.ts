@@ -2,6 +2,7 @@ import { t } from "../../i18n";
 import { SSE_EVENT_TYPES } from "../../../../../packages/shared/src/protocol/sse";
 import { createLiveLink } from "../../lib/live-link";
 import { applyTeamEventPatch, createTeamSeqTracker } from "../../lib/bootstrap-patch";
+import { matchesTerminalAccountSwitch, reduceActiveAccountSwitches } from "../../lib/account-switch-notice";
 import { infraEventToast } from "../../lib/infra-event-toast";
 import { activityLabel } from "../../lib/trace-text";
 import { showToast } from "../../lib/toast";
@@ -18,14 +19,14 @@ import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { extractMessageText } from "../../lib/format";
 import { applyIncomingStreamMessage, shouldClearActiveRunOnSettledMessage } from "../../lib/thread-ledger";
 import { resolveDefaultMachineId } from "./machines";
-import { hostConfig, bootstrapData, selectedMachineId, settingsMachineId, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, allTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
+import { activeAccountSwitches, currentOarSession, hostConfig, bootstrapData, selectedMachineId, settingsMachineId, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, helperSessions, nativeAgents, liveActivity, oarRecords, oarError, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, allTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge } from "./state";
 import { currentPresenceClientId } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
 import { handleTopModelsOrganizeEvent } from "./top-models";
 import { loadServerAccounts, maybeNotifyRuntimeUpdates, openMachineEnrollmentFromDeepLink, refreshPendingMachineEnrollments } from "./machines";
 import { activeTaskTodo, openTaskTab, openTaskTabIds, outputs, pruneVisitedRightTabs } from "./panels";
-import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
+import { clearTaskThreadSwitchingAccount, disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, openSettings, bumpArtifactRequest, clearPendingAppOAuth } from "./settings";
 import { persistBootstrapCache } from "./offline-cache";
@@ -445,8 +446,22 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
         scheduleBootstrapRefresh();
         return;
       }
-      const toast = infraEventToast(bootstrapData(), event);
-      if (toast) showToast(toast.message, { tone: toast.tone });
+      const boot = bootstrapData();
+      const toast = infraEventToast(boot, event);
+      if (event.type === "account_switch") {
+        const nextSwitches = reduceActiveAccountSwitches(activeAccountSwitches(), event, boot);
+        batch(() => {
+          if (nextSwitches !== activeAccountSwitches()) activeAccountSwitches.set(nextSwitches);
+          const curSession = currentOarSession();
+          if (curSession && matchesTerminalAccountSwitch(curSession, event)) {
+            currentOarSession.set({ ...curSession, switchingAccount: false });
+          }
+          clearTaskThreadSwitchingAccount(event);
+          if (toast) showToast(toast.message, { tone: toast.tone });
+        });
+      } else if (toast) {
+        showToast(toast.message, { tone: toast.tone });
+      }
       const patched = applyTeamEventPatch(bootstrapData(), event);
       if (patched.handled) {
         if (patched.changed && patched.next) {

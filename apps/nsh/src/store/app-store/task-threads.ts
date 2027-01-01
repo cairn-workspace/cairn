@@ -42,6 +42,7 @@ import {
 } from "../../lib/record-stream";
 import { showToast } from "../../lib/toast";
 import { childrenOf, type ChildSession } from "../../lib/work-trace";
+import { matchesTerminalAccountSwitch } from "../../lib/account-switch-notice";
 import { allTodos, errorText, hostConfig, prepareScopedAttachmentsForSend, taskAttachmentScope, sessionBridge } from "./state";
 
 export interface TaskThreadHelperView {
@@ -91,8 +92,17 @@ const MESSAGE_PAGE = 40;
 const LEGACY_REFRESH_DELAY_MS = 1_200;
 
 const rawTaskThreads = signal<Record<string, TaskThreadState>>({});
+const taskThreadSessions = signal<readonly CairnOarSession[]>([]);
 const threadSignals = new Map<string, ReturnType<typeof signal<TaskThreadState>>>();
 const threadStore = new Map<string, TaskThreadState>();
+
+function syncTaskThreadSessions() {
+  const out: CairnOarSession[] = [];
+  for (const state of threadStore.values()) {
+    if (state.session) out.push(state.session);
+  }
+  taskThreadSessions.set(out);
+}
 const threadLoadedEarlier = new Set<string>();
 
 function ensureThreadSignal(todoId: string) {
@@ -108,10 +118,12 @@ function syncAllThreadsMap(nextMap: Record<string, TaskThreadState>) {
   const prevKeys = new Set(threadStore.keys());
   const nextKeys = Object.keys(nextMap);
   let structuralChange = nextKeys.length !== prevKeys.size;
+  let sessionChanged = false;
   batch(() => {
     for (const key of prevKeys) {
       if (!(key in nextMap)) {
         structuralChange = true;
+        if (threadStore.get(key)?.session) sessionChanged = true;
         threadStore.delete(key);
         const sig = threadSignals.get(key);
         if (sig) sig.set(emptyTaskThread(key));
@@ -121,6 +133,7 @@ function syncAllThreadsMap(nextMap: Record<string, TaskThreadState>) {
       const val = nextMap[key]!;
       const prev = threadStore.get(key);
       if (prev === undefined) structuralChange = true;
+      if (prev?.session !== val.session) sessionChanged = true;
       if (prev !== val) {
         threadStore.set(key, val);
         const sig = threadSignals.get(key);
@@ -129,6 +142,9 @@ function syncAllThreadsMap(nextMap: Record<string, TaskThreadState>) {
     }
     if (structuralChange) {
       rawTaskThreads.set(Object.fromEntries(threadStore));
+    }
+    if (sessionChanged) {
+      syncTaskThreadSessions();
     }
   });
 }
@@ -206,6 +222,9 @@ function patchThread(todoId: string, updater: (prev: TaskThreadState) => TaskThr
   if (sig) sig.set(next);
   if (!existed) {
     rawTaskThreads.set(Object.fromEntries(threadStore));
+  }
+  if (next.session !== prev.session) {
+    syncTaskThreadSessions();
   }
 }
 
@@ -861,9 +880,29 @@ export function disposeTaskThread(todoId: string): void {
   const sig = threadSignals.get(todoId);
   threadSignals.delete(todoId);
   if (sig) sig.set(emptyTaskThread(todoId));
+  const hadSession = Boolean(threadStore.get(todoId)?.session);
   if (threadStore.delete(todoId)) {
     rawTaskThreads.set(Object.fromEntries(threadStore));
+    if (hadSession) syncTaskThreadSessions();
   }
+}
+
+export function openTaskThreadSessions(): readonly CairnOarSession[] {
+  return taskThreadSessions();
+}
+
+export function clearTaskThreadSwitchingAccount(event: Record<string, unknown>): void {
+  batch(() => {
+    for (const [todoId, state] of threadStore.entries()) {
+      if (state.session && matchesTerminalAccountSwitch(state.session, event)) {
+        patchThread(todoId, (prev) =>
+          prev.session && matchesTerminalAccountSwitch(prev.session, event)
+            ? { ...prev, session: { ...prev.session, switchingAccount: false } }
+            : prev,
+        );
+      }
+    }
+  });
 }
 
 export function disposeAllTaskThreads(): void {
@@ -890,5 +929,6 @@ export function disposeAllTaskThreads(): void {
     threadSignals.clear();
     threadStore.clear();
     rawTaskThreads.set({});
+    taskThreadSessions.set([]);
   });
 }

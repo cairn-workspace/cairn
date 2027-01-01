@@ -90,6 +90,8 @@ export const currentOarSession = signal<CairnOarSession | null>(null);
 
 export const switchingSessionAccount = signal<string | null>(null);
 
+export const activeAccountSwitches = signal<readonly import("../../lib/account-switch-notice").ActiveAccountSwitch[]>([]);
+
 export const oarRecords = signal<OarStreamRecord[]>([]);
 
 export const oarLoading = signal(false);
