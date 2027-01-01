@@ -46,7 +46,12 @@ export function registerSessionSearchCommand(program: Command): void {
   program
     .command('session-search')
     .description('Search local Claude, Codex, Gemini, OpenCode, and Antigravity sessions read-only')
-    .argument('<query>', 'search query')
+    .argument('<query>', 'search query', (raw: string): string => {
+      if (raw.trim() === '') {
+        throw new InvalidArgumentError('query must not be empty.');
+      }
+      return raw;
+    })
     .option('--enable-local-session-index', 'opt in to scanning local CLI session folders', false)
     .option(
       '--source <source>',
