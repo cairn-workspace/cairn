@@ -7,11 +7,14 @@ import { sha256Hex } from '../../lib/crypto.js';
 export const WAKE_DIGEST_PREFIX = 'wake_digest:';
 export const WAKE_DIGEST_UNCHANGED_PREFIX = 'wake_digest_unchanged:';
 
-const SKIPPED_WAKE_STATUSES = [
+const UNSEEN_WAKE_STATUSES = [
   'skipped_precheck',
   'skipped_filter',
   'skipped_running',
   'duplicate',
+  // A wake that failed never looked at the state it was given, so its digest
+  // must not make the retry look like "nothing changed".
+  'failed',
 ] as const;
 
 const MAX_SNAPSHOT_TASKS = 30;
@@ -121,7 +124,7 @@ export function lastCheckedWakeDigest(db: Db, scheduleId: string): string | null
       and(
         eq(automationRun.scheduleId, scheduleId),
         like(automationRun.precheckOutput, `${WAKE_DIGEST_PREFIX}%`),
-        notInArray(automationRun.status, [...SKIPPED_WAKE_STATUSES]),
+        notInArray(automationRun.status, [...UNSEEN_WAKE_STATUSES]),
       ),
     )
     .orderBy(desc(automationRun.createdAt), desc(automationRun.id))
