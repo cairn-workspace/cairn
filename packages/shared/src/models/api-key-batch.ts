@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { PROVIDER_PRESET_LABELS, PROVIDER_PRESET_META } from './provider-preset-meta.js';
+import {
+  PROVIDER_PRESET_LABELS,
+  PROVIDER_PRESET_META,
+  type ProviderApi,
+} from './provider-preset-meta.js';
 
 export type ApiKeyBatchInvalidReason =
   'empty-key' | 'placeholder-key' | 'malformed-key' | 'unknown-vendor';
@@ -17,6 +21,10 @@ export interface ParsedApiKeyLine {
 const ENV_KEY_TO_VENDOR: Readonly<Record<string, string>> = Object.freeze({
   ANTHROPIC_API_KEY: 'anthropic',
   OPENAI_API_KEY: 'openai',
+  GEMINI_API_KEY: 'google',
+  GOOGLE_API_KEY: 'google',
+  GOOGLE_AI_API_KEY: 'google',
+  GOOGLE_GENERATIVE_AI_API_KEY: 'google',
   OPENROUTER_API_KEY: 'openrouter',
   DEEPSEEK_API_KEY: 'deepseek',
   XAI_API_KEY: 'xai',
@@ -47,6 +55,7 @@ const ENV_KEY_TO_VENDOR: Readonly<Record<string, string>> = Object.freeze({
 
 const PREFIX_VENDOR_RULES: ReadonlyArray<readonly [string, string]> = [
   ['sk-ant-', 'anthropic'],
+  ['AIza', 'google'],
   ['sk-or-v1-', 'openrouter'],
   ['xai-', 'xai'],
   ['gsk_', 'groq'],
@@ -82,13 +91,39 @@ function unquoteEnvValue(raw: string): string {
   return (commentIdx >= 0 ? trimmed.slice(0, commentIdx) : trimmed).trim();
 }
 
+export interface BatchVendorEndpointMeta {
+  readonly baseUrl: string;
+  readonly api: ProviderApi;
+  readonly authHeader: boolean;
+}
+
+const EXTRA_BATCH_VENDOR_META: Readonly<Record<string, BatchVendorEndpointMeta>> = Object.freeze({
+  google: {
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    api: 'openai-completions',
+    authHeader: false,
+  },
+});
+
+export function resolveBatchVendorMeta(vendor: string): BatchVendorEndpointMeta | null {
+  const preset = PROVIDER_PRESET_META[vendor];
+  if (preset) {
+    return {
+      baseUrl: preset.baseUrl,
+      api: preset.api,
+      authHeader: preset.authHeader,
+    };
+  }
+  return EXTRA_BATCH_VENDOR_META[vendor] ?? null;
+}
+
 export function detectApiKeyVendor(envKey: string | null, apiKey: string): string | null {
   if (envKey) {
     const mapped = ENV_KEY_TO_VENDOR[envKey.toUpperCase()];
-    if (mapped && PROVIDER_PRESET_META[mapped]) return mapped;
+    if (mapped && resolveBatchVendorMeta(mapped)) return mapped;
   }
   for (const [prefix, vendor] of PREFIX_VENDOR_RULES) {
-    if (apiKey.startsWith(prefix) && PROVIDER_PRESET_META[vendor]) return vendor;
+    if (apiKey.startsWith(prefix) && resolveBatchVendorMeta(vendor)) return vendor;
   }
   return null;
 }
