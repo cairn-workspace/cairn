@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { NETWORK, SIGNED_IN } from "../../feature-map/world";
+import { createRichTimelineFixture } from "./rich-timeline-fixture";
 
 async function capture(app: { screenshot: (path: string) => Promise<Uint8Array> }, name: string) {
   const path = `dist/nsh-screenshots/${name}.png`;
@@ -89,4 +90,25 @@ test("held updates leave no row under the suggested answers", async () => {
   await app.waitFor("quick-replies");
   expect(app.shows("holding-work-trace")).toBe(false);
   await capture(app, "transcript-tail-held");
+});
+
+test("held updates leave no row after a long conversation", async () => {
+  const fixture = createRichTimelineFixture({ now: NOW });
+  const held = { status: 200, body: { messages: fixture.coordinatorMessages, holdingUpdates: HOLDING_STATE } };
+  const app = await open("../../App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    storage: SIGNED_IN,
+    network: {
+      ...fixture.network,
+      "GET *api/conversations/*/messages*": held,
+      "GET *api/conversations/*": held,
+    },
+  });
+
+  await app.waitFor("conversation-surface-main");
+  expect(app.texts().join(" ")).toContain("Audit complete across Coordinator and Worker timeline surfaces.");
+  expect(app.shows("holding-work-trace")).toBe(false);
+  await capture(app, "transcript-tail-held-long");
 });
