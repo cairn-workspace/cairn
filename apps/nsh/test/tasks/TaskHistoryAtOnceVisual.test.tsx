@@ -11,7 +11,7 @@ const record = (seq: number, kind: OarStreamRecord["kind"], payload: Record<stri
   sessionId: SESSION, runEpoch: 1, oarSeq: seq, globalSeq: seq, at: AT + seq * 400, kind, payload,
 });
 
-/** One question with its answer, then a second one on which the task has been thinking for 600 fragments. */
+/** One question with its answer, then a second one on which the task has been thinking for 5200 fragments. */
 const STREAM = (() => {
   let seq = 0;
   const next = (kind: OarStreamRecord["kind"], payload: Record<string, unknown>) => record(++seq, kind, payload);
@@ -20,7 +20,7 @@ const STREAM = (() => {
     next("tool", { callId: "c1", tool: "read_file", stage: "ended", result: "ok", input: { path: "src/session.ts" }, output: "ok" }),
     next("assistant", { text: "登录会话在刷新时被清空，已经改好。" }),
     next("user", { control: "prompt", text: "再把导出也一起看一下" }),
-    ...Array.from({ length: 600 }, (_, n) => next("thinking", { text: `第 ${n} 步，` })),
+    ...Array.from({ length: 5200 }, (_, n) => next("thinking", { text: `第 ${n} 步，` })),
   ];
 })();
 
@@ -61,8 +61,8 @@ test("a task opens with its earlier turns, and shows them at once when it is ope
       },
       [`GET *api/oar/sessions/${SESSION}/records*`]: (request: { url: string }) => {
         asked.push(request.url);
-        // A server of this version joins fragments; an older one sends its last 200 raw records.
-        const folded = request.url.includes("fold=1") ? foldRecords(STREAM) : STREAM.slice(-200);
+        // A server of this version joins fragments; one before it sends its last 5000 records.
+        const folded = request.url.includes("fold=1") ? foldRecords(STREAM) : STREAM.slice(-5000);
         return {
           status: 200,
           body: { records: folded, nextBeforeSeq: null, latestGlobalSeq: STREAM.length, summary: {} },
