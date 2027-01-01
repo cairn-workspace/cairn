@@ -3,7 +3,6 @@ import {
   containsAttachmentToken,
   DISPATCH_REJECT_CODES,
   devinSweVariant,
-  parseAttachmentTokenLines,
   type RouteOverride,
   renderForwardedWorkerPrompt,
   renderTaskText,
@@ -61,6 +60,7 @@ import {
   validateTargetPaths,
 } from './oar-coordinator-mcp-validation.js';
 import { modelNamedByOwner } from './owner-named-model.js';
+import { parseScopeQuotes, scopeOwnerSegments } from './owner-quotes.js';
 import { safeTaskLink } from './service.js';
 import { planTaskTitle, scheduleAsyncTaskTitleRefine } from './task-title.js';
 
@@ -140,17 +140,6 @@ function favoriteThinkingLevelForModel(
   const topModels = readTopModels(deps.db, deps.teamId).models ?? [];
   const matched = topModels.find((item) => sameModelRef(item, ref));
   return matched?.thinkingLevel ?? null;
-}
-
-function coversAllNonAttachmentLines(segText: string, quotes: readonly string[]): boolean {
-  const attachmentLines = new Set(parseAttachmentTokenLines(segText).map((ref) => ref.line.trim()));
-  const nonAttachmentLines = segText
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !attachmentLines.has(line));
-  if (nonAttachmentLines.length === 0) return true;
-  const quotedText = quotes.join('\n');
-  return nonAttachmentLines.every((line) => quotedText.includes(line));
 }
 
 function mergeExplicitOwnerOrigin(
@@ -247,27 +236,7 @@ async function dispatchTask(
   const targetTodoId = str(args, 'taskId');
   const sourceTodoId = str(args, 'sourceTaskId');
   const supersedesTodoId = str(args, 'supersedesTaskId');
-  const rawScopeQuotesArg = args.scopeQuotes;
-  let rawScopeQuotes: string[] | undefined;
-  if (rawScopeQuotesArg !== undefined) {
-    if (!Array.isArray(rawScopeQuotesArg) || rawScopeQuotesArg.length === 0) {
-      throw new HttpError(
-        400,
-        'scopeQuotes must be a non-empty array of verbatim substrings from the owner message(s)',
-      );
-    }
-    const normalized: string[] = [];
-    for (const item of rawScopeQuotesArg) {
-      if (typeof item !== 'string' || item.trim() === '') {
-        throw new HttpError(
-          400,
-          'scopeQuotes entries must be non-empty verbatim substrings from the owner message(s)',
-        );
-      }
-      normalized.push(item.trim());
-    }
-    rawScopeQuotes = normalized;
-  }
+  const rawScopeQuotes = parseScopeQuotes(args);
   if (args.start === false && rawScopeQuotes !== undefined) {
     throw new HttpError(
       400,
@@ -685,51 +654,7 @@ async function dispatchTask(
         'scopeQuotes requires a current owner chat message; on automation/wake turns pass prompt instead',
       );
     }
-    const ownerSegments = (turnRequest?.segments ?? []).filter((seg) => seg.author === 'owner');
-    const segmentIndexMap = new Map<TaskSegment, number>();
-    for (let idx = 0; idx < ownerSegments.length; idx++) {
-      const seg = ownerSegments[idx];
-      if (seg !== undefined) segmentIndexMap.set(seg, idx);
-    }
-    const groupedBySeg = new Map<TaskSegment, string[]>();
-    const segmentOrder: TaskSegment[] = [];
-    for (const quote of rawScopeQuotes) {
-      const matched = ownerSegments.find((seg) => seg.text.includes(quote));
-      if (matched === undefined) {
-        throw new HttpError(
-          400,
-          `scopeQuotes entry "${quote.slice(0, 60)}" must be copied verbatim (exact substring) from the current owner message(s)`,
-        );
-      }
-      let bucket = groupedBySeg.get(matched);
-      if (bucket === undefined) {
-        bucket = [];
-        groupedBySeg.set(matched, bucket);
-        segmentOrder.push(matched);
-      }
-      if (!bucket.includes(quote)) bucket.push(quote);
-    }
-    segmentOrder.sort((a, b) => (segmentIndexMap.get(a) ?? 0) - (segmentIndexMap.get(b) ?? 0));
-    scopedTurnSegments = segmentOrder.map((seg) => {
-      const quotes = [...(groupedBySeg.get(seg) ?? [])].sort(
-        (a, b) => seg.text.indexOf(a) - seg.text.indexOf(b),
-      );
-      const hasExplicitAttachment = quotes.some((q) => parseAttachmentTokenLines(q).length > 0);
-      const shouldInheritSegmentAttachments =
-        !hasExplicitAttachment && coversAllNonAttachmentLines(seg.text, quotes);
-      const segAttachments = shouldInheritSegmentAttachments
-        ? parseAttachmentTokenLines(seg.text).map((ref) => ref.line.trim())
-        : [];
-      const combinedLines = [...quotes];
-      for (const tok of segAttachments) {
-        if (!combinedLines.some((line) => line.includes(tok))) combinedLines.push(tok);
-      }
-      return {
-        ...seg,
-        text: combinedLines.join('\n'),
-        source: seg.source.kind === 'chat' ? { ...seg.source, span: 'quote' } : seg.source,
-      };
-    });
+    scopedTurnSegments = scopeOwnerSegments(turnRequest?.segments ?? [], rawScopeQuotes);
   } else if (originTodoRow === null && substantiveTurnRequest !== undefined) {
     const priorUnscoped = runtime.getUnscopedTurnDispatch(currentTurnId);
     if (priorUnscoped !== undefined) {

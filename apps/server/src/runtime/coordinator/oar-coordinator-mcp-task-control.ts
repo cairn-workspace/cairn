@@ -33,6 +33,7 @@ import {
   str,
   validateTargetPaths,
 } from './oar-coordinator-mcp-validation.js';
+import { parseScopeQuotes } from './owner-quotes.js';
 import { restoreChiefWatchForWorkerSession } from './wakes.js';
 
 export interface CoordinatorDispatchRuntime {
@@ -293,13 +294,28 @@ export async function handleMessageTask(
   const clientMessageId = str(args, 'clientMessageId');
   const mergeRequest = quotedOwnerMessage(deps, args, 'mergeRequestQuote');
 
+  const mergeQuote = str(args, 'mergeRequestQuote');
   const explicitOwnerMessageIds = parseOwnerMessageIds(args);
   const steerForward = resolveSteerOwnerAttachments(
     deps,
     text,
     targetSessionId,
     explicitOwnerMessageIds,
+    parseScopeQuotes(args) ?? (text !== '' && mergeQuote !== undefined ? [mergeQuote] : undefined),
   );
+  const turnId = deps.turnId?.() ?? null;
+  const targetTaskId = allLinked[0]?.id ?? targetSessionId;
+  const wholeTurnTaker = runtime.getUnscopedTurnDispatch(turnId);
+  if (
+    steerForward.wholeTurn &&
+    wholeTurnTaker !== undefined &&
+    wholeTurnTaker.todoId !== targetTaskId
+  ) {
+    throw new HttpError(
+      400,
+      `The whole owner message already went to task "${wholeTurnTaker.title}" (${wholeTurnTaker.todoId}) in this turn. Pass scopeQuotes with the words that are about this task.`,
+    );
+  }
   const pathsBlock =
     targetPaths !== undefined && targetPaths.length > 0
       ? `[Known paths]\n${targetPaths.map((p) => `- ${p}`).join('\n')}`
@@ -378,6 +394,12 @@ export async function handleMessageTask(
         : {}),
     },
   );
+  if (steerForward.wholeTurn) {
+    runtime.recordUnscopedTurnDispatch(turnId, {
+      todoId: targetTaskId,
+      title: targetTodoForMode?.title ?? targetTaskId,
+    });
+  }
   const freshRow = deps.db
     .select()
     .from(session)

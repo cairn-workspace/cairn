@@ -605,9 +605,33 @@ describe('dispatch_task scopeQuotes verbatim slicing, attachment binding & anti-
     await expect(
       handleMessageTask(deps, runtime, { taskId: liveTodoId, text: '看 attachment:t/x.png' }),
     ).rejects.toThrow(/attachment tokens/i);
+    await expect(handleMessageTask(deps, runtime, { taskId: liveTodoId })).rejects.toThrow(
+      /already went to task "订单导出"/,
+    );
     const steered = (await handleMessageTask(deps, runtime, {
       taskId: liveTodoId,
+      scopeQuotes: [USER_TEXT.split('\n')[0]],
     })) as Record<string, unknown>;
     expect(steered.ok).toBe(true);
+  });
+
+  test('a whole owner message sent to a running task is not dispatched whole as well', async () => {
+    const { s, runnerId } = createRig();
+    const threadId = 'chief-scope-steer-first';
+    seedOwnerTurn(s, threadId, 'msg-steer-first', USER_TEXT);
+    const deps = depsOf(s, threadId, ['msg-steer-first'], 'turn-steer-first');
+    const runtime = createCoordinatorDispatchRuntime(deps);
+    const liveTodoId = seedSessionAndTodo(s, runnerId, {
+      todoId: 'todo-steer-first',
+      sessionId: 'sess-steer-first',
+      title: 'Live task',
+      archived: false,
+      phase: 'building',
+      sessionStatus: 'opening',
+    });
+    await handleMessageTask(deps, runtime, { taskId: liveTodoId });
+    await expect(handleDispatchTask(deps, runtime, { title: '订单导出' })).rejects.toThrow(
+      /scopeQuotes/,
+    );
   });
 });

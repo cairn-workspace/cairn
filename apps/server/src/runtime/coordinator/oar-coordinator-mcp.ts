@@ -229,7 +229,13 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           text: {
             type: 'string',
             description:
-              'Optional short routing note when there is no current owner message to forward (e.g. wake/automation turns). On normal owner chat turns, omit it so the server forwards the owner’s words and attachments verbatim.',
+              'Your own note, such as a fact from another task. In a turn with an owner message it goes together with scopeQuotes; without text the whole owner message is forwarded.',
+          },
+          scopeQuotes: {
+            type: 'array',
+            items: { type: 'string' },
+            description:
+              'The parts of the owner’s current message that are about this task, copied exactly; include an attachment line to send that file. Only these are forwarded. Nothing in it about this task: do not call.',
           },
           targetPaths: {
             type: 'array',
@@ -241,7 +247,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             type: 'array',
             items: { type: 'string' },
             description:
-              'Optional owner message IDs from this conversation whose verbatim words should be forwarded to the Worker alongside your note. Omit during a normal chat turn to forward the current turn’s owner message(s) automatically.',
+              'IDs of earlier owner messages of this conversation to forward word for word.',
           },
           mode: {
             type: 'string',
