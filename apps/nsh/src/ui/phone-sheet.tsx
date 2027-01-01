@@ -2,7 +2,7 @@ import { colorScheme, type JSX, View, windowSize } from "nsh";
 import { Sheet } from "nsh/base";
 import { barTop, footRoom } from "../lib/phone";
 import { AppScroll } from "./app-scroll";
-import { PHONE_HIG_DARK } from "./surface-tokens";
+import { PHONE_HIG_DARK, phoneSheetPopupStyle } from "./surface-tokens";
 
 const TOP_GAP_PX = 12;
 
@@ -29,20 +29,16 @@ export function PhoneSheet(props: {
         if (!e.open) props.onClose();
       }}
       backdropClass={dark() ? "bg-black/60" : "bg-black/40"}
-      popupStyle={
-        props.fullHeight
-          ? {
-              height: sheetHeight(),
-              borderCurve: "continuous",
-              ...(props.surfaceClass || !dark() ? {} : { backgroundColor: PHONE_HIG_DARK.card }),
-            }
-          : {
-              maxHeight: sheetHeight(),
-              borderCurve: "continuous",
-              ...(props.surfaceClass || !dark() ? {} : { backgroundColor: PHONE_HIG_DARK.card }),
-            }
-      }
-      popupClass={`rounded-t-[28px] ${props.surfaceClass ?? "bg-popover"}`}
+      popupStyle={{
+        ...(props.fullHeight ? { height: sheetHeight() } : { maxHeight: sheetHeight() }),
+        borderCurve: "continuous",
+        ...phoneSheetPopupStyle({
+          fullHeight: Boolean(props.fullHeight),
+          dark: dark(),
+          hasCustomSurface: Boolean(props.surfaceClass),
+        }),
+      }}
+      popupClass={`rounded-t-[28px] ${props.surfaceClass ?? ""}`}
     >
       <View testID={props.testID} class={props.fullHeight ? "flex-1" : "shrink"}>
         <View class="h-5 items-center justify-center">

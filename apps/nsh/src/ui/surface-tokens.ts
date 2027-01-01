@@ -1,12 +1,21 @@
 import { isPhone } from "../lib/phone";
-import { hasDesktopWindowMaterial, isApplePlatform, usesMacWindowChrome } from "../lib/platform/index";
+import {
+  blurFillAlpha,
+  type GlassMaterial,
+  hasDesktopWindowMaterial,
+  resolveGlassMaterial,
+  usesMacWindowChrome,
+} from "../lib/platform/index";
 import type { ToastTone } from "../lib/toast";
 import { colorScheme, token, type ViewStyle } from "nsh";
 import type { Backdrop } from "nsh/desktop";
 import { TYPE } from "./typography-tokens";
 
+export { type GlassMaterial, resolveGlassMaterial };
+
 const isMac = usesMacWindowChrome();
-const hasGlass = isApplePlatform();
+export const glassMaterial: GlassMaterial = resolveGlassMaterial();
+const hasGlass = glassMaterial === "liquid";
 
 export const OPTION_ROW = {
   heightPx: isPhone ? 44 : 36,
@@ -141,26 +150,92 @@ const GLASS: ViewStyle = hasGlass
   ? { glassEffect: "regular interactive", backdropFilter: BEHIND_GLASS, borderCurve: "continuous" }
   : {};
 
-export const glassOverPage = (): ViewStyle =>
-  hasGlass ? { glassEffect: "clear interactive", borderCurve: "continuous" } : {};
-
-export const popoverGlassStyle = (): ViewStyle =>
-  hasGlass
-    ? {
-        backgroundColor: colorScheme() === "dark" ? "#252527eb" : "#ffffffef",
-        glassTintColor: colorScheme() === "dark" ? "#252527e0" : "#ffffffe0",
-      }
-    : {};
-
-export const mediaOverlayGlassStyle = (): ViewStyle =>
-  hasGlass
+export const glassOverPage = (material: GlassMaterial = glassMaterial): ViewStyle =>
+  material === "liquid"
     ? {
         glassEffect: "regular interactive",
-        backgroundColor: colorScheme() === "dark" ? "#232326f2" : "#fffffff2",
-        glassTintColor: colorScheme() === "dark" ? "#232326eb" : "#fffffff0",
+        backgroundColor: "transparent",
+        borderWidth: 0,
         borderCurve: "continuous",
       }
     : {};
+
+export const popoverGlassStyle = (
+  dark: boolean = colorScheme() === "dark",
+  material: GlassMaterial = glassMaterial,
+  os?: string,
+): ViewStyle => {
+  switch (material) {
+    case "liquid":
+      return {
+        backgroundColor: "transparent",
+        borderWidth: 0,
+      };
+    case "blur": {
+      const alpha = blurFillAlpha(0.78, os);
+      return {
+        backgroundColor: dark ? `rgba(37, 37, 39, ${alpha})` : `rgba(255, 255, 255, ${alpha})`,
+        borderWidth: 0,
+        backdropFilter: "blur(24px) saturate(1.6)",
+      };
+    }
+    case "opaque":
+      return {
+        backgroundColor: dark ? "#252527" : "#ffffff",
+        borderWidth: 0,
+      };
+  }
+};
+
+export const mediaOverlayGlassStyle = (
+  dark: boolean = colorScheme() === "dark",
+  material: GlassMaterial = glassMaterial,
+  os?: string,
+): ViewStyle => {
+  switch (material) {
+    case "liquid":
+      return {
+        glassEffect: "regular interactive",
+        backgroundColor: "transparent",
+        borderWidth: 0,
+        glassTintColor: dark ? "rgba(24, 24, 27, 0.28)" : "rgba(255, 255, 255, 0.24)",
+        borderCurve: "continuous",
+      };
+    case "blur": {
+      const alpha = blurFillAlpha(0.78, os);
+      return {
+        backgroundColor: dark ? `rgba(28, 28, 30, ${alpha})` : `rgba(255, 255, 255, ${alpha})`,
+        borderWidth: 0,
+        backdropFilter: "blur(24px) saturate(1.6)",
+        borderCurve: "continuous",
+      };
+    }
+    case "opaque":
+      return {
+        backgroundColor: dark ? "#1c1c1e" : "#ffffff",
+        borderWidth: 0,
+        borderCurve: "continuous",
+      };
+  }
+};
+
+export function phoneSheetPopupStyle(opts: {
+  fullHeight: boolean;
+  dark: boolean;
+  hasCustomSurface: boolean;
+  material?: GlassMaterial;
+}): ViewStyle {
+  if (opts.hasCustomSurface) return {};
+  const material = opts.material ?? glassMaterial;
+  if (material === "liquid" && !opts.fullHeight) {
+    return {
+      backgroundColor: opts.dark ? "rgba(28, 28, 30, 0.60)" : "rgba(255, 255, 255, 0.50)",
+    };
+  }
+  return {
+    backgroundColor: opts.dark ? PHONE_HIG_DARK.card : "#ffffff",
+  };
+}
 
 export const GLASS_PANE: { system: boolean; edge: string; frosted: ViewStyle; scrim: ViewStyle; lens: Record<"light" | "dark", Record<string, number | string>> } = {
   system: hasGlass,
@@ -195,7 +270,7 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
   capsule: { ...GLASS, borderRadius: 999 },
   track: { borderRadius: 999 },
   thumb: hasGlass
-    ? { glassEffect: "clear interactive", borderRadius: 999 }
+    ? { glassEffect: "regular interactive", borderRadius: 999 }
     : { borderRadius: 999, boxShadow: THUMB_SHADOW },
 };
 

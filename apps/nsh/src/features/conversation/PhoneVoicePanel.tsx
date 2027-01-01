@@ -7,7 +7,14 @@ import { pickAndUploadFiles } from "../../store/app-store";
 import { GlassFill } from "../../ui/glass-fill";
 import { Icon } from "../../ui/icons";
 import { Spinner } from "../../ui/loading";
-import { FILL, glassOverPage, PHONE_HIG_DARK, SURFACE_PRESETS, surfaceShellClass } from "../../ui/surface-tokens";
+import {
+  FILL,
+  glassMaterial,
+  glassOverPage,
+  PHONE_HIG_DARK,
+  SURFACE_PRESETS,
+  surfaceShellClass,
+} from "../../ui/surface-tokens";
 
 const SEND_DARK_BORDER = "rgba(255,255,255,0.22)";
 
@@ -27,6 +34,7 @@ export function PhoneVoicePanel(props: { voice: VoiceInput; onSend: () => void }
 
   const hairline = () => (dark() ? PHONE_HIG_DARK.hairline : undefined);
   const elevatedBg = () => (dark() ? PHONE_HIG_DARK.elevated : undefined);
+  const isLiquid = glassMaterial === "liquid";
 
   return (
     <View
@@ -36,11 +44,15 @@ export function PhoneVoicePanel(props: { voice: VoiceInput; onSend: () => void }
         ...glassOverPage(),
         borderRadius: 24,
         borderCurve: "continuous",
-        backgroundColor: dark() ? PHONE_HIG_DARK.card : undefined,
-        borderWidth: 0.5,
-        borderColor: hairline(),
+        ...(isLiquid
+          ? {}
+          : {
+              backgroundColor: dark() ? PHONE_HIG_DARK.card : undefined,
+              borderWidth: 0.5,
+              borderColor: hairline(),
+            }),
       }}
-      class={`w-full border border-border bg-card p-3 gap-2.5 ${surfaceShellClass("composer")}`}
+      class={`w-full ${isLiquid ? "" : "border border-border bg-card"} p-3 gap-2.5 ${surfaceShellClass("composer")}`}
     >
       <GlassFill corner={24} />
 
