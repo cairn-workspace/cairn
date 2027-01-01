@@ -9,6 +9,7 @@ import { nowMs } from '../lib/ids.js';
 import type { ChiefDeps } from '../runtime/coordinator/coordinator-store.js';
 import { settleChiefActiveRun } from '../runtime/coordinator/coordinator-turns.js';
 import { enqueueOwnershipWake } from '../runtime/coordinator/service.js';
+import { isTodoWatched } from '../runtime/coordinator/watched-todo.js';
 import { getTodo } from '../runtime/tasks/todo-read.js';
 import {
   adoptWakeStepId,
@@ -35,7 +36,9 @@ export interface OwnerDeps extends ChiefDeps, CommitEffects {
 
 const NOBODY = 'none';
 
+/** The Coordinator tells the owner about a task it follows; `handoff` means that it did not. */
 function notifyOwner(deps: OwnerDeps, row: TodoRow, reason: NeedsYouReason): void {
+  if (reason !== 'handoff' && isTodoWatched(deps.db, row.teamId, row.id)) return;
   notifyOwnership(deps, row, reason);
 }
 

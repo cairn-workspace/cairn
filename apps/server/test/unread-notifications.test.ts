@@ -1,7 +1,8 @@
 import { notificationRecordSchema } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { build, notification, todo } from '../src/db/schema.js';
+import { build, chief, chiefThread, notification, todo } from '../src/db/schema.js';
+import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { setTodoPhase } from '../src/runtime/tasks/todos.js';
 import { bootServer, openStream, postProject, req } from './helpers.js';
 
@@ -94,6 +95,71 @@ function insertForeignNotification(w: World, over: Partial<typeof notification.$
     })
     .run();
 }
+
+function follow(w: World, archivedAt: number | null = null) {
+  const chiefId = ensureChief({ db: w.db, hub: w.hub, user: w.user }, w.team.id).id;
+  const now = Date.now();
+  w.db
+    .insert(chiefThread)
+    .values({
+      id: 'chief-follows',
+      chiefId,
+      userId: w.user.id,
+      teamId: w.team.id,
+      title: 'Coordinator',
+      createdAt: now,
+      updatedAt: now,
+      sessionId: '',
+      sessionOpenedAt: now,
+      archivedAt,
+    })
+    .run();
+  w.db
+    .update(chief)
+    .set({
+      watches: [
+        {
+          todoId: w.todoId,
+          projectId: w.projectId,
+          seqNum: 1,
+          title: 'Thread',
+          projectName: '',
+          phase: 'building',
+          reason: '',
+          createdAt: now,
+          threadId: 'chief-follows',
+          threadTitle: 'Coordinator',
+        },
+      ],
+    })
+    .where(eq(chief.id, chiefId))
+    .run();
+}
+
+describe('a task the Coordinator follows', () => {
+  test.each(['waiting_merge', 'needs_input'] as const)(
+    'entering %s notifies no one: the Coordinator tells the owner',
+    async (phase) => {
+      const w = await world();
+      follow(w);
+      setTodoPhase(w.svc, w.todoId, 'building');
+      setTodoPhase(w.svc, w.todoId, phase);
+      expect(rowOf(w)).toBeUndefined();
+      expect(await listUnread(w)).toEqual([]);
+    },
+  );
+
+  test.each(['waiting_merge', 'needs_input'] as const)(
+    'entering %s notifies when its conversation is archived',
+    async (phase) => {
+      const w = await world();
+      follow(w, Date.now());
+      setTodoPhase(w.svc, w.todoId, 'building');
+      setTodoPhase(w.svc, w.todoId, phase);
+      expect(rowOf(w)).toMatchObject({ readAt: null });
+    },
+  );
+});
 
 describe('phase entry upserts an unread notification', () => {
   test('entering failed notifies no one: the Coordinator owns failures', async () => {
