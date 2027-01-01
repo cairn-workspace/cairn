@@ -11,12 +11,9 @@ type Foldable = Pick<StreamRecord, 'sessionId' | 'runEpoch' | 'globalSeq' | 'kin
 const payloadOf = (record: Foldable): Record<string, unknown> =>
   (record.payload ?? {}) as Record<string, unknown>;
 
-const DELTA_FRAMES = new Set(['agent_thought_chunk', 'agent_message_chunk']);
-
-function deltaText(record: Foldable): string | null {
+function wordsOf(record: Foldable): string | null {
   if (record.kind !== 'thinking' && record.kind !== 'assistant') return null;
   const payload = payloadOf(record);
-  if (!DELTA_FRAMES.has(String(payload.frameType))) return null;
   if (payload.final === true || payload.settled === true) return null;
   if (typeof payload.text === 'string') return payload.text;
   const content = payload.content as { text?: unknown } | null | undefined;
@@ -25,10 +22,12 @@ function deltaText(record: Foldable): string | null {
     : null;
 }
 
-const agentOf = (record: Foldable): string => {
-  const { agentPath, messageId } = payloadOf(record);
-  return JSON.stringify([agentPath ?? [], messageId ?? null]);
-};
+/** Everything in a record but its words and its number. Every harness names its frames in its own way, so no name is listed here. */
+function frameOf(record: Foldable): string {
+  const { text, content, sourceSeq: _, ...frame } = payloadOf(record);
+  const held = typeof text === 'string' ? content : { ...(content as object), text: null };
+  return JSON.stringify([frame, held ?? null]);
+}
 
 export const lastSeqOf = (record: { globalSeq: number; lastSeq?: number }): number =>
   record.lastSeq ?? record.globalSeq;
@@ -40,9 +39,9 @@ export function continuesRecord(record: Foldable, next: Foldable): boolean {
     record.runEpoch === next.runEpoch &&
     record.sessionId === next.sessionId &&
     next.globalSeq === lastSeqOf(record) + 1 &&
-    deltaText(record) !== null &&
-    deltaText(next) !== null &&
-    agentOf(record) === agentOf(next)
+    wordsOf(record) !== null &&
+    wordsOf(next) !== null &&
+    frameOf(record) === frameOf(next)
   );
 }
 
@@ -68,7 +67,7 @@ export function foldRecords<R extends Foldable>(records: readonly R[]): R[] {
     out.push(words.length === 1 ? first : withText(first, words.join(''), lastSeqOf(last)));
   };
   for (const record of records) {
-    const text = deltaText(record) ?? '';
+    const text = wordsOf(record) ?? '';
     if (run !== null && continuesRecord(run.last, record)) {
       run.last = record;
       run.words.push(text);

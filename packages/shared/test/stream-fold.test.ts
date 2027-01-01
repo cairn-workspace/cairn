@@ -39,6 +39,32 @@ describe('folded stream records', () => {
     expect(foldRecords(folded)).toEqual(folded);
   });
 
+  // The frames that real streams of the harnesses hold, and one that no harness has yet.
+  test.each([
+    ['ACP through OAR', { frameType: 'agent_message_chunk', agentPath: [] }],
+    ['ACP through Cairn', { source: 'acp', agentId: 'doubao', event: 'text_delta' }],
+    ['ACP record', { frameType: 'acp/record', agentPath: [] }],
+    ['Codex', { frameType: 'item/agentMessage/delta', messageId: 'm1' }],
+    ['a harness to come', { frameType: 'something/new' }],
+  ])('joins the words of every harness: %s', (_, frame) => {
+    const folded = foldRecords(
+      stream(() => [
+        rec('assistant', { ...frame, sourceSeq: 1, text: 'He' }),
+        rec('assistant', { ...frame, sourceSeq: 2, text: 'llo' }),
+        rec('thinking', { ...frame, sourceSeq: 3, content: { kind: 'text', text: 'a' } }),
+        rec('thinking', { ...frame, sourceSeq: 4, content: { kind: 'text', text: 'b' } }),
+        rec('assistant', { ...frame, messageId: 'other', text: 'Next' }),
+        rec('assistant', { ...frame, messageId: 'other', text: 'Whole.', final: true }),
+      ]),
+    );
+    expect(folded.map((r) => [r.kind, r.payload])).toMatchObject([
+      ['assistant', { text: 'Hello' }],
+      ['thinking', { content: { text: 'ab' } }],
+      ['assistant', { text: 'Next' }],
+      ['assistant', { text: 'Whole.' }],
+    ]);
+  });
+
   test('a page goes back to the message that opened a turn, past any amount of thinking', () => {
     const records = stream(() => [
       rec('user', { text: 'first' }),
