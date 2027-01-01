@@ -20,7 +20,11 @@
   </picture>
 </div>
 
-Cairn 是开源的。**总管（Coordinator）** 把不同的工作交给你常用的 Agent。它们沿用你的 AI 订阅，在自己的 **Mac、Windows 电脑或 Linux 服务器** 上运行。合并代码、对外发送或删除文件前，总管会请你确认。
+把目标告诉 Cairn。**总管（Coordinator）** 会把工作分给你常用的 Agent，让它们并行处理任务。总管会记住你的决定，并把结果汇总给你。
+
+这些 Agent 沿用你的 AI 订阅，在你自己的 **Mac、Windows 电脑或 Linux 服务器** 上运行。合并代码、对外发送消息或删除文件前，总管会请你确认。
+
+你可以把 Cairn 看作 [Claude Projects](https://code.claude.com/docs/en/claude-projects) 的开源替代方案，自由选择 Agent、模型和运行它们的机器。
 
 ## 安装
 

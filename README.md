@@ -20,7 +20,11 @@
   </picture>
 </div>
 
-Cairn is open source. The **Coordinator** assigns each job to an agent you already use. Your agents run on your own **Mac, Windows PC, or Linux server** with your existing AI subscriptions. The Coordinator asks before merging code, sending messages or deleting files.
+Give Cairn a goal. The **Coordinator** assigns tasks to your agents so they can work in parallel. It remembers your decisions and brings the results back to you.
+
+Your agents run on your own **Mac, Windows PC, or Linux server** with your existing AI subscriptions. The Coordinator asks before merging code, sending messages or deleting files.
+
+Think of Cairn as an open-source alternative to [Claude Projects](https://code.claude.com/docs/en/claude-projects), with the freedom to choose your agents, models, and machines.
 
 ## Install
 
