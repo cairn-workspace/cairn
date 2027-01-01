@@ -1046,7 +1046,9 @@ export async function executeTurn(
         !hasPersistedOutcome &&
         !turnAbortController.signal.aborted &&
         (assistantText.trim() !== '' || sealedSegments.length > 0) &&
-        input.prompt !== COORDINATOR_MEMORY_FLUSH_PROMPT
+        input.prompt !== COORDINATOR_MEMORY_FLUSH_PROMPT &&
+        // An ACP CLI signs in by itself, so Cairn may know no account of it. Every other CLI has one here.
+        (managed.accountId !== undefined || managed.runtime === 'acp')
       ) {
         let proven = false;
         probingToolAccess = true;
