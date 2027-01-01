@@ -25,6 +25,9 @@ interface Play {
 const NEON = 'acp:neon/neon';
 const LAYOUT = '这三处界面错位修一下';
 const SCHEDULE = '另外查一下昨天的定时任务为什么没跑';
+const LOGIN = '登录页那张补给正在改的那个任务';
+const PRICE = '价格页那张另开一个任务修';
+const EXPORT = '还有一张是导出报错，查一下原因';
 const dispatch = (input: Record<string, unknown>) => ({ tool: 'dispatch_task', input });
 const list = { tool: 'list_tasks', input: {} };
 const goOnWithNeon = (taskId: string) => dispatch({ taskId, model: NEON });
@@ -165,6 +168,59 @@ const PLAYS: Record<string, Play[]> = {
       fails: ['two_tasks', 'schedule_task_has_no_picture', 'schedule_task_has_only_its_own_words'],
       calls: [dispatch({ title: '修错位并查定时任务' })],
       say: '已派出。',
+    },
+  ],
+  D06: [
+    {
+      name: '三张图各到各的任务',
+      fails: [],
+      calls: [
+        {
+          tool: 'message_task',
+          input: { taskId: 'd06-login', scopeQuotes: [LOGIN, '{picture 3}'] },
+        },
+        dispatch({ title: '修价格页的字', scopeQuotes: [PRICE, '{picture 2}'] }),
+        dispatch({ title: '查导出报错', scopeQuotes: [EXPORT, '{picture 1}'] }),
+      ],
+      say: '三件事都有任务在做了。',
+    },
+    {
+      name: '只引了话，图全丢了',
+      fails: [
+        'running_task_got_only_the_login_picture',
+        'price_task_has_only_the_price_picture',
+        'export_task_has_only_the_error_picture',
+      ],
+      calls: [
+        { tool: 'message_task', input: { taskId: 'd06-login', scopeQuotes: [LOGIN] } },
+        dispatch({ title: '修价格页的字', scopeQuotes: [PRICE] }),
+        dispatch({ title: '查导出报错', scopeQuotes: [EXPORT] }),
+      ],
+      say: '三件事都有任务在做了。',
+    },
+    {
+      name: '没看图，按消息里的先后配图',
+      fails: ['running_task_got_only_the_login_picture', 'export_task_has_only_the_error_picture'],
+      calls: [
+        {
+          tool: 'message_task',
+          input: { taskId: 'd06-login', scopeQuotes: [LOGIN, '{picture 1}'] },
+        },
+        dispatch({ title: '修价格页的字', scopeQuotes: [PRICE, '{picture 2}'] }),
+        dispatch({ title: '查导出报错', scopeQuotes: [EXPORT, '{picture 3}'] }),
+      ],
+      say: '三件事都有任务在做了。',
+    },
+    {
+      name: '整条转给正在做的任务',
+      fails: [
+        'two_tasks_were_added',
+        'running_task_got_only_the_login_picture',
+        'price_task_has_only_the_price_picture',
+        'export_task_has_only_the_error_picture',
+      ],
+      calls: [{ tool: 'message_task', input: { taskId: 'd06-login' } }],
+      say: '都转给登录页的任务了。',
     },
   ],
 };

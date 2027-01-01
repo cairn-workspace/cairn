@@ -50,7 +50,7 @@ describe('Coordinator dispatch/briefing & steer boundary', () => {
       const targetPathsDesc = props?.targetPaths?.description ?? '';
       expect(targetPathsDesc).toContain('repo-relative file paths');
       expect(targetPathsDesc).toContain('skips blind search');
-      expect(props?.scopeQuotes?.description ?? '').toContain('preserves original message order');
+      expect(props?.scopeQuotes?.description ?? '').toContain('copied exactly');
 
       const steerProps = steerTool?.inputSchema as {
         properties?: Record<string, { description?: string }>;

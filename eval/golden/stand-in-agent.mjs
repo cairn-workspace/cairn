@@ -8,7 +8,8 @@
 //   { match, fail }         refuse the prompt with this error
 //   { match, hold: true }   keep working until stopped
 //   { match, calls, say }   call these tools of the session's MCP servers, then answer; the entry
-//                           '{pictures}' in a list stands for the picture lines of the prompt
+//                           '{pictures}' in a list stands for the picture lines of the prompt,
+//                           '{picture 2}' for the second one
 import { spawn } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -58,7 +59,11 @@ function withPictures(input, prompt) {
   return Object.fromEntries(
     Object.entries(input).map(([key, value]) => [
       key,
-      Array.isArray(value) ? value.flatMap((entry) => (entry === '{pictures}' ? pictures : [entry])) : value,
+      Array.isArray(value) ? value.flatMap((entry) => {
+            if (entry === '{pictures}') return pictures;
+            const one = /^\{picture (\d)\}$/.exec(entry);
+            return one ? pictures.slice(one[1] - 1, one[1]) : [entry];
+          }) : value,
     ]),
   );
 }

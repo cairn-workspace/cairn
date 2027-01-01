@@ -144,7 +144,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             type: 'array',
             items: { type: 'string' },
             description:
-              'Optional array of exact substrings copied verbatim from the current owner message(s) to slice and freely recombine non-contiguous items (e.g. shared preamble + items 1 and 3) without rewriting. Choose task granularity autonomously: keep shared-context work together; split independent deliverables or approval/lock boundaries into separate dispatches. Include any shared preamble sentence when splitting numbered items. Server preserves original message order automatically, keeps original item numbering, and binds matching attachments per owner message segment. Required when dispatching 2+ new tasks from the same owner turn; omit when forwarding the whole turn as one task.',
+              'The parts of the owner’s current message(s) that are about this task, copied exactly, with any sentence they share; needed for 2+ tasks from one turn, omitted when one task gets everything. Work with a shared context stays one task, independent results are separate tasks. A picture or file goes along when its attachment line is quoted too: when the words do not say which task it is about, look at it first.',
           },
           projectId: {
             type: 'string',
@@ -235,7 +235,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             type: 'array',
             items: { type: 'string' },
             description:
-              'The parts of the owner’s current message that are about this task, copied exactly; include an attachment line to send that file. Only these are forwarded. Nothing in it about this task: do not call.',
+              'The parts of the owner’s current message that are about this task, copied exactly. Only these are forwarded: quote an attachment line to send that picture or file, and look at it first when the words do not say which task it is about. Nothing in it about this task: do not call.',
           },
           targetPaths: {
             type: 'array',

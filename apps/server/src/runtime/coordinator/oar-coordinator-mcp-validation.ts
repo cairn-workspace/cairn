@@ -492,7 +492,7 @@ interface ResolvedOwnerMessageEntry {
   readonly attachmentTokens: Map<string, string>;
 }
 
-function resolveOwnerMessages(
+export function resolveOwnerMessages(
   deps: CoordinatorMcpDeps,
   ownerIds: readonly string[],
   strict: boolean,
@@ -662,6 +662,8 @@ export function resolveSteerOwnerAttachments(
 ): {
   readonly text: string;
   readonly grantAttachmentIds: readonly string[];
+  /** Every file named in the owner's words that go along, also one the task already has. */
+  readonly ownerAttachmentIds: readonly string[];
   /** The owner message(s) of this turn go along complete. */
   readonly wholeTurn: boolean;
 } {
@@ -673,6 +675,7 @@ export function resolveSteerOwnerAttachments(
     return {
       text: renderForwardedSteerText({ ownerMessages: [], coordinatorNote: text }),
       grantAttachmentIds: [],
+      ownerAttachmentIds: [],
       wholeTurn: false,
     };
   }
@@ -733,6 +736,7 @@ export function resolveSteerOwnerAttachments(
   return {
     text: relayedText,
     grantAttachmentIds: [...granted],
+    ownerAttachmentIds: resolvedEntries.flatMap((entry) => [...entry.attachmentTokens.keys()]),
     wholeTurn:
       scopeQuotes === undefined &&
       explicitOwnerMessageIds === undefined &&

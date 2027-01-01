@@ -1,6 +1,6 @@
 # Eval playbook
 
-The eval is `eval/golden/run-golden-cli.mts`: eleven journeys (`G01` to `G11`), each on its own real server, runner and SQLite database, driven through the `cairn local-api` commands with a real model. Next to them are five short cases (`D01` to `D05`, in `dispatch-cases.mts`): one owner message each, sent into a prepared state the Coordinator got wrong before. Only the Coordinator uses a model there; every Worker is a stand-in.
+The eval is `eval/golden/run-golden-cli.mts`: eleven journeys (`G01` to `G11`), each on its own real server, runner and SQLite database, driven through the `cairn local-api` commands with a real model. Next to them are six short cases (`D01` to `D06`, in `dispatch-cases.mts`): one owner message each, sent into a prepared state the Coordinator got wrong before. Only the Coordinator uses a model there; every Worker is a stand-in.
 
 ## When
 
@@ -8,8 +8,8 @@ Run the journeys a change can affect before landing it, and all of them before a
 
 | Change | Journeys |
 |---|---|
-| Coordinator prompt or tools | all, D01–D05 first |
-| Dispatch, runners, accounts | G01 G02 G08 G10 G11 D01 D02 D04 D05 |
+| Coordinator prompt or tools | all, D01–D06 first |
+| Dispatch, runners, accounts | G01 G02 G08 G10 G11 D01 D02 D04 D05 D06 |
 | Merge and landing | G03 G07 |
 | Schedules | G04 |
 | Memory | G05 |
@@ -24,7 +24,7 @@ TMPDIR=~/golden-tmp EVAL_PROVIDER=opencode EVAL_MODEL=opencode/iceman-free \
   EVAL_REPEATS=3 EVAL_OUT_PATH=~/golden/after.json pnpm exec tsx eval/golden/run-golden-cli.mts G03 G07
 ```
 
-- **Model**: a free one, and the same one before and after. `opencode models | grep free` lists them. All of them share one allowance, which about 25 journeys use up; a turn then ends with `Free usage limit reached`. The signed-in Doubao CLI is the other choice (`EVAL_PROVIDER=acp:doubao EVAL_MODEL=person-deepseek-v4-1-flash-261017`); it draws on the owner's monthly allowance, so run single journeys there and ask before a full round. D01 and D02 put a stand-in in place of Doubao, so they cannot run on it.
+- **Model**: a free one, and the same one before and after. `opencode models | grep free` lists them. All of them share one allowance, which about 25 journeys use up; a turn then ends with `Free usage limit reached`. The signed-in Doubao CLI is the other choice (`EVAL_PROVIDER=acp:doubao EVAL_MODEL=person-deepseek-v4-1-flash-261017`); it draws on the owner's monthly allowance, so run single journeys there and ask before a full round. D01 and D02 put a stand-in in place of Doubao, so they cannot run on it. D06 needs a model that sees pictures.
 - **Accounts**: the runner gets its own empty `HOME` with a link to the sign-in of the chosen provider only, and no API keys from your shell, so a helper cannot start on another account. For a provider other than `opencode`, `codebuddy` or `acp:doubao`, name its sign-in folders in `EVAL_HOME_LINKS` (comma-separated, relative to `HOME`).
 - **Snapshots** hold the name of the signed-in account. Compact them with `scripts/site/compact-eval-sessions.mjs` before publishing.
 - **Disk**: a runner refuses work with less than 5 GB free, so the run stops at once when `TMPDIR` is short of space.

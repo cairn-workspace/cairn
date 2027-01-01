@@ -33,6 +33,27 @@ function coversAllNonAttachmentLines(segText: string, quotes: readonly string[])
   return nonAttachmentLines.every((line) => quotedText.includes(line));
 }
 
+/**
+ * `quote` with the owner's own line for each file it names. The address in such a line is 60 random
+ * characters: a model that copies them wrong, or gives only the file name, still says which file it means.
+ */
+function withOwnerFileLines(quote: string, owned: readonly TaskSegment[]): string[] {
+  if (owned.some((seg) => seg.text.includes(quote))) return [quote];
+  const files = owned.flatMap((seg) => parseAttachmentTokenLines(seg.text));
+  const words: string[] = [];
+  const lines: string[] = [];
+  for (const line of quote.split(/\r?\n/)) {
+    const named = files.filter((file) => line.includes(file.attachmentId));
+    const labelled = named.length > 0 ? named : files.filter((file) => file.label === line.trim());
+    const addresses = new Set(labelled.map((file) => file.attachmentId));
+    const file = addresses.size === 1 ? labelled[0] : undefined;
+    if (file === undefined) words.push(line);
+    else lines.push(file.line.trim());
+  }
+  const rest = words.join('\n').trim();
+  return rest === '' ? lines : [rest, ...lines];
+}
+
 /** The owner's segments cut down to `quotes`, in the order they were said. */
 export function scopeOwnerSegments(
   segments: readonly TaskSegment[],
@@ -40,7 +61,7 @@ export function scopeOwnerSegments(
 ): TaskSegment[] {
   const owned = segments.filter((seg) => seg.author === 'owner');
   const bySegment = new Map<TaskSegment, string[]>();
-  for (const quote of quotes) {
+  for (const quote of quotes.flatMap((item) => withOwnerFileLines(item, owned))) {
     const matched = owned.find((seg) => seg.text.includes(quote));
     if (matched === undefined) {
       throw new HttpError(
