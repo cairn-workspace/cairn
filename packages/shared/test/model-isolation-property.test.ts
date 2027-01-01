@@ -147,11 +147,12 @@ describe('L0 property tests: single-model quota failure isolation', () => {
 
   test('Google AI Studio batch import parsing preserves order, redacts middle characters, and targets OpenAI-compatible Gemini endpoint', () => {
     const meta = resolveBatchVendorMeta('google');
-    expect(meta).toEqual({
+    expect(meta).toMatchObject({
       baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
       api: 'openai-completions',
       authHeader: false,
     });
+    expect(meta?.models?.map((m) => m.id)).toContain('gemini-3.5-flash-lite');
 
     const envKeys = [null, 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_AI_API_KEY'] as const;
     const keys = envKeys.map((_, idx) => ['AIza', `SyPropKey${idx}ABCDEF1234`].join(''));
