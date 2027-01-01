@@ -25,6 +25,7 @@ import {
   stripWorkerHandBackLines,
   withoutPartialHandBackLine,
 } from "../../../../packages/shared/src/protocol/worker-hand-back";
+import { TOOL_NAMES } from "../../../../packages/shared/src/protocol/tool-names";
 import { isCairnMcpServerName, unwrapCairnToolCall } from "../../../../packages/shared/src/tools/tool-call";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
 import { t } from "../i18n";
@@ -56,6 +57,7 @@ export { describeTool, stepMark, taskCheckoutBranch, taskReceiptChangedFiles };
 import {
   type Data,
   type StepTokenUsage,
+  type SystemInputKind,
   type TraceItem,
   type TruncatedStepRecord,
   type WorkStep,
@@ -71,6 +73,7 @@ import {
 } from "./work-trace-types";
 export {
   type StepTokenUsage,
+  type SystemInputKind,
   type TraceItem,
   type TruncatedStepRecord,
   type WorkStep,
@@ -403,6 +406,13 @@ function ownerWordsOfReply(text: string, streaming: boolean): string {
     .replace(/\s+$/, "");
 }
 
+function isNoActionNeededToolRecord(p: Data): boolean {
+  const rawName = str(p.title, p.toolName, p.name, p.tool, obj(p.tool).name);
+  if (!rawName) return false;
+  const { name } = calledTool(rawName, decode(p.input ?? p.arguments ?? p.rawInput ?? p.args));
+  return name.trim().replace(/^mcp__cairn__/i, "") === TOOL_NAMES.noActionNeeded;
+}
+
 export function extractMessageWorkSteps(msg: CairnMessage): WorkStep[] {
   if (takeoverCardOf(msg.content, msg.id) || ownBrowserSetupCallOf(msg.content)?.setup) return [];
   const steps: WorkStep[] = [];
@@ -410,7 +420,9 @@ export function extractMessageWorkSteps(msg: CairnMessage): WorkStep[] {
   const stored = obj(msg.content);
   if (stored.kind === "toolcall") {
     const call = obj(stored.call);
-    tool(steps, calls, { ...call, status: call.isError === true ? "failed" : "completed" }, msg.id, msg.id);
+    const payload = { ...call, status: call.isError === true ? "failed" : "completed" };
+    const step = tool(steps, calls, payload, msg.id, msg.id);
+    if (isNoActionNeededToolRecord(payload) && step.status !== "failed" && step.status !== "stopped") return [];
     return steps;
   }
   const parts = Array.isArray(msg.content) ? msg.content : stored.parts;
@@ -419,13 +431,21 @@ export function extractMessageWorkSteps(msg: CairnMessage): WorkStep[] {
     (idx, b, i) => (["toolCall", "tool_call", "tool_use"].includes(str(obj(b).type)) ? i : idx),
     -1,
   );
+  const noActionSteps = new Set<WorkStep>();
+  let hasReplyText = false;
   for (const [i, b] of parts.entries()) {
     const p = obj(b),
       key = msg.id + "-" + i;
+    if (i > lastCall && p.type === "text" && str(p.text)) hasReplyText = true;
     if (i < lastCall && p.type === "text" && str(p.text))
       steps.push({ key, kind: "note", title: "", detail: str(p.text), icon: "search" });
-    if (["toolCall", "tool_call", "tool_use", "toolResult", "tool_result"].includes(str(p.type)))
-      tool(steps, calls, p, msg.id, key);
+    if (["toolCall", "tool_call", "tool_use", "toolResult", "tool_result"].includes(str(p.type))) {
+      const step = tool(steps, calls, p, msg.id, key);
+      if (isNoActionNeededToolRecord(p)) noActionSteps.add(step);
+    }
+  }
+  if (!hasReplyText && [...noActionSteps].some((step) => step.status !== "failed" && step.status !== "stopped")) {
+    return [];
   }
   return steps;
 }
@@ -652,6 +672,20 @@ function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" |
   return undefined;
 }
 
+function classifySystemInputKind(p: Data, text: string): SystemInputKind | undefined {
+  if (isMainCatchUpUserRecord(p)) return "main-catch-up";
+  if (classifyUserRecordSender(p) !== "system") return undefined;
+  if (typeof p.origin === "string" && p.origin.trim() === "notification") return "notification";
+  if (p.origin && typeof p.origin === "object" && !Array.isArray(p.origin)) {
+    const o = obj(p.origin);
+    if (str(o.kind) === "notification") return "notification";
+    if (str(o.source) === "schedule") return "schedule";
+  }
+  if (str(p.clientMessageId).startsWith("schedule-")) return "schedule";
+  if (/^Scheduled follow-up you set earlier:/i.test(text.trim())) return "schedule";
+  return "system";
+}
+
 export function groupOarRecords(records: OarStreamRecord[], active = false, previous?: TraceItem[]): TraceItem[] {
   const out: TraceItem[] = [];
   const calls = new Map<string, WorkStep>();
@@ -855,13 +889,14 @@ export function groupOarRecords(records: OarStreamRecord[], active = false, prev
       rec.kind === "approval"
     ) {
       const text = str(p.text, p.message, p.question, p.input, p.reason, displayRaw(p));
-      const mainCatchUp = rec.kind === "user" && isMainCatchUpUserRecord(p);
+      const systemKind = rec.kind === "user" ? classifySystemInputKind(p, text) : undefined;
+      const isSystemInput = systemKind !== undefined;
       const parsedQa =
-        rec.kind === "user" && !mainCatchUp
+        rec.kind === "user" && !isSystemInput
           ? questionAnswerRecordPayloadSchema.safeParse(p.questionAnswer)
           : null;
       const questionAnswer =
-        rec.kind === "user" && !mainCatchUp
+        rec.kind === "user" && !isSystemInput
           ? (parsedQa?.success ? parsedQa.data : null) ??
             parseLegacyQuestionAnswerPrompt(text, str(p.clientMessageId))
           : null;
@@ -878,14 +913,14 @@ export function groupOarRecords(records: OarStreamRecord[], active = false, prev
       }
       const sender =
         rec.kind === "user"
-          ? mainCatchUp
+          ? isSystemInput
             ? "system"
             : questionAnswer
               ? "owner"
               : classifyUserRecordSender(p)
           : undefined;
       const briefing =
-        rec.kind === "user" && !mainCatchUp && !questionAnswer
+        rec.kind === "user" && !isSystemInput && !questionAnswer
           ? extractCoordinatorBriefing(text)
           : undefined;
       out.push({
@@ -894,7 +929,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false, prev
         kind: rec.kind,
         title: str(p.title),
         ...(sender ? { sender } : {}),
-        ...(mainCatchUp ? { systemKind: "main-catch-up" as const } : {}),
+        ...(systemKind ? { systemKind } : {}),
         ...(briefing ? { briefing } : {}),
         ...(questionAnswer ? { questionAnswer } : {}),
         ...(rec.kind === "approval" ? { approval: approvalOf(rec.sessionId, p) } : {}),
@@ -995,6 +1030,7 @@ export function placeCoordinatorWork(
   const turnStarts: number[] = [];
   const usageByTurn = new Map<number, StepTokenUsage>();
   const stoppedTurns = new Set<number>();
+  const noActionStepsByTurn = new Map<number, Set<WorkStep>>();
   const spoken: { turn: number; startedAt: number; text: string; open: boolean }[] = [];
   let turn = 0;
   let open: WorkStep[] = [];
@@ -1062,6 +1098,14 @@ export function placeCoordinatorWork(
     const added: WorkStep[] = [];
     const step = tool(added, calls, p, JSON.stringify([session, p.agentPath ?? []]), `${session}-${rec.globalSeq}`, rec.at, { sessionId: rec.sessionId, globalSeq: rec.globalSeq });
     if (added.length > 0) open.push(step);
+    if (isNoActionNeededToolRecord(p)) {
+      let turnSteps = noActionStepsByTurn.get(turn);
+      if (!turnSteps) {
+        turnSteps = new Set();
+        noActionStepsByTurn.set(turn, turnSteps);
+      }
+      turnSteps.add(step);
+    }
     spans.set(step, { turn, startedAt: spans.get(step)?.startedAt ?? rec.at, endedAt: rec.at });
   }
   if (!running) {
@@ -1229,10 +1273,18 @@ export function placeCoordinatorWork(
       list.push([span.startedAt, span.endedAt]);
     }
   }
+  const silentTurns = new Set<number>();
+  for (const [turnNum, turnSteps] of noActionStepsByTurn) {
+    const closedSilently = [...turnSteps].some((step) => step.status !== "failed" && step.status !== "stopped");
+    if (closedSilently && lastAnswerOfTurn(turnNum) === undefined) {
+      silentTurns.add(turnNum);
+    }
+  }
   const firstShown = rows[0]?.at ?? Number.NEGATIVE_INFINITY;
   const inOrder = [...spans].sort(([, a], [, b]) => a.startedAt - b.startedAt);
   const firstKeyBySlot = new Map<string, string>();
   for (const [step, span] of inOrder) {
+    if (silentTurns.has(span.turn)) continue;
     if (span.endedAt < firstShown) continue;
     if (step.kind === "thinking" && !step.underway && (lastAnswerOfTurn(span.turn)?.at ?? Number.POSITIVE_INFINITY) <= span.startedAt) continue;
     if (cards.has(step.tool)) continue;
