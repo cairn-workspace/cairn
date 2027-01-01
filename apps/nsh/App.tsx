@@ -401,11 +401,16 @@ function Workspace() {
         <View class={`flex-1 ${sidebarSlide.arriving() || rightSlide.arriving() ? "bg-background" : ""}`}>
           <ResizablePanelGroup
             axis="horizontal"
-            handleClass="w-[2px] bg-background"
+            handleClass="w-[2px]"
             handleAccessibilityLabel={t("menubar.resizePanels")}
             renderHandle={(ctx) => {
               syncHandleState(ctx.index, ctx.state);
-              return <View class="w-[2px] flex-1 bg-background" />;
+              const slide = () => (ctx.index === 0 && sidebarSlide.mounted() ? sidebarSlide : rightSlide);
+              return (
+                <If when={!slide().leaving()}>
+                  <View testID={`panel-seam-${ctx.index}`} class="w-[2px] bg-background" style={{ height: rootSize().height }} />
+                </If>
+              );
             }}
 
             class="flex-1"

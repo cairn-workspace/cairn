@@ -944,10 +944,8 @@ export function RightToolbar() {
     const width = rightToolbarWidth(Boolean(activeHtmlPreviewTab()));
     const zoom = appZoom();
     const resizing = panelHandleDragging();
-    const changed =
-      prevOpen !== null &&
-      prevWidth !== null &&
-      (prevOpen !== open || Math.abs(width - prevWidth) >= 1);
+    // A layout animation here also moves every view that resizes in the same commit: the conversation does when the panel opens or closes.
+    const changed = prevOpen === open && prevWidth !== null && Math.abs(width - prevWidth) >= 1;
     const zoomChanged = prevZoom !== null && prevZoom !== zoom;
     if (changed && !zoomChanged && !reduceMotion() && !resizing) {
       toolbarEl?.animateLayout(CHROME_SLIDE);
