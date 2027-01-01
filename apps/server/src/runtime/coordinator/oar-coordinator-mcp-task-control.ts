@@ -26,10 +26,13 @@ import {
   buildCoordinatorDispatchDeps,
   type CoordinatorMcpDeps,
   parseOwnerMessageIds,
+  parseScopeQuotes,
   resolveCoordinatorMachineName,
   resolveCoordinatorUser,
+  resolveDispatchTodoOrigin,
   resolveSteerOwnerAttachments,
   sessionOrTodo,
+  sliceOwnerSegmentsByScopeQuotes,
   str,
   validateTargetPaths,
 } from './oar-coordinator-mcp-validation.js';
@@ -178,7 +181,9 @@ export async function handleMessageTask(
     );
   }
   const targetPaths = validateTargetPaths(args.targetPaths);
+  const rawScopeQuotes = parseScopeQuotes(args.scopeQuotes);
   const text = rawText ?? '';
+  const currentTurnId = deps.turnId?.() ?? null;
   const rawMode = args.mode;
   let explicitMode: TodoMode | undefined;
   if (rawMode !== undefined) {
@@ -204,6 +209,53 @@ export async function handleMessageTask(
       if (targetTodoRow.latestBuildId === null && targetTodoRow.phase === 'todo') {
         const explicitOwnerMessageIds = parseOwnerMessageIds(args);
         const mergeRequest = quotedOwnerMessage(deps, args, 'mergeRequestQuote');
+        let scopedUpNextOrigin: ReturnType<typeof resolveDispatchTodoOrigin> | undefined;
+        let upNextForwardedKind: 'whole' | 'quoted' | 'none' = 'none';
+        let upNextUsedWholeTurn = false;
+        if (rawScopeQuotes !== undefined) {
+          const baseOrigin = resolveDispatchTodoOrigin(deps, '');
+          const ownerSegs = (baseOrigin.request?.segments ?? []).filter(
+            (s) => s.author === 'owner',
+          );
+          if (ownerSegs.length === 0) {
+            throw new HttpError(
+              400,
+              'scopeQuotes requires a current owner chat message; on automation/wake turns pass text instead',
+            );
+          }
+          const sliced = sliceOwnerSegmentsByScopeQuotes(ownerSegs, rawScopeQuotes);
+          scopedUpNextOrigin = {
+            ...baseOrigin,
+            ...(baseOrigin.request !== undefined
+              ? { request: { ...baseOrigin.request, segments: sliced } }
+              : {}),
+          };
+          upNextForwardedKind = 'quoted';
+        } else if (explicitOwnerMessageIds === undefined) {
+          const baseOrigin = resolveDispatchTodoOrigin(deps, '');
+          const hasOwnerSegs = (baseOrigin.request?.segments ?? []).some(
+            (s) => s.author === 'owner',
+          );
+          if (hasOwnerSegs) {
+            if (text.trim() !== '') {
+              throw new HttpError(
+                400,
+                'message_task cannot combine a Coordinator note (text) with the whole current-turn owner message. Pass scopeQuotes (exact verbatim substrings from the owner message(s)) to forward only the words for this task, omit text to forward the whole owner message, or pass ownerMessageIds: [] to send a Coordinator-only note without forwarding the owner message.',
+              );
+            }
+            const priorUnscoped = runtime.getUnscopedTurnDispatch(currentTurnId);
+            if (priorUnscoped !== undefined && priorUnscoped.todoId !== targetTodoRow.id) {
+              throw new HttpError(
+                400,
+                `This turn already forwarded the full owner message(s) to task "${priorUnscoped.title}" (${priorUnscoped.todoId}). To message another task from this same turn without cloning the entire prompt and attachments, pass scopeQuotes (exact verbatim substrings from the owner's message(s)) or ownerMessageIds: [] for a Coordinator-only note.`,
+              );
+            }
+            upNextForwardedKind = 'whole';
+            upNextUsedWholeTurn = true;
+          }
+        } else if (explicitOwnerMessageIds.length > 0) {
+          upNextForwardedKind = 'whole';
+        }
         const promotedFrom: TodoMode | null =
           explicitMode !== undefined && targetTodoRow.mode !== explicitMode
             ? targetTodoRow.mode
@@ -219,8 +271,15 @@ export async function handleMessageTask(
           ...(targetPaths !== undefined ? { targetPaths } : {}),
           ...(deferredStart !== undefined ? { deferredStart } : {}),
           ...(explicitOwnerMessageIds !== undefined ? { explicitOwnerMessageIds } : {}),
+          ...(scopedUpNextOrigin !== undefined ? { turnOrigin: scopedUpNextOrigin } : {}),
           ...(explicitMode !== undefined ? { mode: explicitMode } : {}),
         });
+        if (upNextUsedWholeTurn) {
+          runtime.recordUnscopedTurnDispatch(currentTurnId, {
+            todoId: targetTodoRow.id,
+            title: targetTodoRow.title,
+          });
+        }
         if (mergeRequest !== null) {
           recordMergeRequest(deps, { todoId: targetTodoRow.id }, mergeRequest);
         }
@@ -228,6 +287,7 @@ export async function handleMessageTask(
           ok: true,
           started: false,
           mode: 'up_next_updated' as const,
+          forwardedOwnerMessage: upNextForwardedKind,
           id: updated.id,
           taskId: updated.todoId,
           todoId: updated.todoId,
@@ -299,7 +359,18 @@ export async function handleMessageTask(
     text,
     targetSessionId,
     explicitOwnerMessageIds,
+    rawScopeQuotes,
   );
+  const targetTodoIdForTurn = target.todoId ?? allLinked[0]?.id ?? targetSessionId;
+  if (steerForward.usedCurrentTurnWholeMessage) {
+    const priorUnscoped = runtime.getUnscopedTurnDispatch(currentTurnId);
+    if (priorUnscoped !== undefined && priorUnscoped.todoId !== targetTodoIdForTurn) {
+      throw new HttpError(
+        400,
+        `This turn already forwarded the full owner message(s) to task "${priorUnscoped.title}" (${priorUnscoped.todoId}). To message another task from this same turn without cloning the entire prompt and attachments, pass scopeQuotes (exact verbatim substrings from the owner's message(s)) or ownerMessageIds: [] for a Coordinator-only note.`,
+      );
+    }
+  }
   const pathsBlock =
     targetPaths !== undefined && targetPaths.length > 0
       ? `[Known paths]\n${targetPaths.map((p) => `- ${p}`).join('\n')}`
@@ -398,6 +469,12 @@ export async function handleMessageTask(
   }
   reopenSteeredTodo(targetSessionId);
   const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, targetSessionId, target.todoId);
+  if (steerForward.usedCurrentTurnWholeMessage) {
+    runtime.recordUnscopedTurnDispatch(currentTurnId, {
+      todoId: linkedTask?.todoId ?? targetTodoIdForTurn,
+      title: linkedTask?.title ?? targetTodoForMode?.title ?? targetSessionId,
+    });
+  }
   const modeFields = {
     ...(effectiveTaskMode !== undefined ? { taskMode: effectiveTaskMode } : {}),
     ...(promotedFrom !== null ? { promotedFrom } : {}),
@@ -407,6 +484,7 @@ export async function handleMessageTask(
     return {
       ok: true,
       mode: 'live_steer',
+      forwardedOwnerMessage: steerForward.forwardedOwnerMessage,
       sessionId: targetSessionId,
       ...(linkedTask ?? {}),
       ...modeFields,
@@ -426,6 +504,7 @@ export async function handleMessageTask(
     return {
       ok: true,
       mode: 'followup_resume',
+      forwardedOwnerMessage: steerForward.forwardedOwnerMessage,
       sessionId: row.id,
       ...(linkedTask ?? {}),
       ...modeFields,
@@ -441,6 +520,7 @@ export async function handleMessageTask(
   return {
     ok: true,
     mode: 'followup_queued',
+    forwardedOwnerMessage: steerForward.forwardedOwnerMessage,
     sessionId: row.id,
     ...(linkedTask ?? {}),
     ...modeFields,

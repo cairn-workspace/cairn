@@ -605,9 +605,14 @@ describe('dispatch_task scopeQuotes verbatim slicing, attachment binding & anti-
     await expect(
       handleMessageTask(deps, runtime, { taskId: liveTodoId, text: '看 attachment:t/x.png' }),
     ).rejects.toThrow(/attachment tokens/i);
-    const steered = (await handleMessageTask(deps, runtime, {
-      taskId: liveTodoId,
-    })) as Record<string, unknown>;
+    const steerTurnDeps = depsOf(s, threadId, ['msg-scope-struct'], 'turn-steer-notext');
+    const steered = (await handleMessageTask(
+      steerTurnDeps,
+      createCoordinatorDispatchRuntime(steerTurnDeps),
+      {
+        taskId: liveTodoId,
+      },
+    )) as Record<string, unknown>;
     expect(steered.ok).toBe(true);
   });
 });

@@ -472,6 +472,88 @@ function stripAttachmentTokens(text: string, tokensToStrip: readonly string[]): 
     .trim();
 }
 
+export function parseScopeQuotes(raw: unknown): string[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new HttpError(
+      400,
+      'scopeQuotes must be a non-empty array of verbatim substrings from the owner message(s)',
+    );
+  }
+  const normalized: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string' || item.trim() === '') {
+      throw new HttpError(
+        400,
+        'scopeQuotes entries must be non-empty verbatim substrings from the owner message(s)',
+      );
+    }
+    normalized.push(item.trim());
+  }
+  return normalized;
+}
+
+export function coversAllNonAttachmentLines(segText: string, quotes: readonly string[]): boolean {
+  const attachmentLines = new Set(parseAttachmentTokenLines(segText).map((ref) => ref.line.trim()));
+  const nonAttachmentLines = segText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !attachmentLines.has(line));
+  if (nonAttachmentLines.length === 0) return true;
+  const quotedText = quotes.join('\n');
+  return nonAttachmentLines.every((line) => quotedText.includes(line));
+}
+
+export function sliceOwnerSegmentsByScopeQuotes(
+  ownerSegments: readonly TaskSegment[],
+  rawScopeQuotes: readonly string[],
+): TaskSegment[] {
+  const segmentIndexMap = new Map<TaskSegment, number>();
+  for (let idx = 0; idx < ownerSegments.length; idx++) {
+    const seg = ownerSegments[idx];
+    if (seg !== undefined) segmentIndexMap.set(seg, idx);
+  }
+  const groupedBySeg = new Map<TaskSegment, string[]>();
+  const segmentOrder: TaskSegment[] = [];
+  for (const quote of rawScopeQuotes) {
+    const matched = ownerSegments.find((seg) => seg.text.includes(quote));
+    if (matched === undefined) {
+      throw new HttpError(
+        400,
+        `scopeQuotes entry "${quote.slice(0, 60)}" must be copied verbatim (exact substring) from the current owner message(s)`,
+      );
+    }
+    let bucket = groupedBySeg.get(matched);
+    if (bucket === undefined) {
+      bucket = [];
+      groupedBySeg.set(matched, bucket);
+      segmentOrder.push(matched);
+    }
+    if (!bucket.includes(quote)) bucket.push(quote);
+  }
+  segmentOrder.sort((a, b) => (segmentIndexMap.get(a) ?? 0) - (segmentIndexMap.get(b) ?? 0));
+  return segmentOrder.map((seg) => {
+    const quotes = [...(groupedBySeg.get(seg) ?? [])].sort(
+      (a, b) => seg.text.indexOf(a) - seg.text.indexOf(b),
+    );
+    const hasExplicitAttachment = quotes.some((q) => parseAttachmentTokenLines(q).length > 0);
+    const shouldInheritSegmentAttachments =
+      !hasExplicitAttachment && coversAllNonAttachmentLines(seg.text, quotes);
+    const segAttachments = shouldInheritSegmentAttachments
+      ? parseAttachmentTokenLines(seg.text).map((ref) => ref.line.trim())
+      : [];
+    const combinedLines = [...quotes];
+    for (const tok of segAttachments) {
+      if (!combinedLines.some((line) => line.includes(tok))) combinedLines.push(tok);
+    }
+    return {
+      ...seg,
+      text: combinedLines.join('\n'),
+      source: seg.source.kind === 'chat' ? { ...seg.source, span: 'quote' } : seg.source,
+    };
+  });
+}
+
 export function parseOwnerMessageIds(
   args: Readonly<Record<string, unknown>>,
 ): string[] | undefined {
@@ -652,20 +734,36 @@ export function validateTargetPaths(raw: unknown): string[] | undefined {
   return out.length > 0 ? out : undefined;
 }
 
+export type ForwardedOwnerMessageKind = 'whole' | 'quoted' | 'none';
+
 export function resolveSteerOwnerAttachments(
   deps: CoordinatorMcpDeps,
   text: string,
   targetSessionId: string,
   explicitOwnerMessageIds?: readonly string[],
-): { readonly text: string; readonly grantAttachmentIds: readonly string[] } {
+  scopeQuotes?: readonly string[],
+): {
+  readonly text: string;
+  readonly grantAttachmentIds: readonly string[];
+  readonly forwardedOwnerMessage: ForwardedOwnerMessageKind;
+  readonly usedCurrentTurnWholeMessage: boolean;
+} {
   const threadId = deps.threadId;
   if (!threadId) {
     if (explicitOwnerMessageIds !== undefined && explicitOwnerMessageIds.length > 0) {
       throw new HttpError(400, 'ownerMessageIds requires an active conversation thread');
     }
+    if (scopeQuotes !== undefined) {
+      throw new HttpError(
+        400,
+        'scopeQuotes requires a current owner chat message; on automation/wake turns pass text instead',
+      );
+    }
     return {
       text: renderForwardedSteerText({ ownerMessages: [], coordinatorNote: text }),
       grantAttachmentIds: [],
+      forwardedOwnerMessage: 'none',
+      usedCurrentTurnWholeMessage: false,
     };
   }
   const alreadyGranted = new Set<string>(
@@ -683,6 +781,82 @@ export function resolveSteerOwnerAttachments(
     ownerIds,
     explicitOwnerMessageIds !== undefined,
   );
+  if (scopeQuotes !== undefined) {
+    if (resolvedEntries.length === 0) {
+      throw new HttpError(
+        400,
+        'scopeQuotes requires a current owner chat message; on automation/wake turns pass text instead',
+      );
+    }
+    const entryIndexMap = new Map<ResolvedOwnerMessageEntry, number>();
+    for (let idx = 0; idx < resolvedEntries.length; idx++) {
+      const entry = resolvedEntries[idx];
+      if (entry !== undefined) entryIndexMap.set(entry, idx);
+    }
+    const groupedByEntry = new Map<ResolvedOwnerMessageEntry, string[]>();
+    const entryOrder: ResolvedOwnerMessageEntry[] = [];
+    for (const quote of scopeQuotes) {
+      const matched = resolvedEntries.find((entry) => entry.displayText.includes(quote));
+      if (matched === undefined) {
+        throw new HttpError(
+          400,
+          `scopeQuotes entry "${quote.slice(0, 60)}" must be copied verbatim (exact substring) from the current owner message(s)`,
+        );
+      }
+      let bucket = groupedByEntry.get(matched);
+      if (bucket === undefined) {
+        bucket = [];
+        groupedByEntry.set(matched, bucket);
+        entryOrder.push(matched);
+      }
+      if (!bucket.includes(quote)) bucket.push(quote);
+    }
+    entryOrder.sort((a, b) => (entryIndexMap.get(a) ?? 0) - (entryIndexMap.get(b) ?? 0));
+    for (const entry of entryOrder) {
+      const quotes = [...(groupedByEntry.get(entry) ?? [])].sort(
+        (a, b) => entry.displayText.indexOf(a) - entry.displayText.indexOf(b),
+      );
+      const hasExplicitAttachment = quotes.some((q) => parseAttachmentTokenLines(q).length > 0);
+      const shouldInheritAttachments =
+        !hasExplicitAttachment && coversAllNonAttachmentLines(entry.displayText, quotes);
+      const alreadyGrantedTokens: string[] = [];
+      for (const [id, token] of entry.attachmentTokens) {
+        const quotedIncludesToken = quotes.some((q) => q.includes(token) || q.includes(id));
+        if (!shouldInheritAttachments && !quotedIncludesToken) continue;
+        if (alreadyGranted.has(id)) {
+          alreadyGrantedTokens.push(token);
+          continue;
+        }
+        if (granted.has(id)) continue;
+        granted.add(id);
+        missingTokens.push(token);
+      }
+      const cleanedQuotes = stripAttachmentTokens(quotes.join('\n'), alreadyGrantedTokens);
+      if (cleanedQuotes !== '') {
+        forwardedOwnerTexts.push(cleanedQuotes);
+      }
+    }
+    let relayedText = renderForwardedSteerText({
+      ownerMessages: forwardedOwnerTexts,
+      coordinatorNote: text,
+    });
+    const unincludedTokens = missingTokens.filter((token) => !relayedText.includes(token));
+    if (unincludedTokens.length > 0) {
+      relayedText = `${relayedText.trimEnd()}\n\n${unincludedTokens.join('\n')}`;
+    }
+    return {
+      text: relayedText,
+      grantAttachmentIds: [...granted],
+      forwardedOwnerMessage: 'quoted',
+      usedCurrentTurnWholeMessage: false,
+    };
+  }
+  if (explicitOwnerMessageIds === undefined && text.trim() !== '' && resolvedEntries.length > 0) {
+    throw new HttpError(
+      400,
+      'message_task cannot combine a Coordinator note (text) with the whole current-turn owner message. Pass scopeQuotes (exact verbatim substrings from the owner message(s)) to forward only the words for this task, omit text to forward the whole owner message, or pass ownerMessageIds: [] to send a Coordinator-only note without forwarding the owner message.',
+    );
+  }
   for (const entry of resolvedEntries) {
     const alreadyGrantedTokens: string[] = [];
     for (const [id, token] of entry.attachmentTokens) {
@@ -707,7 +881,14 @@ export function resolveSteerOwnerAttachments(
   if (unincludedTokens.length > 0) {
     relayedText = `${relayedText.trimEnd()}\n\n${unincludedTokens.join('\n')}`;
   }
-  return { text: relayedText, grantAttachmentIds: [...granted] };
+  const forwardedWhole = forwardedOwnerTexts.length > 0 || missingTokens.length > 0;
+  return {
+    text: relayedText,
+    grantAttachmentIds: [...granted],
+    forwardedOwnerMessage: forwardedWhole ? 'whole' : 'none',
+    usedCurrentTurnWholeMessage:
+      explicitOwnerMessageIds === undefined && resolvedEntries.length > 0,
+  };
 }
 
 export function resolveTeamTodoRow(db: Db, teamId: string, ref: string) {

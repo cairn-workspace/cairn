@@ -243,6 +243,12 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Optional owner message IDs from this conversation whose verbatim words should be forwarded to the Worker alongside your note. Omit during a normal chat turn to forward the current turn’s owner message(s) automatically.',
           },
+          scopeQuotes: {
+            type: 'array',
+            items: { type: 'string' },
+            description:
+              'Optional array of exact verbatim substrings copied from the current owner message(s) that belong to this task. Required when sending a Coordinator note (text) during an owner chat turn (unless ownerMessageIds is passed explicitly, e.g. [] for a Coordinator-only note), or when a second task in the same turn needs part of the owner message.',
+          },
           mode: {
             type: 'string',
             enum: [...TODO_MODES],

@@ -193,6 +193,7 @@ describe('pending todo message_task verbatim attachments and autoStartAfterTaskI
     const updated = (await h.tool('message_task', ['msg-dep-followup']).invoke({
       taskId: dep.taskId,
       text: note,
+      scopeQuotes: ['Match this exact spacing'],
       autoStartAfterTaskId: prereq.taskId,
     })) as Record<string, unknown>;
     expect(updated).toMatchObject({
