@@ -6,7 +6,7 @@ const card = (requestId: string, over: Partial<QuestionCard["questions"][number]
   requestId,
   status: "pending",
   questions: [{ header: "时间", question: "何时？", options: [{ label: "今天" }, { label: "明天" }], multiSelect: false, ...over }],
-  answers: [],
+  answers: [], replaced: false, attachments: [],
 });
 const short: WaitingQuestion = { card: card("short"), threadId: "c1" };
 const long: WaitingQuestion = { card: card("long", { multiSelect: true }), threadId: "c1" };
