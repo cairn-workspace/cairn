@@ -204,7 +204,7 @@ export const enUSApps: Record<keyof typeof zhCNApps, string> = {
   "connect.secretReplaceTitle": "Replace {name}",
   "connect.newValueLabel": "New value",
   "connect.addDeviceTitle": "One-time sign-in code",
-  "connect.loginCodeIntro": "Enter the server address and code on another computer or browser.",
+  "connect.loginCodeIntro": "Enter the server address and code in Cairn on another computer.",
   "connect.regenerate": "Regenerate",
   "connect.serverUrlLabel": "Server URL",
   "connect.copyUrl": "Copy URL",

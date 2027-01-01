@@ -175,12 +175,14 @@ export async function authenticatedMachineClient(options: {
     fetchImpl: options.fetchImpl ?? fetch,
     log: (line) => options.logger.machine(line),
   });
+  let switchedServerUrl: string | undefined;
   const client = new MachineClient({
     serverUrl: options.config.serverUrl,
     ...(initialFallbacks !== undefined && initialFallbacks.length > 0
       ? { fallbackServerUrls: initialFallbacks }
       : {}),
     onServerUrlChange: (nextUrl) => {
+      switchedServerUrl = nextUrl;
       credential.setOrigin(nextUrl);
       options.logger.machine(`switched server route to ${nextUrl}`);
     },
@@ -192,7 +194,7 @@ export async function authenticatedMachineClient(options: {
   client.setFallbackServerUrls(machineJson.fallbackServerUrls ?? options.config.fallbackServerUrls);
   return {
     machineId: machineJson.machineId,
-    serverUrl: client.serverUrl,
+    serverUrl: switchedServerUrl ?? machineJson.serverUrl,
     authHeader: () => credential.authorization(),
     client,
     stop: () => credential.stop(),

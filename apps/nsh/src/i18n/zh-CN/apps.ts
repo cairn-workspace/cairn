@@ -202,7 +202,7 @@ export const zhCNApps = {
   "connect.secretReplaceTitle": "更换 {name}",
   "connect.newValueLabel": "新的值",
   "connect.addDeviceTitle": "一次性登录码",
-  "connect.loginCodeIntro": "在另一台电脑或网页端输入下方地址和登录码接入。",
+  "connect.loginCodeIntro": "在另一台电脑的 Cairn 中输入下方地址和登录码接入。",
   "connect.regenerate": "换一个",
   "connect.serverUrlLabel": "服务器地址",
   "connect.copyUrl": "复制地址",

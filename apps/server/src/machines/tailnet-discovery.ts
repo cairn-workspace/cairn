@@ -7,7 +7,7 @@ import type { TailnetDiscovery } from '@cairn/shared';
 import { resolveTailscaleBinary } from '../lib/tailscale-cli.js';
 import type { TailnetPeerView } from './runner-bootstrap.js';
 
-export const MOBILE_TAILNET_OS = new Set(['ios', 'android', 'ipados', 'tvos', 'watchos']);
+export const MOBILE_TAILNET_OS: readonly string[] = ['ios', 'android', 'ipados', 'tvos', 'watchos'];
 
 const TAILSCALE_STATUS_TIMEOUT_MS = 2_500;
 const TAILSCALE_STATUS_MAX_BUFFER = 2 * 1024 * 1024;
@@ -109,7 +109,7 @@ export function parseTailscaleStatusPeers(
     const rawOs = typeof entry.OS === 'string' ? entry.OS.trim() : '';
     if (rawOs === '') continue;
     const osLower = rawOs.toLowerCase();
-    if (MOBILE_TAILNET_OS.has(osLower)) continue;
+    if (MOBILE_TAILNET_OS.includes(osLower)) continue;
 
     const tailscaleIPs = sortTailscaleIps(entry.TailscaleIPs);
     const dnsName = parseDnsName(entry.DNSName);

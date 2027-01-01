@@ -12,7 +12,7 @@ import { batch, Storage } from "nsh";
 import { fetchBootstrapIfChanged, fetchRunnerInstallRoutes, loadLocalHostConfig, moveHostData, type MoveHostOptions, pairWithCode, signInWithPassword, signInWithToken, signOutDevice } from "../../api/cairn-client";
 import { isLoopbackOrigin } from "../../lib/remote-url";
 import { resolveBootstrapTargetOrigin, toMigrationSummary } from "../../features/settings/cloud-migration-form";
-import { setLocalHostReattachHandler } from "../../api/http";
+import { type BootstrapSnapshot, setLocalHostReattachHandler } from "../../api/http";
 import type { HostConfig } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
 import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, oarRecords, foldedProjects, clearAllPendingAttachments, computerScreenSessions, selectedMachineId, selectedBrowserMachineId, settingsOpen, onboardingOpen, settingsCache, currentConversationId, serverAccounts, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, errorText, occupiedServer, lastMigrationSummary, providerOrderOverride, settledQuestions, sessionBridge, activeAccountSwitches, type SignIn } from "./state";
@@ -513,8 +513,9 @@ export async function connect(chosen?: SavedHostEntry) {
       }
     }
     await settleBootstrapFlight();
+    type ChangedBootstrapSnapshot = Extract<BootstrapSnapshot, { status: "changed" }>;
     let host = cfg;
-    let loaded: Awaited<ReturnType<typeof fetchBootstrapIfChanged>>;
+    let loaded: ChangedBootstrapSnapshot;
     try {
       loaded = await fetchBootstrapIfChanged(host, null);
     } catch (primaryErr) {
@@ -522,7 +523,7 @@ export async function connect(chosen?: SavedHostEntry) {
         host.source !== "this-computer" && !isLoginExpired(primaryErr)
           ? (host.fallbackUrls ?? [])
           : [];
-      let recovered: { host: HostConfig; loaded: Awaited<ReturnType<typeof fetchBootstrapIfChanged>> } | null = null;
+      let recovered: { host: HostConfig; loaded: ChangedBootstrapSnapshot } | null = null;
       for (const altUrl of fallbacks) {
         const candidate: HostConfig = {
           ...host,
