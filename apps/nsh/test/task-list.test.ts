@@ -124,7 +124,7 @@ test("tasksByGroup sorts archived tasks by archivedAt descending before lastRunA
         }),
       ],
     } as never);
-    const archivedSection = tasksByGroup().find((s) => s.id === "ended");
+    const archivedSection = tasksByGroup().find((s) => s.id === "completed");
     expect(archivedSection?.items.map((item) => item.id)).toEqual([
       "newer-archive-older-run",
       "older-archive-newer-run",
