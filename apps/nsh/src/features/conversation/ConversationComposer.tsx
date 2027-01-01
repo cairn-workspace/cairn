@@ -503,8 +503,14 @@ export function SelectionCommentOverlay(props: {
   // selection does not close it: Escape, a press outside and sending do.
   const commentTarget = signal<{ source: string; text: string; pageBounds?: Bounds } | null>(null);
   const sendAction = useFallibleAction({ resetOn: () => commentTarget()?.text ?? "" });
+  let writtenFor = "";
   const close = () => {
     commentEditor.setText("");
+    hide();
+  };
+  // Words already written come back when the same text is selected again.
+  const hide = () => {
+    writtenFor = untracked(commentTarget)?.text ?? "";
     commentTarget.set(null);
     if (untracked(selectionQuote)?.source === source()) selectionQuote.set(null);
     sendAction.clearError();
@@ -567,7 +573,9 @@ export function SelectionCommentOverlay(props: {
     if (sel && sel.source === source()) {
       if (untracked(commentTarget) !== sel) {
         queueMicrotask(() => {
-          if (untracked(selectionQuote) === sel) commentTarget.set(sel);
+          if (untracked(selectionQuote) !== sel) return;
+          if (sel.text !== writtenFor && !untracked(commentTarget)) commentEditor.setText("");
+          commentTarget.set(sel);
         });
       }
       cleanup(
@@ -597,6 +605,7 @@ export function SelectionCommentOverlay(props: {
             voice={voice}
             onSend={() => void sendSelectionComment()}
             onClose={close}
+            onPressOutside={hide}
           />
           <View style={{ position: "absolute", left: props.area.left, width: props.area.width, bottom: 16, pointerEvents: "box-none" }} class="items-center px-4">
             <InlineErrorSlot
