@@ -10,7 +10,7 @@ import { isWindowsDesktop, supportsQuitUpdateHandoff } from "../../lib/platform/
 import { Application, isAvailable, Window } from "nsh/desktop";
 import { VersionUpdater } from "cairn/native";
 import { checkForUpdate, downloadUpdate, shellInfo } from "nsh/updater";
-import { checkUpdateWithFallback, createAppUpdateController, createUpdateCheckScheduler, DEFAULT_RELAUNCH_WATCHDOG_MS, fetchLatestManifestVersion, fetchReleaseNotesBundleForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, nonEmptyNotes, parseStructuredReleaseNotes, resolveAppUpdateCheckIntervalMs, resolveOnboardingUpdateMode, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, parseAppUpdateOutcome, shouldReportAppUpdateFailure, type AppUpdateApi, type AppUpdateOutcomeSnapshot, type AppUpdateState, type UpdateCheckScheduler, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
+import { checkUpdateWithFallback, createAppUpdateController, createSingleFlightUpdateCheck, createUpdateCheckScheduler, DEFAULT_RELAUNCH_WATCHDOG_MS, fetchLatestManifestVersion, fetchReleaseNotesBundleForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, nonEmptyNotes, parseStructuredReleaseNotes, resolveAppUpdateCheckIntervalMs, resolveOnboardingUpdateMode, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, parseAppUpdateOutcome, shouldReportAppUpdateFailure, type AppUpdateApi, type AppUpdateOutcomeSnapshot, type AppUpdateState, type UpdateCheckScheduler, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
 import nshConfig from "../../../nsh.json";
 import { detachThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
@@ -336,6 +336,9 @@ let activeUpdateSource: UpdaterSourceSpec | null = null;
 let lastFailedDownloadSourceId: string | null = null;
 let preferredCheckSourceId: string | null = null;
 let activeUpdateCheckManual = false;
+const serializedCheckForUpdate = createSingleFlightUpdateCheck((opts) =>
+  opts?.channel ? checkForUpdate({ channel: opts.channel }) : checkForUpdate(),
+);
 const appUpdateApi: AppUpdateApi = {
     peekLatestVersion: async (signal) => {
       const latest = await fetchLatestManifestVersion(resolveOrderedUpdaterSources(configuredUpdaterConfig()), signal);
@@ -361,10 +364,7 @@ const appUpdateApi: AppUpdateApi = {
                 ...configured.filter((source) => source.id === lastFailedDownloadSourceId),
               ]
             : configured;
-      const res = await checkUpdateWithFallback(
-        (opts) => (opts?.channel ? checkForUpdate({ channel: opts.channel }) : checkForUpdate()),
-        { sources },
-      );
+      const res = await checkUpdateWithFallback(serializedCheckForUpdate, { sources });
       activeUpdateSource = res.source;
       if (res.update && !nonEmptyNotes(res.update.notesZh)) {
         const urls = res.source ? [res.source.url, ...configuredUpdaterManifestUrls()] : configuredUpdaterManifestUrls();
