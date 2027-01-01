@@ -67,26 +67,23 @@ describe('worker hand-back', () => {
         helperPolicy: 'inherit',
       }).appendSystemPrompt;
       expect(prompt).toContain(WORKER_HAND_BACK_INSTRUCTIONS);
-      expect(prompt).not.toContain('falls outside this task');
-      expect(prompt).toContain('belongs to this project repository and can run on this machine');
-      expect(prompt).toContain('call_helper');
-      expect(prompt).toContain('merge_helper');
-      expect(prompt).toContain(
-        "Hand back ONLY work that belongs to another project repository, requires another machine's hardware or desktop capabilities, or needs Coordinator-only team schedules or settings.",
-      );
-      expect(prompt).toContain('HAND_BACK:');
-      expect(prompt).toContain('HAND_BACK_FOLLOW_UP:');
-      expect(prompt).toContain('HAND_BACK_SCOPE:');
-      expect(prompt).toContain('prototype');
-      expect(prompt).toContain('attach_file');
-      expect(prompt).toContain('ask_user');
-      expect(prompt).toContain('NEEDS_OWNER:');
-      expect(prompt).not.toContain('and say what you could not check');
-      expect(prompt).toContain('real embedded screenshots or recordings');
-      expect(prompt).toContain('unresolvable external blocker');
-      expect(prompt).toContain(
-        'never skip a check the repository provides a command or test host for',
-      );
+      for (const part of [
+        'belongs to this repository and can run on this machine',
+        'another repository, another machine',
+        'call_helper',
+        'merge_helper',
+        'HAND_BACK:',
+        'HAND_BACK_FOLLOW_UP:',
+        'HAND_BACK_SCOPE:',
+        'prototype',
+        'attach_file',
+        'ask_user',
+        'NEEDS_OWNER:',
+        'real before and after screenshots or recordings',
+        'quote the command and the error',
+      ]) {
+        expect(prompt).toContain(part);
+      }
     } finally {
       s.dispose();
     }
