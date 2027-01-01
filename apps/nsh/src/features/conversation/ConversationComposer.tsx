@@ -499,24 +499,12 @@ export function SelectionCommentOverlay(props: {
   testID?: string;
 }) {
   const source = () => props.source ?? "main";
+  // The box takes the keyboard as it opens, and macOS then clears the selection. So a cleared
+  // selection does not close it: Escape, a press outside and sending do.
   const commentTarget = signal<{ source: string; text: string; pageBounds?: Bounds } | null>(null);
-  const commentFocused = signal(false);
-  const pointerInside = signal(false);
-  const interacting = signal(false);
-  let interactTimer: ReturnType<typeof setTimeout> | undefined;
-  cleanup(() => clearTimeout(interactTimer));
-  const markInteracting = () => {
-    interacting.set(true);
-    clearTimeout(interactTimer);
-    interactTimer = setTimeout(() => interacting.set(false), 320);
-  };
   const sendAction = useFallibleAction({ resetOn: () => commentTarget()?.text ?? "" });
   const close = () => {
-    clearTimeout(interactTimer);
     commentEditor.setText("");
-    commentFocused.set(false);
-    pointerInside.set(false);
-    interacting.set(false);
     commentTarget.set(null);
     if (untracked(selectionQuote)?.source === source()) selectionQuote.set(null);
     sendAction.clearError();
@@ -591,19 +579,6 @@ export function SelectionCommentOverlay(props: {
           { when: "always", passThrough: true },
         ),
       );
-      return;
-    }
-    const keptAlive = () =>
-      untracked(commentFocused) ||
-      untracked(pointerInside) ||
-      untracked(interacting) ||
-      untracked(note).trim().length > 0;
-    if (!keptAlive() && untracked(commentTarget) !== null) {
-      queueMicrotask(() => {
-        if (!keptAlive() && untracked(selectionQuote)?.source !== source()) {
-          commentTarget.set(null);
-        }
-      });
     }
   });
 
@@ -617,15 +592,6 @@ export function SelectionCommentOverlay(props: {
             at={sel().pageBounds!}
             area={props.area}
             placement="top"
-            onPointerEnter={() => pointerInside.set(true)}
-            onPointerLeave={() => pointerInside.set(false)}
-            onInteractStart={markInteracting}
-            onFocusIn={() => {
-              clearTimeout(interactTimer);
-              interacting.set(false);
-              commentFocused.set(true);
-            }}
-            onFocusOut={() => commentFocused.set(false)}
             placeholder={voice.active() ? t("convPane.placeholderListening") : t("composer.quotePlaceholder")}
             busy={(props.busy ? props.busy() : sendingMessage()) || sendAction.pending()}
             voice={voice}

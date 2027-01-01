@@ -156,7 +156,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const thread = () => taskThreadOf(props.todoId);
   const helper = () => thread().helperView;
   const isOar = () => Boolean(todo()?.oarSessionId);
-  const running = () => Boolean(todo()?.oarSessionId) && phaseTone(todo()?.phase) === "running";
+  const running = computed(() => isOar() && phaseTone(todo()?.phase) === "running");
   let prevGroupedOar: TraceItem[] | undefined;
   const groupedOar = computed(() => {
     prevGroupedOar = projectConversationTimeline({

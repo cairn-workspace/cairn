@@ -94,6 +94,7 @@ import {
   ownerFollowupTextOf,
   receiptLandedOnBase,
   recordsForEpoch,
+  runCalledTool,
   type SurfacedDeliverable,
   wakeThreadOf,
   wakeUnlessQuiet,
@@ -545,6 +546,7 @@ async function syncOarWorkerTodoStatusInner(
         activeWatch !== null && completedPhase !== 'needs_input' && !unmerged
           ? formatActiveWatchSummary(activeWatch)
           : undefined,
+        runCalledTool(epochRecords),
       ),
       scopeProjectId: record.projectId,
     });

@@ -140,6 +140,8 @@ function createScriptedRuntime(opts: {
             }
             const tokens = opts.contextTokensByTurn?.[idx] ?? 20_000;
             emit([
+              { kind: 'tool_call_started', callId: 'seen', tool: 'list_tasks' },
+              { kind: 'tool_call_ended', callId: 'seen', result: 'ok' },
               { kind: 'text_delta', text: `reply-${idx}` },
               {
                 kind: 'usage',

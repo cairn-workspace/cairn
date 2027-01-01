@@ -8,6 +8,7 @@ import {
   stripWorkerHandBackLines,
   type TaskShip,
   type TodoRecord,
+  workspaceCheckoutOfStreamPayload,
 } from '@cairn/shared';
 import { and, eq, gte, like } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
@@ -239,6 +240,16 @@ export function recordsForEpoch(
     if (rec.runEpoch > maxEpoch) maxEpoch = rec.runEpoch;
   }
   return Number.isFinite(maxEpoch) ? records.filter((rec) => rec.runEpoch === maxEpoch) : records;
+}
+
+/** Whether the Worker called a tool in this run. What Cairn itself writes as a tool step does not count. */
+export function runCalledTool(records: readonly StreamRecord[], targetRunEpoch?: number): boolean {
+  return recordsForEpoch(records, targetRunEpoch).some(
+    (rec) =>
+      rec.kind === 'tool' &&
+      gitReceiptOfStreamPayload(rec.payload) === null &&
+      workspaceCheckoutOfStreamPayload(rec.payload) === null,
+  );
 }
 
 export function latestTurnAssistantText(

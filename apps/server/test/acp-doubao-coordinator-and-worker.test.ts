@@ -104,6 +104,7 @@ function writeFakeAcpAgentScript(dir: string, logPath: string): string {
     '        : promptText.includes("TRIGGER_QUOTA_PROSE")',
     '          ? "当本月额度已用完时，请检查账号套餐配置。"',
     '          : "reply:" + activeModel;',
+    '    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "tool_call", toolCallId: "seen", title: "list_tasks", status: "completed" } } });',
     '    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } } } });',
     '    send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });',
     '    return;',

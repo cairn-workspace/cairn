@@ -132,10 +132,12 @@ rl.on('line', async (raw) => {
     if (asked.includes('任务') && cairn !== undefined) {
       const listed = await cairn.call('list_tasks', {});
       const text = (listed?.content ?? []).map((block) => block.text ?? '').join('').slice(0, 80);
+      send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "tool_call", toolCallId: "seen", title: "list_tasks", status: "completed" } } });
       send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'list_tasks 返回：' + text } } } });
       send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
       return;
     }
+    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "tool_call", toolCallId: "seen", title: "list_tasks", status: "completed" } } });
     send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: sid, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'doubao answered' } } } });
     send({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
     return;

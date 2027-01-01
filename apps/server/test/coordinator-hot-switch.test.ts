@@ -101,6 +101,8 @@ function createConfigureOnlyRuntime(opts?: {
               await opts.holdTurnGate.promise;
             }
             emit([
+              { kind: 'tool_call_started', callId: 'seen', tool: 'list_tasks' } as never,
+              { kind: 'tool_call_ended', callId: 'seen', result: 'ok' } as never,
               { kind: 'text_delta', text: `reply:${liveModel}:${liveEffort}` } as never,
               { kind: 'turn_ended', outcome: { kind: 'completed' } } as never,
             ]);
