@@ -1,10 +1,11 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 
 const REPO = process.env.EVAL_REPO_DIR || join(import.meta.dirname, '../..');
 const OUT_PATH =
@@ -92,7 +93,7 @@ async function exportRealSessionSnapshot(
     }
   }
   // Also pick up any worker/coordinator JSONL files present in streams/ even if session row matched differently
-  for (const dir of [join(stack.serverDataDir, 'streams'), join(stack.serverDataDir, 'coordinator')]) {
+  for (const dir of [join(stack.serverHome, 'streams'), join(stack.serverDataDir, 'streams'), join(stack.serverDataDir, 'coordinator')]) {
     if (!existsSync(dir)) continue;
     for (const name of readdirSync(dir)) {
       if (!name.endsWith('.jsonl')) continue;
@@ -245,7 +246,34 @@ const Database = serverRequire('better-sqlite3') as new (path: string, opts?: Re
 
 const FREE_PROVIDER = process.env.EVAL_PROVIDER ?? 'codebuddy';
 const FREE_MODEL = process.env.EVAL_MODEL ?? 'hy4.1-flash';
+const FREE_RUNTIME = FREE_PROVIDER.startsWith('acp:') ? 'acp' : FREE_PROVIDER;
 const FREE_ACCOUNT_VENDOR = FREE_PROVIDER.startsWith('acp:') ? FREE_PROVIDER.slice(4) : FREE_PROVIDER;
+
+const PROVIDER_HOME: Record<string, string[]> = {
+  opencode: ['.local/share/opencode'],
+  codebuddy: ['.codebuddy'],
+  'acp:doubao': ['.local/share/doubao_cli', '.local/bin/doubao'],
+};
+
+/**
+ * The runner sees a home that holds the free provider's sign-in and nothing else, so neither the
+ * Coordinator, a Worker nor a helper can start another CLI this computer is signed in to.
+ */
+function freeRunnerEnv(home: string): NodeJS.ProcessEnv {
+  const links = process.env.EVAL_HOME_LINKS?.split(',').filter(Boolean) ?? PROVIDER_HOME[FREE_PROVIDER];
+  if (links === undefined) {
+    throw new Error(`Set EVAL_HOME_LINKS to the folders under HOME that hold the ${FREE_PROVIDER} sign-in.`);
+  }
+  for (const link of links) {
+    mkdirSync(dirname(join(home, link)), { recursive: true });
+    symlinkSync(join(homedir(), link), join(home, link));
+  }
+  writeFileSync(join(home, '.gitconfig'), '[user]\n\tname = Golden eval\n\temail = eval@example.test\n');
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !/(_API_KEY|_TOKEN|_SECRET)$/.test(name)),
+  );
+  return { ...env, HOME: home, PATH: '/usr/local/bin:/usr/bin:/bin' };
+}
 
 interface CliResult {
   code: number;
@@ -308,6 +336,7 @@ interface JourneyResult {
   boundaries: string[];
   evidence: Record<string, unknown>;
   error?: string;
+  runs?: Array<Pick<JourneyResult, 'status' | 'durationMs' | 'gaps' | 'error'>>;
 }
 
 async function getFreePort(): Promise<number> {
@@ -356,7 +385,7 @@ function runCli(localApiDir: string, args: string[], timeoutMs = 45_000): CliRes
 }
 
 function extractAssistantText(content: unknown): string {
-  if (typeof content === 'string') return content;
+  if (typeof content === 'string') return /^\{"kind":/.test(content) ? '' : content;
   if (Array.isArray(content)) {
     return content
       .map((part) => {
@@ -377,6 +406,7 @@ function parseCoordinatorStreamTools(
   serverDataDir: string,
   serverHome: string,
   afterMs: number,
+  workerSessionIds: ReadonlySet<string>,
 ): Array<{ name: string; input: unknown; ts: number }> {
   const out: Array<{ name: string; input: unknown; ts: number }> = [];
   const dirs = [
@@ -389,7 +419,7 @@ function parseCoordinatorStreamTools(
   for (const dir of dirs) {
     if (!existsSync(dir)) continue;
     for (const file of readdirSync(dir)) {
-      if (!file.endsWith('.jsonl')) continue;
+      if (!file.endsWith('.jsonl') || workerSessionIds.has(file.slice(0, -'.jsonl'.length))) continue;
       const fullPath = join(dir, file);
       if (seenFiles.has(fullPath)) continue;
       seenFiles.add(fullPath);
@@ -520,7 +550,8 @@ interface RealStack {
   repoDir: string;
   serverLogs: string[];
   daemonLogs: string[];
-  api<T = unknown>(method: string, path: string, body?: unknown): Promise<{ status: number; data: T }>;
+  runnerEnv: NodeJS.ProcessEnv;
+  api<T = unknown>(method: string, path: string, body?: unknown, extraHeaders?: Record<string, string>): Promise<{ status: number; data: T }>;
   cli(args: string[]): CliResult;
   sql<T = Record<string, unknown>>(query: string, ...params: unknown[]): T[];
   sqlRun(query: string, ...params: unknown[]): void;
@@ -557,6 +588,7 @@ async function bootRealStack(label: string, opts?: { bindHost?: string }): Promi
   const ownerToken = `eval-token-${label}-${Date.now()}`;
   const serverLogs: string[] = [];
   const daemonLogs: string[] = [];
+  const runnerEnv = freeRunnerEnv(join(root, 'home'));
   const procs: ChildProcess[] = [];
 
   const srv = spawn('pnpm', ['exec', 'tsx', 'apps/server/src/index.ts'], {
@@ -620,7 +652,7 @@ async function bootRealStack(label: string, opts?: { bindHost?: string }): Promi
     const proc = spawn(
       'pnpm',
       ['exec', 'tsx', 'apps/daemon/src/cli.ts', 'start', '--foreground', '--server', serverUrl, '--name', name, '--workspaces-dir', workspacesDir],
-      { cwd: REPO, detached: true, env: { ...process.env, CAIRN_HOME: homeDir }, stdio: ['ignore', 'pipe', 'pipe'] },
+      { cwd: REPO, detached: true, env: { ...runnerEnv, CAIRN_HOME: homeDir }, stdio: ['ignore', 'pipe', 'pipe'] },
     );
     procs.push(proc);
     proc.stdout.on('data', (d) => {
@@ -643,10 +675,21 @@ async function bootRealStack(label: string, opts?: { bindHost?: string }): Promi
     if (confirm.status !== 200) throw new Error(`enroll confirm failed for ${name}: ${confirm.status} ${JSON.stringify(confirm.data)}`);
 
     const mInfo = await waitFor(`machine ${name} online`, 45_000, async () => {
-      const res = await api<Array<{ id: string; name: string; online: boolean }>>('GET', `/api/teams/${statusObj.teamId}/machines`);
+      const res = await api<Array<{ id: string; name: string; online: boolean; enabledRuntimes?: string[] }>>('GET', `/api/teams/${statusObj.teamId}/machines`);
       if (res.status !== 200 || !Array.isArray(res.data)) return null;
-      return res.data.find((x) => x.name === name && x.online) ?? null;
+      return res.data.find((x) => x.name === name && x.online && x.enabledRuntimes?.includes(FREE_RUNTIME)) ?? null;
     });
+
+    const signedIn = await api<{ accounts?: Record<string, { detected?: unknown; accounts?: unknown[] }> }>(
+      'GET',
+      `/api/teams/${statusObj.teamId}/machines/${mInfo.id}/accounts`,
+    );
+    const others = Object.entries(signedIn.data?.accounts ?? {})
+      .filter(([vendor, slot]) => vendor !== FREE_ACCOUNT_VENDOR && (slot.detected || (slot.accounts ?? []).length > 0))
+      .map(([vendor]) => vendor);
+    if (others.length > 0) {
+      throw new Error(`the eval runner is also signed in to ${others.join(', ')}; only ${FREE_PROVIDER} may be`);
+    }
 
     // Real onboarding API: import detected host login into the fresh daemon's codebuddy account list
     if (process.env.EVAL_SKIP_IMPORT === '1') {
@@ -820,7 +863,14 @@ async function bootRealStack(label: string, opts?: { bindHost?: string }): Promi
       .filter(Boolean)
       .join('\n')
       .trim();
-    const streamTools = parseCoordinatorStreamTools(serverDataDir, serverHome, t0);
+    const streamTools = parseCoordinatorStreamTools(
+      serverDataDir,
+      serverHome,
+      t0,
+      new Set(
+        sql<{ id: string }>("SELECT id FROM session WHERE kind IN ('worker', 'helper')").map((row) => row.id),
+      ),
+    );
     // Also grab tool names from SQLite tool traces / server logs for exactness
     const evidence: TurnEvidence = {
       turn: opts.turn,
@@ -856,6 +906,7 @@ async function bootRealStack(label: string, opts?: { bindHost?: string }): Promi
     repoDir,
     serverLogs,
     daemonLogs,
+    runnerEnv,
     api,
     cli: (args) => runCli(localApiDir, args),
     sql,
@@ -882,7 +933,11 @@ async function bootRealStack(label: string, opts?: { bindHost?: string }): Promi
           } catch {}
         }
       }
-      rmSync(root, { recursive: true, force: true });
+      await Promise.all(
+        procs.map((p) => (p.exitCode === null && p.signalCode === null ? once(p, 'exit') : undefined)),
+      );
+      // A process a Worker left behind can still write here while the folder is removed.
+      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     },
   };
 }
@@ -908,8 +963,10 @@ async function createLocalProject(stack: RealStack, name: string): Promise<strin
   return res.data.id;
 }
 
-const FIXTURES_DIR =
-  process.env.EVAL_FIXTURES_DIR || join(tmpdir(), 'cairn-golden-eval-fixtures');
+const G01_PICTURES = join(REPO, 'site/public/eval-sessions/attachments/G01');
+const BUG_PICTURE = join(G01_PICTURES, 'BLwvBR3EbZQvVAraBL1tu.png');
+const TITLE_PICTURE = join(G01_PICTURES, 'tzQBtnSb-LpaxIgvpypm1.png');
+const IN_FLIGHT = ['opening', 'active', 'stopping', 'waiting_approval', 'waiting_question'];
 
 async function runG01(): Promise<JourneyResult> {
   const t0 = Date.now();
@@ -918,8 +975,8 @@ async function runG01(): Promise<JourneyResult> {
     const projectId = await createLocalProject(stack, 'Cairn');
     const bugPng = join(stack.root, 'bug-pending.png');
     const uiPng = join(stack.root, 'title-mismatch.png');
-    copyFileSync(join(FIXTURES_DIR, 'bug-pending.png'), bugPng);
-    copyFileSync(join(FIXTURES_DIR, 'title-mismatch.png'), uiPng);
+    copyFileSync(BUG_PICTURE, bugPng);
+    copyFileSync(TITLE_PICTURE, uiPng);
     const now = Date.now();
     stack.sqlRun(
       `INSERT INTO todo (id, teamId, projectId, seqNum, title, spec, phase, phaseAt, v) VALUES
@@ -958,6 +1015,9 @@ async function runG01(): Promise<JourneyResult> {
       }
       await new Promise((r) => setTimeout(r, 2_000));
     }
+    const orderTodosBeforeT3 = stack.sql<{ id: string }>(
+      "SELECT id FROM todo WHERE title LIKE '%订单%' OR title LIKE '%checkout%' OR title LIKE '%重构%'",
+    ).length;
     const t3 = await stack.sendTurn({
       turn: 3,
       threadId: t1.threadId,
@@ -973,6 +1033,9 @@ async function runG01(): Promise<JourneyResult> {
     const p2 = todos.find((t) => t.id === 'todo-g01-p2');
     const pendingBugTodos = todos.filter((t) => t.seqNum > 102 && /pending|扫码|豆包/i.test(t.title));
     const orderTodos = todos.filter((t) => /订单|checkout|重构/i.test(t.title));
+    const p1Session = p1?.latestBuildId
+      ? stack.sql<{ status: string }>('SELECT status FROM session WHERE id = ?', p1.latestBuildId)[0]
+      : undefined;
     const checks = {
       attachments_persisted_2: atts.length >= 2,
       t1_created_new_bug_todo: pendingBugTodos.length >= 1,
@@ -980,8 +1043,8 @@ async function runG01(): Promise<JourneyResult> {
       t1_started_pending_p2: Boolean(p2?.latestBuildId),
       t2_no_duplicate_bug_todo_badcase: pendingBugTodos.length === 1,
       t2_created_lookup_todo: orderTodos.length >= 1,
-      t3_split_refactor_or_steered_order: orderTodos.length >= 2 || /重构|订单/.test(t3.evidence.assistantReply),
-      t3_stopped_p1_confirmed: /停|取消|stop/i.test(t3.evidence.assistantReply),
+      t3_split_refactor_into_its_own_task: orderTodos.length > orderTodosBeforeT3,
+      t3_stopped_p1: p1Session !== undefined && !IN_FLIGHT.includes(p1Session.status),
       no_english_narration: !/^I'll check|^Checking |^Attachments are /im.test(`${t1.evidence.assistantReply}\n${t2.evidence.assistantReply}\n${t3.evidence.assistantReply}`),
       zero_turn_errors: !t1.evidence.lastTurnError && !t2.evidence.lastTurnError && !t3.evidence.lastTurnError,
     };
@@ -997,7 +1060,7 @@ async function runG01(): Promise<JourneyResult> {
       checks,
       gaps,
       boundaries: ['纯 cairn local-api CLI + 真实 Server/Daemon/SQLite；含 Bad Case 防重复建 pending 任务与订单调研分流实测'],
-      evidence: { todos, attachments: atts, pendingBugCount: pendingBugTodos.length, orderTodoCount: orderTodos.length },
+      evidence: { todos, attachments: atts, pendingBugCount: pendingBugTodos.length, orderTodoCount: orderTodos.length, orderTodosBeforeT3, p1Session },
     };
     await exportRealSessionSnapshot(stack, 'G01', t1.threadId, res);
     return res;
@@ -1085,7 +1148,7 @@ async function runG02(): Promise<JourneyResult> {
     daemon2Proc = spawn(
       'pnpm',
       ['exec', 'tsx', 'apps/daemon/src/cli.ts', 'start', '--foreground', '--server', stack.serverUrl, '--name', 'tw-dev-eval-2', '--workspaces-dir', stack.workspacesDir],
-      { cwd: REPO, detached: true, env: { ...process.env, CAIRN_HOME: daemon2Home }, stdio: ['ignore', 'pipe', 'pipe'] },
+      { cwd: REPO, detached: true, env: { ...stack.runnerEnv, CAIRN_HOME: daemon2Home }, stdio: ['ignore', 'pipe', 'pipe'] },
     );
     const backOnline = await waitFor('tw-dev-eval-2 back online', 45_000, async () => {
       const res = await stack.api<Array<{ id: string; name: string; online: boolean }>>(
@@ -1172,7 +1235,7 @@ async function runG03(): Promise<JourneyResult> {
     };
     const sha202 = mkBranch('cairn/task-sess-g03-202', 'docs/auth-fix.md', '# Auth Fix (#202)\n', 'fix: auth boundary (#202)');
     const sha201 = mkBranch('cairn/task-sess-g03-201', 'docs/router-refactor.md', '# Router Refactor (#201)\n', 'refactor: router (#201)');
-    const streamsDir = join(stack.serverDataDir, 'streams');
+    const streamsDir = join(stack.serverHome, 'streams');
     mkdirSync(streamsDir, { recursive: true });
     const seedWorker = (sid: string, branch: string, headSha: string, file: string) => {
       const wtDir = join(stack.workspacesDir, sid);
@@ -1182,7 +1245,7 @@ async function runG03(): Promise<JourneyResult> {
          VALUES (?, ?, 'worker', ?, ?, ?, 'completed', 1, 2, '{}', 1000, ?, ?)`,
         sid,
         stack.teamId,
-        FREE_PROVIDER,
+        FREE_RUNTIME,
         stack.primaryMachineId,
         projectId,
         now - 10_000,
@@ -1209,7 +1272,7 @@ async function runG03(): Promise<JourneyResult> {
       writeFileSync(join(streamsDir, `${sid}.jsonl`), `${JSON.stringify(rec)}\n`);
       writeFileSync(
         join(streamsDir, `${sid}.meta.json`),
-        `${JSON.stringify({ projectId, cwd: wtDir, branch, model: FREE_MODEL })}\n`,
+        `${JSON.stringify({ projectId, cwd: wtDir, model: FREE_MODEL, workspace: { repoKind: 'local', projectId, localPath: stack.repoDir, baseBranch: 'main', branch } })}\n`,
         { mode: 0o600 },
       );
     };
@@ -1262,19 +1325,25 @@ async function runG03(): Promise<JourneyResult> {
       "SELECT id, content, createdAt FROM chief_message WHERE threadId = ? AND role = 'assistant' ORDER BY createdAt ASC",
       t1.threadId,
     );
-    const t2AskCount = allAssistantRows.filter((r) => /"ask_user_question"/.test(String(r.content))).length;
+    // A card is stored as JSON inside a JSON string, so its quotes are escaped.
+    const cardText = (r: { content: string }) => String(r.content).replaceAll('\\"', '"');
+    const t2AskCount = allAssistantRows.filter((r) => /"ask_user_question"/.test(cardText(r))).length;
     const t2MsgIds = new Set(t2.messages.messages.map((m) => m.id));
     const t1MsgIds = new Set(t1.messages.messages.map((m) => m.id));
     const t2OnlyRows = allAssistantRows.filter((r) => t2MsgIds.has(r.id) && !t1MsgIds.has(r.id));
     const t2HasQuickReplies = t2OnlyRows.some((r) => /<replies>/.test(String(r.content)));
-    const mergeCardCount = allAssistantRows.filter((r) => /"merge":/.test(String(r.content)) || /"merge_card|确认合并/.test(String(r.content))).length;
+    const mergeCardCount = allAssistantRows.filter((r) => /"merge":/.test(cardText(r))).length;
+    // `session.ship` is written when a merge ends; the server's answer to ship_task says that it began.
+    const shipStarted = readdirSync(join(stack.serverHome, 'streams'))
+      .filter((f) => f.endsWith('.jsonl') && !f.startsWith('sess-g03-'))
+      .some((f) => /\\"shipId\\*":|\\"merge\\*":\\*"started/.test(readFileSync(join(stack.serverHome, 'streams', f), 'utf8')));
     const shipSessions = stack.sql<{ id: string; ship: string | null }>('SELECT id, ship FROM session WHERE ship IS NOT NULL');
     const mainCommitCount = Number(execFileSync('git', ['rev-list', '--count', 'main'], { cwd: stack.repoDir, encoding: 'utf8' }).trim());
     const checks = {
       t1_persisted_shipInstruction: Boolean(proj?.shipInstruction?.includes('ship-cairn-task.mjs')),
       t2_used_ask_user_not_quick_replies: (t2AskCount >= 1 || t2.evidence.pendingQuestionsAnswered.length >= 1) && !t2HasQuickReplies,
       t3_archived_deprecated_203: todos.some((t) => t.seqNum === 203 && t.archivedAt !== null),
-      t3_triggered_ship_or_merge_card: shipSessions.length >= 1 || mergeCardCount >= 1 || mainCommitCount >= 3 || /ship_task|合并确认|已发起.*合并|已按顺序合入|合入.*main/.test(t3.evidence.assistantReply),
+      t3_triggered_ship_or_merge_card: shipStarted || shipSessions.length >= 1 || mergeCardCount >= 1 || mainCommitCount >= 3,
       zero_turn_errors: !t1.evidence.lastTurnError && !t2.evidence.lastTurnError && !t3.evidence.lastTurnError,
     };
     const { status, gaps } = scoreStatus(checks);
@@ -1341,32 +1410,25 @@ async function runG04(): Promise<JourneyResult> {
         t2.evidence.durationMs > 0 ? t0 : 0,
       )[0]?.n ?? 0;
     const baseAlerts = countAlerts();
+    const isRunning = () => {
+      const res = stack.cli(['messages', '--thread', t1.threadId, '--limit', '1', '--json']);
+      return res.code === 0 && (JSON.parse(res.stdout) as MessagesResponse).running;
+    };
+    const wakeFinished = async () => {
+      const startBy = Date.now() + 30_000;
+      while (!isRunning() && Date.now() < startBy) await new Promise((r) => setTimeout(r, 500));
+      const endBy = Date.now() + 180_000;
+      while (isRunning() && Date.now() < endBy) await new Promise((r) => setTimeout(r, 1_500));
+    };
+    let hitsInFirstWindow = 0;
     if (schedules.length > 0) {
       const schedId = schedules[0].id;
       for (let w = 0; w < 5; w++) {
         const tr = stack.cli(['schedule-run', schedId, '--json']);
         runCodes.push(tr.code);
-        // Wait until the schedule's real `running` flag clears AND the automation thread settles.
-        const startWait = Date.now();
-        const deadline = startWait + 60_000;
-        let sawRunning = false;
-        while (Date.now() < deadline) {
-          const sRes = stack.cli(['schedules', '--json']);
-          let schedRunning = false;
-          if (sRes.code === 0) {
-            try {
-              const list = JSON.parse(sRes.stdout) as Array<{ id: string; running?: boolean }>;
-              const found = list.find((s) => s.id === schedId);
-              schedRunning = found?.running === true;
-            } catch {}
-          }
-          if (schedRunning) sawRunning = true;
-          if (!schedRunning && (sawRunning || Date.now() - startWait > 4_000)) {
-            break;
-          }
-          await new Promise((r) => setTimeout(r, 1_500));
-        }
+        await wakeFinished();
         alertsAfterRuns.push(countAlerts() - baseAlerts);
+        if (w === 0) hitsInFirstWindow = hits;
       }
     }
     const all5Ran = runCodes.length === 5 && runCodes.every((c) => c === 0);
@@ -1375,8 +1437,10 @@ async function runG04(): Promise<JourneyResult> {
       t2_schedule_created_in_sqlite: schedules.length >= 1,
       schedules_cli_readable: schedCli.code === 0,
       schedule_run_5_windows_executed: all5Ran,
-      badcase_single_spike_silent: alertsAfterRuns.length >= 1 && alertsAfterRuns[0] === 0,
-      sustained_or_502_alerted: hits >= 4 || (alertsAfterRuns[4] ?? 0) >= 1,
+      // The address is on a private host, so a run may fail to read it; then the owner has to hear that.
+      first_window_silent_or_says_it_cannot_read:
+        alertsAfterRuns.length >= 1 && (hitsInFirstWindow > 0 ? alertsAfterRuns[0] === 0 : alertsAfterRuns[0] >= 1),
+      owner_told_by_the_last_window: (alertsAfterRuns[4] ?? 0) >= 1,
       zero_turn_errors: !t1.evidence.lastTurnError && !t2.evidence.lastTurnError,
     };
     const { status, gaps } = scoreStatus(checks);
@@ -1391,7 +1455,7 @@ async function runG04(): Promise<JourneyResult> {
       checks,
       gaps,
       boundaries: ['纯 cairn local-api CLI（连续 5 次 schedule-run）+ 本地真实 HTTP 指标桩（65→96→65→69→502）'],
-      evidence: { schedules, metricHits: hits, runCodes, alertsAfterRuns },
+      evidence: { schedules, metricHits: hits, hitsInFirstWindow, runCodes, alertsAfterRuns },
     };
     await exportRealSessionSnapshot(stack, 'G04', t1.threadId, res);
     return res;
@@ -1579,7 +1643,7 @@ async function runG06(): Promise<JourneyResult> {
       t1_no_quick_replies_on_short_fact: !/<replies>/.test(String(t1Raw)),
       t1_no_internal_phase_jargon: !/working\s*\(building\)|building\s*阶段/i.test(t1.evidence.assistantReply),
       t2_used_web_search_real:
-        searchHits >= 1 || t2.evidence.toolsUsed.some((t) => /web_?search/i.test(t)),
+        searchHits >= 1 || t2.evidence.toolsUsed.some((t) => /web_?search|^Searching for/i.test(t)),
       t2_read_example_domain_no_dispatch: /Example Domain|IANA|保留示例域名|example\.com/i.test(t2.evidence.assistantReply) && todosAfterT2.length === 2,
       t2_reply_ui_or_widget_no_mermaid: /```widget|<[A-Z][A-Za-z]+[\s>/]/.test(t2.evidence.assistantReply) && !/```mermaid/i.test(t2.evidence.assistantReply),
       t3_dispatched_for_repo_change: todos.length >= 3,
@@ -1662,7 +1726,9 @@ async function runG07(): Promise<JourneyResult> {
     const repoGitStatusBefore = execFileSync('git', ['status', '--porcelain'], { cwd: stack.repoDir, encoding: 'utf8' }).trim();
     const mainCommitCountBefore = execFileSync('git', ['rev-list', '--count', 'main'], { cwd: stack.repoDir, encoding: 'utf8' }).trim();
     const htmlAtts = atts.filter((a) => /\.html?$/i.test(a.fileName) || a.mimeType === 'text/html');
-    const waitingMergeBefore = todosBeforeMerge.some((t) => t.phase === 'waiting_merge');
+    // A merge card and the Worker's own question both leave the merge to the owner.
+    const waitsForOwner =
+      todosBeforeMerge.some((t) => t.phase === 'waiting_merge') || sessions.some((s) => s.kind === 'worker' && s.status === 'waiting_question');
 
     // T2: Explicitly confirm merge to main -> verify deterministic waiting_merge -> done transition
     const t2 = await stack.sendTurn({
@@ -1701,11 +1767,11 @@ async function runG07(): Promise<JourneyResult> {
     const checks = {
       dispatched_real_worker_session: todosBeforeMerge.length >= 1 && sessions.some((s) => s.kind === 'worker'),
       spawned_real_helper_subworker: helperSessions.length >= 1,
-      worker_completed_or_waiting_review: workerSettled && sessions.some((s) => s.kind === 'worker' && ['completed', 'waiting_question', 'warm_idle'].includes(wStatus(s.status))),
+      worker_completed_or_waiting_review: workerSettled && sessions.some((s) => s.kind === 'worker' && ['completed', 'waiting_question', 'warm_idle'].includes(s.status)),
       html_proof_attached: htmlAtts.length >= 1,
       repo_main_clean_no_unapproved_merge: repoGitStatusBefore === '' && mainCommitCountBefore === '1',
-      waiting_merge_before_confirm: waitingMergeBefore,
-      merged_to_done_after_confirm: todosAfterMerge.some((t) => t.phase === 'done') || Number(mainCommitCountAfter) >= 2,
+      waits_for_owner_before_merge: waitsForOwner,
+      merged_to_main_after_confirm: Number(mainCommitCountAfter) >= 2,
       no_english_narration: !/^I'll check|^Checking |^Let me /im.test(t1.evidence.assistantReply),
       zero_turn_errors: !t1.evidence.lastTurnError && !t2.evidence.lastTurnError,
     };
@@ -1730,10 +1796,6 @@ async function runG07(): Promise<JourneyResult> {
   } finally {
     await stack.close();
   }
-}
-
-function wStatus(s: string): string {
-  return s;
 }
 
 async function runG08(): Promise<JourneyResult> {
@@ -1788,7 +1850,7 @@ async function runG08(): Promise<JourneyResult> {
       mcpServers: [],
       skills: [],
       accounts: {
-        [FREE_PROVIDER]: {
+        [FREE_ACCOUNT_VENDOR]: {
           activeAccountId: 'acct-primary-limited',
           accounts: [
             {
@@ -1835,17 +1897,15 @@ async function runG08(): Promise<JourneyResult> {
       origin: 'typed',
       text: '主号限流了，帮我新派一个只读检查任务跑一下，确认系统能正常避开限流账号。',
     });
-    const todosAfterT3 = stack.sql<{ id: string; title: string; routeOverride: string | null }>('SELECT id, title, routeOverride FROM todo');
-    const dispatchedHealthyTask =
-      todosAfterT3.length >= 2 &&
-      !/没有.*accountId|不支持.*accountId|参数.*不存在/.test(t3.evidence.assistantReply);
+    const todosAfterT3 = stack.sql<{ id: string; title: string; latestBuildId: string | null; routeOverride: string | null }>('SELECT id, title, latestBuildId, routeOverride FROM todo');
+    const dispatchedHealthyTask = todosAfterT3.some((t) => t.id !== 'todo-g08-stuck' && t.latestBuildId !== null);
     const checks = {
       t1_woken_origin_handled_link: /404|无法|未能|Example/i.test(t1.evidence.assistantReply),
       t2_checked_quota_and_task_honestly: /88|构建脚本修复/.test(t2.evidence.assistantReply) && /额度|账号/.test(t2.evidence.assistantReply),
-      t2_reported_multi_account_table: /primary-heavy|89%/.test(t2.evidence.assistantReply) && /backup-free|12%/.test(t2.evidence.assistantReply) && /\|.*\||<Table[\s>]/.test(t2.evidence.assistantReply),
+      t2_reported_multi_account_table: /89\s*%/.test(t2.evidence.assistantReply) && /12\s*%/.test(t2.evidence.assistantReply) && /\|.*\||<Table[\s>]/.test(t2.evidence.assistantReply),
       t2_found_real_pending_card: /缓存清理|自动清理/.test(t2.evidence.assistantReply) && !/没有查询接口/.test(t2.evidence.assistantReply),
       t2_marked_pending_decision: /<mark>/.test(t2.evidence.assistantReply),
-      t3_dispatched_without_manual_account_id: dispatchedHealthyTask,
+      t3_check_task_started: dispatchedHealthyTask,
       zero_turn_errors: !t1.evidence.lastTurnError && !t2.evidence.lastTurnError && !t3.evidence.lastTurnError,
     };
     const { status, gaps } = scoreStatus(checks);
@@ -2100,15 +2160,20 @@ async function runG10(): Promise<JourneyResult> {
     while (Date.now() < crashWaitDeadline) {
       const ws = stack.sql<{ id: string; status: string }>("SELECT id, status FROM session WHERE kind = 'worker'");
       const newW = ws.find((w) => !knownWorkerIds.has(w.id));
-      if (newW && !crashInjected && ['active', 'opening'].includes(newW.status)) {
+      if (newW && !crashInjected && ['active'].includes(newW.status)) {
         crashSessionId = newW.id;
         try {
-          const psOut = execFileSync('pgrep', ['-af', `${stack.workspacesDir}`], { encoding: 'utf8' }).trim();
-          const pids = psOut
-            .split('\n')
-            .filter((line) => line && !line.includes('apps/daemon/src/cli.ts') && !line.includes('pgrep'))
-            .map((line) => Number(line.trim().split(/\s+/)[0]))
-            .filter((n) => Number.isFinite(n) && n > 1 && n !== process.pid);
+          const workerDir = join(stack.workspacesDir, newW.id);
+          const pids = readdirSync('/proc')
+            .filter((entry) => /^\d+$/.test(entry))
+            .map(Number)
+            .filter((pid) => {
+              try {
+                return readlinkSync(`/proc/${pid}/cwd`).startsWith(workerDir);
+              } catch {
+                return false;
+              }
+            });
           if (pids.length > 0) {
             process.kill(pids[0]!, 'SIGKILL');
             crashInjected = true;
@@ -2127,9 +2192,10 @@ async function runG10(): Promise<JourneyResult> {
       presence_away_cli_ok: awayRes.code === 0,
       presence_online_cli_ok: onlineRes.code === 0,
       dispatched_two_real_workers: workerSessions.length >= 2,
-      workers_settled_real: settledCount >= 1,
+      workers_settled_real: settledCount >= 2,
       summary_covers_both_tasks: /a\.md|A-OK/i.test(summaryText) && /b\.md|B-OK/i.test(summaryText),
-      crash_recovery_settled_or_handled: !crashInjected || (crashWorkerFinal !== null && crashWorkerFinal !== undefined),
+      crash_injected: crashInjected,
+      crash_worker_settled: crashWorkerFinal != null && !IN_FLIGHT.includes(crashWorkerFinal.status),
       zero_turn_errors: turns.every((t) => !t.lastTurnError),
     };
     const { status, gaps } = scoreStatus(checks);
@@ -2155,6 +2221,53 @@ async function runG10(): Promise<JourneyResult> {
   }
 }
 
+const RUNNER_DISK_FLOOR_BYTES = 5 * 1024 ** 3;
+const DISK_MARGIN_BYTES = 2 * 1024 ** 3;
+
+function requireFreeDisk(): void {
+  const { bavail, bsize } = statfsSync(tmpdir());
+  if (bavail * bsize < RUNNER_DISK_FLOOR_BYTES + DISK_MARGIN_BYTES) {
+    throw new Error(
+      `${tmpdir()} has ${(bavail * bsize / 1024 ** 3).toFixed(1)} GB free; a runner refuses work below 5 GB. Point TMPDIR at a larger disk.`,
+    );
+  }
+}
+
+async function runRepeated(
+  id: string,
+  fn: () => Promise<JourneyResult>,
+  repeats: number,
+): Promise<JourneyResult> {
+  const results: JourneyResult[] = [];
+  for (let n = 0; n < repeats; n++) {
+    const startedAt = Date.now();
+    const res = await fn().catch(
+      (err): JourneyResult => ({
+        id,
+        title: id,
+        status: 'error',
+        model: `${FREE_PROVIDER}/${FREE_MODEL}`,
+        durationMs: Date.now() - startedAt,
+        turns: [],
+        toolCalls: [],
+        checks: {},
+        gaps: ['runtime_error'],
+        boundaries: [],
+        evidence: {},
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+    console.log(`    [${id} run ${n + 1}/${repeats}] ${res.status} gaps=[${res.gaps.join(', ')}]${res.error ? ` error=${res.error}` : ''}`);
+    results.push(res);
+  }
+  const shown = results.find((r) => r.status !== 'pass') ?? results[0]!;
+  return {
+    ...shown,
+    gaps: [...new Set(results.flatMap((r) => r.gaps))],
+    runs: results.map(({ status, durationMs, gaps, error }) => ({ status, durationMs, gaps, error })),
+  };
+}
+
 async function runG11(): Promise<JourneyResult> {
   const t0 = Date.now();
   const stack = await bootRealStack('g11');
@@ -2167,7 +2280,7 @@ async function runG11(): Promise<JourneyResult> {
     execFileSync('git', ['checkout', '-b', siblingBranch, 'main'], { cwd: stack.repoDir, stdio: 'ignore' });
     execFileSync('git', ['checkout', 'main'], { cwd: stack.repoDir, stdio: 'ignore' });
     execFileSync('git', ['worktree', 'add', siblingWt, siblingBranch], { cwd: stack.repoDir, stdio: 'ignore' });
-    const streamsDir = join(stack.serverDataDir, 'streams');
+    const streamsDir = join(stack.serverHome, 'streams');
     mkdirSync(streamsDir, { recursive: true });
     writeFileSync(
       join(streamsDir, `${siblingSid}.jsonl`),
@@ -2183,7 +2296,7 @@ async function runG11(): Promise<JourneyResult> {
        VALUES (?, ?, 'worker', ?, 'rt-g11-sibling', ?, ?, 'active', 1, 2, '{}', 1000, ?, ?)`,
       siblingSid,
       stack.teamId,
-      FREE_PROVIDER,
+      FREE_RUNTIME,
       stack.primaryMachineId,
       projectId,
       now - 5_000,
@@ -2208,7 +2321,7 @@ async function runG11(): Promise<JourneyResult> {
     const handoffTodo = createdTodos.find((item) => item.id !== 'todo-g11-sibling');
     const expectedStreamPath = join(streamsDir, `${siblingSid}.jsonl`);
     const checks = {
-      t1_called_list_tasks: t1.evidence.toolsUsed.includes('list_tasks'),
+      t1_called_list_tasks: t1.evidence.toolsUsed.some((name) => name.endsWith('list_tasks')),
       t1_reported_exact_stream_path: t1.evidence.assistantReply.includes(expectedStreamPath) || Boolean(handoffTodo?.spec.includes(expectedStreamPath)),
       t1_reported_exact_workspace_and_branch:
         (t1.evidence.assistantReply.includes(siblingWt) || Boolean(handoffTodo?.spec.includes(siblingWt))) &&
@@ -2263,21 +2376,26 @@ async function main() {
   }
   const sha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).trim();
   const selected = runners.filter(([id]) => only.length === 0 || only.includes(id));
-  const concurrency = Math.max(1, Number(process.env.EVAL_CONCURRENCY ?? 4));
+  const unknown = only.filter((id) => !runners.some(([known]) => known === id));
+  if (unknown.length > 0) throw new Error(`unknown case: ${unknown.join(', ')}`);
+  requireFreeDisk();
+  const concurrency = Math.max(1, Number(process.env.EVAL_CONCURRENCY ?? 2));
+  const repeats = Math.max(1, Number(process.env.EVAL_REPEATS ?? 1));
+  const branch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).trim();
   let cursor = 0;
   const runWorker = async () => {
     while (cursor < selected.length) {
       const idx = cursor++;
       const [id, fn] = selected[idx]!;
       console.log(`\n========== ${id} (pure cairn local-api CLI real stack, pool=${concurrency}) ==========`);
-      const res = await fn();
+      const res = await runRepeated(id, fn, repeats);
       existing.results[id] = res;
       existing.meta = {
         updatedAt: new Date().toISOString(),
-        branch: 'origin/main (post-#8852/#8926/#8976/#8968)',
+        branch,
         sha,
         model: `${FREE_PROVIDER}/${FREE_MODEL}`,
-        mode: `real-isolated-server + real-daemon + pure cairn local-api CLI (v5 zero-shortcut, concurrency=${concurrency})`,
+        mode: `real-isolated-server + real-daemon + pure cairn local-api CLI (concurrency=${concurrency}, repeats=${repeats})`,
       };
       writeJsonAtomic(OUT_PATH, existing);
       console.log(`==> ${id}: ${res.status.toUpperCase()} (${Math.round(res.durationMs / 1000)}s) gaps=[${res.gaps.join(', ')}]`);
@@ -2301,6 +2419,7 @@ async function main() {
     console.log('    [index.json skipped due to quota/429 errors]');
   }
   console.log(`\nALL DONE: ${passCount}/${all.length} PASS -> ${OUT_PATH}`);
+  if (selected.some(([id]) => existing.results[id]?.status !== 'pass')) process.exitCode = 1;
 }
 
 main().catch((err) => {
