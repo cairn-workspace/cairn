@@ -710,6 +710,11 @@ export async function forwardOarWorkerInputs(args: {
           ? 'queued'
           : 'landed';
     if (input.clientMessageId !== undefined) {
+      if (outcome === 'rejected') {
+        args.inputs.releaseRejected(input.clientMessageId);
+      } else {
+        args.inputs.markDelivered(input.clientMessageId);
+      }
       enqueue([
         {
           kind: 'lifecycle',

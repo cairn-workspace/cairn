@@ -13,6 +13,10 @@ import { type TaskCliClientOptions, taskApiTransport } from './client.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
 import { readStreamText, resolveDefaultTeamId, type TaskCliIo } from './shared-types.js';
 
+function isMissingRequiredParam(value: unknown): boolean {
+  return value === undefined || (typeof value === 'string' && value.trim() === '');
+}
+
 function flagNameFor(key: string, spec: CairnParamSpec): string {
   if (spec.cliFlag) return `--${spec.cliFlag}`;
   const kebab = key.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
@@ -214,7 +218,7 @@ export async function executeAutoOpsSubcommand(
   }
 
   for (const [key, spec] of Object.entries(op.params)) {
-    if (spec.required && !spec.autoTeamId && (input[key] === undefined || input[key] === '')) {
+    if (spec.required && !spec.autoTeamId && isMissingRequiredParam(input[key])) {
       const flag = flagNameFor(key, spec);
       throw new TaskCliError(
         `Missing required option ${flag} for ${domain} ${action}.\n${formatOpHelp(io.command, op)}`,
@@ -227,10 +231,10 @@ export async function executeAutoOpsSubcommand(
   const client = typeof clientOrResolve === 'function' ? clientOrResolve() : clientOrResolve;
 
   for (const [key, spec] of Object.entries(op.params)) {
-    if (spec.autoTeamId && (input[key] === undefined || input[key] === '')) {
+    if (spec.autoTeamId && isMissingRequiredParam(input[key])) {
       input[key] = await resolveTeam(client);
     }
-    if (spec.required && (input[key] === undefined || input[key] === '')) {
+    if (spec.required && isMissingRequiredParam(input[key])) {
       const flag = flagNameFor(key, spec);
       throw new TaskCliError(
         `Missing required option ${flag} for ${domain} ${action}.\n${formatOpHelp(io.command, op)}`,

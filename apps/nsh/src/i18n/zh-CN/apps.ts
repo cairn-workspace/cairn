@@ -14,6 +14,8 @@ export const zhCNApps = {
   "apps.relogin": "重新登录",
   "apps.updateGithubPermissions": "接受新权限",
   "apps.missingGithubPermissions": "缺少权限：{permissions}",
+  "apps.githubPermissionsUpdated": "GitHub 权限已更新",
+  "apps.githubPermissionsTimeout": "暂未检测到新权限生效，可稍后重试或重新打开授权页",
   "apps.waitingAuth": "等待授权…",
   "apps.reopenAuth": "重新打开",
   "apps.detailStatus": "状态",

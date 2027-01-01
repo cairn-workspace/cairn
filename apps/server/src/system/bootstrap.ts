@@ -266,6 +266,7 @@ function summarizeMachineCapabilities(
     ...(capabilities.osDistribution !== undefined
       ? { osDistribution: capabilities.osDistribution }
       : {}),
+    ...(capabilities.osVersion !== undefined ? { osVersion: capabilities.osVersion } : {}),
     ...(capabilities.arch !== undefined ? { arch: capabilities.arch } : {}),
     ...(capabilities.computerName !== undefined ? { computerName: capabilities.computerName } : {}),
     ...(capabilities.hostname !== undefined ? { hostname: capabilities.hostname } : {}),
@@ -284,6 +285,29 @@ function summarizeMachineCapabilities(
       : {}),
     ...(capabilities.workspaceDisk !== undefined
       ? { workspaceDisk: capabilities.workspaceDisk }
+      : {}),
+    ...(capabilities.cleanup !== undefined ? { cleanup: capabilities.cleanup } : {}),
+    ...(capabilities.desktop !== undefined ? { desktop: capabilities.desktop } : {}),
+    ...(capabilities.transcribe !== undefined ? { transcribe: capabilities.transcribe } : {}),
+    ...(capabilities.tts !== undefined ? { tts: capabilities.tts } : {}),
+    ...(capabilities.devin !== undefined
+      ? { devin: (({ models: _models, ...rest }) => rest)(capabilities.devin) }
+      : {}),
+    ...(capabilities.runtimes !== undefined
+      ? {
+          runtimes: capabilities.runtimes.map(({ models: _models, ...rest }) => rest),
+        }
+      : {}),
+    ...(capabilities.acp !== undefined
+      ? {
+          acp: {
+            agents: capabilities.acp.agents.map((agent) =>
+              agent.status === 'available'
+                ? (({ models: _models, ...rest }) => rest)(agent)
+                : agent,
+            ),
+          },
+        }
       : {}),
     ...(capabilities.accounts !== undefined ? { accounts: capabilities.accounts } : {}),
     mcpServers: [],

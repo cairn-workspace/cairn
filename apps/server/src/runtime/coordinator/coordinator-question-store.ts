@@ -465,6 +465,38 @@ export function hasPendingTaskCard(db: Db, sessionId: string): boolean {
   return pendingTaskCardIds(db, sessionId).length > 0;
 }
 
+export function hasPendingTaskCardInThread(
+  db: Db,
+  threadId: string,
+  sessionIds: readonly string[],
+): boolean {
+  const uniqueIds = [...new Set(sessionIds.filter(Boolean))];
+  if (uniqueIds.length === 0) return false;
+  const sessionIdSet = new Set(uniqueIds);
+  const patterns = uniqueIds.flatMap((id) => oarSessionMarkers(id).map((marker) => `%${marker}%`));
+  const rows = db
+    .select({ id: chiefMessage.id, content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(
+      and(
+        eq(chiefMessage.threadId, threadId),
+        eq(chiefMessage.role, 'assistant'),
+        or(...patterns.map((pattern) => like(chiefMessage.content, pattern))),
+      ),
+    )
+    .all();
+  return rows.some((row) => {
+    const content = askQuestionContentOf(row.content);
+    if (content === null || content.status !== 'pending') return false;
+    const cardSessionId = oarCardSessionIdOf(content);
+    return (
+      cardSessionId !== null &&
+      sessionIdSet.has(cardSessionId) &&
+      !questionAnswerSent(db, cardSessionId, row.id)
+    );
+  });
+}
+
 export function pendingTaskCardIdsBySession(
   db: Db,
   sessionIds: readonly string[],

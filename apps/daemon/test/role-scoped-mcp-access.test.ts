@@ -517,6 +517,10 @@ describe('Role-scoped MCP access and two-tier loading (#7775)', () => {
     });
     try {
       expect(agyMounted.serverName).toBe(CAIRN_HELPER_RO_MCP_SERVER_NAME);
+      expect(
+        'headers' in agyMounted.server ? agyMounted.server.headers : undefined,
+      ).toBeUndefined();
+      expect('env' in agyMounted.server ? agyMounted.server.env : undefined).toBeUndefined();
       expect(agyMounted.extraEnv).toEqual({});
       expect(codexMounted.serverName).toBe(CAIRN_HELPER_MCP_SERVER_NAME);
       expect(codexMounted.extraEnv).toEqual({});

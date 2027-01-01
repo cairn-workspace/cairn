@@ -89,6 +89,8 @@ describe('startOarWorkerMachineStream callback forwarding (#6726)', () => {
       onAccountsRefresh: rec('onAccountsRefresh'),
       onAccountEnsureQuotaFresh: rec('onAccountEnsureQuotaFresh'),
       onAccountSync: rec('onAccountSync'),
+      onScriptWatchStart: rec('onScriptWatchStart'),
+      onScriptWatchStop: rec('onScriptWatchStop'),
       onWake: rec('onWake'),
       onShutdown: rec('onShutdown'),
     };
@@ -185,6 +187,17 @@ describe('startOarWorkerMachineStream callback forwarding (#6726)', () => {
       { type: 'machine.accounts.refresh' },
       { type: 'machine.account.ensure_quota_fresh', vendor: 'antigravity', trigger: 'panel_open' },
       { type: 'machine.account.sync.prepare', transferId: 'tr-1', vendor: 'claude' },
+      {
+        type: 'machine.watch.script.start',
+        watchId: 'w1',
+        command: 'true',
+        cwd: '/tmp',
+        intervalMs: 5_000,
+        probeTimeoutMs: 5_000,
+        deadlineAt: 9999999999999,
+        maxConsecutiveErrors: 5,
+      },
+      { type: 'machine.watch.script.stop', watchId: 'w1' },
       { type: 'wake' },
       { type: 'shutdown' },
     ];

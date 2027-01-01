@@ -62,6 +62,7 @@ export interface LocalApiAppDeps {
   team: TeamRecord;
   reposDir: string;
   dataDir?: string;
+  githubAppTokenSocket?: string | null | undefined;
   attachmentsDir: string;
   oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
   syncOarApproval?: ((settled: OarApprovalSettlement) => Promise<void> | void) | undefined;
@@ -372,6 +373,9 @@ export function createLocalApiApp(
         ...svc,
         reposDir: deps.reposDir,
         ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
+        ...(deps.githubAppTokenSocket !== undefined
+          ? { githubAppTokenSocket: deps.githubAppTokenSocket }
+          : {}),
         ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
         ...(deps.oarWorkers !== undefined ? { oarWorkers: deps.oarWorkers } : {}),
         ...(deps.syncOarApproval !== undefined ? { syncOarApproval: deps.syncOarApproval } : {}),

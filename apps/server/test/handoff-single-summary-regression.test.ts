@@ -62,7 +62,10 @@ describe('Single summary handoff regressions (behavioral red on parent)', () => 
       readSessionMetadata: () => ({ prompt: 'Build the export dashboard' }),
     };
 
-    const facts = await collectHandoffFacts({ store }, { sessionId: 's-long' });
+    const facts = await collectHandoffFacts(
+      { store },
+      { sessionId: 's-long', reason: 'rate_limited' },
+    );
 
     // Existing `stepLines` field must never drop the newest progress line.
     expect(facts.stepLines.join('\n')).toContain('FINAL-LATEST-PROGRESS-MARKER');
@@ -91,6 +94,7 @@ describe('Single summary handoff regressions (behavioral red on parent)', () => 
       {
         sessionId: 's-small',
         runtime: 'antigravity',
+        reason: 'rate_limited',
         linkedTodoRow: {
           id: 'todo-1',
           projectId: 'p1',

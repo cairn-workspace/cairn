@@ -82,12 +82,11 @@ const COMPOSER_SHADOW = "0 1px 8px -8px #0000001a, 0 4px 12px #0000000d, 0 -8px 
 export const ATTACHMENT_CARD_SHADOW = "0 2px 6px #0f172a0a, 0 12px 26px #0f172a17";
 export const ATTACHMENT_CARD_HOVER_SHADOW = "0 4px 10px #0f172a0f, 0 18px 34px #0f172a1f";
 export const TAKEOVER_COLORS = {
-  light: { ink: [22, 22, 24], paper: [255, 255, 255], pill: [236, 236, 235], resting: [74, 74, 78], restingOnInk: [230, 230, 232] },
-  dark: { ink: [244, 244, 245], paper: [24, 24, 27], pill: [44, 44, 46], resting: [190, 190, 194], restingOnInk: [74, 74, 78] },
+  light: { frame: [0, 122, 255], ink: [22, 22, 24], paper: [255, 255, 255], pill: [236, 236, 235], resting: [74, 74, 78], restingOnInk: [255, 255, 255] },
+  dark: { frame: [10, 132, 255], ink: [244, 244, 245], paper: [24, 24, 27], pill: [44, 44, 46], resting: [190, 190, 194], restingOnInk: [12, 12, 14] },
 } as const;
 export const DOT_VIEWPORT_GROUND = "#484a4d";
 export const DOT_VIEWPORT_SHADOW = "0 1px 2px #0f172a0a, 0 8px 24px #0f172a12";
-export const PREVIEW_PHONE_SHADOW = "0 4px 12px #0f172a0f, 0 20px 44px -10px #0f172a24";
 export const MOBILE_BEZEL_COLORS = {
   chassisTop: "#52535a",
   chassisMid: "#2c2d33",
@@ -142,9 +141,26 @@ const GLASS: ViewStyle = hasGlass
   ? { glassEffect: "regular interactive", backdropFilter: BEHIND_GLASS, borderCurve: "continuous" }
   : {};
 
-const PAGE_GLASS_TINT = { light: "#ffffff66", dark: "#1c1c1ed1" } as const;
+export const glassOverPage = (): ViewStyle =>
+  hasGlass ? { glassEffect: "clear interactive", borderCurve: "continuous" } : {};
 
-export const glassOverPage = (): ViewStyle => (hasGlass ? { glassTintColor: PAGE_GLASS_TINT[colorScheme() === "dark" ? "dark" : "light"] } : {});
+export const popoverGlassStyle = (): ViewStyle =>
+  hasGlass
+    ? {
+        backgroundColor: colorScheme() === "dark" ? "#252527eb" : "#ffffffef",
+        glassTintColor: colorScheme() === "dark" ? "#252527e0" : "#ffffffe0",
+      }
+    : {};
+
+export const mediaOverlayGlassStyle = (): ViewStyle =>
+  hasGlass
+    ? {
+        glassEffect: "regular interactive",
+        backgroundColor: colorScheme() === "dark" ? "#232326f2" : "#fffffff2",
+        glassTintColor: colorScheme() === "dark" ? "#232326eb" : "#fffffff0",
+        borderCurve: "continuous",
+      }
+    : {};
 
 export const GLASS_PANE: { system: boolean; edge: string; frosted: ViewStyle; scrim: ViewStyle; lens: Record<"light" | "dark", Record<string, number | string>> } = {
   system: hasGlass,

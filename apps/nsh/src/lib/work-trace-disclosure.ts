@@ -21,6 +21,7 @@ export interface WorkTraceDisclosureUiState {
   flat: boolean;
   peeking: boolean;
   userToggled: boolean;
+  openRowKeys?: readonly string[];
 }
 
 export interface WorkTraceDisclosureInputs {
@@ -42,12 +43,48 @@ export interface WorkTraceDisclosureView {
   flat: boolean;
 }
 
+export interface WorkTraceSessionState {
+  ui: WorkTraceDisclosureUiState;
+  everActive: boolean;
+  wasActive: boolean;
+}
+
 export const INITIAL_WORK_TRACE_UI_STATE: WorkTraceDisclosureUiState = {
   userExpanded: false,
   flat: false,
   peeking: false,
   userToggled: false,
+  openRowKeys: [],
 };
+
+const MAX_SESSION_STATES = 500;
+const sessionStates = new Map<string, WorkTraceSessionState>();
+
+export function readWorkTraceSessionState(traceKey?: string): WorkTraceSessionState | undefined {
+  if (!traceKey) return undefined;
+  return sessionStates.get(traceKey);
+}
+
+export function writeWorkTraceSessionState(
+  traceKey: string | undefined,
+  state: WorkTraceSessionState,
+): void {
+  if (!traceKey) return;
+  if (sessionStates.has(traceKey)) sessionStates.delete(traceKey);
+  sessionStates.set(traceKey, state);
+  if (sessionStates.size > MAX_SESSION_STATES) {
+    const oldest = sessionStates.keys().next().value;
+    if (oldest !== undefined) sessionStates.delete(oldest);
+  }
+}
+
+export function clearWorkTraceSessionStates(): void {
+  sessionStates.clear();
+}
+
+export function isWorkTraceRowOpen(ui: WorkTraceDisclosureUiState, rowKey: string): boolean {
+  return ui.openRowKeys?.includes(rowKey) ?? false;
+}
 
 export function deriveWorkTraceDisclosure(
   inputs: WorkTraceDisclosureInputs,
@@ -74,12 +111,21 @@ export function deriveWorkTraceDisclosure(
   };
 }
 
+export function shouldAnimateWorkTraceSettle(
+  inputs: WorkTraceDisclosureInputs,
+  ui: WorkTraceDisclosureUiState,
+): boolean {
+  const view = deriveWorkTraceDisclosure({ ...inputs, everActive: true }, ui);
+  return !view.pinned && !view.open;
+}
+
 export function toggleWorkTraceTurn(currentlyOpen: boolean): WorkTraceDisclosureUiState {
   return {
     userExpanded: !currentlyOpen,
     flat: true,
     peeking: false,
     userToggled: true,
+    openRowKeys: [],
   };
 }
 
@@ -90,7 +136,35 @@ export function setWorkTracePeeking(
   return { ...ui, peeking: open };
 }
 
+export function setWorkTraceRowOpen(
+  ui: WorkTraceDisclosureUiState,
+  rowKey: string,
+  open: boolean,
+): WorkTraceDisclosureUiState {
+  const prev = ui.openRowKeys ?? [];
+  const next = open
+    ? prev.includes(rowKey)
+      ? prev
+      : [...prev, rowKey]
+    : prev.filter((k) => k !== rowKey);
+  return {
+    ...ui,
+    openRowKeys: next,
+    peeking: next.length > 0,
+  };
+}
+
+export function settleWorkTrace(ui: WorkTraceDisclosureUiState): WorkTraceDisclosureUiState {
+  if (!ui.peeking && !(ui.openRowKeys && ui.openRowKeys.length > 0)) return ui;
+  return {
+    ...ui,
+    userExpanded: true,
+    userToggled: true,
+  };
+}
+
 export function reactivateWorkTrace(ui: WorkTraceDisclosureUiState): WorkTraceDisclosureUiState {
+  if (ui.userExpanded) return ui;
   return {
     ...ui,
     userExpanded: false,

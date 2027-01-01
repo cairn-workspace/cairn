@@ -39,7 +39,14 @@ export interface WorkerUsageFoldState {
 }
 
 export interface StreamPosition {
+  /** Last stored `oarSeq` of each epoch. */
   cursors: Record<string, number>;
+  /**
+   * Last number the runner used in each epoch. The runner numbers only its own records, so this
+   * falls behind `cursors` by one for every record the server added to that epoch.
+   */
+  runnerCursors: Record<string, number>;
+  /** Keyed by `frameKeyOf`. */
   fingerprints: Map<string, string>;
   maxGlobalSeq: number;
   /**
@@ -76,6 +83,10 @@ export class StreamSequenceGapError extends Error {
     super(message);
     this.name = 'StreamSequenceGapError';
   }
+}
+
+export function frameKeyOf(runEpoch: number, seq: number, serverOwned: boolean): string {
+  return `${serverOwned ? 'server' : 'runner'}:${runEpoch}:${seq}`;
 }
 
 export class StreamSequenceConflictError extends Error {
@@ -149,6 +160,7 @@ export const oarSessionStreamMetadataSchema = z.object({
     )
     .optional(),
   prompt: z.string().optional(),
+  lastPrompt: z.string().optional(),
   workspace: oarWorkerWorkspaceSchema.optional(),
   projectFolder: recordId.optional(),
   additionalWorkspaces: z.array(oarWorkerAdditionalWorkspaceSchema).optional(),

@@ -7,6 +7,8 @@ import {
   type OarWorkerTodoSyncDeps,
   syncOarWorkerTodoStatus,
 } from '../../runtime/oar/oar-worker-todo-sync.js';
+import { failedEpochRetryStopped } from '../../runtime/oar/worker-dispatch-followup-epoch.js';
+import { listPendingFollowupsForSession } from '../../runtime/oar/worker-dispatch-followup-store.js';
 
 export const STRANDED_WAKE_WINDOW_MS = 60 * 60_000;
 
@@ -24,6 +26,7 @@ function repairedRunsOf(db: Db): Set<string> {
 export async function repairStrandedWorkerTodos(
   deps: OarWorkerTodoSyncDeps,
   now: number = nowMs(),
+  scope: { readonly sessionId?: string } = {},
 ): Promise<number> {
   const stranded = deps.db
     .select({
@@ -38,11 +41,12 @@ export async function repairStrandedWorkerTodos(
     .innerJoin(session, eq(session.id, todo.latestBuildId))
     .where(
       and(
+        scope.sessionId !== undefined ? eq(session.id, scope.sessionId) : undefined,
         isNull(todo.archivedAt),
         inArray(todo.phase, [...IN_PROGRESS_PHASES]),
         eq(session.kind, 'worker'),
         inArray(session.status, [...ENDED_OAR_SESSION_STATUSES]),
-        sql`NOT EXISTS (SELECT 1 FROM ${oarSessionFollowup} WHERE ${oarSessionFollowup.sessionId} = ${session.id} AND ${oarSessionFollowup.state} IN ('queued_offline', 'queued_turn', 'relayed', 'resuming'))`,
+        sql`(${session.status} = 'failed' OR NOT EXISTS (SELECT 1 FROM ${oarSessionFollowup} WHERE ${oarSessionFollowup.sessionId} = ${session.id} AND ${oarSessionFollowup.state} IN ('queued_offline', 'queued_turn', 'relayed', 'resuming')))`,
       ),
     )
     .all();
@@ -51,6 +55,12 @@ export async function repairStrandedWorkerTodos(
     const runKey = `${row.id}:${row.runEpoch}`;
     const repairedRuns = repairedRunsOf(deps.db);
     if (repairedRuns.has(runKey)) continue;
+    if (
+      listPendingFollowupsForSession(deps.db, row.id).length > 0 &&
+      !failedEpochRetryStopped(deps, row)
+    ) {
+      continue;
+    }
     repairedRuns.add(runKey);
     const { endedAt, status, ...sessionRow } = row;
     await syncOarWorkerTodoStatus(

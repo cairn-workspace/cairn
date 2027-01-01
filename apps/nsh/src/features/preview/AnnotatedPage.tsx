@@ -33,6 +33,63 @@ type Editing = { rect: PageRect } & ({ pick: string; anchor: ArtifactNoteAnchor;
 
 type Shown = { html: string; url?: undefined } | { url: string; html?: undefined };
 
+export function renderAnnotateGlassPill(props: {
+  testID: string;
+  doneTestID: string;
+  countTestID?: string;
+  picture: boolean;
+  draftCount: number;
+  dark?: boolean;
+  onDone: () => void;
+}) {
+  return (
+    <FloatingSurface
+      preset="pill"
+      testID={props.testID}
+      style={glassOverPage()}
+      class="h-10 flex-row items-center gap-2 pl-2 pr-1.5"
+    >
+      <View
+        class={`h-6 w-6 shrink-0 items-center justify-center rounded-full ${
+          props.dark ? "bg-white/[0.16]" : "bg-foreground/[0.08]"
+        }`}
+      >
+        <Icon name="pen-tool" size={12} tone={props.dark ? "viewer" : "fg"} />
+      </View>
+      <Text
+        class={`text-[13px] font-medium ${props.dark ? "text-white" : "text-foreground"}`}
+        style={{ numberOfLines: 1, userSelect: "none" }}
+      >
+        {props.picture ? t("annotate.hintPicture") : t("annotate.hintPage")}
+      </Text>
+      <If when={props.draftCount > 0}>
+        <View
+          testID={props.countTestID}
+          class={`h-5 items-center justify-center rounded-full px-2 ${
+            props.dark ? "bg-white/[0.18]" : "bg-primary/15"
+          }`}
+        >
+          <Text
+            class={`text-[11px] font-semibold ${props.dark ? "text-white" : "text-primary"}`}
+            style={{ fontVariant: ["tabular-nums"], userSelect: "none" }}
+          >
+            {t("annotate.draftCount", { count: props.draftCount })}
+          </Text>
+        </View>
+      </If>
+      <Button
+        testID={props.doneTestID}
+        onPress={props.onDone}
+        class="h-7 items-center justify-center rounded-full bg-primary px-3.5 hover:bg-primary/90 active:bg-primary/75"
+      >
+        <Text class="text-[13px] font-medium text-primary-foreground" style={{ userSelect: "none" }}>
+          {t("annotate.done")}
+        </Text>
+      </Button>
+    </FloatingSurface>
+  );
+}
+
 export function AnnotatedPage(props: { testID: string; attachmentId: string; active?: boolean; picture?: boolean; onPage?: (page: WebViewRef) => void; onLoad?: () => void } & Shown) {
   let page: WebViewRef | undefined;
   let frame: ViewRef | undefined;
@@ -297,28 +354,15 @@ export function AnnotatedPage(props: { testID: string; attachmentId: string; act
               noteAction.clearError();
             }}
           />
-          <FloatingSurface preset="pill" testID="annotate-hint" style={glassOverPage()} class="h-10 flex-row items-center gap-2.5 pl-2 pr-1.5">
-            <View class="h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15">
-              <Icon name="pen-tool" size={12} tone="fg" />
-            </View>
-            <Text class="text-[13px] font-medium text-foreground" style={{ numberOfLines: 1 }}>
-              {props.picture ? t("annotate.hintPicture") : t("annotate.hintPage")}
-            </Text>
-            <If when={draftCount() > 0}>
-              <View testID="annotate-draft-count" class="h-5 items-center justify-center rounded-full bg-primary/15 px-2">
-                <Text class="text-[11px] font-semibold text-primary" style={{ fontVariant: ["tabular-nums"] }}>
-                  {t("annotate.draftCount", { count: draftCount() })}
-                </Text>
-              </View>
-            </If>
-            <Button
-              testID="annotate-done"
-              onPress={() => annotating.set(null)}
-              class="h-7 items-center justify-center rounded-full bg-primary px-3.5 hover:bg-primary/90 active:bg-primary/75"
-            >
-              <Text class="text-[13px] font-medium text-primary-foreground">{t("annotate.done")}</Text>
-            </Button>
-          </FloatingSurface>
+          {renderAnnotateGlassPill({
+            testID: "annotate-hint",
+            doneTestID: "annotate-done",
+            countTestID: "annotate-draft-count",
+            picture: Boolean(props.picture),
+            draftCount: draftCount(),
+            dark: Boolean(props.picture),
+            onDone: () => annotating.set(null),
+          })}
         </View>
       </If>
       <If when={on() && origin() ? editing() : null}>

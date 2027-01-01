@@ -701,6 +701,7 @@ describe('Gate 3: deterministic fallback section balance', () => {
       ],
       diffStat: `notes.md | 2 ++\n${'file-a.ts | 1 +\n'.repeat(20_000)}`,
       rateLimitLine: `rate limited: ${RATE_LIMIT_REASON}`,
+      reason: 'rate_limited',
     };
     const brief = deterministicHandoffBrief(facts);
     expect(brief.length).toBeLessThanOrEqual(HANDOFF_BRIEF_MAX_CHARS);

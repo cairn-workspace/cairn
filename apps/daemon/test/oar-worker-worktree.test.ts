@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import type { StreamAppendRequest } from '@cairn/shared';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { connectOarMachineRunner } from '../src/engine/machine-oar-runner.js';
+import { createOarLifecycleStore } from '../src/engine/oar/lifecycle-store.js';
 import {
   type OarRuntimeSession,
   type OarWorkerAdapterOptions,
@@ -609,6 +610,24 @@ describe('OAR worker runner worktree preparation', () => {
     expect(records.map((record) => record.oarSeq)).toEqual(records.map((_, index) => index));
     expect(JSON.stringify(records)).toContain(open ? 'session says done' : 'native open refused');
     expect(JSON.stringify(statusBodies)).not.toContain('stream_sequence_conflict');
+  });
+
+  test('a session that continues its epoch after a restart leaves the next number to the records it held', async () => {
+    const sessionId = '01a0b880-7475-7000-8000-000000000003';
+    createOarLifecycleStore(home).persist({
+      sessionId,
+      nativeSessionId: 'native-held',
+      runEpoch: 1,
+      lastAckedGlobalSeq: 4,
+      nextOarSeq: 4,
+    });
+    const { appendBodies, receivedEvents } = await runFramesThroughRunner(
+      [localWorkspaceFrame(sessionId, 'Go on')],
+      { expectInvocations: 1, preexistingRecords: 4 },
+    );
+
+    expect(receivedEvents).toHaveLength(1);
+    expect(JSON.stringify(appendBodies)).not.toContain('workspace_checkout');
   });
 
   test('pushes a worker-created commit to the owner repo and appends a git receipt before the terminal status', async () => {

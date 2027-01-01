@@ -4,6 +4,7 @@ import {
   type AccountVendor,
   accountVendorOfHarnessRuntime,
   parseStoredCapabilities,
+  SSE_EVENT_TYPES,
 } from '@cairn/shared';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { machine, session } from '../../db/schema.js';
@@ -105,6 +106,10 @@ function pendingSwitchKey(sessionId: string, runEpoch: number): string {
   return `${sessionId}:${runEpoch}`;
 }
 
+export function isSessionSwitchingAccount(sessionId: string, runEpoch: number): boolean {
+  return pendingAutomaticSwitches.has(pendingSwitchKey(sessionId, runEpoch));
+}
+
 function hasOtherAccountFor(
   store: OarStreamStore,
   sessionId: string,
@@ -196,6 +201,7 @@ export function noteConfirmedQuotaLimitOnAppend(
     automatic: true,
     sessionIds: [input.row.id],
   });
+  ctx.hub.publish(input.row.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   return { handledByAutomaticSwitch: true };
 }
 
@@ -269,6 +275,7 @@ export function noteModelMismatchOnAppend(
     automatic: true,
     sessionIds: [input.row.id],
   });
+  ctx.hub.publish(input.row.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   return { handledByAutomaticSwitch: true };
 }
 
@@ -329,28 +336,28 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     }
     let failedPayload: Record<string, unknown> = {};
     let failedKind: 'quota' | 'model_mismatch' = 'quota';
-    if (input.reportedStatus === 'failed') {
-      const recs = input.store.readAll(input.row.id);
-      let matched = false;
+    const recs = input.store.readAll(input.row.id);
+    const findMatchingError = (epochOnly: boolean): boolean => {
       for (let i = recs.length - 1; i >= 0; i -= 1) {
         const rec = recs[i];
+        if (epochOnly && rec?.runEpoch !== input.runEpoch) continue;
         if (rec?.kind !== 'error' || !rec.payload || typeof rec.payload !== 'object') continue;
         const p = rec.payload as Record<string, unknown>;
         if (isModelConfirmationMismatchError(p)) {
           failedPayload = p;
           failedKind = 'model_mismatch';
-          matched = true;
-          break;
+          return true;
         }
         if (isQuotaOrRateLimitError(p)) {
           failedPayload = p;
           failedKind = 'quota';
-          matched = true;
-          break;
+          return true;
         }
       }
-      if (!matched) return null;
-    }
+      return false;
+    };
+    const matched = findMatchingError(true) || findMatchingError(false);
+    if (input.reportedStatus === 'failed' && !matched) return null;
     const vendor = accountVendorOfHarnessRuntime(input.row.runtime);
     if (vendor === null) return null;
     const machineRow = ctx.db
@@ -384,7 +391,8 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
         vendor,
       ),
       baselineSettingDisableSeq: currentSettingDisableSeq(input.row.teamId),
-      resetsAt: null,
+      resetsAt:
+        Object.keys(failedPayload).length > 0 ? quotaHoldResetAt(failedPayload, nowMs()) : null,
       errorPayload:
         Object.keys(failedPayload).length > 0
           ? failedPayload
@@ -594,6 +602,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
         sessionId: targetRow.id,
         runtime: targetRow.runtime,
         targetAccountId: nextAccount.id,
+        reason: 'rate_limited',
       },
     );
     const continuationPrompt = handoff.brief;
@@ -680,12 +689,11 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     });
     committed.workerEventPlan.recordMetadata();
 
-    // Preserve the original task goal prompt in session metadata while updating accountId.
-    if (priorMeta?.prompt !== undefined) {
-      const latestMeta = input.store.readSessionMetadata(targetRow.id) ?? {};
+    // Update active accountId; initial task goal prompt is preserved by recordDispatchMetadata.
+    const latestMeta = input.store.readSessionMetadata(targetRow.id);
+    if (latestMeta !== null && latestMeta.accountId !== nextAccount.id) {
       input.store.writeSessionMetadata(targetRow.id, {
         ...latestMeta,
-        prompt: priorMeta.prompt,
         accountId: nextAccount.id,
       });
     }
@@ -704,6 +712,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
 
   const restartedPrimary = await restartSessionOnNewAccount(currentRow, input.runEpoch);
   if (restartedPrimary === null) return null;
+  ctx.hub.publish(teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   const movedSessionIds: string[] = [restartedPrimary.id];
 
   // Also restart-and-resume other settled (`warm_idle` / `rate_limited`) sessions on this runner+vendor+fromAccountId.

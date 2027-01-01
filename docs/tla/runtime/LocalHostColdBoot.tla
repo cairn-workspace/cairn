@@ -33,7 +33,7 @@ SelectThisComputer ==
   /\ selected = "none"
   /\ selected' = "this_computer"
   /\ bootState' = "booting"
-  /\ hostOrigin' = IF Mut = "publishEmptyHost" THEN "empty" ELSE "none"
+  /\ hostOrigin' = IF Mut = "publishEmptyHost" THEN "empty" ELSE IF Mut = "publishLocalBeforeReady" THEN "http_local" ELSE "none"
   /\ UNCHANGED <<cacheHydrated, taskTabOpen, badFetchCount, goodFetchCount>>
 
 SelectRemote ==

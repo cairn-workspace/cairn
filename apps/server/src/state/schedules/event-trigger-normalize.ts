@@ -11,6 +11,7 @@ export interface ExternalEventIngestInput {
   source: EventTriggerSource;
   teamId?: string | undefined;
   projectId?: string | undefined;
+  targetScheduleId?: string | undefined;
   deliveryId?: string | undefined;
   payload?: unknown;
   headers?: Record<string, string> | undefined;

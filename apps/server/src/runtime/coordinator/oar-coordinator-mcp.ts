@@ -156,6 +156,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             description:
               'Optional Runner machine ID or name (e.g. "office-linux"). `[name](machine:<id>)` carries the ID. Omit to use the default online Runner.',
           },
+          accountId: {
+            type: 'string',
+            description:
+              'Optional runner account ID (from `get_runtime_and_quota`) to pin this Worker to a specific signed-in account on the target runner. Omit to let balanced routing pick automatically.',
+          },
           model: {
             type: 'string',
             description:
@@ -316,7 +321,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.listTasks,
       description:
-        'Read-only list of team tasks (taskId, sessionId, link [title](todo:<id>) for citations, status group, model, accountId, machine online state, archived flag, last activity, newest first) plus online computers, pendingQuestions/pendingApprovals cards awaiting owner input, totalCount, and explicit window metadata; call when the owner refers to a task or before dispatching. By default returns non-archived open tasks plus non-archived tasks resolved in the last 24 hours (window + omittedOlderResolved + totalCount are always reported so totals are never misstated); sinceHours overrides the 24h cutoff; includeArchived: true includes archived tasks (archived: true) and lifts that cutoff; non-empty query searches non-archived resolved tasks of any age. Logs: inspect_task.',
+        'Read-only list of team tasks (taskId, sessionId, runtimeSessionId, streamPath, workspacePath, branch, link [title](todo:<id>) for citations, status group, model, accountId, machine online state, archived flag, last activity, newest first) plus online computers, pendingQuestions/pendingApprovals cards awaiting owner input, totalCount, and explicit window metadata; call when the owner refers to a task, wants to hand another task session location to a Worker, or before dispatching. By default returns non-archived open tasks plus non-archived tasks resolved in the last 24 hours (window + omittedOlderResolved + totalCount are always reported so totals are never misstated); sinceHours overrides the 24h cutoff; includeArchived: true includes archived tasks (archived: true) and lifts that cutoff; non-empty query searches non-archived resolved tasks of any age. Logs: inspect_task.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -498,7 +503,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.automations,
       description:
-        'List, create, update, pause, resume, or delete team schedules and automations (cron, one-time runAt, or event triggers). If interval, target, timing, or alert criteria are underspecified, clarify via ask_user before creating.',
+        'List, create, update, pause, resume, or delete team schedules and automations (cron, one-time runAt, or event triggers). Create it once you know what to watch or do; for an interval, threshold or end date the owner did not give, take the usual value and tell them.',
       inputSchema: {
         type: 'object',
         properties: {

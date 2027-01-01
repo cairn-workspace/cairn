@@ -20,14 +20,13 @@ const MAX_ASCII_TASK_TITLE_CHARS = 48;
 const TITLE_REFINE_TIMEOUT_MS = 15_000;
 
 const CJK_CHAR_RE = /[\u3400-\u9fff\uf900-\ufaff]/u;
-const WORD_CHAR_RE = /[\p{Script=Latin}\p{Nd}]/u;
-const WORD_CONTINUATION_RE = /[\p{Script=Latin}\p{Nd}._/-]/u;
+const WORDS = new Intl.Segmenter('zh', { granularity: 'word' });
 const TRUNCATED_SUFFIX_RE = /(?:…|\.{3})\s*$/;
 const MARKDOWN_LIST_PREFIX_RE = /^(?:#{1,6}\s+|[-*+]\s+|\d+[.)、]\s+)/;
 const QUOTE_WRAP_RE = /^[\s"'`「」『』《》“”‘’]+|[\s"'`「」『』《》“”‘’]+$/g;
 const TITLE_LABEL_PREFIX_RE = /^(?:任务标题|标题|title)\s*[:：]\s*/i;
 const TRAILING_PUNCT_RE = /[。！!？?；;：:，,、.\-–—\s]+$/u;
-const TRAILING_PARTICLE_RE = /[的在和与或把被对给从向及并\s]+$/u;
+const PARTICLE_RE = /^[的在和与或把被对给从向及并\s]$/u;
 
 const CONVERSATIONAL_LEAD_IN_RE =
   /^(?:还有(?:一个|个)?问题|另(?:外)?(?:还有)?(?:一个|个)?问题|顺便(?:问|说|提)一下|补充(?:一个|一下)?|再(?:看|修|问)(?:一下|个)|请(?:你)?(?:帮我|帮忙)?|麻烦(?:你)?(?:帮我|帮忙)?|帮我|我想(?:让你)?|能否|能不能|可以(?:帮我)?|试着)\s*[：:，,、]?\s*/u;
@@ -96,22 +95,16 @@ function clipToConciseBudget(text: string): string {
   const chars = [...cleaned];
   if (chars.length <= limit) return cleaned.replace(TRAILING_PUNCT_RE, '').trim();
 
-  let cut = limit;
-  // Avoid cutting a Latin/numeric word in half (e.g. "Sonnet" -> "Sonn")
-  if (WORD_CHAR_RE.test(chars[cut - 1] ?? '') && WORD_CHAR_RE.test(chars[cut] ?? '')) {
-    let wordStart = cut - 1;
-    while (wordStart > 0 && WORD_CONTINUATION_RE.test(chars[wordStart - 1] ?? '')) {
-      wordStart -= 1;
-    }
-    if (wordStart >= 3) {
-      cut = wordStart;
-    }
+  const whole = chars.slice(0, limit).join('');
+  let cut = 0;
+  for (const { index, segment } of WORDS.segment(cleaned)) {
+    const end = index + segment.length;
+    if (end > whole.length) break;
+    if (!PARTICLE_RE.test(segment)) cut = end;
   }
-  let sliced = chars.slice(0, cut).join('').trim();
-  sliced = sliced.replace(TRAILING_PUNCT_RE, '').trim();
-  if (hasCjk && charCount(sliced) > 4) {
-    sliced = sliced.replace(TRAILING_PARTICLE_RE, '').trim();
-  }
+  const sliced = (cut < whole.length / 2 ? whole : cleaned.slice(0, cut))
+    .replace(TRAILING_PUNCT_RE, '')
+    .trim();
   return sliced || chars.slice(0, limit).join('').trim();
 }
 

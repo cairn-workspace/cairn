@@ -1,3 +1,4 @@
+import type { RuntimeUpdateStatus } from "../../../../packages/shared/src/models/model-source";
 import type { TaskApp } from "../../../../packages/shared/src/protocol/task-app";
 import type { GitSettings as SharedGitSettings } from "../../../../packages/shared/src/tools/git-settings";
 import type { ComputerRecord as SharedComputerRecord } from "../../../../packages/shared/src/protocol/computer";
@@ -114,6 +115,7 @@ export interface CairnProject {
   description?: string | null;
   instructions?: string | null;
   localMachineId?: string | null;
+  preferredMachineId?: string | null;
   teamId?: string;
   modelOverrides?: {
     coordinator?: CairnModelChoice | null;
@@ -134,6 +136,7 @@ export interface PatchProjectInput {
   landingMode?: "branch" | "main";
   githubRepo?: string;
   localMachineId?: string | null;
+  preferredMachineId?: string | null;
   shipInstruction?: string | null;
   modelOverrides?: {
     coordinator?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
@@ -192,8 +195,13 @@ export type MachineAccountEntry = Pick<SharedMachineAccountEntry, "id"> & {
   label?: SharedMachineAccountEntry["label"];
   identity?: string | null;
   state?: string;
+  paused?: boolean;
   plan?: string | null;
   hostLogin?: boolean;
+  limitedUntil?: number;
+  cooldownUntil?: number;
+  heldAt?: number;
+  groupHolds?: SharedMachineAccountEntry["groupHolds"];
   usage?: { windows?: MachineAccountWindow[]; updatedAt?: number } | null;
   quotaSync?: {
     refreshing?: boolean;
@@ -203,6 +211,7 @@ export type MachineAccountEntry = Pick<SharedMachineAccountEntry, "id"> & {
     partial?: boolean;
   } | null;
   limitResets?: LimitResets | null;
+  modelHolds?: SharedMachineAccountEntry["modelHolds"];
 };
 
 export type MachineVendorAccounts = Pick<SharedMachineVendorAccounts, "canSignIn"> & {
@@ -255,7 +264,7 @@ export interface CairnMachine {
     hardware?: { cpuCores: number; memoryTotalMb?: number; diskFreeMb: number };
     cleanup?: CleanupGroup[];
     workspaceDisk?: { freeMb: number; location?: { volume?: string; totalMb?: number } };
-    runtimes?: { runtime: string; installState: string; version?: string; authState: string; error?: string | null; progress?: InstallProgress | null }[];
+    runtimes?: { runtime: string; installState: string; version?: string; availableVersion?: string | null; installable?: boolean; authState: string; error?: string | null; progress?: InstallProgress | null }[];
     acp?: { agents?: { id: string; name?: string; status?: string; authState?: string; error?: string | null; models?: { id: string; name?: string }[] }[] };
     accounts?: Record<string, MachineVendorAccounts | undefined>;
     transcribe?: {
@@ -317,6 +326,7 @@ export interface CairnModelSourceModel {
   free?: boolean;
   thinkingDetails?: OptionDetail[];
   serviceTierDetails?: OptionDetail[];
+  runnable?: boolean;
 }
 
 export interface CairnModelSource {
@@ -327,6 +337,8 @@ export interface CairnModelSource {
   hostname?: string;
   machineId?: string;
   runnable?: boolean;
+  version?: string | null;
+  runtimeUpdate?: RuntimeUpdateStatus;
   models?: CairnModelSourceModel[];
 }
 
@@ -772,6 +784,8 @@ export interface CairnOarSession {
   status: string;
   machineId?: string | null;
   account?: CairnOarSessionAccount | null;
+  model?: string | null;
+  switchingAccount?: boolean;
   runEpoch?: number;
   queuedInputs?: OarQueuedInput[];
   context?: CairnContextUsage | null;

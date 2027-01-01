@@ -106,3 +106,4 @@ playwright-report/
 .cairn-probe-results/
 packages/oar-probes/.ui-probe-dist/
 site/public/scene/
+site/public/eval-viewer/

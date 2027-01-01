@@ -12,6 +12,8 @@ EXTENDS Naturals, FiniteSets
  *   - "noDedupe": skips dedupeKey cooldown and delivers duplicate owner notices.
  *   - "dropWhenBusy": drops a repeating due run while the conversation is busy.
  *   - "burstMissed": queues multiple catch-up runs instead of coalescing missed ticks into one.
+ *   - "failedCountsAsSeen": a wake that failed keeps its digest as checked, so
+ *     the retry is skipped as "nothing changed" and the change is never seen.
  *)
 CONSTANT Mut
 
@@ -20,6 +22,7 @@ Keys == {"k1", "k2"}
 MaxTicks == 4
 MaxOwnerMsgs == 3
 MaxPending == 2
+MaxFailures == 1
 
 VARIABLES
   tick,
@@ -34,7 +37,10 @@ VARIABLES
   duplicateDelivered,
   convBusy,
   pendingDueCount,
-  droppedWhileBusy
+  droppedWhileBusy,
+  digestBeforeWake,
+  seenDigest,
+  failures
 
 vars == <<
   tick,
@@ -49,8 +55,13 @@ vars == <<
   duplicateDelivered,
   convBusy,
   pendingDueCount,
-  droppedWhileBusy
+  droppedWhileBusy,
+  digestBeforeWake,
+  seenDigest,
+  failures
 >>
+
+failVars == <<digestBeforeWake, seenDigest, failures>>
 
 Init ==
   /\ tick = 0
@@ -66,6 +77,9 @@ Init ==
   /\ convBusy = FALSE
   /\ pendingDueCount = 0
   /\ droppedWhileBusy = FALSE
+  /\ digestBeforeWake = "d1"
+  /\ seenDigest = "d1"
+  /\ failures = 0
 
 AdvanceLiveDigest(d) ==
   /\ tick < MaxTicks
@@ -73,18 +87,18 @@ AdvanceLiveDigest(d) ==
   /\ d /= liveDigest
   /\ liveDigest' = d
   /\ tick' = tick + 1
-  /\ UNCHANGED <<lastCheckedDigest, wakeState, wakeSnapshotDigest, wakeSawUnchanged, ownerMessages, proseLeaked, seenKeys, duplicateDelivered, convBusy, pendingDueCount, droppedWhileBusy>>
+  /\ UNCHANGED <<lastCheckedDigest, wakeState, wakeSnapshotDigest, wakeSawUnchanged, ownerMessages, proseLeaked, seenKeys, duplicateDelivered, convBusy, pendingDueCount, droppedWhileBusy, failVars>>
 
 StartConversationTurn ==
   /\ ~convBusy
   /\ wakeState = "idle"
   /\ convBusy' = TRUE
-  /\ UNCHANGED <<tick, liveDigest, lastCheckedDigest, wakeState, wakeSnapshotDigest, wakeSawUnchanged, ownerMessages, proseLeaked, seenKeys, duplicateDelivered, pendingDueCount, droppedWhileBusy>>
+  /\ UNCHANGED <<tick, liveDigest, lastCheckedDigest, wakeState, wakeSnapshotDigest, wakeSawUnchanged, ownerMessages, proseLeaked, seenKeys, duplicateDelivered, pendingDueCount, droppedWhileBusy, failVars>>
 
 FinishConversationTurn ==
   /\ convBusy
   /\ convBusy' = FALSE
-  /\ UNCHANGED <<tick, liveDigest, lastCheckedDigest, wakeState, wakeSnapshotDigest, wakeSawUnchanged, ownerMessages, proseLeaked, seenKeys, duplicateDelivered, pendingDueCount, droppedWhileBusy>>
+  /\ UNCHANGED <<tick, liveDigest, lastCheckedDigest, wakeState, wakeSnapshotDigest, wakeSawUnchanged, ownerMessages, proseLeaked, seenKeys, duplicateDelivered, pendingDueCount, droppedWhileBusy, failVars>>
 
 ScheduleDueWhileBusy ==
   /\ tick < MaxTicks
@@ -99,7 +113,7 @@ ScheduleDueWhileBusy ==
           /\ UNCHANGED droppedWhileBusy
      ELSE /\ pendingDueCount' = 1
           /\ UNCHANGED droppedWhileBusy
-  /\ UNCHANGED <<liveDigest, lastCheckedDigest, wakeState, wakeSnapshotDigest, wakeSawUnchanged, ownerMessages, proseLeaked, seenKeys, duplicateDelivered, convBusy>>
+  /\ UNCHANGED <<liveDigest, lastCheckedDigest, wakeState, wakeSnapshotDigest, wakeSawUnchanged, ownerMessages, proseLeaked, seenKeys, duplicateDelivered, convBusy, failVars>>
 
 PreCheckAndWake ==
   /\ tick < MaxTicks
@@ -113,7 +127,8 @@ PreCheckAndWake ==
         /\ lastCheckedDigest' = liveDigest
         /\ pendingDueCount' = IF pendingDueCount > 0 THEN pendingDueCount - 1 ELSE 0
         /\ tick' = tick + 1
-        /\ UNCHANGED <<liveDigest, ownerMessages, proseLeaked, seenKeys, duplicateDelivered, convBusy, droppedWhileBusy>>
+        /\ digestBeforeWake' = lastCheckedDigest
+        /\ UNCHANGED <<liveDigest, ownerMessages, proseLeaked, seenKeys, duplicateDelivered, convBusy, droppedWhileBusy, seenDigest, failures>>
 
 EmitProseOnly ==
   /\ wakeState = "running"
@@ -123,7 +138,8 @@ EmitProseOnly ==
      THEN /\ ownerMessages' = ownerMessages + 1
           /\ proseLeaked' = TRUE
      ELSE /\ UNCHANGED <<ownerMessages, proseLeaked>>
-  /\ UNCHANGED <<tick, liveDigest, lastCheckedDigest, wakeSnapshotDigest, wakeSawUnchanged, seenKeys, duplicateDelivered, convBusy, pendingDueCount, droppedWhileBusy>>
+  /\ seenDigest' = wakeSnapshotDigest
+  /\ UNCHANGED <<tick, liveDigest, lastCheckedDigest, wakeSnapshotDigest, wakeSawUnchanged, seenKeys, duplicateDelivered, convBusy, pendingDueCount, droppedWhileBusy, digestBeforeWake, failures>>
 
 CallNotifyOwner(k) ==
   /\ wakeState = "running"
@@ -135,7 +151,18 @@ CallNotifyOwner(k) ==
              /\ seenKeys' = seenKeys \cup {k}
              /\ duplicateDelivered' = (duplicateDelivered \/ isDup)
         ELSE UNCHANGED <<ownerMessages, seenKeys, duplicateDelivered>>
-  /\ UNCHANGED <<tick, liveDigest, lastCheckedDigest, wakeSnapshotDigest, wakeSawUnchanged, proseLeaked, convBusy, pendingDueCount, droppedWhileBusy>>
+  /\ seenDigest' = wakeSnapshotDigest
+  /\ UNCHANGED <<tick, liveDigest, lastCheckedDigest, wakeSnapshotDigest, wakeSawUnchanged, proseLeaked, convBusy, pendingDueCount, droppedWhileBusy, digestBeforeWake, failures>>
+
+\* The model was down, or the wake died, before anybody looked at the state.
+WakeFails ==
+  /\ wakeState = "running"
+  /\ failures < MaxFailures
+  /\ failures' = failures + 1
+  /\ wakeState' = "idle"
+  /\ lastCheckedDigest' =
+       IF Mut = "failedCountsAsSeen" THEN lastCheckedDigest ELSE digestBeforeWake
+  /\ UNCHANGED <<tick, liveDigest, wakeSnapshotDigest, wakeSawUnchanged, ownerMessages, proseLeaked, seenKeys, duplicateDelivered, convBusy, pendingDueCount, droppedWhileBusy, digestBeforeWake, seenDigest>>
 
 Next ==
   \/ \E d \in Digests : AdvanceLiveDigest(d)
@@ -144,6 +171,7 @@ Next ==
   \/ ScheduleDueWhileBusy
   \/ PreCheckAndWake
   \/ EmitProseOnly
+  \/ WakeFails
   \/ \E k \in Keys : CallNotifyOwner(k)
 
 Spec == Init /\ [][Next]_vars
@@ -162,6 +190,9 @@ TypeOK ==
   /\ convBusy \in BOOLEAN
   /\ pendingDueCount \in 0..MaxPending
   /\ droppedWhileBusy \in BOOLEAN
+  /\ digestBeforeWake \in Digests
+  /\ seenDigest \in Digests
+  /\ failures \in 0..MaxFailures
 
 NoUnchangedWake ==
   ~wakeSawUnchanged
@@ -174,6 +205,10 @@ NoDuplicateOwnerNotify ==
 
 NoDroppedWhileBusy ==
   ~droppedWhileBusy
+
+\* The pre-check may skip only a state that a wake really looked at.
+SkippedStateWasSeen ==
+  wakeState = "idle" => lastCheckedDigest = seenDigest
 
 CoalescedPendingCatchup ==
   pendingDueCount <= 1

@@ -319,6 +319,7 @@ export class RunnerAccountsManager {
       limitedUntil?: number | null;
       cooldownUntil?: number | null;
       quotaGroup?: QuotaGroup;
+      model?: string;
       suspended?: AccountSuspension;
     },
   ): StoredAccountMeta {
@@ -705,6 +706,8 @@ export class RunnerAccountsManager {
       usageProbeTimeoutMs: this.usageProbeTimeoutMs,
       log: this.log,
       runtimes: this.runtimes,
+      accountEnvOptions: () => this.accountEnvOptions(),
+      installedCommand: (v) => this.installedCommand(v),
       probeOpencodeAuth: this.probeOpencodeAuth,
       ...defaultHostProbeHooks(this.runtimes),
       vendors: this.vendors,

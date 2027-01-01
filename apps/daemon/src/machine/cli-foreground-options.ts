@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import process from 'node:process';
 import {
-  createOarHarnessRegistry,
   defaultRuntimeProbeTimeoutMs,
   probeAllManagedRuntimes,
   probeManagedRuntime,
@@ -13,6 +12,8 @@ import {
   CLIENT_ERROR_CODES,
   MACHINE_API_ROUTES,
   MANAGED_INSTALL_RUNTIME_IDS,
+  type MachineOarWorkerCredentialRequest,
+  type MachineOarWorkerCredentialResponse,
   type ManagedInstallRuntime,
   machineOarWorkerCredentialResponseSchema,
   type RunnerAutoUpdateReport,
@@ -24,6 +25,7 @@ import {
   hostToolsRunnerCommand,
   nodeCliArgv,
   type WorkerConnectorToolDescriptor,
+  waitForServer,
   workerToolTransport,
 } from '../engine/cli-worker-tools.js';
 import type {
@@ -31,6 +33,7 @@ import type {
   OarRunnerRelease,
   OarRunnerSelfUpdateControls,
 } from '../engine/machine-oar-runner.js';
+import { createHelperRuntimeRegistry } from '../engine/oar/helper-crew/readonly-runtime.js';
 import { HelperCrewManager, type HelperOptionItem } from '../engine/oar/helper-crew.js';
 import {
   backfillHelperSpools,
@@ -138,6 +141,16 @@ export function foregroundRunnerOptions(
         ...(probationMs !== undefined ? { probationMs } : {}),
       });
   const credentialTransport = workerToolTransport(input.config, input.paths, input.fetchImpl);
+  const fetchCredential = waitForServer<
+    MachineOarWorkerCredentialRequest,
+    MachineOarWorkerCredentialResponse
+  >(
+    async (request) =>
+      machineOarWorkerCredentialResponseSchema.parse(
+        await credentialTransport.post(MACHINE_API_ROUTES.oarCredential, request),
+      ),
+    input.signal,
+  );
   const helperSpool = createHelperSpoolStore(input.paths.home);
   void backfillHelperSpools({
     store: helperSpool,
@@ -224,6 +237,7 @@ export function foregroundRunnerOptions(
             timeoutMs: defaultRuntimeProbeTimeoutMs(),
             includeModels: true,
             catalogPolicy: 'core_when_logged_in',
+            cairnHome: input.paths.home,
             envForRuntime: envForManagedRuntime,
             onInstallation: recordInstallation,
           }),
@@ -234,6 +248,7 @@ export function foregroundRunnerOptions(
                 includeModels: true,
                 catalogPolicy: 'core_when_logged_in',
                 forceRefresh: true,
+                cairnHome: input.paths.home,
                 envForRuntime: envForManagedRuntime,
                 onInstallation: recordInstallation,
               })
@@ -248,10 +263,7 @@ export function foregroundRunnerOptions(
       onDesktopChangeImpl = onChange;
     },
     accounts,
-    fetchCredential: async (request) =>
-      machineOarWorkerCredentialResponseSchema.parse(
-        await credentialTransport.post(MACHINE_API_ROUTES.oarCredential, request),
-      ),
+    fetchCredential,
     ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
     worker: buildOarWorkerRuntime({
       home: input.paths.home,
@@ -259,10 +271,7 @@ export function foregroundRunnerOptions(
       acpRuntime,
       runnerCommand: runner.command,
       runnerArgs: runner.args,
-      fetchCredential: async (request) =>
-        machineOarWorkerCredentialResponseSchema.parse(
-          await credentialTransport.post(MACHINE_API_ROUTES.oarCredential, request),
-        ),
+      fetchCredential,
       createTools: async (worker, live) => {
         let connectorTools: WorkerConnectorToolDescriptor[] = [];
         try {
@@ -280,7 +289,7 @@ export function foregroundRunnerOptions(
         let helperCrew: HelperCrewManager | undefined;
         let workerTools: readonly import('../engine/oar/mcp.js').HostToolDefinition[] = [];
         if (helpersEnabled) {
-          const runtimesRegistry = createOarHarnessRegistry();
+          const runtimesRegistry = createHelperRuntimeRegistry(acpRuntime);
           const reportHelperError = (error: unknown) =>
             input.logger.machine(
               `helper of ${worker.sessionId}: ${error instanceof Error ? error.message : String(error)}`,

@@ -13,6 +13,7 @@ import {
   machineCredentialTokenBodySchema,
   machineDiskCleanupReplySchema,
   machineModelCheckReplySchema,
+  machineScriptWatchEventBodySchema,
   machineToolResultBodySchema,
   machineWorkspaceFileReplySchema,
   machineWorkspaceReclaimResponseSchema,
@@ -52,6 +53,10 @@ import {
 import { applyTaskAppReports } from '../runtime/tasks/task-apps.js';
 import { acceptWorkspaceFile } from '../runtime/tasks/workspace-file-read.js';
 import { acceptWorkspaceTestMerge } from '../runtime/tasks/workspace-test-merge.js';
+import {
+  ingestScriptWatchEvent,
+  syncActiveScriptWatchesForMachine,
+} from '../state/schedules/script-watch.js';
 import type { AppContext } from '../system/context.js';
 import { jsonBody } from './helpers.js';
 import {
@@ -95,7 +100,9 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
           );
         }
         try {
-          await resendUnconfirmedOarWorkerInputsForMachine(oarWorkerDispatchOf(ctx), row.id);
+          await resendUnconfirmedOarWorkerInputsForMachine(oarWorkerDispatchOf(ctx), row.id, {
+            immediate: true,
+          });
         } catch (error) {
           ctx.logger?.warn(
             { err: error, machineId: row.id },
@@ -108,6 +115,14 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
           ctx.logger?.warn(
             { err: error, machineId: row.id },
             'failed to drain queued OAR follow-ups on hello',
+          );
+        }
+        try {
+          syncActiveScriptWatchesForMachine(ctx.db, ctx.machineHub, row.id);
+        } catch (error) {
+          ctx.logger?.warn(
+            { err: error, machineId: row.id },
+            'failed to sync active script watches on hello',
           );
         }
         const pingTimer = setInterval(() => {
@@ -263,6 +278,19 @@ export function createMachineCallbackRoutes(ctx: AppContext, helpers: MachineRou
             throw new HttpError(404, 'App output request not found');
           }
           return c.json({ ok: true as const });
+        },
+      );
+    })
+
+    .post(MACHINE_API_ROUTES.watchScriptEvent, async (c) => {
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        (row, decoded) => {
+          const body = parseWith(machineScriptWatchEventBodySchema, decoded, 'body');
+          return c.json(
+            ingestScriptWatchEvent({ db: ctx.db, machineHub: ctx.machineHub }, row.id, body),
+          );
         },
       );
     })

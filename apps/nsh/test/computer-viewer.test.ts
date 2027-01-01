@@ -39,3 +39,20 @@ test("viewer ws.onclose surfaces close code and reason diagnostics on early disc
   expect(script).toContain('tell({ type: "closed", code, reason, wasLive })');
   expect(script).toContain("window.cairnFailed(window.CAIRN_VIEWER_COPY.disconnected, detail)");
 });
+
+test("viewer html supports light mode palette, smooth canvas reveal, and Safari-style navigation bar", () => {
+  const page = buildComputerViewerHtml({
+    wsUrl: "wss://cairn.test/browser",
+    wsProtocols: [],
+    acts: null,
+    title: "Mac",
+    kind: "browser",
+    interactive: false,
+  });
+  expect(page).toContain("@media (prefers-color-scheme: light)");
+  expect(page).toContain("#f4f4f6");
+  expect(page).toContain('id="nav-progress"');
+  expect(page).toContain("window.cairnNavigating");
+  expect(page).toContain('tell({ type: "frame", width, height })');
+  expect(page).toContain("opacity: 0");
+});

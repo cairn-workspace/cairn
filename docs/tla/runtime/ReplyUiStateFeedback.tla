@@ -86,13 +86,16 @@ CardButton(c, m) ==
   /\ UNCHANGED <<activeConv, latestMsg, staleLeaked, ghostLeaked, crossConvLeaked, oldRerenderCorrupted>>
 
 MainInputSend(c) ==
-  /\ c = activeConv
-  /\ LET chosen == lastCard[c] IN
-     /\ IF chosen # "none" /\ dirty[c][chosen]
-          THEN /\ dirty' = [dirty EXCEPT ![c] = [k \in Msgs |-> FALSE]]
-               /\ lastCard' = [lastCard EXCEPT ![c] = "none"]
-               /\ UNCHANGED crossConvLeaked
-          ELSE UNCHANGED <<dirty, lastCard, crossConvLeaked>>
+  /\ (c = activeConv \/ Mut = "leakCrossConv")
+  /\ IF Mut = "leakCrossConv" /\ c # activeConv /\ lastCard[activeConv] # "none"
+       THEN /\ crossConvLeaked' = TRUE
+            /\ UNCHANGED <<dirty, lastCard>>
+       ELSE LET chosen == lastCard[c] IN
+            /\ IF chosen # "none" /\ dirty[c][chosen]
+                 THEN /\ dirty' = [dirty EXCEPT ![c] = [k \in Msgs |-> FALSE]]
+                      /\ lastCard' = IF Mut = "keepLastCardOnSend" THEN lastCard ELSE [lastCard EXCEPT ![c] = "none"]
+                      /\ UNCHANGED crossConvLeaked
+                 ELSE UNCHANGED <<dirty, lastCard, crossConvLeaked>>
   /\ UNCHANGED <<activeConv, latestMsg, staleLeaked, ghostLeaked, doubleInjected, oldRerenderCorrupted>>
 
 NewAssistantReply(c, m) ==

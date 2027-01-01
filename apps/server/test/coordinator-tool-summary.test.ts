@@ -83,6 +83,9 @@ describe('describeSteerOutcome', () => {
     expect(describeSteerOutcome({ mode: 'followup_resume' })).toBe(
       'Follow-up sent; the task resumed on an online computer and will report back automatically when finished.',
     );
+    expect(describeSteerOutcome({ mode: 'live_steer', forwardedAttachments: 2 })).toBe(
+      "Follow-up message delivered to the running task. The owner's 2 attachments went with it.",
+    );
   });
 });
 

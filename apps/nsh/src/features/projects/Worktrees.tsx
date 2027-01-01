@@ -2,6 +2,7 @@ import { LITERAL_TEXT } from "../../ui/literal-text";
 import { Clipboard, effect, linkedSignal, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Input } from "nsh/base";
 import type { GitSettings, MachineWorktree } from "../../api/types";
+import { isPhone } from "../../lib/phone";
 import { t } from "../../i18n";
 import { deviceName, formatBytes, formatRelativeAge } from "../../lib/format";
 import { matchesGitQuery } from "../../lib/git-settings";
@@ -204,22 +205,26 @@ export function AllWorktrees() {
   };
   return (
     <View testID="git-worktrees" class="gap-4">
-      <View class="flex-row items-center gap-2.5">
-        <BackButton testID="git-worktrees-back" label="Git" onPress={closeWorktrees} />
-        <Text class="flex-1 text-[14px] font-semibold text-foreground">{t("worktrees.allTitle")}</Text>
-        <If when={finished().length > 0}>
-          <MacButton
-            testID="git-worktrees-clean"
-            label={t("worktrees.removeFinished", { count: finished().length })}
-            busy={busy()}
-            onPress={() => {
-              if (busy() || removingWorktrees().size > 0) return;
-              busy.set(true);
-              void confirmRemove(finished()).finally(() => busy.set(false));
-            }}
-          />
-        </If>
-      </View>
+      <If when={isPhone || finished().length > 0}>
+        <View class="flex-row items-center justify-end gap-2.5">
+          <If when={isPhone}>
+            <BackButton testID="git-worktrees-back" label="Git" onPress={closeWorktrees} />
+            <Text class="flex-1 text-[14px] font-semibold text-foreground">{t("worktrees.allTitle")}</Text>
+          </If>
+          <If when={finished().length > 0}>
+            <MacButton
+              testID="git-worktrees-clean"
+              label={t("worktrees.removeFinished", { count: finished().length })}
+              busy={busy()}
+              onPress={() => {
+                if (busy() || removingWorktrees().size > 0) return;
+                busy.set(true);
+                void confirmRemove(finished()).finally(() => busy.set(false));
+              }}
+            />
+          </If>
+        </View>
+      </If>
       <If when={!worktrees() && !worktreesError()}>
         <SettingsGroup>
           <SkeletonRows inGroup count={4} label={t("worktrees.loading")} />

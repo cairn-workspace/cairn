@@ -1342,7 +1342,7 @@ describe('OAR Coordinator Supervisor', () => {
       expect(result.assistantText).toBe('ok');
     }
     expect(fake.openedOptions[0]?.appendSystemPrompt).toBe(memory);
-    const reminder = '[Coordinator discipline reminder]';
+    const reminder = '[Coordinator reminder]';
     expect(prompts[8]?.startsWith(reminder)).toBe(true);
     for (const i of [1, 2, 3, 4, 5, 6, 7, 9]) {
       expect(prompts[i]?.startsWith(reminder)).toBe(false);
@@ -1397,7 +1397,7 @@ describe('OAR Coordinator Supervisor', () => {
     });
     expect(epoch1Result.status).toBe('completed');
     expect(epoch1Result.runEpoch).toBe(1);
-    expect(prompts[0]?.startsWith('[Coordinator discipline reminder]')).toBe(false);
+    expect(prompts[0]?.startsWith('[Coordinator reminder]')).toBe(false);
     expect(prompts[0]).not.toContain('[Tools updated]');
     await supervisor1.disposeAll();
 
@@ -1419,7 +1419,7 @@ describe('OAR Coordinator Supervisor', () => {
     });
     expect(epoch2Turn1.status).toBe('completed');
     expect(epoch2Turn1.runEpoch).toBe(2);
-    expect(prompts[1]?.startsWith('[Coordinator discipline reminder]')).toBe(false);
+    expect(prompts[1]?.startsWith('[Coordinator reminder]')).toBe(false);
     expect(prompts[1]).not.toContain('[Tools updated]');
     await supervisor2.disposeAll();
 

@@ -411,6 +411,7 @@ export async function handleMessageTask(
       ...(linkedTask ?? {}),
       ...modeFields,
       summary: describeSteerOutcome({
+        forwardedAttachments: steerForward.grantAttachmentIds.length,
         mode: 'live_steer',
         machineName: machineNameOf(machineId),
       }),
@@ -431,6 +432,7 @@ export async function handleMessageTask(
       runEpoch: freshRow.runEpoch,
       ...(machineId !== null ? { machineId } : {}),
       summary: describeSteerOutcome({
+        forwardedAttachments: steerForward.grantAttachmentIds.length,
         mode: 'followup_resume',
         machineName: machineNameOf(machineId),
       }),
@@ -444,6 +446,7 @@ export async function handleMessageTask(
     ...modeFields,
     ...(machineId !== null ? { machineId } : {}),
     summary: describeSteerOutcome({
+      forwardedAttachments: steerForward.grantAttachmentIds.length,
       mode: 'followup_queued',
       machineName: machineNameOf(machineId),
       parkedOffline: freshRow?.status === 'parked_offline' && machineId === null,

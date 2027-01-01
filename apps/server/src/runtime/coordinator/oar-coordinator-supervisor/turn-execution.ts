@@ -17,17 +17,13 @@ import {
   isQuotaOrRateLimitError,
   quotaResetsAtOf,
 } from '../../../accounts/providers/quota-classifier.js';
-import { chiefMessage, chiefTurnUsage, coordinatorInput } from '../../../db/schema.js';
+import { chiefMessage, coordinatorInput } from '../../../db/schema.js';
 import { HttpError } from '../../../lib/errors.js';
 import { newRecordId, nowMs } from '../../../lib/ids.js';
 import { markSessionMemoryDelivered } from '../../../memory/memory-prefix-cache.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../../../prompts/coordinator.js';
 import { writeTurnLockFile } from '../../../runtime/oar/oar-pi-turn-lock-extension.js';
-import {
-  type CoordinatorTurnSpanRecord,
-  emitCoordinatorTurnSpans,
-  emitLangfuseScore,
-} from '../../../system/runtime-otel.js';
+import { emitLangfuseScore } from '../../../system/runtime-otel.js';
 import { recordTurnInjection } from '../context-inspection.js';
 import { settleCoordinatorQuotaFailure } from '../coordinator-account-switch.js';
 import {
@@ -46,8 +42,8 @@ import {
 } from '../oar-coordinator-runtime.js';
 import { restrictedTurnKind } from '../report-turn.js';
 import { noteHandoffOwed, threadAccountId } from '../thread-account.js';
-import { classifyTtftBucket } from '../ttft-metrics.js';
 import { readTurnOutcome } from '../turn-outcome.js';
+import { createAskUserProgressTracker, resolveHotHoldRecoveryPrompt } from './ask-user-recovery.js';
 import {
   applyReadyShadowSwap,
   compactAfterOverflow,
@@ -56,6 +52,7 @@ import {
 } from './compaction.js';
 import { useModelChangeSummary } from './model-change-summary.js';
 import { buildNativeToolAuditCard, isNativeNonMcpToolCall } from './native-tool-audit.js';
+import { isShortNonSubstantiveOpeningDraft } from './opening-draft.js';
 import { promptWaitingForRuntimeIdle } from './prompt-busy-retry.js';
 import {
   composeTurnPrompt,
@@ -71,90 +68,13 @@ import {
   reopenFreshSession,
   selectAccount,
 } from './session-lifecycle.js';
+import { recordTurnTelemetry, type TurnToolCallEntry } from './turn-telemetry.js';
 import type {
   CoordinatorTurnInput,
   CoordinatorTurnResult,
   ManagedThreadSession,
   SupervisorState,
 } from './types.js';
-
-const SHORT_OPENING_ZH_PREFIXES = [
-  '先帮你',
-  '没问题',
-  '好的',
-  '收到',
-  '明白',
-  '了解',
-  '当然',
-  '我来',
-  '我先',
-  '马上',
-  '稍等',
-  '正在',
-  '让我',
-  '帮你',
-  '好',
-  '嗯',
-  '行',
-] as const;
-
-const SHORT_OPENING_ZH_TOKENS = [
-  '确认一下',
-  '处理一下',
-  '核实一下',
-  '试一下',
-  '看一下',
-  '查一下',
-  '搜一下',
-  '马上',
-  '立刻',
-  '正在',
-  '帮你',
-  '给您',
-  '为你',
-  '检查',
-  '确认',
-  '处理',
-  '安排',
-  '跟进',
-  '试试',
-  '看看',
-  '查查',
-  '我',
-  '先',
-  '来',
-  '去',
-  '查',
-  '看',
-  '找',
-] as const;
-
-const SHORT_OPENING_ZH_SEP_RE = /^[，,、。！!：:\s]+/u;
-const SHORT_OPENING_ZH_TRAIL_RE = /^[，,、。！!：:….\s]*$/u;
-const SHORT_OPENING_EN_RE =
-  /^(?:sure|ok|okay|got it|understood|alright|all right|let me|i(?:'ll| will| am going to)|checking|looking|one moment|hang on|hold on|just a sec|on it)\b[^.!?\n]{0,45}[.!?:…\s]*$/i;
-
-function matchesShortOpeningZh(text: string): boolean {
-  const prefix = SHORT_OPENING_ZH_PREFIXES.find((candidate) => text.startsWith(candidate));
-  if (prefix === undefined) return false;
-  let pos = prefix.length;
-  const sep = SHORT_OPENING_ZH_SEP_RE.exec(text.slice(pos));
-  if (sep !== null) pos += sep[0].length;
-  while (pos < text.length) {
-    const rest = text.slice(pos);
-    const token = SHORT_OPENING_ZH_TOKENS.find((candidate) => rest.startsWith(candidate));
-    if (token === undefined) break;
-    pos += token.length;
-  }
-  return SHORT_OPENING_ZH_TRAIL_RE.test(text.slice(pos));
-}
-
-export function isShortNonSubstantiveOpeningDraft(text: string): boolean {
-  const trimmed = text.trim();
-  if (trimmed.length === 0 || trimmed.length > 60) return false;
-  if (/[\r\n`]/.test(trimmed) || trimmed.includes('](')) return false;
-  return matchesShortOpeningZh(trimmed) || SHORT_OPENING_EN_RE.test(trimmed);
-}
 
 export async function executeTurn(
   state: SupervisorState,
@@ -185,6 +105,7 @@ export async function executeTurn(
   let maxSealedAt: number | null = null;
   let minNextCreatedAt = 0;
   let sawToolCall = false;
+  const askUserProgress = createAskUserProgressTracker();
   let pendingParagraphBreak = false;
   let lastActivityKey: string | null = null;
   const activeTools = new Map<string, string>();
@@ -324,6 +245,7 @@ export async function executeTurn(
     minNextCreatedAt = Math.max(minNextCreatedAt, createdAt);
     assistantText = '';
     sawToolCall = false;
+    askUserProgress.reset();
     pendingParagraphBreak = false;
     lastActivityKey = null;
     return true;
@@ -337,19 +259,7 @@ export async function executeTurn(
   let recordedTtft = false;
   let turnUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   const toolOrder: string[] = [];
-  const toolCalls = new Map<
-    string,
-    {
-      id: string;
-      name: string;
-      arguments: unknown;
-      inputText: string;
-      result: unknown;
-      isError: boolean;
-      startAt: number;
-      endAt: number;
-    }
-  >();
+  const toolCalls = new Map<string, TurnToolCallEntry>();
 
   let resolveDone!: () => void;
   let done = new Promise<void>((resolve) => {
@@ -449,6 +359,7 @@ export async function executeTurn(
           sawToolCall = true;
           const toolName = normalizeActivityTool(event.tool);
           activeTools.set(event.callId, toolName);
+          askUserProgress.onToolStarted(toolName);
           publishActivity('tool', toolName);
           const now = Date.now();
           const existing = toolCalls.get(event.callId);
@@ -505,6 +416,7 @@ export async function executeTurn(
               event.result === 'failed' ||
               ('exitCode' in event && typeof event.exitCode === 'number' && event.exitCode !== 0);
             syncNativeToolAudit(entry);
+            askUserProgress.onToolEnded(entry.name, sealedSegments.length, assistantText.length);
           }
           const remainingTool = [...activeTools.values()].at(-1);
           if (remainingTool !== undefined) {
@@ -898,11 +810,21 @@ export async function executeTurn(
               sessionId: managed.sessionId,
             },
           );
-          if (!hasTurnProgress()) {
+          const retryBody = !hasTurnProgress()
+            ? combinedPromptText
+            : resolveHotHoldRecoveryPrompt(
+                state.deps.db,
+                managed.threadId,
+                input.messageId,
+                askUserProgress,
+                sealedSegments.length,
+                assistantText,
+              );
+          if (retryBody !== null) {
             await reopenFreshSession(state, managed);
             resetTurn();
             quotaFailure = undefined;
-            nextPrompt = composeTurnPrompt(state, managed, combinedPromptText, {
+            nextPrompt = composeTurnPrompt(state, managed, retryBody, {
               handoff: { since: null },
               includeMemoryTail: false,
             }).text;
@@ -1027,121 +949,26 @@ export async function executeTurn(
       });
     }
     const finalAssistantText = assistantText.trim();
-    const measuredTtftMs =
-      firstTokenAt !== undefined ? Math.max(0, firstTokenAt - turnStartAt) : null;
-    if (!recordedTtft && measuredTtftMs !== null) {
-      const usageStepId = input.messageId ?? `${managed.sessionId}:${managed.live.runEpoch}`;
-      try {
-        state.deps.db
-          .update(chiefTurnUsage)
-          .set({ ttftMs: sql`coalesce(${chiefTurnUsage.ttftMs}, ${measuredTtftMs})` })
-          .where(
-            and(
-              eq(chiefTurnUsage.stepId, usageStepId),
-              eq(chiefTurnUsage.threadId, managed.threadId),
-            ),
-          )
-          .run();
-      } catch (err) {
-        state.deps.logger?.warn?.(
-          { threadId: managed.threadId, stepId: usageStepId, err },
-          'failed to persist coordinator turn TTFT',
-        );
-      }
-    }
-    const ttftBucket = classifyTtftBucket({
-      coldOpen: timing?.coldOpen ?? false,
-      compacting: compactingAtTurnStart,
+    recordTurnTelemetry({
+      state,
+      managed,
+      input,
+      provider,
+      timing,
+      compactingAtTurnStart,
+      turnStartAt,
+      firstTokenAt,
+      firstTextAt,
+      recordedTtft,
+      finalStatus,
+      terminalError,
+      nextPrompt,
+      sealedSegments,
+      finalAssistantText,
+      turnUsage,
+      toolOrder,
+      toolCalls,
     });
-    if (measuredTtftMs !== null) {
-      state.ttftMetrics.record({ bucket: ttftBucket, ttftMs: measuredTtftMs });
-    }
-    state.deps.logger?.info?.(
-      {
-        event: 'oar_coordinator_turn_timing',
-        threadId: managed.threadId,
-        sessionId: managed.sessionId,
-        kind: input.kind,
-        runtime: managed.runtime,
-        ...(managed.model !== undefined ? { model: managed.model } : {}),
-        ...(managed.effort !== undefined ? { effort: managed.effort } : {}),
-        coldOpen: timing?.coldOpen ?? false,
-        ttftBucket,
-        sessionOpenMs: timing?.sessionOpenMs ?? 0,
-        ttftMs: measuredTtftMs,
-        firstTextMs: firstTextAt !== undefined ? Math.max(0, firstTextAt - turnStartAt) : null,
-        totalMs: Math.max(0, Date.now() - turnStartAt),
-        toolCount: toolOrder.length,
-        status: finalStatus,
-      },
-      'completed OAR coordinator turn',
-    );
-    if (input.messageId !== undefined) {
-      try {
-        const fullModel = (managed.model ?? managed.runtime).trim();
-        const slash = fullModel.indexOf('/');
-        const otelProvider =
-          slash > 0 && slash < fullModel.length - 1 ? fullModel.slice(0, slash) : provider;
-        const otelModel =
-          slash > 0 && slash < fullModel.length - 1 ? fullModel.slice(slash + 1) : fullModel;
-        const combinedOutput = [
-          ...sealedSegments,
-          ...(finalAssistantText !== '' ? [finalAssistantText] : []),
-        ].join('\n\n');
-        const records: CoordinatorTurnSpanRecord[] = [
-          {
-            kind: 'chat',
-            input: nextPrompt,
-            output: combinedOutput,
-            at: turnStartAt,
-            endAt: Math.max(turnStartAt, Date.now()),
-            ...(firstTokenAt !== undefined ? { firstTokenAt } : {}),
-            provider: otelProvider,
-            model: otelModel,
-            finishReason: finalStatus,
-            usage: turnUsage,
-            ...(terminalError !== undefined ? { errorMessage: terminalError } : {}),
-          },
-        ];
-        for (const callId of toolOrder) {
-          const entry = toolCalls.get(callId);
-          if (entry === undefined) continue;
-          let parsedArgs = entry.arguments;
-          if (parsedArgs === undefined && entry.inputText !== '') {
-            try {
-              parsedArgs = JSON.parse(entry.inputText) as unknown;
-            } catch {
-              parsedArgs = entry.inputText;
-            }
-          }
-          records.push({
-            kind: 'tool',
-            id: entry.id,
-            name: entry.name,
-            arguments: parsedArgs,
-            result: entry.result,
-            isError: entry.isError,
-            startAt: entry.startAt,
-            endAt: entry.endAt,
-          });
-        }
-        emitCoordinatorTurnSpans(
-          {
-            threadId: managed.threadId,
-            stepId: input.messageId,
-            provider: otelProvider,
-            model: otelModel,
-          },
-          records,
-          state.deps.env,
-        );
-      } catch (err) {
-        state.deps.logger?.warn?.(
-          { threadId: managed.threadId, stepId: input.messageId, err },
-          'failed to emit coordinator turn OTel spans',
-        );
-      }
-    }
     if (
       finalStatus === 'completed' &&
       input.prompt !== COORDINATOR_MEMORY_FLUSH_PROMPT &&

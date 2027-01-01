@@ -2,10 +2,7 @@ import { expect, test } from "nsh/test";
 import type { DesignVersionRecord } from "../../../packages/shared/src/protocol/design";
 import {
   buildPrintableHtml,
-  computeMobilePreviewFrame,
   isHtmlPreviewTab,
-  MOBILE_PREVIEW_WIDTH,
-  nextPreviewModeOnCompare,
   pickDefaultCompareVersion,
   reconcileCompareVersionId,
   resolveExportHtmlFileName,
@@ -26,24 +23,6 @@ function ver(seq: number, source: DesignVersionRecord["source"] = "agent"): Desi
     createdAt: seq * 1000,
   };
 }
-
-test("computeMobilePreviewFrame uses 390px when wide and clamps cleanly in narrow split panes", () => {
-  const wide = computeMobilePreviewFrame(900, 920);
-  expect(wide.screenW).toBe(MOBILE_PREVIEW_WIDTH);
-  expect(wide.screenH).toBe(844);
-  expect(wide.narrow).toBe(false);
-  expect(wide.outerW).toBe(MOBILE_PREVIEW_WIDTH + wide.bezel * 2);
-
-  const narrow = computeMobilePreviewFrame(336, 700);
-  expect(narrow.narrow).toBe(true);
-  expect(narrow.screenW).toBe(288);
-  expect(narrow.outerW).toBe(308);
-  expect(narrow.outerW).toBeLessThanOrEqual(336);
-
-  const withDock = computeMobilePreviewFrame(1000, 740, { bottomInset: 124 });
-  expect(withDock.screenW).toBe(MOBILE_PREVIEW_WIDTH);
-  expect(withDock.outerH).toBe(740 - 32 - 124);
-});
 
 test("isHtmlPreviewTab matches only non-markdown output-preview tabs", () => {
   const htmlTab = {
@@ -74,11 +53,6 @@ test("resolveFollowPageAction auto-advances only on latest and preserves old ver
   expect(resolveFollowPageAction({ viewingSeq: 2, latestKnownSeq: 2, incomingSeq: 2 })).toBe("ignore");
   expect(resolveFollowPageAction({ viewingSeq: 2, latestKnownSeq: 2, incomingSeq: 3 })).toBe("auto-advance");
   expect(resolveFollowPageAction({ viewingSeq: 1, latestKnownSeq: 2, incomingSeq: 3 })).toBe("notify-latest");
-});
-
-test("nextPreviewModeOnCompare forces desktop when comparing side-by-side", () => {
-  expect(nextPreviewModeOnCompare(true, "mobile")).toBe("desktop");
-  expect(nextPreviewModeOnCompare(false, "mobile")).toBe("mobile");
 });
 
 test("resolveExportHtmlFileName sanitizes invalid chars and preserves html extension", () => {

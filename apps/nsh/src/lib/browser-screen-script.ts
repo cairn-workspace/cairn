@@ -94,6 +94,12 @@ function createBrowserScreen(host) {
         if (!raw) continue;
         const line = JSON.parse(raw);
         if (line.type === "frame") void draw(line);
+        else if (line.type === "url" && typeof line.url === "string" && host.url) host.url(line.url, typeof line.title === "string" ? line.title : "");
+        else if (line.type === "tabs" && Array.isArray(line.tabs) && host.tabs) host.tabs(line.tabs);
+        else if (line.type === "status") {
+          if (typeof line.url === "string" && host.url) host.url(line.url, typeof line.title === "string" ? line.title : "");
+          if (Array.isArray(line.tabs) && host.tabs) host.tabs(line.tabs);
+        }
         else if (line.type === "cairn" && line.state === "closed") host.ended(window.CAIRN_VIEWER_COPY ? window.CAIRN_VIEWER_COPY.browserClosed : "Browser closed");
         else if (line.type === "cairn" && line.act) {
           const place = typeof line.x === "number" && typeof line.y === "number";

@@ -5,6 +5,7 @@ import {
   accountLoginsRefreshPath,
   accountQuotaEnsureFreshPath,
   machineAccountsPath,
+  teamHarnessVersionsPath,
   teamPath,
   teamProviderOrderPath,
   teamProviderPath,
@@ -214,6 +215,20 @@ export function triggerRuntimeUpdate(
     teamProviderRuntimeUpdatePath(teamId, runtime),
     { method: "POST", body: machineId ? { machineId } : {} },
   );
+}
+
+export function putTeamHarnessVersions(
+  host: HostConfig,
+  teamId: string,
+  desired: Record<string, { version: string; updatedAt?: number }>,
+): Promise<{
+  desiredHarnessVersions: Record<string, { version: string; updatedAt?: number }>;
+  pushedMachines: string[];
+}> {
+  return cairnFetch(host, teamHarnessVersionsPath(teamId), {
+    method: "PUT",
+    body: desired,
+  });
 }
 
 export function deleteHostAccount(

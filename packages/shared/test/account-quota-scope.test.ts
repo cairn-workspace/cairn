@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   activeQuotaHoldUntil,
   everyQuotaGroupHeld,
+  normalizeModelHoldKey,
   quotaGroupOfModel,
+  quotaHoldTargetOfModel,
+  usesPerModelQuotaHolds,
 } from '../src/models/account-quota-scope.js';
 
 describe('account quota scope', () => {
@@ -14,6 +17,39 @@ describe('account quota scope', () => {
     expect(quotaGroupOfModel('claude', 'sonnet-free')).toBeNull();
     expect(quotaGroupOfModel('antigravity', 'gemini-4-hydrogen')).toBe('gemini');
     expect(quotaGroupOfModel('antigravity', 'claude-sonnet-5-5')).toBe('3p');
+  });
+
+  it('scopes non-suffixed CodeBuddy models like hy4.1-flash to per-model holds without marking the whole account limited', () => {
+    const now = 1_000;
+    expect(usesPerModelQuotaHolds('codebuddy')).toBe(true);
+    expect(usesPerModelQuotaHolds('claude')).toBe(false);
+    expect(usesPerModelQuotaHolds('antigravity')).toBe(false);
+    expect(normalizeModelHoldKey('codebuddy/Hy4.1-Flash')).toBe('hy4.1-flash');
+    expect(quotaHoldTargetOfModel('codebuddy', 'codebuddy/hy4.1-flash')).toEqual({
+      kind: 'model',
+      modelKey: 'hy4.1-flash',
+    });
+    expect(quotaHoldTargetOfModel('codebuddy', 'hy4flash-free')).toEqual({
+      kind: 'model',
+      modelKey: 'hy4flash-free',
+    });
+    expect(quotaHoldTargetOfModel('codebuddy', undefined)).toEqual({ kind: 'account' });
+    expect(quotaHoldTargetOfModel('antigravity', 'gemini-4-hydrogen')).toEqual({
+      kind: 'group',
+      group: 'gemini',
+    });
+    expect(quotaHoldTargetOfModel('claude', 'claude-sonnet-4-6')).toEqual({ kind: 'account' });
+
+    const entry = { modelHolds: { 'hy4.1-flash': { limitedUntil: now + 500 } } };
+    expect(activeQuotaHoldUntil(entry, 'limitedUntil', null, now, 'codebuddy/hy4.1-flash')).toBe(
+      now + 500,
+    );
+    expect(activeQuotaHoldUntil(entry, 'limitedUntil', null, now, 'hy4')).toBeUndefined();
+    expect(activeQuotaHoldUntil(entry, 'limitedUntil', null, now)).toBeUndefined();
+    expect(
+      activeQuotaHoldUntil(entry, 'limitedUntil', null, now + 500, 'hy4.1-flash'),
+    ).toBeUndefined();
+    expect(everyQuotaGroupHeld(entry, now)).toBe(false);
   });
 
   it('a free-pool hold gates free models only, not paid models of the same account', () => {

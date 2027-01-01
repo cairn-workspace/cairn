@@ -85,7 +85,7 @@ ExportSucceed ==
 ImportSucceed ==
   /\ phase = "importing"
   /\ targetImported' = TRUE
-  /\ localRunnerConnected' = TRUE
+  /\ localRunnerConnected' = (Mut # "skipRunnerReconnect")
   /\ phase' = IF Mut = "deleteBeforeHealthCheck" THEN "backing_up_local" ELSE "verifying_health"
   /\ UNCHANGED <<targetBootstrapped, targetHealthy, litestreamEnabled,
                  localBackupSaved, localBackupValid, localDataPresent>>

@@ -84,7 +84,9 @@ describe('s135: coordinator tool results use plain owner-facing language without
       expect(text).not.toMatch(INTERNAL_JARGON);
     }
 
-    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('Never quote internal status/phase codes');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain(
+      'leave out IDs, status codes, queues and hostnames',
+    );
   });
 
   test('dispatch_task offline outcome includes plain summary and note with zero internal status tokens', async () => {

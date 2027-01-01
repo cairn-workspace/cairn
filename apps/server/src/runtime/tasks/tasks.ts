@@ -324,6 +324,7 @@ export function listTasks(
     ...orderedUpNext,
     ...orderedOther.filter((entry) => entry.section === 'working'),
     ...orderedOther.filter((entry) => entry.section === 'resolved'),
+    ...orderedOther.filter((entry) => entry.section === 'stopped'),
     ...orderedOther.filter((entry) => entry.section === null),
   ];
   return { entries: [...questions, ...orderedTodos] };

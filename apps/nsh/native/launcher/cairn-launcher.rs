@@ -524,24 +524,38 @@ fn read_pointer_generations(install_root: &Path) -> Option<(String, Option<Strin
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
+fn read_lease_generation_with<F>(
+    path: &Path,
+    should_retry: bool,
+    mut read_fn: F,
+) -> Option<String>
+where
+    F: FnMut() -> io::Result<String>,
+{
+    if let Ok(text) = retry_transient_lock_with(should_retry, 8, 25, || read_fn()) {
+        if let Some(g) = extract_json_string(&text, "generation") {
+            if is_valid_generation_id(&g) {
+                return Some(g);
+            }
+        }
+    }
+    path.file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|stem| is_valid_generation_id(stem))
+        .map(ToString::to_string)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
 fn read_leased_generations(install_root: &Path) -> Vec<String> {
     let mut leased = Vec::new();
     let leases_dir = install_root.join("state").join("leases");
     if let Ok(entries) = fs::read_dir(&leases_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if let Ok(text) = fs::read_to_string(&path) {
-                if let Some(g) = extract_json_string(&text, "generation") {
-                    if is_valid_generation_id(&g) {
-                        leased.push(g);
-                        continue;
-                    }
-                }
-            }
-            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                if is_valid_generation_id(stem) {
-                    leased.push(stem.to_string());
-                }
+            if let Some(g) = read_lease_generation_with(&path, cfg!(windows), || {
+                fs::read_to_string(&path)
+            }) {
+                leased.push(g);
             }
         }
     }
@@ -556,6 +570,19 @@ fn read_leased_generations(install_root: &Path) -> Vec<String> {
         }
     }
     leased
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn next_retired_target(retired_parent: &Path, name: &str, now_ms: u64) -> PathBuf {
+    let mut target = retired_parent.join(format!("{name}.{now_ms}"));
+    while target.exists() {
+        target = retired_parent.join(format!(
+            "{name}.{now_ms}.{}.{}",
+            std::process::id(),
+            next_tmp_seq()
+        ));
+    }
+    target
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -592,7 +619,7 @@ fn retire_stale_generations_after_commit(
         if fs::create_dir_all(&retired_parent).is_err() {
             break;
         }
-        let target = retired_parent.join(format!("{name}.{now_ms}.{}", next_tmp_seq()));
+        let target = next_retired_target(&retired_parent, &name, now_ms);
         if retry_transient_lock_with(cfg!(windows), 6, 40, || fs::rename(entry.path(), &target))
             .is_ok()
         {
@@ -669,6 +696,16 @@ where
 #[cfg_attr(not(windows), allow(dead_code))]
 fn resolve_launch_generation_or_rollback(install_root: &Path) -> io::Result<String> {
     resolve_launch_generation_or_rollback_with(install_root, read_text_with_retry)
+}
+
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+#[cfg(test)]
+const WS_EX_APPWINDOW: u32 = 0x0004_0000;
+
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn outer_window_ex_style() -> u32 {
+    WS_EX_TOOLWINDOW
 }
 
 #[cfg(windows)]
@@ -852,7 +889,7 @@ mod win {
             wc.lpsz_class_name = class_name.as_ptr();
             RegisterClassW(&wc);
             let hwnd = CreateWindowExW(
-                0,
+                outer_window_ex_style(),
                 class_name.as_ptr(),
                 wide("Cairn").as_ptr(),
                 WS_OVERLAPPEDWINDOW,
@@ -1603,5 +1640,57 @@ mod tests {
         assert_eq!(swept, 1);
         assert_eq!(fs::read_dir(root.join("retired")).unwrap().count(), 0);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn read_lease_generation_retries_transient_windows_lock_for_non_gen_filename() {
+        let lease_path = PathBuf::from("state/leases/sidecar-worker.json");
+        let mut attempts = 0usize;
+        let leased_gen = read_lease_generation_with(&lease_path, true, || {
+            attempts += 1;
+            if attempts < 3 {
+                Err(io::Error::new(io::ErrorKind::PermissionDenied, "sharing violation"))
+            } else {
+                Ok("{\"generation\":\"0.1.9-abcd1234\"}".to_string())
+            }
+        });
+        assert_eq!(attempts, 3);
+        assert_eq!(leased_gen.as_deref(), Some("0.1.9-abcd1234"));
+    }
+
+    #[test]
+    fn retire_stale_generations_avoids_existing_retired_target_collision() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-launcher-gc-collide-{}-{}",
+            std::process::id(),
+            next_tmp_seq()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        for g in ["0.1.0-aaaa1111", "0.1.2-cccc3333", "0.1.3-dddd4444"] {
+            fs::create_dir_all(root.join("versions").join(g)).unwrap();
+            fs::write(root.join("versions").join(g).join("Cairn.exe"), g).unwrap();
+        }
+        fs::create_dir_all(root.join("state")).unwrap();
+        fs::write(
+            root.join("state").join("current.json"),
+            "{\"generation\":\"0.1.3-dddd4444\",\"previous\":\"0.1.2-cccc3333\",\"switchedAtUnixMs\":1}",
+        )
+        .unwrap();
+        let colliding = root.join("retired").join("0.1.0-aaaa1111.777");
+        fs::create_dir_all(&colliding).unwrap();
+
+        let moved = retire_stale_generations_after_commit(&root, "0.1.3-dddd4444", 777);
+        assert_eq!(moved, 1);
+        assert!(!root.join("versions").join("0.1.0-aaaa1111").exists());
+        assert!(colliding.exists());
+        assert_eq!(fs::read_dir(root.join("retired")).unwrap().count(), 2);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn outer_window_ex_style_uses_toolwindow_to_stay_off_taskbar() {
+        let ex_style = outer_window_ex_style();
+        assert_ne!(ex_style & WS_EX_TOOLWINDOW, 0);
+        assert_eq!(ex_style & WS_EX_APPWINDOW, 0);
     }
 }

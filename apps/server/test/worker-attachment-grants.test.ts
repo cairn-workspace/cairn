@@ -229,10 +229,11 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
         text: `用户转发了截图 ![wrong-card.png](attachment:${ownerKey})，也顺带看下 attachment:${spoofKey}`,
       }),
     ).rejects.toThrow(/attachment tokens/i);
-    await steer({
+    const delivered = (await steer({
       taskId: todoId,
       ownerMessageIds: ['msg-owner-1'],
-    });
+    })) as { summary: string };
+    expect(delivered.summary).toContain("The owner's attachment went with it.");
 
     expect((await readWorkerAttachment(s, runner.token, sessionId, 'owner-shot-001')).status).toBe(
       200,

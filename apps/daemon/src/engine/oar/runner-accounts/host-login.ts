@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AvailableInstallation } from '@cairn/oar-runtime';
+import type { AccountEnvOptions, AvailableInstallation } from '@cairn/oar-runtime';
 import {
   accountDirFor,
   antigravityOwnStoreDir,
@@ -35,6 +35,7 @@ import {
   hydrateFastHostLogins,
   resolveHydratedCatalogInstallations,
 } from './local-fast-probe.js';
+import { copyOpencodeHostAuthToAccount } from './opencode-host-import.js';
 import { isAvailableInstallationSnapshot, probeDevinLocalAuth, withTimeout } from './probe.js';
 import { logHostLogin } from './probe-log.js';
 import {
@@ -69,6 +70,8 @@ export interface HostLoginContext {
   readonly usageProbeTimeoutMs: number;
   readonly log: ((line: string) => void) | undefined;
   readonly runtimes: Record<RunnerAccountVendor, RunnerAccountRuntime>;
+  readonly accountEnvOptions?: () => AccountEnvOptions | undefined;
+  readonly installedCommand?: (vendor: RunnerAccountVendor) => Promise<string | null>;
   readonly probeOpencodeAuth: (
     installation: AvailableInstallation,
     env: Record<string, string>,
@@ -486,6 +489,16 @@ export async function importVendorHostLogin(
           mode: 0o600,
         });
       }
+    } else if (vendor === 'opencode') {
+      await copyOpencodeHostAuthToAccount({
+        home: ctx.home,
+        accountId,
+        platform: ctx.platform,
+        ...(ctx.accountEnvOptions !== undefined
+          ? { accountEnvOptions: ctx.accountEnvOptions() }
+          : {}),
+        ...(ctx.installedCommand !== undefined ? { installedCommand: ctx.installedCommand } : {}),
+      });
     }
     if (existing === undefined) {
       const meta: StoredAccountMeta = {
@@ -590,6 +603,7 @@ function seedPersistedVendorSnapshots(
           ...(meta.cooldownUntil !== undefined ? { cooldownUntil: meta.cooldownUntil } : {}),
           ...(meta.heldAt !== undefined ? { heldAt: meta.heldAt } : {}),
           ...(meta.groupHolds !== undefined ? { groupHolds: meta.groupHolds } : {}),
+          ...(meta.modelHolds !== undefined ? { modelHolds: meta.modelHolds } : {}),
         };
       });
     if (entries.length === 0) continue;

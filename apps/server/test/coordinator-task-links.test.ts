@@ -53,10 +53,9 @@ function seedThread(s: TestServer): { chiefId: string } {
 describe('Coordinator task reference contract', () => {
   test('protocol, re-anchor, and dispatch reminder mandate [title](todo:<id>) links', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('[title](todo:<id>)');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/never plain/i);
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('Name tasks only as `[title](todo:<id>)`');
 
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('[title](todo:<id>)');
-    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toMatch(/never/i);
 
     const outcome = describeDispatchOutcome({ status: 'opening' });
     expect(outcome.note).toContain('[title](todo:<id>)');

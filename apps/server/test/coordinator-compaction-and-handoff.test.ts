@@ -205,7 +205,7 @@ describe('unified worker handoff brief with git diff --stat and dual-account rec
             throw new Error('compaction model unavailable');
           },
         },
-        { sessionId: 's-handoff' },
+        { sessionId: 's-handoff', reason: 'rate_limited' },
       );
       expect(res.summaryKind).toBe('deterministic');
       expect(res.diffStat).toContain('app.ts');

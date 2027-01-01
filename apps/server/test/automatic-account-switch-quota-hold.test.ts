@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { getModelSources } from '../src/accounts/providers/provider-model-sources.js';
 import { quotaWaitForSession } from '../src/accounts/providers/quota-wait.js';
 import { machine as machineTable, session as sessionTable } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
@@ -130,5 +131,100 @@ describe('a CodeBuddy free-model quota failure that states its reset', () => {
         requiredCapabilities: null,
       }).id,
     ).toBe(machineId);
+  });
+
+  test('non-suffixed CodeBuddy model hy4.1-flash quota failure holds only that model and keeps source and sibling models runnable', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, {
+      name: 'cb-host',
+      kind: 'local',
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        runnerProtocolVersion: 6,
+        accounts: {
+          codebuddy: {
+            activeAccountId: 'acct-cb',
+            accounts: [
+              {
+                id: 'acct-cb',
+                label: 'CodeBuddy',
+                state: 'signed-in',
+                paused: false,
+                models: [
+                  { id: 'hy4.1-flash', name: 'Hy4.1 flash', free: true },
+                  { id: 'hy4', name: 'Hy4' },
+                  { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 flash' },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    });
+    disposables.push(s.machineHub.subscribeMachine(s.team.id, machineId, () => {}));
+    const token = `machine-token-${machineId}`;
+    s.db
+      .update(machineTable)
+      .set({ tokenHash: sha256Hex(token) })
+      .where(eq(machineTable.id, machineId))
+      .run();
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const created = await s.app.request('/api/machine/oar/sessions', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'codebuddy',
+        runtimeSessionId: 'cb-hy41',
+      }),
+    });
+    const sessionId = ((await created.json()) as { session: { id: string } }).session.id;
+    s.db.update(sessionTable).set({ machineId }).where(eq(sessionTable.id, sessionId)).run();
+    oarStreamStoreOf(s.ctx).writeSessionMetadata(sessionId, { model: 'codebuddy/hy4.1-flash' });
+    const appended = await s.app.request(`/api/machine/oar/sessions/${sessionId}/append`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        sessionId,
+        runEpoch: 1,
+        records: [
+          {
+            oarSeq: 0,
+            at: Date.now(),
+            kind: 'error',
+            payload: {
+              event: 'turn_ended',
+              frameType: 'session/prompt/error',
+              outcome: 'failed',
+              failure: 'quota',
+              status: 429,
+              reason: CODEBUDDY_FREE_QUOTA,
+            },
+          },
+        ],
+      }),
+    });
+    expect(appended.status).toBe(200);
+
+    const updatedMachine = s.db
+      .select()
+      .from(machineTable)
+      .where(eq(machineTable.id, machineId))
+      .get();
+    const acct = updatedMachine?.capabilities?.accounts?.codebuddy?.accounts[0];
+    expect(acct?.state).toBe('signed-in');
+    expect(acct?.limitedUntil).toBeUndefined();
+    expect(acct?.modelHolds?.['hy4.1-flash']?.limitedUntil).toBe(RESET_AT);
+
+    const sources = getModelSources({ db: s.db }, s.team.id);
+    const cb = sources.sources.find((src) => src.runtime === 'codebuddy');
+    expect(cb?.runnable).toBe(true);
+    const byId = new Map((cb?.models ?? []).map((m) => [m.id, m.runnable]));
+    expect(byId.get('hy4.1-flash')).toBe(false);
+    expect(byId.get('hy4')).toBe(true);
+    expect(byId.get('deepseek-v4.1-flash')).toBe(true);
   });
 });

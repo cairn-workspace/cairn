@@ -3,7 +3,8 @@ import { OWN_BROWSER_EXTENSION_URL } from "../../../../packages/shared/src/proto
 import type { CreateStdioMcpInput } from "../api/settings-and-integrations";
 import type { CairnMachine, ComputerRecord } from "../api/types";
 import { t } from "../i18n";
-import { appBrowsers, isSelfMachine } from "./machine-surfaces";
+import { appBrowsers, isSelfMachine, orderMachines } from "./machine-surfaces";
+import { isMobileDevice } from "./mobile-device";
 
 export type LocalMcpPresetId = "mobile-mcp" | "iphone-use";
 
@@ -194,6 +195,12 @@ export function isMobileOrSimulatorMachine(
     .join(" ")
     .toLowerCase();
   return MOBILE_HINTS.some((hint) => text.includes(hint));
+}
+
+export function eligibleBrowserMachines(machines: readonly CairnMachine[]): CairnMachine[] {
+  return orderMachines(machines).filter(
+    (m) => Boolean(m.online) && !isMobileDevice(m) && !isMobileOrSimulatorMachine(m),
+  );
 }
 
 export function deviceEntryIconName(

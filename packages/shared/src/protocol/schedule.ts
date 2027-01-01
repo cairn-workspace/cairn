@@ -7,6 +7,7 @@ import {
   eventTriggerFilterRulesSchema,
   eventTriggerSourceSchema,
   prSubscriptionSpecSchema,
+  scriptProbeSpecSchema,
 } from './event-triggers.js';
 
 export const SCHEDULE_MIN_INTERVAL_MINUTES = 5;
@@ -84,6 +85,7 @@ export const scheduleTriggerSpecSchema = z
     wait: automationWaitSpecSchema.optional(),
     codeKey: z.string().trim().min(1).max(200).optional(),
     prSubscription: prSubscriptionSpecSchema.optional(),
+    scriptProbe: scriptProbeSpecSchema.optional(),
   })
   .refine(
     (spec) =>
@@ -92,9 +94,11 @@ export const scheduleTriggerSpecSchema = z
       spec.rules !== undefined ||
       spec.filter !== undefined ||
       spec.wait !== undefined ||
-      spec.prSubscription !== undefined,
+      spec.prSubscription !== undefined ||
+      spec.scriptProbe !== undefined,
     {
-      message: 'triggerSpec requires topic, source, rules, filter, wait or prSubscription',
+      message:
+        'triggerSpec requires topic, source, rules, filter, wait, prSubscription or scriptProbe',
     },
   );
 export type ScheduleTriggerSpec = z.infer<typeof scheduleTriggerSpecSchema>;

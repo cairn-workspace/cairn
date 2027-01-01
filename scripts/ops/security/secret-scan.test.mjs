@@ -470,3 +470,75 @@ test(
     refusesWithoutPrinting(run, token);
   },
 );
+
+test(
+  'scans a conflicted merge commit followed by another edit in a blobless partial clone',
+  realGitleaks,
+  (t) => {
+    const root = makeTestTempDir('secret-scan-blobless-conflict-');
+    t.after(() => releaseTestTempDir(root));
+    const env = {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'Test',
+      GIT_AUTHOR_EMAIL: 't@example.com',
+      GIT_COMMITTER_NAME: 'Test',
+      GIT_COMMITTER_EMAIL: 't@example.com',
+    };
+    const runGit = (cwd, ...args) =>
+      execFileSync('git', args, { cwd, encoding: 'utf8', env, stdio: 'pipe' }).trim();
+
+    const upstream = join(root, 'upstream.git');
+    runGit(root, 'init', '-q', '--bare', upstream);
+    runGit(upstream, 'config', 'uploadpack.allowFilter', 'true');
+
+    const work = join(root, 'work');
+    runGit(root, 'clone', '-q', upstream, work);
+    runGit(work, 'checkout', '-q', '-B', 'main');
+    writeFileSync(join(work, 'shared.txt'), 'line1\nline2\n');
+    runGit(work, 'add', '.');
+    runGit(work, 'commit', '-q', '-m', 'base');
+    runGit(work, 'push', '-q', '-u', 'origin', 'main');
+
+    runGit(work, 'checkout', '-q', '-b', 'feat');
+    writeFileSync(join(work, 'shared.txt'), 'line1-feat\nline2\n');
+    runGit(work, 'add', '.');
+    runGit(work, 'commit', '-q', '-m', 'feat edit');
+
+    runGit(work, 'checkout', '-q', 'main');
+    writeFileSync(join(work, 'shared.txt'), 'line1-main\nline2\n');
+    runGit(work, 'add', '.');
+    runGit(work, 'commit', '-q', '-m', 'main edit');
+    runGit(work, 'push', '-q', 'origin', 'main');
+
+    runGit(work, 'checkout', '-q', 'feat');
+    spawnSync('git', ['merge', '-q', '--no-edit', 'main'], { cwd: work, env, stdio: 'pipe' });
+    writeFileSync(join(work, 'shared.txt'), 'line1-resolved\nline2\n');
+    runGit(work, 'add', 'shared.txt');
+    runGit(work, 'commit', '-q', '-m', 'resolve merge conflict');
+
+    writeFileSync(join(work, 'shared.txt'), 'line1-followup\nline2\n');
+    runGit(work, 'add', 'shared.txt');
+    runGit(work, 'commit', '-q', '-m', 'follow-up edit');
+    runGit(work, 'push', '-q', 'origin', 'feat:refs/pull/1/merge');
+
+    const cloneDir = join(root, 'blobless');
+    runGit(
+      root,
+      'clone',
+      '-q',
+      '--filter=blob:none',
+      '--no-checkout',
+      `file://${upstream}`,
+      cloneDir,
+    );
+    runGit(cloneDir, 'fetch', '-q', '--filter=blob:none', 'origin', 'refs/pull/1/merge');
+    runGit(cloneDir, 'checkout', '-q', 'FETCH_HEAD');
+
+    const run = spawnSync(process.execPath, [SCRIPT], {
+      cwd: cloneDir,
+      encoding: 'utf8',
+      env: { ...process.env, GITHUB_EVENT_NAME: 'pull_request' },
+    });
+    assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+  },
+);

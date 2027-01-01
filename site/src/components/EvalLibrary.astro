@@ -1,19 +1,304 @@
 ---
+import {
+  BASELINE_SNAPSHOT,
+  DOGFOOD_BACKLOG_CHAINS,
+  GOLDEN_JOURNEYS,
+  MCP_AUDIT,
+  UI_REGRESSION_CHECKS,
+} from '../lib/eval-board-data.mjs';
 import '../styles/eval.css';
 
 const zh = Astro.locals.starlightRoute.lang.startsWith('zh');
 const t = (a, b) => (zh ? a : b);
+
+const categories = [...new Set(GOLDEN_JOURNEYS.map((g) => g.cat))];
+const coordCount = MCP_AUDIT.filter((r) => r.role === 'Coordinator').length;
+const workerCount = MCP_AUDIT.filter((r) => r.role === 'Worker').length;
+const alwaysCount = MCP_AUDIT.filter((r) => r.tier === '常驻直载').length;
+const lazyCount = MCP_AUDIT.filter((r) => r.tier === '按需注入').length;
+const sharedNames = new Set(MCP_AUDIT.filter((r) => r.shared).map((r) => r.name)).size;
+const uniqueToolCount = new Set(MCP_AUDIT.map((r) => r.name)).size;
+const fatCount = MCP_AUDIT.filter((r) => r.fat).length;
+const backlogCount = DOGFOOD_BACKLOG_CHAINS.length + UI_REGRESSION_CHECKS.length;
+const dotClassOf = (status) => (String(status).startsWith('PASS') ? 'is-pass' : 'is-warn');
+const firstCase = GOLDEN_JOURNEYS[0];
 ---
 <div class="not-content library" data-library>
-  <section class="try" style="padding:36px 40px;text-align:center">
-    <h2 style="font-size:22px;font-weight:600;margin-bottom:10px">
-      {t('评测体系正在从零重建', 'Evals are being rebuilt from scratch')}
-    </h2>
-    <p style="color:var(--ink-2);max-width:560px;margin:0 auto">
+  <!-- Native Dialog: opened by clicking the small corner sketch next to "评测集" -->
+  <dialog class="baseline-dialog" id="baseline-dialog" aria-labelledby="baseline-dialog-title">
+    <div class="bd-head">
+      <div>
+        <h2 id="baseline-dialog-title">{t('基线演进与零退化看板', 'Baseline & Zero-Regression Board')}</h2>
+        <p id="bd-note">{BASELINE_SNAPSHOT.note}</p>
+      </div>
+      <button type="button" class="bd-close" id="close-baseline-modal" aria-label={t('关闭', 'Close')}>×</button>
+    </div>
+    <div class="bd-chart-box">
+      <svg viewBox="0 0 640 210" role="img" aria-label={t('基线与退化护栏图', 'Expanded baseline chart')}>
+        <line x1="48" y1="28" x2="612" y2="28" class="bd-grid" />
+        <line x1="48" y1="82" x2="612" y2="82" class="bd-grid" />
+        <line x1="48" y1="136" x2="612" y2="136" class="bd-grid" />
+        <line x1="48" y1="176" x2="612" y2="176" class="bc-axis" />
+        <text x="40" y="32" text-anchor="end" class="bc-txt">100%</text>
+        <text x="40" y="86" text-anchor="end" class="bc-txt">66%</text>
+        <text x="40" y="140" text-anchor="end" class="bc-txt">33%</text>
+        <text x="40" y="180" text-anchor="end" class="bc-txt">0%</text>
+        <line x1="48" y1="136" x2="612" y2="136" class="bd-floor-line" />
+        <text x="610" y="130" text-anchor="end" class="bd-floor-txt">{t('零退化红线', 'Zero-regression floor')}</text>
+        <path d="M76 102 L 166 43 L 266 87 L 366 58 L 466 132 L 566 87" class="bc-actual" id="bd-actual-path" />
+        <circle cx="76" cy="102" r="4.5" class="bc-dot-now" />
+        <circle cx="166" cy="43" r="4.5" class="bc-dot-now" />
+        <circle cx="266" cy="87" r="4.5" class="bc-dot-now" />
+        <circle cx="366" cy="58" r="4.5" class="bc-dot-now" />
+        <circle cx="466" cy="132" r="4.5" class="bc-dot-now" />
+        <circle cx="566" cy="87" r="5.5" class="bc-dot-now" id="bd-dot-latest" />
+        <text x="76" y="198" text-anchor="middle" class="bc-txt">v0 (5/10)</text>
+        <text x="166" y="198" text-anchor="middle" class="bc-txt">v2b (9/10)</text>
+        <text x="266" y="198" text-anchor="middle" class="bc-txt">v3 (6/10)</text>
+        <text x="366" y="198" text-anchor="middle" class="bc-txt">v4 (8/10)</text>
+        <text x="466" y="198" text-anchor="middle" class="bc-txt">v5 (3/10)</text>
+        <text x="566" y="198" text-anchor="middle" class="bc-txt" id="bd-label-latest">v6 零缩水 (6/10)</text>
+      </svg>
+    </div>
+    <div class="bd-grid-cards">
+      {GOLDEN_JOURNEYS.map((g) => (
+        <div class="bd-item" data-bd-item={g.id}>
+          <div><code>{g.id}</code> <b>{g.title}</b></div>
+          <span class={`bd-status-text ${String(g.status).startsWith('PASS') ? 'is-pass' : 'is-warn'}`} data-bd-status={g.id}>{g.status}</span>
+        </div>
+      ))}
+    </div>
+  </dialog>
+
+  <div class="board-tabs" role="tablist" aria-label={t('评测视图切换', 'Evaluation views')}>
+    <button type="button" class="board-tab" role="tab" id="tab-golden" aria-selected="true" aria-controls="panel-golden" data-board-tab="golden">
+      {t('Golden 真实旅程', 'Golden journeys')} <span class="tab-pill">{GOLDEN_JOURNEYS.length}</span>
+    </button>
+    <button type="button" class="board-tab" role="tab" id="tab-mcp" aria-selected="false" aria-controls="panel-mcp" data-board-tab="mcp">
+      {t('MCP 精简与分层体检', 'MCP audit')} <span class="tab-pill">{MCP_AUDIT.length}</span>
+    </button>
+    <button type="button" class="board-tab" role="tab" id="tab-backlog" aria-selected="false" aria-controls="panel-backlog" data-board-tab="backlog">
+      {t('补漏清单与 UI 回归', 'Backlog & UI checks')} <span class="tab-pill">{backlogCount}</span>
+    </button>
+  </div>
+
+  <!-- TAB 1: UNIFIED MASTER-DETAIL EVAL WORKBENCH (Question + Spec + Checks + Live Native Replay in ONE view) -->
+  <section id="panel-golden" role="tabpanel" aria-labelledby="tab-golden" data-board-panel="golden">
+    <div class="board-toolbar">
+      <div class="board-pills" data-golden-filters>
+        <button type="button" class="board-pill" data-cat="all" aria-pressed="true">{t('全部', 'All')} ({GOLDEN_JOURNEYS.length})</button>
+        {categories.map((cat) => (
+          <button type="button" class="board-pill" data-cat={cat} aria-pressed="false">
+            {cat} ({GOLDEN_JOURNEYS.filter((g) => g.cat === cat).length})
+          </button>
+        ))}
+      </div>
+      <div class="banner-actions">
+        <span class="kept-counter" id="golden-kept-count">{t(`已保留 ${GOLDEN_JOURNEYS.length} / ${GOLDEN_JOURNEYS.length}`, `Kept ${GOLDEN_JOURNEYS.length} / ${GOLDEN_JOURNEYS.length}`)}</span>
+        <button type="button" class="copy-list-btn" id="copy-golden-list">{t('复制确认清单', 'Copy selection')}</button>
+      </div>
+    </div>
+
+    <div class="wb-shell" id="eval-workbench">
+      <!-- LEFT RAIL: compact selectable journey list -->
+      <aside class="wb-rail" aria-label={t('评测用例列表', 'Journey list')}>
+        {GOLDEN_JOURNEYS.map((g, idx) => (
+          <div
+            class={`wb-item ${idx === 0 ? 'is-active' : ''}`}
+            data-golden-card
+            data-id={g.id}
+            data-cat={g.cat}
+            data-title={g.title}
+            data-kept="true"
+            aria-selected={idx === 0 ? 'true' : 'false'}
+            role="button"
+            tabindex="0"
+          >
+            <div class="wb-item-top">
+              <span class="wb-item-id-row">
+                <span class={`nr-dot ${dotClassOf(g.status)}`} data-rail-dot={g.id}></span>
+                <code>{g.id}</code>
+              </span>
+              <span class="wb-item-status" data-rail-status={g.id}>{String(g.status).replace(/^(?:PASS|PARTIAL)\s*·\s*/i, '')}</span>
+            </div>
+            <div class="wb-item-title">{g.title}</div>
+            <div class="wb-item-foot">
+              <div class="keep-toggle wb-keep" role="group" aria-label={`保留或删除 ${g.id}`}>
+                <button type="button" data-keep-btn="true" class="is-keep" aria-pressed="true">{t('保留', 'Keep')}</button>
+                <button type="button" data-keep-btn="false" aria-pressed="false">{t('删除', 'Drop')}</button>
+              </div>
+            </div>
+          </div>
+        ))}
+      </aside>
+
+      <!-- RIGHT UNIFIED STAGE: single cohesive card fusing prompt + checks + live native apps/nsh replay -->
+      <div class="wb-stage">
+        <header class="wb-stage-head">
+          <div class="wb-stage-title-block">
+            <div class="wb-stage-title-row">
+              <code class="wb-stage-id" id="stage-case-id">{firstCase?.id}</code>
+              <h2 id="stage-case-title">{firstCase?.title}</h2>
+              <span class={`ev-badge ${String(firstCase?.status).startsWith('PASS') ? 'ev-b-pass' : 'ev-b-wait'}`} id="stage-case-status">{firstCase?.status}</span>
+            </div>
+            <p class="wb-stage-stats" id="stage-case-stats">{t('加载中…', 'Loading…')}</p>
+          </div>
+          <a class="nr-open-link" id="nr-open-standalone" href={`/eval-viewer/index.html?case=${firstCase?.id}`} target="_blank" rel="noopener">{t('单独全屏打开 ↗', 'Open standalone ↗')}</a>
+        </header>
+
+        <!-- Embedded Spec & Checks (swapped atomically with the iframe below) -->
+        <div class="wb-spec" id="wb-spec-panel">
+          <div class="wb-spec-turns" id="stage-turns"></div>
+          <div class="wb-spec-meta">
+            <p class="wb-meta-line"><span class="wb-meta-key">{t('环境：', 'Env: ')}</span><span id="stage-env"></span></p>
+            <p class="wb-meta-line wb-tools-line" id="stage-chips"></p>
+          </div>
+          <details class="wb-details">
+            <summary>{t('验收明细与轨迹', 'Checks & trace')}</summary>
+            <div class="wb-checks-grid" id="stage-checks"></div>
+            <p class="curated-why" id="stage-check-text"></p>
+            <ul class="wb-trace-list" id="stage-trace"></ul>
+          </details>
+        </div>
+
+        <!-- Seamless Native apps/nsh Replay inside the SAME card -->
+        <div class="wb-frame-wrap">
+          <iframe
+            id="eval-native-frame"
+            src={`/eval-viewer/index.html?case=${firstCase?.id}`}
+            title={t('Cairn 原生评测会话回放窗口', 'Cairn native eval session replay')}
+          ></iframe>
+        </div>
+      </div>
+    </div>
+
+    <script type="application/json" id="eval-journeys-data" set:html={JSON.stringify(GOLDEN_JOURNEYS)}></script>
+  </section>
+
+  <!-- TAB 2: MCP AUDIT -->
+  <section id="panel-mcp" role="tabpanel" aria-labelledby="tab-mcp" data-board-panel="mcp" hidden>
+    <div class="board-banner">
+      <div>
+        <b>{t(`已对齐 main (#8633 / #8693 / #8691 / #8743 / #8753 已合入)：${MCP_AUDIT.length} 项注册 / ${uniqueToolCount} 个唯一工具`, `Post-#8743 / #8753 merged: ${MCP_AUDIT.length} registrations / ${uniqueToolCount} unique`)}</b>
+        {t(`（总管 ${coordCount} + Worker ${workerCount}，共享 ${sharedNames} 个：ask_user / watch / read_attachment / mcp_search_tools / mcp_call_tool）。加载层只有 2 层：常驻直载与按需注入（无 20/30KB 上限）；#8691 已退役 complete_task / update_top_model_note / find_thread / read_thread。当前仅剩 ${fatCount} 项参数偏胖待后续精简。`, ` (Coordinator ${coordCount} + Worker ${workerCount}, ${sharedNames} shared). Only 2 loading tiers exist: Always-loaded and On-demand.`)}
+      </div>
+    </div>
+
+    <div class="board-toolbar">
+      <div class="board-pills" data-mcp-filters>
+        <button type="button" class="board-pill" data-filter="all" aria-pressed="true">{t('全部', 'All')} ({MCP_AUDIT.length})</button>
+        <button type="button" class="board-pill" data-filter="always" aria-pressed="false">{t('常驻直载', 'Always')} ({alwaysCount})</button>
+        <button type="button" class="board-pill" data-filter="lazy" aria-pressed="false">{t('按需注入', 'On-demand')} ({lazyCount})</button>
+        <button type="button" class="board-pill" data-filter="shared" aria-pressed="false">{t(`共享 (${sharedNames})`, `Shared (${sharedNames})`)}</button>
+        <button type="button" class="board-pill" data-filter="fat" aria-pressed="false">{t(`建议退役/瘦身 (${fatCount})`, `Retire/trim (${fatCount})`)}</button>
+      </div>
+      <input class="mcp-search" id="mcp-search" type="search" aria-label={t('搜索工具', 'Search tools')} placeholder={t('搜工具名、动作、单号…', 'Search tools, actions…')} />
+    </div>
+
+    <div class="mcp-table-wrap">
+      <table class="mcp-table">
+        <thead>
+          <tr>
+            <th>{t('工具名', 'Tool')}</th>
+            <th>{t('角色', 'Role')}</th>
+            <th>{t('加载层', 'Loading tier')}</th>
+            <th>{t('参数数', 'Params')}</th>
+            <th>{t('覆盖旅程', 'Journey')}</th>
+            <th>{t('精简建议', 'Action')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {MCP_AUDIT.map((row) => (
+            <tr
+              data-mcp-row
+              data-tier={row.tier === '常驻直载' ? 'always' : 'lazy'}
+              data-shared={row.shared ? '1' : '0'}
+              data-fat={row.fat ? '1' : '0'}
+              data-search={[row.name, row.role, row.tier, row.file, row.action, row.note, row.eval, row.tracker || ''].join(' ').toLowerCase()}
+              class={row.fat ? 'is-fat' : ''}
+            >
+              <td>
+                <div class="mcp-name"><code><b>{row.name}</b></code>{row.shared && <span class="ev-badge ev-b-real">{t('共享', 'shared')}</span>}</div>
+                <div class="mcp-file">{row.file}</div>
+              </td>
+              <td><span class={`ev-badge ${row.role === 'Coordinator' ? 'ev-b-cat' : 'ev-b-det'}`}>{row.role === 'Coordinator' ? t('总管', 'Coord') : 'Worker'}</span></td>
+              <td><span class={`ev-badge ${row.tier === '常驻直载' ? 'ev-b-cat' : 'ev-b-lazy'}`}>{row.tier}</span></td>
+              <td><span class={`mcp-pnum ${row.params >= 10 ? 'is-fat' : ''}`}>{row.params}</span></td>
+              <td><span class={`ev-badge ${row.eval === '未覆盖' ? 'ev-b-wait' : row.eval.includes('单测') ? 'ev-b-det' : 'ev-b-cat'}`}>{row.eval}</span></td>
+              <td class="mcp-note">
+                <div class="mcp-note-tags">
+                  <span class={`ev-badge ${row.action.includes('退役') || row.action.includes('退场') ? 'ev-b-fat' : row.action.includes('合并') || row.action.includes('瘦身') ? 'ev-b-wait' : 'ev-b-det'}`}>{row.action}</span>
+                  {row.tracker && <span class="ev-badge ev-b-fat">{row.tracker}</span>}
+                </div>
+                <span>{row.note}</span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- TAB 3: DOGFOODING BACKLOG & UI REGRESSIONS (clean restrained plain rows) -->
+  <section id="panel-backlog" role="tabpanel" aria-labelledby="tab-backlog" data-board-panel="backlog" hidden>
+    <p class="backlog-lead">
       {t(
-        '旧版公开题库、3×3 门禁与定时评测已全部清空，新一代基于真实全链路旅程的 Golden 评测基准即将上线。',
-        'Legacy suites, 3x3 gates, and scheduled evals have been removed for a clean-slate rebuild around real end-to-end journeys.',
+        '以下 10 条链路与 4 条界面回归均来自 2026-12-31 真实使用记录；已归档进题库清单，待对应修复收口后再逐条跑回归。',
+        'These 10 chains and 4 UI checks come from real dogfooding on 2026-12-31 and are archived in eval/golden/catalog.md.',
       )}
     </p>
+
+    <h3 class="backlog-heading">{t('补漏核心链路', 'Core dogfooding chains')} · {DOGFOOD_BACKLOG_CHAINS.length}</h3>
+    <div class="mcp-table-wrap">
+      <table class="mcp-table backlog-table">
+        <thead>
+          <tr>
+            <th>{t('编号', 'ID')}</th>
+            <th>{t('链路与验收要点', 'Chain and assertion')}</th>
+            <th>{t('归属', 'Suite')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {DOGFOOD_BACKLOG_CHAINS.map((item) => (
+            <tr>
+              <td><code>{item.id}</code></td>
+              <td class="backlog-cell">
+                <div class="backlog-title">{item.title} · <span class="backlog-meta">{item.issue}</span></div>
+                <div class="backlog-desc">{item.check}</div>
+              </td>
+              <td class="backlog-owner">{item.owner}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+
+    <h3 class="backlog-heading">{t('界面回归检查', 'UI regression checks')} · {UI_REGRESSION_CHECKS.length}</h3>
+    <div class="mcp-table-wrap">
+      <table class="mcp-table backlog-table">
+        <thead>
+          <tr>
+            <th>{t('编号', 'ID')}</th>
+            <th>{t('检查项与预期行为', 'Check and expected behavior')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {UI_REGRESSION_CHECKS.map((item) => (
+            <tr>
+              <td><code>{item.id}</code></td>
+              <td class="backlog-cell">
+                <div class="backlog-title">{item.title} · <span class="backlog-meta">{item.issue}</span></div>
+                <div class="backlog-desc">{item.check}</div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   </section>
+
+  <div class="ev-toast" id="ev-toast" role="status" hidden></div>
 </div>
+<script>
+  import '../lib/eval-interactions.js';
+</script>

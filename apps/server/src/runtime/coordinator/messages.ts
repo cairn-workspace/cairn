@@ -8,7 +8,6 @@ import type {
 } from '@cairn/shared';
 import {
   agentQuestionsClosedByMessage,
-  formatAskUserAnswerText,
   isChiefSideThreadId,
   parseHandoffCommand,
   redactPostContent,
@@ -66,6 +65,7 @@ import {
   requireWritableThread,
 } from './helpers.js';
 import { recordUserMessagePresence } from './holding-updates.js';
+import { formatResumedAskUserPrompt } from './settled-worker-decisions.js';
 import { toLiveChiefThreadRecord } from './status.js';
 import { enqueueChiefStep } from './steps.js';
 import { type ChiefHandoffPayload, handoffChiefThread } from './thread-handoff.js';
@@ -440,16 +440,11 @@ function enqueueResumedTurn(
   answered: AskUserQuestionContent,
   projectId: string | null,
 ): void {
-  const lines = answered.questions.map((question, i) => {
-    const reply = answered.answers?.[i];
-    const text = formatAskUserAnswerText(reply, ', ').replace(/\n/g, '\n  ');
-    return `- ${question.header}: ${question.question}\n  Answer: ${text}`;
-  });
   enqueueChiefStep(deps, threadId, {
     ownerMessageIds: [...(answered.askedFor ?? []), answered.requestId],
     prompt: promptWithPickedProject(
       pickedProjectOf(deps.db, teamId, projectId),
-      `The user has answered your earlier questions:\n${lines.join('\n')}\nContinue from here.`,
+      formatResumedAskUserPrompt(answered),
     ),
     trigger: 'user',
     turnOrigin: 'woken',

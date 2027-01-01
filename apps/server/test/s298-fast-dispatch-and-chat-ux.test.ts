@@ -12,10 +12,7 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import {
-  COORDINATOR_PROTOCOL_PROMPT,
-  DEFAULT_COORDINATOR_REANCHOR_NOTE,
-} from '../src/prompts/coordinator.js';
+import { COORDINATOR_PROTOCOL_PROMPT } from '../src/prompts/coordinator.js';
 import { openProjectChannel } from '../src/runtime/coordinator/channels.js';
 import {
   describeDispatchOutcome,
@@ -170,15 +167,11 @@ describe('s298 DuskBot fast dispatch & s181 chat UX fixes', () => {
 
   it('2c & 3. Coordinator protocol prompt & shared i18n enforce <5s 1-turn dispatch and CONTEXT.md copy', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/dispatch_task/);
-    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/0 repo reads/i);
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('without reading the repository');
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/执行机/);
     expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/未能加载/);
-    expect(COORDINATOR_PROTOCOL_PROMPT).toMatch(/Omit machine names on dispatch/i);
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('*.local');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('raw hostnames');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('a display name only if asked');
-    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toMatch(
-      /omit machine names on default dispatch replies/i,
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain(
+      'leave out IDs, status codes, queues and hostnames',
     );
     expect(sanitizeDisplayMachineName('verify-mac-e7005f22')).toBeNull();
     expect(sanitizeDisplayMachineName('macmini.local')).toBe('macmini');

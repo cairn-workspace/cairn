@@ -3,6 +3,7 @@ import type { MachineClient } from '../../machine/client.js';
 import type { DesktopController } from '../../machine/desktop/desktop-stream.js';
 import type { MobileBridge } from '../../machine/mobile/mobile-bridge.js';
 import type { PtySessionManager } from '../../machine/pty/pty-session-manager.js';
+import type { ScriptWatches } from '../../machine/script-watches.js';
 import type { TaskApps } from '../../machine/task-apps.js';
 import type { MachineToolService } from '../../machine/tools/service.js';
 import type { WorkspacePortAllocator } from '../../workspace/port-allocator.js';
@@ -24,6 +25,7 @@ export function createRunnerLifecycle(options: {
   readonly keepAwakeStop: () => void;
   readonly ptySessions: PtySessionManager;
   readonly taskApps: TaskApps;
+  readonly scriptWatches?: ScriptWatches;
   readonly desktop: DesktopController;
   readonly mobileBridge?: MobileBridge;
   readonly machineTools: MachineToolService;
@@ -89,6 +91,7 @@ export function createRunnerLifecycle(options: {
         }
         await options.stream.dispose(disposeOptions);
         await options.taskApps.dispose();
+        await options.scriptWatches?.dispose();
         options.portAllocator.releaseAll();
         options.keepAwakeStop();
         if (selfUpdateExitCode !== null && options.selfUpdate?.updater.shouldKeepTerminals()) {

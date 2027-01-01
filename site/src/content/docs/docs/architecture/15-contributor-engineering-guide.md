@@ -33,7 +33,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 | `pnpm lint` | Run Biome CI formatting and lint checks |
 | `pnpm test` | Run the Vitest test suite |
 | `pnpm test:changed` | Run only tests affected by the current git diff (`scripts/testing/test-changed.mjs`) |
-| `pnpm cairn eval` | Run Coordinator and worker behavior evaluations |
+| `pnpm exec tsx eval/golden/run-golden-cli.mts` | Run the ten Golden journeys on a real model |
 | `pnpm prepush` | Execute pre-push validation checks (`scripts/release/prepush.mjs`) |
 
 ## Test Taxonomy
@@ -43,7 +43,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 | Unit & contract | `packages/shared/test/`, `apps/server/test/`, `apps/daemon/test/` | Pure schema invariants, SSOT registries, state helpers, negative controls |
 | Integration | `integration/test/` | Real running servers, docs site routing (`integration/test/site-search.test.ts`), browser checks |
 | Native desktop | `apps/nsh/` | Native desktop TSX components, store signals, update rules |
-| Offline eval | `eval/` | Deterministic grading of Coordinator orchestration and worker loops |
+| Golden journeys | `eval/golden/` | Coordinator and worker outcomes on a real server, runner and model |
 | Formal verification | `docs/tla/` | TLC model checking for `StepClaim.tla`, `MergeGate.tla`, and 9 runtime lifecycle models |
 
 ## CI Gate & Ratchet Catalog (`scripts/gates/`)

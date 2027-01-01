@@ -1,5 +1,7 @@
 import {
+  type ModelHolds,
   machineAccountLimitResetsSchema,
+  modelHoldsSchema,
   type QuotaGroupHold,
   type QuotaGroupHolds,
   quotaGroupHoldsSchema,
@@ -470,8 +472,10 @@ export const machineAccountEntrySchema = z.object({
   cooldownUntil: z.number().int().nonnegative().optional(),
   heldAt: z.number().int().nonnegative().optional(),
   groupHolds: quotaGroupHoldsSchema.optional(),
+  modelHolds: modelHoldsSchema.optional(),
 });
 export type MachineAccountEntry = z.infer<typeof machineAccountEntrySchema>;
+export type { ModelHolds };
 
 export const machineDetectedLoginSchema = z.object({
   identity: z.string().min(1).max(200).optional(),

@@ -52,6 +52,7 @@ export interface StagePortalState {
 export type StagePortalAction =
   | { type: "scroll"; deltaY: number; scrollY: number; atBottom: boolean }
   | { type: "hover-enter" }
+  | { type: "hover-leave" }
   | { type: "expand-and-focus" }
   | { type: "swipe-collapse" }
   | { type: "swipe-expand" }
@@ -104,7 +105,7 @@ export function resolveStageSurface(input: {
       kind: "media",
       key: `media:${input.mediaViewerAttachmentId}`,
       initialDock: "compact",
-      expandOnHover: false,
+      expandOnHover: true,
       canScroll: false,
       attachmentId: input.mediaViewerAttachmentId,
       todoId: null,
@@ -116,7 +117,7 @@ export function resolveStageSurface(input: {
     return {
       kind: "html",
       key: `tab:${tab.id}`,
-      initialDock: "full",
+      initialDock: "compact",
       expandOnHover: true,
       canScroll: true,
       attachmentId: tab.outputItem?.artifact.attachmentId ?? null,
@@ -128,7 +129,7 @@ export function resolveStageSurface(input: {
     return {
       kind: "app",
       key: `tab:${tab.id}`,
-      initialDock: "full",
+      initialDock: "compact",
       expandOnHover: true,
       canScroll: true,
       attachmentId: todoId ? `app:${todoId}` : null,
@@ -150,7 +151,7 @@ export function resolveStageSurface(input: {
     return {
       kind: "panel",
       key: `tab:${tab.id}`,
-      initialDock: "full",
+      initialDock: "compact",
       expandOnHover: true,
       canScroll: true,
       attachmentId: null,
@@ -234,6 +235,14 @@ export function reduceStagePortal(
       return {
         ...state,
         dock: "full",
+        upAccum: 0,
+      };
+    case "hover-leave":
+      if (pinned) return state;
+      return {
+        ...state,
+        dock: "compact",
+        tailOpen: false,
         upAccum: 0,
       };
     case "incoming-reply":

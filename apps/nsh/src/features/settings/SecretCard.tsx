@@ -1,6 +1,7 @@
 import { LITERAL_TEXT } from "../../ui/literal-text";
 import { createMotion, effect, type InputRef, reduceMotion, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Button, Input } from "nsh/base";
+import { notifyTranscriptMediaLoaded } from "../../lib/transcript-follow";
 import { t } from "../../i18n";
 import { secretReceipt, type SecretCardContent, secretTitle } from "../../lib/secret-card";
 import { bootstrapData, declineSecret, saveSecret } from "../../store/app-store";
@@ -172,6 +173,7 @@ export function SecretCard(props: { card: SecretCardContent; onView?: (view: Vie
           folding={formShown()}
           onReopen={() => {
             reopened.set(true);
+            notifyTranscriptMediaLoaded();
             setTimeout(() => field?.focus(), 0);
           }}
         />

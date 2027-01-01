@@ -1,54 +1,12 @@
 import type { DesignVersionRecord } from "../../../../packages/shared/src/protocol/design";
 import type { RightPanelTab } from "../api/types";
 
-export type PreviewViewportMode = "desktop" | "mobile";
 export type PreviewBarDensity = "wide" | "compact" | "tight";
 
 export function resolvePreviewBarDensity(width: number): PreviewBarDensity {
   if (!Number.isFinite(width) || width <= 0 || width >= 560) return "wide";
   if (width >= 380) return "compact";
   return "tight";
-}
-
-export const MOBILE_PREVIEW_WIDTH = 390;
-export const MOBILE_PREVIEW_HEIGHT = 844;
-export const MOBILE_PREVIEW_BEZEL = 10;
-const MOBILE_MIN_SCREEN_WIDTH = 280;
-const MOBILE_MIN_SCREEN_HEIGHT = 320;
-const MOBILE_CHROME_HEIGHT = 44;
-const MOBILE_HORIZONTAL_MARGIN = 28;
-const MOBILE_VERTICAL_MARGIN = 32;
-
-export interface MobilePreviewFrame {
-  outerW: number;
-  outerH: number;
-  screenW: number;
-  screenH: number;
-  bezel: number;
-  narrow: boolean;
-}
-
-export function computeMobilePreviewFrame(
-  paneWidth: number,
-  paneHeight: number,
-  opts?: { bottomInset?: number },
-): MobilePreviewFrame {
-  const usableW = Math.max(MOBILE_MIN_SCREEN_WIDTH, Math.round(paneWidth - MOBILE_HORIZONTAL_MARGIN - MOBILE_PREVIEW_BEZEL * 2));
-  const screenW = Math.min(MOBILE_PREVIEW_WIDTH, usableW);
-  const verticalMargin = MOBILE_VERTICAL_MARGIN + Math.max(0, opts?.bottomInset ?? 0);
-  const usableH = Math.max(
-    MOBILE_MIN_SCREEN_HEIGHT,
-    Math.round(paneHeight - verticalMargin - MOBILE_CHROME_HEIGHT),
-  );
-  const screenH = Math.min(MOBILE_PREVIEW_HEIGHT, usableH);
-  return {
-    outerW: screenW + MOBILE_PREVIEW_BEZEL * 2,
-    outerH: screenH + MOBILE_CHROME_HEIGHT,
-    screenW,
-    screenH,
-    bezel: MOBILE_PREVIEW_BEZEL,
-    narrow: screenW < MOBILE_PREVIEW_WIDTH,
-  };
 }
 
 export function isHtmlPreviewTab(tab: RightPanelTab | null | undefined): tab is RightPanelTab & { outputItem: NonNullable<RightPanelTab["outputItem"]> } {
@@ -98,10 +56,6 @@ export function resolveFollowPageAction(input: {
   if (input.incomingSeq <= input.latestKnownSeq) return "ignore";
   if (input.viewingSeq >= input.latestKnownSeq) return "auto-advance";
   return "notify-latest";
-}
-
-export function nextPreviewModeOnCompare(comparing: boolean, currentViewport: PreviewViewportMode): PreviewViewportMode {
-  return comparing ? "desktop" : currentViewport;
 }
 
 export function resolveExportHtmlFileName(title: string): string {

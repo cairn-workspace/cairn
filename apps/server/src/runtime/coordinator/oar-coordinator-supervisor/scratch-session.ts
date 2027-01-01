@@ -260,6 +260,7 @@ export async function runStandaloneOarOneShot(
     {
       db: state.deps.db,
       homeDir: state.deps.homeDir,
+      store: state.deps.store,
     },
     { teamId: req.teamId, runtime, model: wireModel },
   );
@@ -270,6 +271,7 @@ export async function runStandaloneOarOneShot(
     teamId: req.teamId,
     kind: 'coordinator',
     runtime,
+    ...(account.kind === 'selected' ? { machineId: account.machineId } : {}),
     ...(req.threadId ? { parentChiefThreadId: req.threadId } : {}),
     dispatchClientMessageId: `oneshot:${req.purpose}:${nowMs()}`,
   });

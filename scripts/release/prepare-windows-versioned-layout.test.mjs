@@ -6,6 +6,7 @@ import test from 'node:test';
 import {
   assertSafeStageDir,
   assertSafeVersion,
+  buildIcoFromPng,
   buildVersionRc,
   compareSdkVersions,
   compileOuterLauncher,
@@ -287,4 +288,61 @@ test('assertSafeStageDir respects platform default case sensitivity when caseIns
       path.resolve(diffCaseStage),
     );
   }
+});
+
+test('buildVersionRc embeds IDI_ICON1 icon resource and escapes Windows paths', () => {
+  const rcDefault = buildVersionRc('0.1.9803');
+  assert.match(rcDefault, /^#define IDI_ICON1 1$/m);
+  assert.match(rcDefault, /^IDI_ICON1 ICON "icon\.ico"$/m);
+
+  const rcWin = buildVersionRc('0.1.9803', { iconPath: 'C:\\temp\\cairn\\icon.ico' });
+  assert.match(rcWin, /^IDI_ICON1 ICON "C:\\\\temp\\\\cairn\\\\icon\.ico"$/m);
+
+  assert.throws(() => buildVersionRc('0.1.9803', { iconPath: 'bad"path.ico' }));
+  assert.throws(() => buildVersionRc('0.1.9803', { iconPath: 'bad\npath.ico' }));
+});
+
+test('buildIcoFromPng builds a multi-size PNG-in-ICO from apps/nsh/assets/icon.png and compileOuterLauncher stages icon.ico', (t) => {
+  const pngPath = path.resolve(import.meta.dirname, '../../apps/nsh/assets/icon.png');
+  const ico = buildIcoFromPng(fs.readFileSync(pngPath));
+  assert.equal(ico.readUInt16LE(0), 0);
+  assert.equal(ico.readUInt16LE(2), 1);
+  const count = ico.readUInt16LE(4);
+  assert.equal(count, 4);
+  const widths = [];
+  for (let i = 0; i < count; i += 1) {
+    const base = 6 + i * 16;
+    const w = ico[base] === 0 ? 256 : ico[base];
+    const h = ico[base + 1] === 0 ? 256 : ico[base + 1];
+    assert.equal(w, h);
+    widths.push(w);
+    const size = ico.readUInt32LE(base + 8);
+    const offset = ico.readUInt32LE(base + 12);
+    assert.ok(size > 8 && offset + size <= ico.length);
+    assert.deepEqual(
+      ico.subarray(offset, offset + 8),
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    );
+  }
+  assert.deepEqual(widths, [16, 32, 48, 256]);
+
+  const tmp = makeTempDir(t);
+  const um = 'C:\\Program Files (x86)\\Windows Kits\\10\\Include\\10.0.26100.0\\um';
+  let capturedRc = '';
+  let capturedIcoSize = 0;
+  const { deps } = mockLauncherDeps([um], {});
+  const origExec = deps.execFileSync;
+  deps.execFileSync = (cmd, args) => {
+    if (cmd === deps.rcExe) {
+      const rcFile = args[args.length - 1];
+      capturedRc = fs.readFileSync(rcFile, 'utf8');
+      const icoFile = path.join(path.dirname(rcFile), 'icon.ico');
+      assert.ok(fs.existsSync(icoFile), 'icon.ico must be staged next to version.rc');
+      capturedIcoSize = fs.statSync(icoFile).size;
+    }
+    return origExec(cmd, args);
+  };
+  compileOuterLauncher({ version: '0.1.9999', outExe: path.join(tmp, 'outer.exe'), deps });
+  assert.match(capturedRc, /^IDI_ICON1 ICON ".*icon\.ico"$/m);
+  assert.ok(capturedIcoSize > 100);
 });

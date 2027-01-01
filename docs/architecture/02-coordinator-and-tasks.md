@@ -103,7 +103,7 @@ stateDiagram-v2
 
 - **Superseded sessions**: Reopen and resume paths check `isSupersededWorkerSession` before dispatching so stale workers never overwrite newer runs.
 - **Offline runners**: Disconnected runners park active sessions as `parked_offline` and recover in place without incrementing `runEpoch` via `reconcileOarWorkerPresence`.
-- **Stranded todos**: `repairStrandedWorkerTodos` reconciles lost status syncs when the underlying OAR session has already settled.
+- **Stranded todos**: `repairStrandedWorkerTodos` reconciles lost status syncs when the underlying OAR session has already settled, including a failed session whose waiting follow-ups have used up their retries.
 - **Deterministic deletion/archiving**: Archiving or closing a task stops active work, follow-ups, wait timers, and queued merges via `apps/server/src/runtime/tasks/build-stop.ts`.
 - **Archived tasks are never resumed by `steer_task`**: `handleSteerTask` in `oar-coordinator-mcp-task-control.ts` checks `archivedAt` on both the explicitly targeted Todo and every Todo linked to `targetSessionId` (`latestBuildId`) before calling `relayOarWorkerInput` or `reopenSteeredTodo`. Steering an archived task returns HTTP 409 naming `dispatch_task` with `sourceTodoId` (or unarchiving first via `archive_tasks` with `restore: true`), and leaves `phase` and `archivedAt` untouched — never producing a task that is `phase: 'building'` yet hidden by `archivedAt`. When both `sessionId` and `todoId` are passed, `handleSteerTask` verifies that the Todo's `latestBuildId` equals `sessionId` and otherwise returns HTTP 400, so the session steered and the task linked in the reply are always the same task. To continue an archived task, find it with `list_tasks` (`includeArchived: true`) and call `dispatch_task` with `sourceTodoId`.
 
@@ -116,6 +116,16 @@ stateDiagram-v2
   - For a new task (no `sourceTodoId` / `todoId` / `supersedesTodoId`), the Worker receives a request whose `segments` contain only that scoped owner quote (marked `span: 'quote'`), keeping its message lineage, `briefing`, and authorized attachments while excluding sibling deliverables.
   - For a continuation or handoff carrying `sourceTodoId` / `supersedesTodoId` / `todoId`, `inheritTodoRequestState` (`dispatch-request-lineage.ts`) inherits the origin task's requirement, decisions, and attachments as `baseSegments` and appends only `scopedTurnSegment` (deduplicated by normalized text, not by message key, so two distinct quotes from the same chat message stay distinct) as the new-turn delta.
   - `dispatchOncePerTurn` (`oar-coordinator-mcp-task-control.ts`) includes `scopeQuote` in its per-turn dedup cache key, so two same-turn calls with the same `title` but different `scopeQuote` values never collapse into one dispatch.
+
+### Blocking Prompt Surface Boundary (Card vs Notification vs Settings)
+
+All blocking permission, connector, and expired-auth prompts follow one canonical 3-tier boundary:
+
+| Situation | Surface | Primitive |
+|---|---|---|
+| Active task or Coordinator hits a blocking missing permission, missing MCP connector, or expired OAuth/account token | **Inline interactive card** in chat (1-click action -> settle in place -> auto-resume task) | Reuse `ConnectorCard` (`packages/shared/src/protocol/connector-request.ts`, `reason`: `connect` / `permissions` / `reauth`) — never create a duplicate card component |
+| Task is parked waiting on that card and owner is away/backgrounded | **System notification** (deep-link only, no inline auth buttons; Coordinator-only) | `notifyTodo` |
+| Passive browsing in Settings or project pages | **Inline status row / 403 error action button** | `AppsSection.tsx` / `InlineErrorSlot` |
 
 ## Related Decisions
 

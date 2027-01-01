@@ -1,4 +1,4 @@
-import { REPLY_UI_VS_HTML_PROMPT, STEP_DESCRIPTION_PROMPT } from '@cairn/shared';
+import { STEP_DESCRIPTION_PROMPT } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -291,7 +291,7 @@ describe('OAR T3.1 live control-plane hooks', () => {
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({
         helperPolicy: 'inherit',
-        appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${REPLY_UI_VS_HTML_PROMPT}\n\n${STEP_DESCRIPTION_PROMPT}`,
+        appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${STEP_DESCRIPTION_PROMPT}`,
       });
     } finally {
       release();

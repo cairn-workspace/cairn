@@ -101,6 +101,7 @@ export const enUSLibSearchVoice: Record<keyof typeof zhCNLibSearchVoice, string>
   "standing.waitingPrereq": "Waiting on prerequisite",
   "standing.readyToStart": "Ready to start",
   "standing.withChanges": "{phase} · Changes",
+  "standing.changesOnly": "Changes",
   "threadSteps.owner": "Me",
 
   "tray.nothingWaiting": "Nothing waiting on you",
