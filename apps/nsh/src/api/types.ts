@@ -211,9 +211,6 @@ export type MachineAccountEntry = Pick<SharedMachineAccountEntry, "id"> & {
     partial?: boolean;
   } | null;
   limitResets?: LimitResets | null;
-  limitedUntil?: SharedMachineAccountEntry["limitedUntil"];
-  cooldownUntil?: SharedMachineAccountEntry["cooldownUntil"];
-  groupHolds?: SharedMachineAccountEntry["groupHolds"];
   modelHolds?: SharedMachineAccountEntry["modelHolds"];
 };
 
