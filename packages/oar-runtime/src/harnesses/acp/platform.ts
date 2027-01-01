@@ -594,3 +594,47 @@ export async function terminateChildProcessTree(
     synthesizedExit?.cleanup();
   }
 }
+
+function isPosixProcessGroupAlive(pid: number): boolean {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (err) {
+    return errorCodeOf(err) === 'EPERM';
+  }
+}
+
+async function waitForPosixProcessGroupExit(pid: number, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + Math.max(0, timeoutMs);
+  while (isPosixProcessGroupAlive(pid)) {
+    if (Date.now() >= deadline) return false;
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 25);
+      timer.unref?.();
+    });
+  }
+  return true;
+}
+
+export async function terminatePosixProcessGroupIfAlive(
+  pid: number,
+  graceMs = 3000,
+  platform: NodeJS.Platform = process.platform,
+): Promise<void> {
+  if (platform === 'win32' || !(pid > 0) || !isPosixProcessGroupAlive(pid)) return;
+  try {
+    process.kill(-pid, 'SIGTERM');
+  } catch (err) {
+    if (errorCodeOf(err) === 'ESRCH') return;
+    warnPlatformError(`signal process group -${pid} (SIGTERM)`, err);
+  }
+  if (await waitForPosixProcessGroupExit(pid, graceMs)) return;
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch (err) {
+    if (errorCodeOf(err) === 'ESRCH') return;
+    warnPlatformError(`signal process group -${pid} (SIGKILL)`, err);
+  }
+  const postKillWaitMs = Math.min(1000, Math.max(200, graceMs));
+  await waitForPosixProcessGroupExit(pid, postKillWaitMs);
+}
