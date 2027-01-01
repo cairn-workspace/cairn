@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import test from 'node:test';
 import { downloadNshArchive, resolveNshTarget } from './install-nsh.mjs';
 
@@ -101,4 +103,12 @@ test('downloadNshArchive does not retry non-retryable 404 errors and rejects sha
       }),
     /has sha256/,
   );
+});
+
+test('apps/nsh/.cargo/config.toml keeps external dev dependencies optimized for headless tests', () => {
+  const cargoConfig = readFileSync(
+    resolve(import.meta.dirname, '../../apps/nsh/.cargo/config.toml'),
+    'utf8',
+  );
+  assert.match(cargoConfig, /\[profile\.dev\.package\."\*"\][\s\S]*?\nopt-level\s*=\s*[23]\b/);
 });
