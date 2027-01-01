@@ -1,5 +1,6 @@
 import { colorScheme, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { notifyTranscriptMediaLoaded } from "../../lib/transcript-follow";
 import { t } from "../../i18n";
 import type { CodeCardContent } from "../../lib/code-card";
 import { projectColorValue } from "../../lib/project-colors";
@@ -74,7 +75,7 @@ export function CodeCard(props: { card: CodeCardContent }) {
       style={{ borderCurve: "continuous" }}
       class={`mt-1 max-w-full self-start overflow-hidden rounded-[16px] ${CARD_ROW.fill} ${asking() ? "w-[520px]" : ""}`}
     >
-      <If when={asking()} else={<Receipt card={props.card} onReopen={() => reopened.set(true)} />}>
+      <If when={asking()} else={<Receipt card={props.card} onReopen={() => { reopened.set(true); notifyTranscriptMediaLoaded(); }} />}>
         <View class="gap-3 p-2.5">
           <View class="flex-row items-start gap-3">
             <View class={TILE} style={{ borderCurve: "continuous" }}>
