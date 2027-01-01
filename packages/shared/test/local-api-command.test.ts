@@ -705,4 +705,68 @@ describe('runLocalApiCommand', () => {
     expect(spaces.code).toBe(2);
     expect(spaces.err).toContain('Answer cannot be empty');
   });
+  test('reports invalid JSON on 200 non-JSON responses and handles null schedule prompt (#9115)', async () => {
+    const server = createServer((req, res) => {
+      if (req.url === '/v1/status') {
+        res.writeHead(200, { 'content-type': 'text/plain' });
+        res.end('<html>proxy error</html>');
+        return;
+      }
+      if (req.url === '/v1/projects') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end('');
+        return;
+      }
+      if (req.url === '/v1/schedules') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify([{ id: 's-1', kind: 'cron', enabled: true, prompt: null }]));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('unexpected address');
+    const dir = tempDir('cairn-local-api-9115-');
+    writeFileSync(join(dir, 'url'), `http://127.0.0.1:${addr.port}\n`);
+    writeFileSync(join(dir, 'token'), 'tok-9115\n');
+
+    const run = async (args: string[]) => {
+      let out = '';
+      let err = '';
+      const code = await runLocalApiCommand(args, {
+        command: 'cairn',
+        env: { CAIRN_LOCAL_API_DIR: dir },
+        writeOut: (t) => {
+          out += t;
+        },
+        writeErr: (t) => {
+          err += t;
+        },
+      });
+      return { code, out, err };
+    };
+
+    try {
+      const status = await run(['status']);
+      expect(status.code).toBe(1);
+      expect(status.err).toContain('Local scripts API returned invalid JSON.');
+      expect(status.err).not.toContain('Cannot read properties');
+
+      const projects = await run(['projects', '--json']);
+      expect(projects.code).toBe(1);
+      expect(JSON.parse(projects.out)).toMatchObject({
+        ok: false,
+        exitCode: 1,
+        error: 'Local scripts API returned invalid JSON.',
+      });
+
+      const schedules = await run(['schedules']);
+      expect(schedules.code).toBe(0);
+      expect(schedules.out).toContain('s-1\tenabled\tcron\t');
+    } finally {
+      server.close();
+    }
+  });
 });

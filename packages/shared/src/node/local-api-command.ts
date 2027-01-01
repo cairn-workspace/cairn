@@ -98,12 +98,20 @@ async function requestLocalApi<T>(
   }
   const raw = await response.text();
   let parsed: unknown = null;
-  try {
-    parsed = raw ? JSON.parse(raw) : null;
-  } catch {
-    parsed = null;
+  let parseFailed = false;
+  if (raw.trim() !== '') {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parseFailed = true;
+    }
   }
-  if (response.ok) return parsed as T;
+  if (response.ok) {
+    if (parseFailed || parsed === null) {
+      throw new CliError('Local scripts API returned invalid JSON.', EXIT.failed);
+    }
+    return parsed as T;
+  }
   const reason =
     parsed !== null &&
     typeof parsed === 'object' &&
@@ -298,14 +306,14 @@ async function execute(
       if (rest.length > 0) throw new CliError(usage, EXIT.usage);
       const target = await connect();
       const schedules = await requestLocalApi<
-        Array<{ id: string; kind: string; enabled: boolean; prompt: string }>
+        Array<{ id: string; kind: string; enabled: boolean; prompt?: string | null }>
       >(target, 'GET', '/v1/schedules');
       return {
         data: { schedules },
         text: schedules
           .map(
             (s) =>
-              `${s.id}\t${s.enabled ? 'enabled' : 'paused'}\t${s.kind}\t${s.prompt.slice(0, 60)}`,
+              `${s.id}\t${s.enabled ? 'enabled' : 'paused'}\t${s.kind}\t${(s.prompt ?? '').slice(0, 60)}`,
           )
           .join('\n'),
       };
