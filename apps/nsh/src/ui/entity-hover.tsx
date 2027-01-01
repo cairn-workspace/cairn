@@ -1,4 +1,4 @@
-import { effect, type JSX, Text, View } from "nsh";
+import { computed, type JSX, Text, View } from "nsh";
 import type { CairnTodo } from "../api/types";
 import { t } from "../i18n";
 import { executionAccountParts } from "../lib/accounts";
@@ -17,7 +17,6 @@ import {
   appTrouble,
   bootstrapData,
   catalogLabel,
-  ensureTodoDetail,
   modelCatalog,
   modelMetaOf,
   selectedModelChoice,
@@ -351,10 +350,7 @@ function CardTag(props: { tag?: string | TagSpec | null }) {
 }
 
 function HoverCard(props: { entity: Entity; report?: ThreadReportItem; todos?: readonly CairnTodo[]; attachments?: readonly QuestionAttachment[] }) {
-  const card = () => cardOf(props.entity, props.report, props.todos, props.attachments);
-  effect(() => {
-    if (props.entity.kind === "todo") void ensureTodoDetail(props.entity.id);
-  });
+  const card = computed(() => cardOf(props.entity, props.report, props.todos, props.attachments));
   const rows = () => card().rows.map((row) => row.filter((fact) => fact.text)).filter((row) => row.length > 0);
   const footerRows = () =>
     (card().footerRows ?? [])
