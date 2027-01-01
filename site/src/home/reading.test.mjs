@@ -84,3 +84,10 @@ test('the mobile language link uses the same destination as the header', () => {
   assert.match(config, /LanguageSelect: '.\/src\/components\/LanguageLink.astro'/);
   assert.match(read('site/src/components/LanguageLink.astro'), /alternatePage\(Astro.url.pathname\)/);
 });
+
+test('the shared menu keeps the homepage demo and the eval library as separate destinations', () => {
+  const header = read('site/src/components/SiteHeader.astro');
+  const menu = header.match(/<nav id="nav"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? '';
+  assert.match(menu, /href=\{evalHref\}/);
+  assert.match(menu, /href=\{[^}]*'#demo'\}/);
+});
