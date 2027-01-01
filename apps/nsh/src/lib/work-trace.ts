@@ -1192,12 +1192,16 @@ export function placeCoordinatorWork(
   }
   const firstShown = rows[0]?.at ?? Number.NEGATIVE_INFINITY;
   const inOrder = [...spans].sort(([, a], [, b]) => a.startedAt - b.startedAt);
+  const firstKeyBySlot = new Map<string, string>();
   for (const [step, span] of inOrder) {
     if (span.endedAt < firstShown) continue;
     if (step.kind === "thinking" && !step.underway && (lastAnswerOfTurn(span.turn)?.at ?? Number.POSITIVE_INFINITY) <= span.startedAt) continue;
-    if (cards.has(step.tool) || !worthShowing(step)) continue;
+    if (cards.has(step.tool)) continue;
     const nextIdx = step.status === "running" || step.underway ? rows.length : firstAfter(rowTimes, span.endedAt);
     const next = nextIdx < rows.length ? rows[nextIdx] : undefined;
+    const slotId = next ? next.id : "__trailing__";
+    if (!firstKeyBySlot.has(slotId)) firstKeyBySlot.set(slotId, step.key);
+    if (!worthShowing(step)) continue;
     const group = next ? before.get(next.id) : trailing;
     if (group) {
       const mergedInto = appendCoalescedStep(group.steps, step);
@@ -1212,7 +1216,7 @@ export function placeCoordinatorWork(
       continue;
     }
     const created: PlacedWork = {
-      key: step.key,
+      key: firstKeyBySlot.get(slotId) ?? step.key,
       steps: [step],
       durationMs: activeDuration(workBegan(span), span.endedAt, waitIntervalsByTurn.get(span.turn)),
     };
@@ -1315,4 +1319,47 @@ export function projectConversationTimeline(input: ConversationTimelineInput): C
     mode: "coordinator",
     ...placeCoordinatorWork(input.messages, input.records, input.running),
   };
+}
+
+export type CoordinatorTimelineRow<M> =
+  | { kind: "work"; key: string; work: PlacedWork; beforeMessageId?: string; beforeMsgIdx?: number }
+  | { kind: "message"; key: string; msg: M; msgIdx: number };
+
+export function interleaveCoordinatorWork<M>(
+  messages: readonly M[],
+  before: ReadonlyMap<string, PlacedWork>,
+  trailing?: PlacedWork,
+  opts?: { idOf?: (item: M) => string; keyOf?: (item: M) => string },
+): CoordinatorTimelineRow<M>[] {
+  const idOf = opts?.idOf ?? ((item: M) => (item as { id: string }).id);
+  const keyOf = opts?.keyOf ?? ((item: M) => `msg:${idOf(item)}`);
+  const rows: CoordinatorTimelineRow<M>[] = [];
+  for (let i = 0; i < messages.length; i += 1) {
+    const msg = messages[i]!;
+    const msgId = idOf(msg);
+    const placed = before.get(msgId);
+    if (placed) {
+      rows.push({
+        kind: "work",
+        key: `work:${placed.key}`,
+        work: placed,
+        beforeMessageId: msgId,
+        beforeMsgIdx: i,
+      });
+    }
+    rows.push({
+      kind: "message",
+      key: keyOf(msg),
+      msg,
+      msgIdx: i,
+    });
+  }
+  if (trailing) {
+    rows.push({
+      kind: "work",
+      key: `work:${trailing.key}`,
+      work: trailing,
+    });
+  }
+  return rows;
 }

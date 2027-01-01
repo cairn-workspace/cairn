@@ -19,9 +19,11 @@ const PROTECTED_FILES = [
   'scripts/gates/prompt-injection-boundary-gate.mjs',
   'scripts/gates/prompt-injection-boundary-gate.test.mjs',
   'scripts/gates/nsh-composer-lock.test.mjs',
+  'scripts/gates/nsh-trace-disclosure-lock.test.mjs',
   'apps/nsh/src/features/conversation/SharedComposerShell.tsx',
   'apps/nsh/src/features/conversation/InlineComposer.tsx',
   'apps/nsh/src/ui/composer-editor.tsx',
+  'apps/nsh/src/ui/trace-disclosure.tsx',
   'apps/nsh/src/lib/composer-layout.ts',
   'apps/nsh/src/lib/platform/capabilities.ts',
   'apps/server/src/runtime/coordinator/oar-coordinator-supervisor/prompts.ts',
@@ -280,6 +282,7 @@ const NEVER_EXEMPT_IMPORT_FILES = new Set([
   'apps/nsh/src/features/conversation/SharedComposerShell.tsx',
   'apps/nsh/src/features/conversation/InlineComposer.tsx',
   'apps/nsh/src/ui/composer-editor.tsx',
+  'apps/nsh/src/ui/trace-disclosure.tsx',
   'apps/nsh/src/lib/composer-layout.ts',
 ]);
 

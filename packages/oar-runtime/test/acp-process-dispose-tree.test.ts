@@ -216,4 +216,40 @@ describe.skipIf(process.platform === 'win32')('AcpProcess.dispose process-tree t
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('kills surviving stdio-detached grandchild after leader exit and close settle before dispose', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-acp-tree-stdio-detached-'));
+    const pidFile = join(dir, 'grandchild.pid');
+    let grandchildPid: number | undefined;
+    let proc: AcpProcess | undefined;
+
+    try {
+      proc = new AcpProcess({
+        command: '/bin/sh',
+        args: [
+          '-c',
+          '(trap "" TERM; exec sleep 30) </dev/null >/dev/null 2>&1 & echo $! > "$1"; exit 0',
+          '_',
+          pidFile,
+        ],
+        cwd: dir,
+      });
+
+      const exitInfo = await raceTimeout(proc.whenExited(), 1500);
+      expect(exitInfo).not.toBe('timeout');
+      grandchildPid = await waitForPidFile(pidFile);
+      expect(isPidAlive(grandchildPid)).toBe(true);
+
+      const outcome = await raceTimeout(proc.dispose(150), 1500);
+      expect(outcome).not.toBe('timeout');
+      expect(await waitForPidExit(grandchildPid, 1000)).toBe(true);
+    } finally {
+      if (grandchildPid !== undefined && isPidAlive(grandchildPid)) {
+        try {
+          process.kill(grandchildPid, 'SIGKILL');
+        } catch {}
+      }
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

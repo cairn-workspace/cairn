@@ -37,6 +37,7 @@ import {
 import { buildMessageTokenUsage } from '../coordinator-rows.js';
 import { upsertChiefMessage } from '../coordinator-store.js';
 import { normalizeTeamCoordinatorTaskLinks } from '../coordinator-task-links.js';
+import { continuedTurnPrompt } from '../cut-off-turn.js';
 import { coordinatorHarnessKey } from '../left-harness-sessions.js';
 import {
   type ExtractedProviderFailure,
@@ -348,6 +349,39 @@ export async function executeTurn(
   };
 
   let probingToolAccess = false;
+
+  // Keeps what this turn already sent and did, so the next account adds to it: a reset segment
+  // index would reuse the ids of text that is already saved, and the new text would be dropped.
+  const continueTurn = (): void => {
+    const kept = {
+      sealedSegments: [...sealedSegments],
+      segmentIndex,
+      maxSealedAt,
+      minNextCreatedAt,
+      turnUsage,
+      toolOrder: [...toolOrder],
+      toolCalls: [...toolCalls],
+      turnStartAt,
+      firstTokenAt,
+      firstTextAt,
+      recordedTtft,
+    };
+    resetTurn();
+    sealedSegments.push(...kept.sealedSegments);
+    toolOrder.push(...kept.toolOrder);
+    for (const [id, call] of kept.toolCalls) toolCalls.set(id, call);
+    ({
+      segmentIndex,
+      maxSealedAt,
+      minNextCreatedAt,
+      turnUsage,
+      turnStartAt,
+      firstTokenAt,
+      firstTextAt,
+      recordedTtft,
+    } = kept);
+  };
+
   const onRaw = (record: RawEvent): void => {
     if (probingToolAccess) return;
     if (heldSinceCut !== null) {
@@ -883,19 +917,29 @@ export async function executeTurn(
               sessionId: managed.sessionId,
             },
           );
-          const retryBody = !hasTurnProgress()
+          const started = hasTurnProgress();
+          const retryBody = !started
             ? combinedPromptText
-            : resolveHotHoldRecoveryPrompt(
+            : (resolveHotHoldRecoveryPrompt(
                 state.deps.db,
                 managed.threadId,
                 input.messageId,
                 askUserProgress,
                 sealedSegments.length,
                 assistantText,
-              );
+              ) ??
+              continuedTurnPrompt(state.deps.db, {
+                threadId: managed.threadId,
+                stepId: input.messageId,
+                turnStartedAt: turnStartAt,
+                request: promptText,
+                calls: toolOrder.flatMap((id) => toolCalls.get(id) ?? []),
+                openCallIds: new Set(activeTools.keys()),
+              }));
           if (retryBody !== null) {
             await reopenFreshSession(state, managed);
-            resetTurn();
+            if (started) continueTurn();
+            else resetTurn();
             quotaFailure = undefined;
             nextPrompt = composeTurnPrompt(state, managed, retryBody, {
               handoff: { since: null },

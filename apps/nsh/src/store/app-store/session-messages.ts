@@ -141,7 +141,8 @@ export async function retryLastTurn() {
   if (!host || !teamId || !threadId || retryingTurn()) return;
   retryingTurn.set(true);
   try {
-    await retryFailedTurns(host, teamId, threadId);
+    const { clearedMessageIds = [] } = (await retryFailedTurns(host, teamId, threadId)) ?? {};
+    for (const id of clearedMessageIds) addTombstone(threadId, id);
     await loadCurrentMessages();
   } catch (err) {
     showToast(t("storeSessions.retryFailed", { message: errorText(err) }));

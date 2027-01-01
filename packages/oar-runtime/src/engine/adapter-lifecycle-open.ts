@@ -19,6 +19,7 @@ import {
 } from './adapter-helpers.js';
 import {
   ensureHostToolsReadyAfterOpen,
+  HostToolsOpenAbortedError,
   type HostToolsReadinessProbe,
 } from './adapter-host-tools-readiness.js';
 import type { OarWorkerLifecycle } from './lifecycle.js';
@@ -282,6 +283,9 @@ export async function openAndBindAdapterLifecycle(params: {
     return opened;
   };
 
+  if (options.control?.terminalState !== undefined) {
+    throw new HostToolsOpenAbortedError();
+  }
   const openedSession = await ensureHostToolsReadyAfterOpen({
     readiness: hostToolsReadiness,
     openAttempt: openInitialSession,
@@ -293,13 +297,26 @@ export async function openAndBindAdapterLifecycle(params: {
       }
       return await openInitialSession();
     },
+    abortSession: async (sessionToAbort) => {
+      if (options.control?.abortPending === true) {
+        await runBestEffort('abort session opened during abort', () => sessionToAbort.abort());
+      }
+    },
     disposeSession: (sessionToDispose) =>
       runBestEffort('dispose unready host-tools session', () => sessionToDispose.dispose()),
     onLifecyclePart: (part) => {
       openDropParts.push(part);
     },
+    isAborted: () => options.control?.terminalState !== undefined,
+    ...(options.control !== undefined ? { aborted: options.control.terminal } : {}),
   });
   onOpenedSession(openedSession);
+  if (options.control?.terminalState !== undefined) {
+    if (options.control.abortPending === true) {
+      await runBestEffort('abort session opened during abort', () => openedSession.abort());
+    }
+    throw new HostToolsOpenAbortedError();
+  }
 
   const lifecycle = createOarWorkerLifecycle(openedSession, {
     ...bindingOptions,

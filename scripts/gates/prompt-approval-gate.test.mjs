@@ -488,6 +488,19 @@ test('isSafeCiTuningOnlyDiff allows strictly shard/cache key edits and rejects l
   assert.equal(isSafeCiTuningOnlyDiff(''), false);
 });
 
+test('protects apps/nsh/src/ui/trace-disclosure.tsx and its lock test via owner approved label', () => {
+  for (const path of [
+    'apps/nsh/src/ui/trace-disclosure.tsx',
+    'scripts/gates/nsh-trace-disclosure-lock.test.mjs',
+  ]) {
+    assert.equal(isPromptApprovalPath(path), true, path);
+    const blocked = evaluatePromptApproval({ changedFiles: [path], labels: [] });
+    assert.equal(blocked.ok, false, path);
+    const allowed = evaluatePromptApproval({ changedFiles: [path], labels: [APPROVAL_LABEL] });
+    assert.equal(allowed.ok, true, path);
+  }
+});
+
 test('protects apps/nsh/src/lib/platform/capabilities.ts via owner approved label', () => {
   assert.equal(isPromptApprovalPath('apps/nsh/src/lib/platform/capabilities.ts'), true);
   const blocked = evaluatePromptApproval({

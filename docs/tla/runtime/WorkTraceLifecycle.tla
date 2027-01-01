@@ -1,30 +1,42 @@
 ---- MODULE WorkTraceLifecycle ----
 \* WorkTraceDisclosure lifecycle across historical mount, initial thinking,
-\* multi-burst command execution, user peeking, single-thought settling, and
-\* smooth unified turn collapse:
+\* multi-burst command execution, multi-row user peeking, settle promotion,
+\* user-expanded reactivation, Coordinator trailing->before relocation,
+\* single-thought settling, and smooth unified turn collapse:
 \* - Active multi-section runs never dirty userExpanded/outer state, so settling
-\*   with !peeking flips isOpen = FALSE atomically on frame 0 without double-snap.
-\* - Auto-collapsing a live run (everActive = TRUE, active -> settled, !peeking)
-\*   enables smooth Collapsible reveal animation (reveal = TRUE) instead of an
-\*   abrupt 0ms snap.
+\*   with !peeking and !userExpanded flips isOpen = FALSE atomically on frame 0
+\*   without double-snap.
+\* - Auto-collapsing a live run (everActive = TRUE, active -> settled, !peeking,
+\*   !userExpanded) enables smooth Collapsible reveal animation (reveal = TRUE)
+\*   instead of an abrupt 0ms snap.
 \* - Historical settled turns mounted from storage (everActive = FALSE,
 \*   !userToggled) keep reveal = FALSE so initial mount never flickers.
-\* - If the owner opened a step while active (peeking = TRUE), settling keeps
-\*   that step open until the owner explicitly closes the trace.
+\* - Opening multiple steps/groups tracks a count (openPeeks) so closing one
+\*   row never drops another open row; settling promotes peeking into
+\*   userExpanded (without flipping userToggled) so closing the last inner
+\*   row after settle never collapses the outer trace.
+\* - Explicitly expanding the "Worked for Xs" turn preserves userExpanded (and
+\*   its flat layout) across reactivation and settle.
+\* - Relocating a live Coordinator work item from trailing to before(msg) keeps
+\*   its identity and disclosure state (everActive, openPeeks, userExpanded,
+\*   revealActive) without unmounting and snapping shut.
 \* - Settling a lone thinking step into "Thought for Xs" keeps the same
 \*   TraceDisclosure tree without unmounting and discarding expanded thought
 \*   state.
 \*
 \* Mut selects the implementation ("none") or a negative control:
-\*   "staleOuterOnMultiSection" multi-section active sets outer = TRUE, causing
-\*                              a frame-0 open trigger before deferred collapse
-\*   "instantSnapOnLiveSettle"  auto-collapse from active sets reveal = FALSE,
-\*                              causing an abrupt 0ms snap instead of smooth fold
-\*   "revealOnHistoryMount"     historical settled turn enables reveal = TRUE on
-\*                              initial mount, causing mount flicker
-\*   "dropPeekOnSettle"         settling ignores peeking and yanks open step shut
-\*   "remountSingleThought"     settling a lone thought switches into a separate
-\*                              branch, destroying peeking/expanded state
+\*   "staleOuterOnMultiSection"     multi-section active sets outer = TRUE, causing
+\*                                  a frame-0 open trigger before deferred collapse
+\*   "instantSnapOnLiveSettle"      auto-collapse from active sets reveal = FALSE,
+\*                                  causing an abrupt 0ms snap instead of smooth fold
+\*   "revealOnHistoryMount"         historical settled turn enables reveal = TRUE on
+\*                                  initial mount, causing mount flicker
+\*   "dropPeekOnSettle"             settling ignores peeking and yanks open step shut
+\*   "remountSingleThought"         settling a lone thought switches into a separate
+\*                                  branch, destroying peeking/expanded state
+\*   "clobberMultiPeek"             closing one peeked row resets openPeeks to 0
+\*   "wipeUserExpandedOnReactivate" reactivating clears userExpanded = FALSE
+\*   "dropStateOnRelocate"          Coordinator trailing->before remounts fresh state
 
 EXTENDS Naturals
 
@@ -34,7 +46,7 @@ VARIABLES
   phase,
   shape,
   everActive,
-  peeking,
+  openPeeks,
   userExpanded,
   userToggled,
   staleOuter,
@@ -42,11 +54,15 @@ VARIABLES
   showTrigger,
   revealActive,
   doubleSnap,
-  remountedThought
+  remountedThought,
+  instantSnapOnRelocate,
+  peekClosedWrongly,
+  userExpandedWiped
 
 vars == <<
-  phase, shape, everActive, peeking, userExpanded, userToggled, staleOuter,
-  isOpen, showTrigger, revealActive, doubleSnap, remountedThought
+  phase, shape, everActive, openPeeks, userExpanded, userToggled, staleOuter,
+  isOpen, showTrigger, revealActive, doubleSnap, remountedThought,
+  instantSnapOnRelocate, peekClosedWrongly, userExpandedWiped
 >>
 
 Phases == {"active", "settled", "stopped", "failed"}
@@ -55,9 +71,11 @@ Shapes == {"empty", "thinking", "burst", "multi_section"}
 IsPinned(p, sh) ==
   p = "active" \/ p = "stopped" \/ (p = "settled" /\ sh = "thinking")
 
-ComputeOpen(p, sh, peek, uExp, outer) ==
+Peeking(n) == n > 0
+
+ComputeOpen(p, sh, peekCount, uExp, outer) ==
   IsPinned(p, sh)
-  \/ (IF Mut = "dropPeekOnSettle" THEN FALSE ELSE peek)
+  \/ (IF Mut = "dropPeekOnSettle" THEN FALSE ELSE Peeking(peekCount))
   \/ uExp
   \/ outer
 
@@ -74,15 +92,18 @@ Init ==
      \/ /\ phase = "settled"
         /\ shape = "burst"
         /\ everActive = FALSE
-  /\ peeking = FALSE
+  /\ openPeeks = 0
   /\ userExpanded = FALSE
   /\ userToggled = FALSE
   /\ staleOuter = FALSE
   /\ showTrigger = ~IsPinned(phase, shape)
-  /\ isOpen = ComputeOpen(phase, shape, FALSE, FALSE, FALSE)
+  /\ isOpen = ComputeOpen(phase, shape, 0, FALSE, FALSE)
   /\ revealActive = ComputeReveal(phase, shape, everActive, FALSE)
   /\ doubleSnap = FALSE
   /\ remountedThought = FALSE
+  /\ instantSnapOnRelocate = FALSE
+  /\ peekClosedWrongly = FALSE
+  /\ userExpandedWiped = FALSE
 
 AdvanceShape(nextShape) ==
   /\ phase = "active"
@@ -92,35 +113,87 @@ AdvanceShape(nextShape) ==
   /\ staleOuter' = IF Mut = "staleOuterOnMultiSection" /\ nextShape = "multi_section"
                    THEN TRUE
                    ELSE staleOuter
-  /\ isOpen' = ComputeOpen("active", nextShape, peeking, userExpanded, staleOuter')
+  /\ isOpen' = ComputeOpen("active", nextShape, openPeeks, userExpanded, staleOuter')
   /\ showTrigger' = FALSE
   /\ revealActive' = FALSE
-  /\ UNCHANGED <<phase, everActive, peeking, userExpanded, userToggled, doubleSnap, remountedThought>>
+  /\ UNCHANGED <<phase, everActive, openPeeks, userExpanded, userToggled,
+                 doubleSnap, remountedThought, instantSnapOnRelocate,
+                 peekClosedWrongly, userExpandedWiped>>
 
-TogglePeek ==
+OpenPeek ==
   /\ phase = "active"
   /\ shape \in {"thinking", "burst", "multi_section"}
-  /\ peeking' = ~peeking
-  /\ isOpen' = ComputeOpen("active", shape, peeking', userExpanded, staleOuter)
-  /\ UNCHANGED <<phase, shape, everActive, userExpanded, userToggled, staleOuter, showTrigger, revealActive, doubleSnap, remountedThought>>
+  /\ openPeeks < 2
+  /\ openPeeks' = openPeeks + 1
+  /\ isOpen' = ComputeOpen("active", shape, openPeeks', userExpanded, staleOuter)
+  /\ UNCHANGED <<phase, shape, everActive, userExpanded, userToggled, staleOuter,
+                 showTrigger, revealActive, doubleSnap, remountedThought,
+                 instantSnapOnRelocate, peekClosedWrongly, userExpandedWiped>>
+
+ClosePeek ==
+  /\ phase = "active"
+  /\ openPeeks > 0
+  /\ openPeeks' = IF Mut = "clobberMultiPeek" THEN 0 ELSE openPeeks - 1
+  /\ peekClosedWrongly' = (peekClosedWrongly \/ (openPeeks > 1 /\ openPeeks' = 0))
+  /\ isOpen' = ComputeOpen("active", shape, openPeeks', userExpanded, staleOuter)
+  /\ UNCHANGED <<phase, shape, everActive, userExpanded, userToggled, staleOuter,
+                 showTrigger, revealActive, doubleSnap, remountedThought,
+                 instantSnapOnRelocate, userExpandedWiped>>
 
 Settle ==
   /\ phase = "active"
   /\ shape /= "empty"
   /\ LET nextPinned == IsPinned("settled", shape)
          nextShowTrigger == ~nextPinned
-         nextOpen == ComputeOpen("settled", shape, peeking, userExpanded, staleOuter)
+         nextUserExpanded == IF ~nextPinned /\ Peeking(openPeeks) /\ Mut /= "dropPeekOnSettle"
+                             THEN TRUE
+                             ELSE userExpanded
+         nextOpen == ComputeOpen("settled", shape, openPeeks, nextUserExpanded, staleOuter)
          nextReveal == ComputeReveal("settled", shape, everActive, userToggled)
-         autoCollapse == nextShowTrigger /\ ~peeking /\ ~userExpanded
+         autoCollapse == nextShowTrigger /\ ~Peeking(openPeeks) /\ ~nextUserExpanded
      IN /\ phase' = "settled"
         /\ showTrigger' = nextShowTrigger
         /\ isOpen' = nextOpen
         /\ revealActive' = nextReveal
         /\ doubleSnap' = (doubleSnap \/ (autoCollapse /\ nextOpen))
-        /\ remountedThought' = (remountedThought \/ (shape = "thinking" /\ peeking /\ Mut = "remountSingleThought"))
-        /\ peeking' = IF shape = "thinking" /\ Mut = "remountSingleThought" THEN FALSE ELSE peeking
+        /\ remountedThought' = (remountedThought \/ (shape = "thinking" /\ Peeking(openPeeks) /\ Mut = "remountSingleThought"))
+        /\ openPeeks' = IF shape = "thinking" /\ Mut = "remountSingleThought" THEN 0 ELSE openPeeks
+        /\ userExpanded' = nextUserExpanded
         /\ staleOuter' = FALSE
-        /\ UNCHANGED <<shape, everActive, userExpanded, userToggled>>
+        /\ UNCHANGED <<shape, everActive, userToggled, instantSnapOnRelocate,
+                       peekClosedWrongly, userExpandedWiped>>
+
+RelocateAndSettle ==
+  /\ phase = "active"
+  /\ shape \in {"burst", "multi_section"}
+  /\ IF Mut = "dropStateOnRelocate"
+     THEN /\ phase' = "settled"
+          /\ everActive' = FALSE
+          /\ openPeeks' = 0
+          /\ userExpanded' = FALSE
+          /\ userToggled' = FALSE
+          /\ staleOuter' = FALSE
+          /\ showTrigger' = TRUE
+          /\ isOpen' = FALSE
+          /\ revealActive' = FALSE
+          /\ instantSnapOnRelocate' = TRUE
+          /\ UNCHANGED <<shape, doubleSnap, remountedThought, peekClosedWrongly, userExpandedWiped>>
+     ELSE /\ LET nextUserExpanded == IF Peeking(openPeeks) /\ Mut /= "dropPeekOnSettle"
+                                     THEN TRUE
+                                     ELSE userExpanded
+                 nextOpen == ComputeOpen("settled", shape, openPeeks, nextUserExpanded, staleOuter)
+                 nextReveal == ComputeReveal("settled", shape, everActive, userToggled)
+                 autoCollapse == ~Peeking(openPeeks) /\ ~nextUserExpanded
+             IN /\ phase' = "settled"
+                /\ showTrigger' = TRUE
+                /\ isOpen' = nextOpen
+                /\ revealActive' = nextReveal
+                /\ doubleSnap' = (doubleSnap \/ (autoCollapse /\ nextOpen))
+                /\ userExpanded' = nextUserExpanded
+                /\ staleOuter' = FALSE
+                /\ UNCHANGED <<shape, everActive, openPeeks, userToggled,
+                               remountedThought, instantSnapOnRelocate,
+                               peekClosedWrongly, userExpandedWiped>>
 
 UserToggleTurn ==
   /\ phase \in {"settled", "failed"}
@@ -128,39 +201,49 @@ UserToggleTurn ==
   /\ LET nextExpanded == ~isOpen
      IN /\ userExpanded' = nextExpanded
         /\ userToggled' = TRUE
-        /\ peeking' = FALSE
-        /\ isOpen' = ComputeOpen(phase, shape, FALSE, nextExpanded, FALSE)
+        /\ openPeeks' = 0
+        /\ isOpen' = ComputeOpen(phase, shape, 0, nextExpanded, FALSE)
         /\ revealActive' = ComputeReveal(phase, shape, everActive, TRUE)
-        /\ UNCHANGED <<phase, shape, everActive, staleOuter, showTrigger, doubleSnap, remountedThought>>
+        /\ UNCHANGED <<phase, shape, everActive, staleOuter, showTrigger,
+                       doubleSnap, remountedThought, instantSnapOnRelocate,
+                       peekClosedWrongly, userExpandedWiped>>
 
 Reactivate ==
   /\ phase = "settled"
   /\ phase' = "active"
   /\ everActive' = TRUE
-  /\ userExpanded' = userExpanded
-  /\ userToggled' = IF userExpanded THEN userToggled ELSE FALSE
+  /\ userExpanded' = IF Mut = "wipeUserExpandedOnReactivate" THEN FALSE ELSE userExpanded
+  /\ userExpandedWiped' = (userExpandedWiped \/ (userExpanded /\ ~userExpanded'))
+  /\ userToggled' = IF Mut = "wipeUserExpandedOnReactivate" THEN FALSE
+                    ELSE IF userExpanded THEN userToggled
+                    ELSE FALSE
   /\ staleOuter' = FALSE
   /\ showTrigger' = FALSE
   /\ isOpen' = TRUE
   /\ revealActive' = FALSE
-  /\ UNCHANGED <<shape, peeking, doubleSnap, remountedThought>>
+  /\ UNCHANGED <<shape, openPeeks, doubleSnap, remountedThought, instantSnapOnRelocate,
+                 peekClosedWrongly>>
 
 StopOrFail(nextPhase) ==
   /\ phase = "active"
   /\ nextPhase \in {"stopped", "failed"}
   /\ phase' = nextPhase
   /\ showTrigger' = ~IsPinned(nextPhase, shape)
-  /\ isOpen' = ComputeOpen(nextPhase, shape, peeking, userExpanded, FALSE)
+  /\ isOpen' = ComputeOpen(nextPhase, shape, openPeeks, userExpanded, FALSE)
   /\ revealActive' = ComputeReveal(nextPhase, shape, everActive, userToggled)
   /\ staleOuter' = FALSE
-  /\ UNCHANGED <<shape, everActive, peeking, userExpanded, userToggled, doubleSnap, remountedThought>>
+  /\ UNCHANGED <<shape, everActive, openPeeks, userExpanded, userToggled,
+                 doubleSnap, remountedThought, instantSnapOnRelocate,
+                 peekClosedWrongly, userExpandedWiped>>
 
 Next ==
   \/ AdvanceShape("thinking")
   \/ AdvanceShape("burst")
   \/ AdvanceShape("multi_section")
-  \/ TogglePeek
+  \/ OpenPeek
+  \/ ClosePeek
   \/ Settle
+  \/ RelocateAndSettle
   \/ UserToggleTurn
   \/ Reactivate
   \/ StopOrFail("stopped")
@@ -172,7 +255,7 @@ TypeOK ==
   /\ phase \in Phases
   /\ shape \in Shapes
   /\ everActive \in BOOLEAN
-  /\ peeking \in BOOLEAN
+  /\ openPeeks \in 0..2
   /\ userExpanded \in BOOLEAN
   /\ userToggled \in BOOLEAN
   /\ staleOuter \in BOOLEAN
@@ -181,16 +264,23 @@ TypeOK ==
   /\ revealActive \in BOOLEAN
   /\ doubleSnap \in BOOLEAN
   /\ remountedThought \in BOOLEAN
+  /\ instantSnapOnRelocate \in BOOLEAN
+  /\ peekClosedWrongly \in BOOLEAN
+  /\ userExpandedWiped \in BOOLEAN
 
 NoDoubleSnapOnSettle == ~doubleSnap
 
 SmoothRevealOnLiveSettle ==
-  (phase = "settled" /\ everActive /\ showTrigger /\ ~peeking /\ ~userExpanded) => revealActive
+  (phase = "settled" /\ everActive /\ showTrigger /\ ~Peeking(openPeeks) /\ ~userExpanded) => revealActive
 
 NoInitialRevealOnHistoryMount ==
   (phase = "settled" /\ ~everActive /\ ~userToggled) => ~revealActive
 
-PeekingPreservedOnSettle == (phase = "settled" /\ peeking) => isOpen
+PeekingPreservedOnSettle == ((phase = "settled" /\ Peeking(openPeeks)) => isOpen) /\ ~peekClosedWrongly
+
+UserExpandedPreservedOnSettle == ((phase = "settled" /\ userExpanded) => isOpen) /\ ~userExpandedWiped
+
+SmoothRevealAcrossRelocate == ~instantSnapOnRelocate
 
 UnifiedTreePreservesThought == ~remountedThought
 ====

@@ -553,9 +553,9 @@ export const FEATURES: readonly Feature[] = [
       "stage-portal-composer",
       "stage-portal-tail-popover",
       "stage-plus-popover",
-      "stage-portal-whisper",
+      "stage-portal-needs-you-dot",
     ],
-    use: "Liquid Glass Coordinator dock over expanded HTML previews, TaskApp tabs, and MediaViewer. Starts as a compact glass pill (`stage-portal-compact-pill`); hover, click, scroll up, or `⌘L` expands it to `stage-portal-composer`. `stage-portal-history-btn` or `⇧⌘L` toggles the floating conversation tail, and `Esc` dismisses layers in LIFO order.",
+    use: "Liquid Glass Coordinator dock over expanded HTML previews, TaskApp tabs, and MediaViewer. Always starts as a compact glass pill (`stage-portal-compact-pill`), also while the Coordinator works, asks (`stage-portal-needs-you-dot`) or has replied; only hover, click, swipe, `⌘L`, or a new attachment or quote opens `stage-portal-composer`. `stage-portal-history-btn` or `⇧⌘L` toggles the floating conversation tail, and `Esc` dismisses layers in LIFO order.",
     code: [
       "src/features/shell/StageCoordinatorPortal.tsx",
       "src/lib/stage-portal.ts",

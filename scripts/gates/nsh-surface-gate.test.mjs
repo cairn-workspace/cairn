@@ -1005,12 +1005,14 @@ test('apps/nsh/src does not hijack standard editing keymaps with when:"always" w
 
 test('macOS/iOS glassEffect tokens keep interactive while nsh clips static glass (Refs #8016)', () => {
   const files = sources(join(APP, 'src'));
-  const offenders = files
-    .filter((path) =>
-      /glassEffect\s*:\s*["'](?:regular|clear)["']/.test(readFileSync(path, 'utf8')),
-    )
-    .map((path) => relative(APP, path));
-  assert.deepEqual(offenders, []);
+  const still = files.flatMap((path) =>
+    readFileSync(path, 'utf8')
+      .split('\n')
+      .filter((line) => /glassEffect\s*:\s*["'](?:regular|clear)["']/.test(line))
+      .map((line) => `${relative(APP, path)}: ${line.trim().split(':')[0]}`),
+  );
+  // The question card is still on purpose: it arrives in motion, where interactive glass keeps its system edge only by chance, so it draws its own (#9184).
+  assert.deepEqual(still, ['src/ui/surface-tokens.ts: question']);
   const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
   assert.match(tokens, /glassEffect\s*:\s*["']regular interactive["']/);
   assert.match(tokens, /glassEffect\s*:\s*["']clear interactive["']/);

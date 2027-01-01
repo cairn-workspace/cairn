@@ -236,7 +236,6 @@ export function CoordinatorWork(props: {
   const trace = () => projectWorkTrace({ kind: "placed", work: props.work });
   return (
     <WorkTraceDisclosure
-      traceKey={props.work.key}
       testID="coordinator-work"
       steps={trace().steps}
       state={trace().state}
@@ -561,7 +560,6 @@ export function OarRecordRow(props: {
           const trace = () => projectWorkTrace({ kind: "oar", item: it() });
           return (
             <WorkTraceDisclosure
-              traceKey={it().key}
               testID="oar-work-group"
               steps={trace().steps}
               durationMs={trace().durationMs}
@@ -692,7 +690,7 @@ function turnFailureDiagnostic(facts: TurnErrorSource): string {
   return meta ? `${meta}\n${facts.message}` : facts.message;
 }
 
-export function TurnFailureRow(props: { message: CairnMessage; latest: boolean; onSwapModel: () => void }) {
+export function TurnFailureRow(props: { message: CairnMessage; latest: boolean; busy: boolean; onSwapModel: () => void }) {
   const detailOpen = signal(false);
   const view = () => {
     const facts = turnFailureOf(props.message.content);
@@ -723,7 +721,7 @@ export function TurnFailureRow(props: { message: CairnMessage; latest: boolean; 
                 <DividerAction
                   testID="turn-failure-retry"
                   label={retryingTurn() ? t("convParts.retrying") : t("convParts.retry")}
-                  disabled={retryingTurn()}
+                  disabled={retryingTurn() || props.busy}
                   onPress={() => void retryLastTurn()}
                 />
               </If>

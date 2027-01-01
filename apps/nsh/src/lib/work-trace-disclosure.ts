@@ -20,8 +20,8 @@ export interface WorkTraceDisclosureUiState {
   userExpanded: boolean;
   flat: boolean;
   peeking: boolean;
+  peekingKeys?: readonly string[];
   userToggled: boolean;
-  openRowKeys?: readonly string[];
 }
 
 export interface WorkTraceDisclosureInputs {
@@ -43,48 +43,13 @@ export interface WorkTraceDisclosureView {
   flat: boolean;
 }
 
-export interface WorkTraceSessionState {
-  ui: WorkTraceDisclosureUiState;
-  everActive: boolean;
-  wasActive: boolean;
-}
-
 export const INITIAL_WORK_TRACE_UI_STATE: WorkTraceDisclosureUiState = {
   userExpanded: false,
   flat: false,
   peeking: false,
+  peekingKeys: [],
   userToggled: false,
-  openRowKeys: [],
 };
-
-const MAX_SESSION_STATES = 500;
-const sessionStates = new Map<string, WorkTraceSessionState>();
-
-export function readWorkTraceSessionState(traceKey?: string): WorkTraceSessionState | undefined {
-  if (!traceKey) return undefined;
-  return sessionStates.get(traceKey);
-}
-
-export function writeWorkTraceSessionState(
-  traceKey: string | undefined,
-  state: WorkTraceSessionState,
-): void {
-  if (!traceKey) return;
-  if (sessionStates.has(traceKey)) sessionStates.delete(traceKey);
-  sessionStates.set(traceKey, state);
-  if (sessionStates.size > MAX_SESSION_STATES) {
-    const oldest = sessionStates.keys().next().value;
-    if (oldest !== undefined) sessionStates.delete(oldest);
-  }
-}
-
-export function clearWorkTraceSessionStates(): void {
-  sessionStates.clear();
-}
-
-export function isWorkTraceRowOpen(ui: WorkTraceDisclosureUiState, rowKey: string): boolean {
-  return ui.openRowKeys?.includes(rowKey) ?? false;
-}
 
 export function deriveWorkTraceDisclosure(
   inputs: WorkTraceDisclosureInputs,
@@ -98,7 +63,8 @@ export function deriveWorkTraceDisclosure(
     stopped ||
     inputs.singleQuietStep ||
     (inputs.state !== "failed" && inputs.stepCount > 0 && !inputs.didWork);
-  const open = pinned || ui.peeking || ui.userExpanded;
+  const peeking = ui.peeking || (ui.peekingKeys?.length ?? 0) > 0;
+  const open = pinned || peeking || ui.userExpanded;
   const reveal = !pinned && (ui.userToggled || everActive);
   const fadeTrigger = !pinned && everActive && !ui.userToggled;
   return {
@@ -107,7 +73,7 @@ export function deriveWorkTraceDisclosure(
     open,
     reveal,
     fadeTrigger,
-    flat: ui.flat && !active,
+    flat: ui.flat && (!active || ui.userExpanded),
   };
 }
 
@@ -124,42 +90,31 @@ export function toggleWorkTraceTurn(currentlyOpen: boolean): WorkTraceDisclosure
     userExpanded: !currentlyOpen,
     flat: true,
     peeking: false,
+    peekingKeys: [],
     userToggled: true,
-    openRowKeys: [],
   };
 }
 
 export function setWorkTracePeeking(
   ui: WorkTraceDisclosureUiState,
   open: boolean,
+  key = "__default__",
 ): WorkTraceDisclosureUiState {
-  return { ...ui, peeking: open };
-}
-
-export function setWorkTraceRowOpen(
-  ui: WorkTraceDisclosureUiState,
-  rowKey: string,
-  open: boolean,
-): WorkTraceDisclosureUiState {
-  const prev = ui.openRowKeys ?? [];
-  const next = open
-    ? prev.includes(rowKey)
-      ? prev
-      : [...prev, rowKey]
-    : prev.filter((k) => k !== rowKey);
-  return {
-    ...ui,
-    openRowKeys: next,
-    peeking: next.length > 0,
-  };
+  const prev = ui.peekingKeys ?? (ui.peeking ? ["__default__"] : []);
+  const nextKeys = open
+    ? prev.includes(key)
+      ? [...prev]
+      : [...prev, key]
+    : prev.filter((existing) => existing !== key && !existing.startsWith(`${key}/`));
+  return { ...ui, peekingKeys: nextKeys, peeking: nextKeys.length > 0 };
 }
 
 export function settleWorkTrace(ui: WorkTraceDisclosureUiState): WorkTraceDisclosureUiState {
-  if (!ui.peeking && !(ui.openRowKeys && ui.openRowKeys.length > 0)) return ui;
+  const peeking = ui.peeking || (ui.peekingKeys?.length ?? 0) > 0;
+  if (!peeking || ui.userExpanded) return ui;
   return {
     ...ui,
     userExpanded: true,
-    userToggled: true,
   };
 }
 
@@ -167,7 +122,6 @@ export function reactivateWorkTrace(ui: WorkTraceDisclosureUiState): WorkTraceDi
   if (ui.userExpanded) return ui;
   return {
     ...ui,
-    userExpanded: false,
     flat: false,
     userToggled: false,
   };

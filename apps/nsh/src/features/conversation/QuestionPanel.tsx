@@ -54,7 +54,7 @@ import { SheetButton } from "../../ui/settings-parts";
 import { SentMention } from "../../ui/mention-chip";
 import { ReplyChips } from "../../ui/reply-chips";
 import { Reveal, SmoothDockSwitch } from "../../ui/reveal";
-import { FILL, glassOverPage, OPTION_ROW } from "../../ui/surface-tokens";
+import { FILL, OPTION_ROW } from "../../ui/surface-tokens";
 import { questionWords, withLatinSpaces } from "../../lib/task-standing";
 import {
   isOptionVisuallyHighlighted,
@@ -634,7 +634,6 @@ export function QuestionPanel(props: {
   live: boolean;
   composerFocused?: boolean;
   inTaskView?: boolean;
-  overPage?: boolean;
   chatHasDraft?: boolean;
   hasQuestionDraft?: boolean;
   shortcutTargetKind?: WindowShortcutTarget["kind"];
@@ -739,7 +738,6 @@ export function QuestionPanel(props: {
               <FloatingSurface
                 preset="pill"
                 testID="question-panel"
-                style={props.overPage ? glassOverPage() : undefined}
                 class="max-w-[380px]"
               >
                 <Button
@@ -801,7 +799,6 @@ export function QuestionPanel(props: {
         <FloatingSurface
           preset="question"
           testID="question-panel"
-          style={props.overPage ? glassOverPage() : undefined}
           class="w-full px-2 pb-1.5 pt-2"
         >
       <If when={props.live && open()}>
