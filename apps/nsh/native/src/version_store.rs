@@ -636,6 +636,57 @@ where
         .map(ToString::to_string)
 }
 
+pub struct GenerationLease {
+    path: PathBuf,
+}
+
+impl GenerationLease {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for GenerationLease {
+    fn drop(&mut self) {
+        let _ = retry_on_windows_lock(|| match fs::remove_file(&self.path) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(err),
+        });
+    }
+}
+
+pub fn acquire_generation_lease(
+    install_root: &Path,
+    generation: &str,
+) -> io::Result<GenerationLease> {
+    if !is_valid_generation_id(generation) {
+        return Err(invalid_input("invalid generation id for lease"));
+    }
+    let leases_dir = install_root.join("state").join("leases");
+    fs::create_dir_all(&leases_dir)?;
+    let seq = NEXT_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let tmp_path = leases_dir.join(format!(".staging-{pid}-{seq}.tmp"));
+    let lease_path = leases_dir.join(format!("staging-{pid}-{seq}.json"));
+    let payload = serde_json::json!({ "generation": generation }).to_string();
+    let write_res = (|| -> io::Result<()> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)?;
+        io::Write::write_all(&mut file, payload.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        retry_on_windows_lock(|| fs::rename(&tmp_path, &lease_path))
+    })();
+    if write_res.is_err() {
+        let _ = fs::remove_file(&tmp_path);
+    }
+    write_res?;
+    Ok(GenerationLease { path: lease_path })
+}
+
 pub fn read_leased_generations(install_root: &Path) -> BTreeSet<String> {
     let mut leased = BTreeSet::new();
     let should_retry = crate::platform::current_bridge().uses_windows_lock_retry();
@@ -643,6 +694,13 @@ pub fn read_leased_generations(install_root: &Path) -> BTreeSet<String> {
     if let Ok(entries) = fs::read_dir(&leases_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
+            if path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with('.'))
+            {
+                continue;
+            }
             if let Some(gen_id) =
                 read_lease_generation_with(&path, should_retry, || fs::read_to_string(&path))
             {
@@ -1236,5 +1294,31 @@ mod tests {
         });
         assert_eq!(recovered.as_deref(), Some(gen_id.as_str()));
         assert_eq!(attempts, 3);
+    }
+
+    #[test]
+    fn acquire_generation_lease_protects_candidate_and_cleans_up_on_drop() {
+        let tmp = TempRoot::new("gen-lease");
+        let root = tmp.path();
+        let g1 = make_published_gen(root, "0.1.1", "111111111111", "one");
+        let g2 = make_published_gen(root, "0.1.2", "222222222222", "two");
+        let g3 = make_published_gen(root, "0.1.3", "333333333333", "three");
+
+        assert!(acquire_generation_lease(root, "../escape").is_err());
+
+        let lease_path = {
+            let lease = acquire_generation_lease(root, &g3).unwrap();
+            let path = lease.path().to_path_buf();
+            assert!(path.is_file());
+            let leased = read_leased_generations(root);
+            assert!(leased.contains(&g3));
+            let moved = retire_stale_generations(root, &g2, &g1, &leased, 12345).unwrap();
+            assert!(moved.is_empty());
+            assert!(generation_dir(root, &g3).unwrap().is_dir());
+            path
+        };
+
+        assert!(!lease_path.exists());
+        assert!(!read_leased_generations(root).contains(&g3));
     }
 }
