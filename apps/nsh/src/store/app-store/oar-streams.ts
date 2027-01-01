@@ -22,6 +22,7 @@ import {
   resolveInitialEarlierCursor,
   resolveNextEarlierCursor,
 } from "../../lib/record-stream";
+import { recallRecords, type RememberedRecords, rememberRecords, withinCap } from "../../lib/record-memory";
 import { hostConfig, activeView, helperSessions, nativeAgents, helperView, oarReconnecting, pendingInputs, currentOarSession, oarRecords, oarLoading, oarError, earlierLoading, earlierError, handoffTargets, handoffTargetsLoading, handoffTargetsError, handoffBusyMachineId, handoffError, currentTodo, currentConversationId, sessionBridge, messages, activeAccountSwitches } from "./state";
 
 interface FollowedSession {
@@ -153,10 +154,9 @@ function receiveWorkerRecords(host: HostConfig, records: OarStreamRecord[]) {
     if (Array.isArray(path) && path.length > 0) agents.set(path.join("\n"), path.map(String));
   }
   batch(() => {
-    oarRecords.update((prev) => {
-      const merged = mergeRecords(prev, records);
-      return workerLoadedEarlier ? merged : capLiveRecords(merged);
-    });
+    const merged = mergeRecords(oarRecords(), records);
+    const kept = { records: merged, nextBeforeSeq: workerEarlierNextBeforeSeq(), exhausted: workerEarlierExhausted() };
+    showWorkerRecords(workerLoadedEarlier ? kept : withinCap(kept));
     if (agents.size !== nativeAgents().length) nativeAgents.set([...agents.values()]);
     dropEchoedInputs(records);
   });
@@ -174,17 +174,25 @@ function receiveWorkerRecords(host: HostConfig, records: OarStreamRecord[]) {
   }
 }
 
+function showWorkerRecords(shown: RememberedRecords) {
+  batch(() => {
+    oarRecords.set(shown.records);
+    workerEarlierNextBeforeSeq.set(shown.nextBeforeSeq);
+    workerEarlierExhausted.set(shown.exhausted);
+  });
+}
+
+const NOTHING_SHOWN: RememberedRecords = { records: [], nextBeforeSeq: null, exhausted: false };
+
 export async function loadWorkerRecords(host: HostConfig, id: string) {
   const request = ++recordRequest;
   if (workerStream && (workerStream.sessionId !== id || workerStream.hostUrl !== host.url))
     closeWorkerStream();
   if (workerSessionId !== id) {
     workerLoadedEarlier = false;
-    oarRecords.set([]);
     currentOarSession.set(null);
     earlierError.set(null);
-    workerEarlierNextBeforeSeq.set(null);
-    workerEarlierExhausted.set(false);
+    showWorkerRecords(recallRecords(host.url, id) ?? NOTHING_SHOWN);
   }
   workerSessionId = id;
   void loadChildren(host, id, request);
@@ -200,12 +208,15 @@ export async function loadWorkerRecords(host: HostConfig, id: string) {
       pruneSwitchState(sessionMeta);
       currentOarSession.set(sessionMeta);
     }
-    const cursor = resolveInitialEarlierCursor(res.records, res.nextBeforeSeq);
+    const before = oarRecords();
+    const joined = joinNewestPage(before, res.records);
+    const cursor =
+      joined.length > 0 && joined[0]?.globalSeq === before[0]?.globalSeq
+        ? { nextBeforeSeq: workerEarlierNextBeforeSeq(), exhausted: workerEarlierExhausted() }
+        : resolveInitialEarlierCursor(res.records, res.nextBeforeSeq);
     batch(() => {
       nativeAgents.set(res.nativeAgents);
-      oarRecords.set(joinNewestPage(oarRecords(), res.records));
-      workerEarlierNextBeforeSeq.set(cursor.nextBeforeSeq);
-      workerEarlierExhausted.set(cursor.exhausted);
+      showWorkerRecords({ records: joined, ...cursor });
       dropEchoedInputs(res.records);
     });
     if (workerStream) return;
@@ -479,6 +490,13 @@ export function getWorkerSessionId(): string | null {
 
 export function resetWorkerRecordState() {
   recordRequest++;
+  const host = hostConfig();
+  if (host && workerSessionId)
+    rememberRecords(host.url, workerSessionId, {
+      records: oarRecords(),
+      nextBeforeSeq: workerEarlierNextBeforeSeq(),
+      exhausted: workerEarlierExhausted(),
+    });
   workerSessionId = null;
   workerLoadedEarlier = false;
   earlierError.set(null);

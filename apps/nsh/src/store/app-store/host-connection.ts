@@ -21,6 +21,7 @@ import { closeWorkerStream, closeHelper, refreshCurrentOarSession, closeCoordina
 import { syncModelChoiceFromBootstrap } from "./models";
 import { refreshPendingMachineEnrollments, resolveDefaultMachineId } from "./machines";
 import { disposeAllTaskThreads } from "./task-threads";
+import { forgetAllRecords } from "../../lib/record-memory";
 import { loadCollapsedQuestions, openOnboarding, readOnboardingDue, resetCollapsedQuestionsState } from "./ui-state";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
 import { onSessionSwitch } from "../../lib/reply-ui/memory";
@@ -323,6 +324,7 @@ export async function signOutHost() {
   closeCoordinatorStream();
   closeHelper();
   disposeAllTaskThreads();
+  forgetAllRecords();
   onSessionSwitch(null);
   resetCollapsedQuestionsState();
   activeAccountSwitches.set([]);

@@ -136,6 +136,60 @@ function mcpInput(a: Data): string | undefined {
 
 const COMMAND_REPORT = /^Command exited with code (-?\d+)\.(?:\s*\n\s*Command output:[ \t]*(?:\n|$)|\s*$)/;
 
+interface ToolPayload {
+  name: string;
+  server?: string;
+  input: unknown;
+  args: Data;
+  rawInput: string;
+  output: unknown;
+  details: Map<boolean, string>;
+}
+
+const toolPayloads = new WeakMap<Data, ToolPayload>();
+
+/** What a tool record says, read once: a live conversation is grouped again for every new word. */
+function toolPayloadOf(p: Data): ToolPayload {
+  const known = toolPayloads.get(p);
+  if (known) return known;
+  const rawName = str(p.title, p.toolName, p.name, p.tool, obj(p.tool).name);
+  const { name, server, arguments: input } = calledTool(
+    rawName,
+    decode(p.input ?? p.arguments ?? p.rawInput ?? p.args),
+  );
+  const args = { ...obj(input) };
+  const output =
+    p.output ??
+    p.rawOutput ??
+    p.content ??
+    p.text ??
+    (p.result !== "ok" && p.result !== "failed" ? p.result : undefined);
+  if (Array.isArray(output) && !pathOf(args)) {
+    const diff = obj(output.find(isDiff));
+    args.path = str(obj(diff.value ?? diff).path);
+  }
+  const read: ToolPayload = {
+    name,
+    ...(server ? { server } : {}),
+    input,
+    args,
+    rawInput: input != null ? displayRaw(input) : "{}",
+    output,
+    details: new Map(),
+  };
+  toolPayloads.set(p, read);
+  return read;
+}
+
+function outputOf(payload: ToolPayload, preserveRawText: boolean): string {
+  let text = payload.details.get(preserveRawText);
+  if (text === undefined) {
+    text = formatToolOutput(payload.output, { preserveRawText });
+    payload.details.set(preserveRawText, text);
+  }
+  return text;
+}
+
 function tool(
   steps: WorkStep[],
   calls: Map<string, WorkStep>,
@@ -148,22 +202,8 @@ function tool(
 ): WorkStep {
   const id = callIdOf(p);
   const ref = id && JSON.stringify([scope, id]);
-  const rawName = str(p.title, p.toolName, p.name, p.tool, obj(p.tool).name);
-  const { name, server, arguments: input } = calledTool(
-    rawName,
-    decode(p.input ?? p.arguments ?? p.rawInput ?? p.args),
-  );
-  const a = { ...obj(input) };
-  const output =
-    p.output ??
-    p.rawOutput ??
-    p.content ??
-    p.text ??
-    (p.result !== "ok" && p.result !== "failed" ? p.result : undefined);
-  if (Array.isArray(output) && !pathOf(a)) {
-    const diff = obj(output.find(isDiff));
-    a.path = str(obj(diff.value ?? diff).path);
-  }
+  const payload = toolPayloadOf(p);
+  const { name, server, input, args: a, output, rawInput: raw } = payload;
   const serverLabel = server ? formatMcpServer(server) : undefined;
   const called: DescribedTool = serverLabel ? { title: serverLabel, icon: "plug" } : describeTool(name, a);
   let s = existing ?? (ref ? calls.get(ref) : undefined);
@@ -217,8 +257,7 @@ function tool(
     if (s.startedAt === undefined) s.startedAt = at;
     else if (at >= s.startedAt) s.durationMs = at - s.startedAt;
   }
-  if (input != null && displayRaw(input) !== "{}") {
-    const raw = displayRaw(input);
+  if (raw !== "{}") {
     const formatted =
       formatFileInput(s.tool, a) ??
       askedInput(a) ??
@@ -229,7 +268,7 @@ function tool(
       s.copyInput = raw;
     }
   }
-  if (output != null) s.detail = formatToolOutput(output, { preserveRawText: s.tool === "run" });
+  if (output != null) s.detail = outputOf(payload, s.tool === "run");
   const status = str(p.status, p.stage, p.result);
   const report = s.tool === "run" ? COMMAND_REPORT.exec(s.detail) : null;
   if (report) s.detail = s.detail.slice(report[0].length);
@@ -262,7 +301,7 @@ function tool(
       typeof rawOriginal === "number" && Number.isFinite(rawOriginal) && rawOriginal > 0
         ? Math.floor(rawOriginal)
         : 0;
-    const hasInput = input != null && displayRaw(input) !== "{}";
+    const hasInput = raw !== "{}";
     const hasOutput = output != null;
     const list = s.truncatedRecords ?? (s.truncatedRecords = []);
     if (!list.some((item) => item.sessionId === recordRef.sessionId && item.globalSeq === recordRef.globalSeq)) {
@@ -698,7 +737,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false, prev
     if (endsThought(rec)) thoughts.settle(at);
     const boundary = `${rec.sessionId}\0${rec.runEpoch}`;
     const underway = workUnderway(out);
-    const steering = !settled && underway !== undefined && isRunning(underway);
+    const steering = rec.kind === "user" && !settled && underway !== undefined && isRunning(underway);
     if (epoch !== boundary || (rec.kind === "user" && !steering)) {
       calls.clear();
       turn++;

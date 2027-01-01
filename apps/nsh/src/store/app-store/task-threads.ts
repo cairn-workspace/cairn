@@ -3,6 +3,7 @@ import { evalReadOnly } from "../../lib/eval-readonly";
 import { isOfflineRetryableError } from "../../lib/offline-outbox";
 import { enqueueOfflineMessage, flushOfflineOutboxForHost, hasPendingOutboxForScope } from "./outbox";
 import { batch, signal, untracked } from "nsh"; import { getLocale, t } from "../../i18n"; import { joinWords } from "../../lib/task-standing";
+import { recallRecords, rememberRecords, withinCap } from "../../lib/record-memory";
 import {
   cairnFetch,
   fetchDesignPages,
@@ -30,7 +31,6 @@ import type {
 import { formatHandoffError, normalizeHandoffTargets } from "../../lib/machine-handoff";
 import { phrase } from "../../lib/phrase";
 import {
-  capLiveRecords,
   changesSessionStatus,
   createOarRecordBatcher,
   hasMoreEarlierRecords,
@@ -294,11 +294,18 @@ function receiveThreadRecords(host: HostConfig, todoId: string, sessionId: strin
       prev.session?.queuedInputs?.some((q) => echoed.has(q.clientMessageId))
         ? { ...prev.session, queuedInputs: prev.session.queuedInputs.filter((q) => !echoed.has(q.clientMessageId)) }
         : prev.session;
-    const merged = mergeRecords(prev.records, records);
+    const kept = {
+      records: mergeRecords(prev.records, records),
+      nextBeforeSeq: prev.earlierNextBeforeSeq,
+      exhausted: prev.earlierExhausted,
+    };
+    const shown = threadLoadedEarlier.has(todoId) ? kept : withinCap(kept);
     return {
       ...prev,
       session: nextSession,
-      records: threadLoadedEarlier.has(todoId) ? merged : capLiveRecords(merged),
+      records: shown.records,
+      earlierNextBeforeSeq: shown.nextBeforeSeq,
+      earlierExhausted: shown.exhausted,
       nativeAgents: agents.size !== prev.nativeAgents.length ? [...agents.values()] : prev.nativeAgents,
       pendingInputs: nextPending,
     };
@@ -340,6 +347,7 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
       closeThreadStream(todoId);
     }
     const switchedSession = current?.sessionId !== sid;
+    const recalled = switchedSession ? recallRecords(host.url, sid) : undefined;
     if (switchedSession) {
       threadLoadedEarlier.delete(todoId);
       closeTaskThreadHelper(todoId);
@@ -348,15 +356,15 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
       ...prev,
       sessionId: sid,
       buildId: null,
-      records: switchedSession ? [] : prev.records,
+      records: switchedSession ? (recalled?.records ?? []) : prev.records,
       session: switchedSession ? null : prev.session,
       helperSessions: switchedSession ? [] : prev.helperSessions,
       nativeAgents: switchedSession ? [] : prev.nativeAgents,
-      recordsLoading: switchedSession ? true : prev.records.length === 0,
+      recordsLoading: switchedSession ? recalled === undefined : prev.records.length === 0,
       recordsError: null,
       earlierError: switchedSession ? null : prev.earlierError,
-      earlierNextBeforeSeq: switchedSession ? null : prev.earlierNextBeforeSeq,
-      earlierExhausted: switchedSession ? false : prev.earlierExhausted,
+      earlierNextBeforeSeq: switchedSession ? (recalled?.nextBeforeSeq ?? null) : prev.earlierNextBeforeSeq,
+      earlierExhausted: switchedSession ? (recalled?.exhausted ?? false) : prev.earlierExhausted,
       reconnecting: switchedSession ? false : prev.reconnecting,
       messagesLoading: false,
     }));
@@ -372,20 +380,24 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
       if (sessionMeta) pruneSwitchState(sessionMeta);
       const echoed = new Set(res.records.map((r) => r.payload?.clientMessageId));
       const cursor = resolveInitialEarlierCursor(res.records, res.nextBeforeSeq);
-      patchThread(todoId, (prev) => ({
+      patchThread(todoId, (prev) => {
+        const joined = joinNewestPage(prev.records, res.records);
+        const sameStart = joined.length > 0 && joined[0]?.globalSeq === prev.records[0]?.globalSeq;
+        return {
         ...prev,
         session: sessionMeta ?? prev.session,
         artifacts: pages,
         nativeAgents: res.nativeAgents,
-        records: joinNewestPage(prev.records, res.records),
-        earlierNextBeforeSeq: cursor.nextBeforeSeq,
-        earlierExhausted: cursor.exhausted,
+        records: joined,
+        earlierNextBeforeSeq: sameStart ? prev.earlierNextBeforeSeq : cursor.nextBeforeSeq,
+        earlierExhausted: sameStart ? prev.earlierExhausted : cursor.exhausted,
         pendingInputs: prev.pendingInputs.some((p) => echoed.has(p.id))
           ? prev.pendingInputs.filter((p) => !echoed.has(p.id))
           : prev.pendingInputs,
         recordsLoading: false,
         recordsError: null,
-      }));
+        };
+      });
       if (threadStreams.has(todoId)) return;
       const batcher = createOarRecordBatcher((records) => receiveThreadRecords(host, todoId, sid, records));
       const stream = openRecordStream(host, sid, newestSeq(res), {
@@ -863,6 +875,14 @@ export function refreshOpenTaskThreadChildren(host: HostConfig, todoIds: readonl
 }
 
 export function disposeTaskThread(todoId: string): void {
+  const left = threadStore.get(todoId);
+  const host = hostConfig();
+  if (host && left?.sessionId)
+    rememberRecords(host.url, left.sessionId, {
+      records: left.records,
+      nextBeforeSeq: left.earlierNextBeforeSeq,
+      exhausted: left.earlierExhausted,
+    });
   threadRequests.set(todoId, (threadRequests.get(todoId) ?? 0) + 1);
   closeThreadStream(todoId);
   clearThreadChildrenTimer(todoId);

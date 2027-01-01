@@ -76,6 +76,7 @@ export * from './protocol/records-index.js';
 export * from './protocol/reply-quote.js';
 export * from './protocol/server-version.js';
 export * from './protocol/sse-reconnect.js';
+export * from './protocol/stream-fold.js';
 export * from './protocol/stream-retry.js';
 export * from './protocol/task-failure.js';
 export * from './protocol/task-meta.js';

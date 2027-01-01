@@ -6,8 +6,12 @@ import {
   capLiveRecords,
   createOarRecordBatcher,
   isBatchableStreamRecord,
+  joinNewestPage,
+  mergeRecords,
   MAX_LIVE_OAR_RECORDS,
 } from "../src/lib/record-stream";
+import { forgetAllRecords, recallRecords, REMEMBERED_TASKS, rememberRecords, withinCap } from "../src/lib/record-memory";
+import { foldRecords } from "../../../packages/shared/src/protocol/stream-fold";
 import { groupOarRecords } from "../src/lib/work-trace";
 import {
   followTaskSteps,
@@ -49,6 +53,42 @@ test("capLiveRecords bounds live stream arrays while preserving hasEarlier globa
 
   const small = input.slice(0, 100);
   expect(capLiveRecords(small)).toBe(small);
+});
+
+const word = (seq: number) =>
+  mkRec(seq, "thinking", { frameType: "agent_thought_chunk", content: { kind: "text", text: `${seq} ` } });
+const words = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => word(from + i));
+
+test("a long thought does not push the conversation out of the live view", () => {
+  let live = [mkRec(1, "user", { text: "ask" }), mkRec(2, "tool", { toolCallId: "a", stage: "started" })];
+  for (let from = 3; from < 5000; from += 50) live = capLiveRecords(mergeRecords(live, words(from, from + 49)));
+  expect(live.map((r) => r.kind)).toEqual(["user", "tool", "thinking"]);
+});
+
+test("a page that overlaps what is shown repeats no word and loses none", () => {
+  const all = [mkRec(1, "user", { text: "ask" }), ...words(2, 60)];
+  const whole = JSON.stringify(foldRecords(all));
+  const shown = mergeRecords([], all.slice(0, 30));
+  expect(JSON.stringify(joinNewestPage(shown, foldRecords(all)))).toBe(whole);
+  expect(JSON.stringify(mergeRecords(foldRecords(all), all.slice(20, 40)))).toBe(whole);
+  expect(JSON.stringify(mergeRecords(shown, all.slice(30)))).toBe(whole);
+});
+
+test("what a task showed is kept for the newest tasks, with a cursor that leaves no gap", () => {
+  forgetAllRecords();
+  const tools = (n: number) => Array.from({ length: n }, (_, i) => mkRec(i + 1, "tool", {}));
+  rememberRecords("h", "long", { records: tools(2000), nextBeforeSeq: null, exhausted: true });
+  const long = recallRecords("h", "long")!;
+  expect(long.records).toHaveLength(MAX_LIVE_OAR_RECORDS);
+  expect(long.nextBeforeSeq).toBe(long.records[0]!.globalSeq);
+  expect(long.exhausted).toBe(false);
+  const short = { records: tools(3), nextBeforeSeq: null, exhausted: true };
+  expect(withinCap(short)).toBe(short);
+  for (let i = 0; i < REMEMBERED_TASKS; i++) rememberRecords("h", `t${i}`, short);
+  expect(recallRecords("h", "long")).toBeUndefined();
+  expect(recallRecords("h", "t0")).toBeDefined();
+  expect(recallRecords("other", "t0")).toBeUndefined();
+  forgetAllRecords();
 });
 
 test("createOarRecordBatcher coalesces streaming deltas and flushes immediately on boundaries", async () => {

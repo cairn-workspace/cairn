@@ -548,6 +548,8 @@ export type OarStreamRecordKind = StreamRecordKind;
 
 export type OarStreamRecord = Omit<StreamRecord, "payload"> & {
   payload?: Record<string, unknown> | null;
+  /** Set when one record stands for a run of streamed words, `globalSeq..lastSeq`. */
+  lastSeq?: number;
 };
 
 export type DailyUsageDay = Omit<SharedDailyUsageDay, "models" | "projects" | "todos" | "cost"> &
