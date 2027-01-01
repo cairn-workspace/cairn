@@ -28,7 +28,13 @@ export const EXTERNAL_EVENT_TOPICS = [
 export const externalEventTopicSchema = z.enum(EXTERNAL_EVENT_TOPICS);
 export type ExternalEventTopic = z.infer<typeof externalEventTopicSchema>;
 
-export const PR_SUBSCRIPTION_EVENTS = ['merged', 'comment', 'review', 'check_failed'] as const;
+export const PR_SUBSCRIPTION_EVENTS = [
+  'merged',
+  'comment',
+  'review',
+  'check_failed',
+  'checks_passed',
+] as const;
 export const prSubscriptionEventSchema = z.enum(PR_SUBSCRIPTION_EVENTS);
 export type PrSubscriptionEvent = z.infer<typeof prSubscriptionEventSchema>;
 
@@ -40,7 +46,7 @@ export const PR_SUBSCRIPTION_MAX_DEBOUNCE_MS = 300_000;
 export const prSubscriptionSpecSchema = z.strictObject({
   prNumber: z.number().int().positive(),
   repo: z.string().trim().min(1).max(256).optional(),
-  events: z.array(prSubscriptionEventSchema).min(1).max(4),
+  events: z.array(prSubscriptionEventSchema).min(1).max(PR_SUBSCRIPTION_EVENTS.length),
   headSha: z.string().trim().min(7).max(64).optional(),
   allowedAuthors: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
   selfAuthors: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
@@ -59,6 +65,56 @@ export const prSubscriptionSpecSchema = z.strictObject({
     .default(PR_SUBSCRIPTION_DEFAULT_DEBOUNCE_MS),
 });
 export type PrSubscriptionSpec = z.infer<typeof prSubscriptionSpecSchema>;
+
+export const SCRIPT_PROBE_MIN_INTERVAL_SECONDS = 5;
+export const SCRIPT_PROBE_DEFAULT_INTERVAL_SECONDS = 15;
+export const SCRIPT_PROBE_MAX_INTERVAL_SECONDS = 3_600;
+export const SCRIPT_PROBE_MIN_PROBE_TIMEOUT_SECONDS = 1;
+export const SCRIPT_PROBE_DEFAULT_PROBE_TIMEOUT_SECONDS = 10;
+export const SCRIPT_PROBE_MAX_PROBE_TIMEOUT_SECONDS = 60;
+export const SCRIPT_PROBE_MIN_TIMEOUT_SECONDS = 10;
+export const SCRIPT_PROBE_DEFAULT_TIMEOUT_SECONDS = 1_800;
+export const SCRIPT_PROBE_MAX_TIMEOUT_SECONDS = 86_400;
+export const SCRIPT_PROBE_DEFAULT_MAX_CONSECUTIVE_ERRORS = 5;
+export const SCRIPT_PROBE_MAX_CONSECUTIVE_ERRORS = 20;
+export const SCRIPT_PROBE_SUMMARY_MAX_CHARS = 500;
+export const SCRIPT_PROBE_MAX_CONCURRENT_PER_MACHINE = 16;
+
+export const scriptProbeSpecSchema = z.strictObject({
+  command: z.string().trim().min(1).max(4_000),
+  cwd: z.string().trim().min(1).max(4_096).optional(),
+  intervalSeconds: z
+    .number()
+    .int()
+    .min(SCRIPT_PROBE_MIN_INTERVAL_SECONDS)
+    .max(SCRIPT_PROBE_MAX_INTERVAL_SECONDS)
+    .default(SCRIPT_PROBE_DEFAULT_INTERVAL_SECONDS),
+  probeTimeoutSeconds: z
+    .number()
+    .int()
+    .min(SCRIPT_PROBE_MIN_PROBE_TIMEOUT_SECONDS)
+    .max(SCRIPT_PROBE_MAX_PROBE_TIMEOUT_SECONDS)
+    .default(SCRIPT_PROBE_DEFAULT_PROBE_TIMEOUT_SECONDS),
+  timeoutSeconds: z
+    .number()
+    .int()
+    .min(SCRIPT_PROBE_MIN_TIMEOUT_SECONDS)
+    .max(SCRIPT_PROBE_MAX_TIMEOUT_SECONDS)
+    .default(SCRIPT_PROBE_DEFAULT_TIMEOUT_SECONDS),
+  expectStdoutRegex: z
+    .string()
+    .min(1)
+    .max(AUTOMATION_MAX_REGEX_LENGTH)
+    .refine(isSafeAutomationRegex, { message: 'unsafe or invalid script probe regex' })
+    .optional(),
+  maxConsecutiveErrors: z
+    .number()
+    .int()
+    .min(1)
+    .max(SCRIPT_PROBE_MAX_CONSECUTIVE_ERRORS)
+    .default(SCRIPT_PROBE_DEFAULT_MAX_CONSECUTIVE_ERRORS),
+});
+export type ScriptProbeSpec = z.infer<typeof scriptProbeSpecSchema>;
 
 export const eventTriggerFilterRulesSchema = z.strictObject({
   label: z.string().trim().min(1).max(200).optional(),

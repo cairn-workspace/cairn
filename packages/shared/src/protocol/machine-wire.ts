@@ -71,6 +71,7 @@ import {
 import { answerDeliveryViaSchema, messageRoleSchema, transcriptRowSchema } from './message.js';
 import { machineModelCheckEventSchema } from './model-check-wire.js';
 import { reviewVerdictSchema } from './review.js';
+import { machineScriptWatchStreamEventSchemas } from './script-watch-wire.js';
 import { accountLoginStateSchema } from './sse.js';
 import { stepActivityReportSchema, stepRecordSchema } from './step.js';
 import { machineAppStreamEventSchemas } from './task-app-wire.js';
@@ -660,6 +661,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   machineWorktreesRemoveEventSchema,
   machineDiskCleanupEventSchema,
   ...machineAppStreamEventSchemas,
+  ...machineScriptWatchStreamEventSchemas,
   z.object({
     type: z.literal('machine.account.set_active'),
     vendor: accountVendorSchema,

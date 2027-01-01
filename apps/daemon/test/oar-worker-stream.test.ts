@@ -1244,6 +1244,12 @@ describe('foreground OAR machine presence heartbeat', () => {
       onAppOutput: (event) => {
         handled.push(event.type);
       },
+      onScriptWatchStart: (event) => {
+        handled.push(event.type);
+      },
+      onScriptWatchStop: (event) => {
+        handled.push(event.type);
+      },
     } as Parameters<typeof createOarWorkerStreamEventHandler>[0]);
 
     const samples: Record<string, MachineStreamEvent> = {
@@ -1501,6 +1507,19 @@ describe('foreground OAR machine presence heartbeat', () => {
         type: 'machine.app.output',
         requestId: 'req_app_output_012345',
         todoId: 't1',
+      },
+      'machine.watch.script.start': {
+        type: 'machine.watch.script.start',
+        watchId: 'watch-1',
+        command: 'echo ok',
+        intervalMs: 5_000,
+        probeTimeoutMs: 5_000,
+        deadlineAt: 9_000_000_000_000,
+        maxConsecutiveErrors: 5,
+      },
+      'machine.watch.script.stop': {
+        type: 'machine.watch.script.stop',
+        watchId: 'watch-1',
       },
     };
 

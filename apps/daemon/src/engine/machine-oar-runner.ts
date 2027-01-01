@@ -23,6 +23,7 @@ import { startLocalSessionAutoIndex } from '../inventory/sessions/local-session-
 import { startOutsideUsageReports } from '../inventory/usage/outside-usage-reports.js';
 import { createMobileBridge } from '../machine/mobile/mobile-bridge.js';
 import { mobileRuntime } from '../machine/mobile/mobile-runtime-adapters.js';
+import { ScriptWatches } from '../machine/script-watches.js';
 import { TaskApps } from '../machine/task-apps.js';
 import { createTaskSleepPrevention } from '../machine/task-sleep-prevention.js';
 import {
@@ -124,6 +125,12 @@ export async function connectOarMachineRunner(
     log: (line) => options.logger.machine(line),
     signal: options.signal,
   });
+  const scriptWatches = new ScriptWatches({
+    home: options.paths.home,
+    report: (body) => authenticated.client.reportScriptWatchEvent(body, options.signal),
+    log: (line) => options.logger.machine(line),
+    signal: options.signal,
+  });
   let isServerShutdown = () => false;
   const { reclaimFinishedWorkspaces, diskGuard } = createWorkspaceReclaimer({
     workspaces,
@@ -135,6 +142,7 @@ export async function connectOarMachineRunner(
     activeSessionIds,
     portAllocator,
     taskApps,
+    scriptWatches,
     isServerShutdown: () => isServerShutdown(),
     ...(options.measureDisk !== undefined ? { measureDisk: options.measureDisk } : {}),
     ...(options.diskFloorMb !== undefined ? { diskFloorMb: options.diskFloorMb } : {}),
@@ -199,6 +207,7 @@ export async function connectOarMachineRunner(
     client: authenticated.client,
     desktop,
     taskApps,
+    scriptWatches,
     machineTools: options.machineTools,
     accounts,
     accountProber,
@@ -792,6 +801,7 @@ export async function connectOarMachineRunner(
     keepAwakeStop: () => keepAwake.stop(),
     ptySessions: handlers.ptySessions,
     taskApps,
+    scriptWatches,
     desktop,
     mobileBridge,
     machineTools: options.machineTools,

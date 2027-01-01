@@ -12,6 +12,8 @@ import { githubReadToken } from '../../integrations/github-autonomous-token.js';
 import {
   type FetchLike,
   type GithubCheckRun,
+  type GithubPrCommentItem,
+  type GithubPrReviewItem,
   type GithubPullPanel,
   githubCommitCheckRuns,
   githubPullPanel,
@@ -26,6 +28,10 @@ import {
 } from '../../machines/machine-worktrees.js';
 import { githubRepoOfProject } from '../../state/projects/git.js';
 import { settleLandedWaitingMergeTodo } from '../../state/projects/main-catch-up.js';
+import {
+  listActivePrSubscriptionTargets,
+  pollPrSubscriptionTargets,
+} from '../../state/schedules/pr-subscription-poll.js';
 import { hasPendingTaskCard } from '../coordinator/coordinator-question-store.js';
 import { shipLandedOnBase } from '../coordinator/delivery-fact.js';
 import type { BuildDeps } from './build-core.js';
@@ -239,6 +245,9 @@ export function createPrAutoFixWatcher(
 ): PrAutoFixWatcher {
   const pulls = new Map<string, { etag: string | null; pull: GithubPullPanel }>();
   const checks = new Map<string, { sha: string; etag: string | null; runs: GithubCheckRun[] }>();
+  const issueComments = new Map<string, { etag: string | null; items: GithubPrCommentItem[] }>();
+  const reviews = new Map<string, { etag: string | null; items: GithubPrReviewItem[] }>();
+  const reviewComments = new Map<string, { etag: string | null; items: GithubPrCommentItem[] }>();
   const rates = new Map<string, RateWindow>();
   const teamReadAt = new Map<string, number>();
   const closedSeenAt = new Map<string, number>();
@@ -957,7 +966,10 @@ export function createPrAutoFixWatcher(
               teamId,
               new Set(targets.map((target) => target.buildId)),
             );
-            if (targets.length === 0 && oarTargets.length === 0) continue;
+            const prSubTargets = listActivePrSubscriptionTargets(deps.db, teamId);
+            if (targets.length === 0 && oarTargets.length === 0 && prSubTargets.length === 0) {
+              continue;
+            }
 
             const pacing = pacingOf(rates.get(teamId), now);
             tally.pacing = pacing;
@@ -988,6 +1000,25 @@ export function createPrAutoFixWatcher(
                 repo: target.repo,
               });
               await watchOneOarSessionPr(fetchImpl, token, target, now, tally);
+            }
+            if (prSubTargets.length > 0) {
+              const sweepPulls = new Map<string, GithubPullPanel | null>();
+              const sweepChecks = new Map<
+                string,
+                { checkTally: CheckTally; runs: GithubCheckRun[] } | null
+              >();
+              await pollPrSubscriptionTargets({
+                db: deps.db,
+                hub: deps.hub,
+                fetchImpl,
+                getToken: (owner, repo) => githubReadToken(deps, teamId, { owner, repo }),
+                targets: prSubTargets,
+                caches: { pulls, checks, issueComments, reviews, reviewComments },
+                sweepPulls,
+                sweepChecks,
+                now,
+                tally,
+              });
             }
           } catch (error) {
             run.logger?.info?.(

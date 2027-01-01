@@ -41,6 +41,7 @@ export const MACHINE_API_ROUTES = {
   apps: '/api/machine/apps',
   appOutput: '/api/machine/app-output/:requestId',
   oarWatch: '/api/machine/oar/watch',
+  watchScriptEvent: '/api/machine/watch/script/event',
   oarConnectors: '/api/machine/oar/connectors',
   oarConnectorsCall: '/api/machine/oar/connectors/call',
   oarWebSearch: '/api/machine/oar/web-search',
