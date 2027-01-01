@@ -100,7 +100,7 @@ function setup(
     },
   };
   const registry = createCoordinatorRuntimeRegistry({
-    overrides: { antigravity: fakeRuntime as never },
+    overrides: { antigravity: fakeRuntime as never, acp: fakeRuntime as never },
   });
 
   const supervisor = new OarCoordinatorSupervisor({
@@ -296,9 +296,13 @@ describe('Coordinator tool-call proof and standalone allowance detection (#9208)
     }
   });
 
-  it('checks a CLI that has no account in Cairn', async () => {
+  it('checks an ACP CLI, whose account Cairn does not know', async () => {
     const { s, supervisor } = setup([], onlyTalks);
-    const res = await supervisor.runTurn(turn(s, 'thread-proof-no-account'));
+    const res = await supervisor.runTurn({
+      ...turn(s, 'thread-proof-no-account'),
+      runtime: 'acp',
+      model: 'doubao/deepseek',
+    });
     expect(res.status).toBe('failed');
     expect(res.assistantText).toBe('');
     expect(res.error).toContain('without any tools');
