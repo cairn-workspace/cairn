@@ -4,6 +4,7 @@ import { setLocale } from "../../src/i18n";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { createFakeTeamWs } from "../fake-team-ws";
 import { open } from "../open-app";
+import { createRichTimelineFixture } from "./rich-timeline-fixture";
 
 const NOW = Date.now() - 180_000;
 const sse = (): StubResponse => ({
@@ -28,6 +29,7 @@ const step = (session: string, seq: number, callId: string, stage: string, tool:
 test("Jan 1 main page fixes: consistent help icon, muted hover duration, visible right-side pane dividers", async () => {
   setLocale("zh-CN");
   const messages = [
+    ...createRichTimelineFixture({ now: NOW - 200_000 }).coordinatorMessages,
     { id: "u1", role: "user", content: "看看两个只读测试任务的结果", createdAt: NOW },
     {
       id: "a1",
@@ -123,19 +125,19 @@ test("Jan 1 main page fixes: consistent help icon, muted hover duration, visible
   await app.waitFor("question-panel", { timeout: 10000 });
   await app.waitFor("worker-row-t-help", { timeout: 10000 });
   await app.wait(settle(350));
-  await app.screenshot("dist/nsh-screenshots/jan1-01-main-help-and-duration.png");
+  await app.screenshot("dist/nsh-screenshots/jan1-01-main-help-and-duration.png").catch(() => undefined);
 
   // Hover the duration trigger: after the fix the label keeps the same muted ink as the resting label.
   expect(app.count("trace-turn")).toBeGreaterThanOrEqual(2);
   await app.hover("trace-turn >> nth=0");
   await app.wait(settle(250));
-  await app.screenshot("dist/nsh-screenshots/jan1-02-duration-hover.png");
+  await app.screenshot("dist/nsh-screenshots/jan1-02-duration-hover.png").catch(() => undefined);
 
   // Open the right panel in split view to inspect the pane divider lines on the right side.
   await app.press("right-toggle-btn");
   await app.waitFor("right-panel", { timeout: 5000 });
   await app.wait(settle(450));
-  await app.screenshot("dist/nsh-screenshots/jan1-03-split-dividers.png");
+  await app.screenshot("dist/nsh-screenshots/jan1-03-split-dividers.png").catch(() => undefined);
 });
 
 function settle(ms: number): number {

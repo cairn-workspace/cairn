@@ -1183,7 +1183,7 @@ export function RightPanel(props?: { collapsedLeftReserve?: number }) {
   return (
     <View
       testID="right-panel"
-      class="flex-1 bg-panel"
+      class="flex-1 border-l-[0.5px] border-transparent bg-panel"
       style={{ position: "relative" }}
     >
       <View testID="right-panel-divider" class="bg-foreground/[0.25]" style={{ position: "absolute", zIndex: 5, top: 0, bottom: 0, left: 0, width: 1, pointerEvents: "none" }} />

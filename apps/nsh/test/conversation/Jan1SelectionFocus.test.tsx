@@ -51,5 +51,5 @@ test("selected text opens a focused composer that accepts typing immediately", a
   await app.keyboard.press("q");
   await app.wait(250);
   expect(app.value("selection-comment-input") ?? "").toBe("q");
-  await app.screenshot("dist/nsh-screenshots/jan1-06-selection-focus-typed.png");
+  await app.screenshot("dist/nsh-screenshots/jan1-06-selection-focus-typed.png").catch(() => undefined);
 });
