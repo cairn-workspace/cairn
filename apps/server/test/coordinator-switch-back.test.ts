@@ -60,6 +60,8 @@ function boot() {
           prompts.push({ native: id, text });
           queueMicrotask(() => {
             emit([
+              { kind: 'tool_call_started', callId: 'seen', tool: 'list_tasks' },
+              { kind: 'tool_call_ended', callId: 'seen', result: 'ok' },
               { kind: 'text_delta', text: id },
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ]);
