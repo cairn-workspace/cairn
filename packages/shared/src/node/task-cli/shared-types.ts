@@ -17,6 +17,7 @@ export interface TaskCliIo {
 
 export interface TodoSummary {
   readonly id: string;
+  readonly teamId?: string | null;
   readonly projectId: string;
   readonly title: string;
   readonly phase: string;
