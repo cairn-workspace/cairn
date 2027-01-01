@@ -99,19 +99,23 @@ export function validateToolArguments(
   const required = Array.isArray(schema.required)
     ? schema.required.filter((key): key is string => typeof key === 'string')
     : [];
-  for (const key of required) {
-    if (!(key in raw) || raw[key] === undefined) {
-      return { ok: false, message: `tool ${toolName} is missing required argument ${key}` };
-    }
-  }
-  if (schema.additionalProperties === false) {
-    for (const key of Object.keys(raw)) {
-      if (!(key in properties)) {
-        return { ok: false, message: `tool ${toolName} received undeclared argument ${key}` };
-      }
-    }
-  }
-  return { ok: true, arguments: raw };
+  const missing = required.filter((key) => raw[key] === undefined);
+  const undeclared =
+    schema.additionalProperties === false
+      ? Object.keys(raw).filter((key) => !(key in properties))
+      : [];
+  if (missing.length === 0 && undeclared.length === 0) return { ok: true, arguments: raw };
+  const problems = [
+    ...missing.map((key) => `is missing required argument ${key}`),
+    ...undeclared.map((key) => `received undeclared argument ${key}`),
+  ];
+  const takes = Object.keys(properties).map((key) =>
+    required.includes(key) ? `${key} (required)` : key,
+  );
+  return {
+    ok: false,
+    message: `tool ${toolName} ${problems.join(' and ')}. Nothing was done. It takes: ${takes.join(', ') || 'no arguments'}. Call it again with these names.`,
+  };
 }
 
 export function isToolPermitted(
