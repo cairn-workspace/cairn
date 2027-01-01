@@ -17,9 +17,9 @@ use nsh_core::prelude::*;
 use crate::version_migration::{activate_generation, stage_generation};
 use crate::version_store::{
     BootDecision, BootSignal, CurrentPointer, PendingBoot, UpdateOutcome, UpdateResultRecord,
-    begin_pending_boot, format_generation_id, plan_boot_decision, read_leased_generations,
-    read_pointer, retire_stale_generations, retry_on_windows_lock, should_back_off_auto_retry,
-    sweep_retired, write_pointer_atomic,
+    acquire_generation_lease, begin_pending_boot, format_generation_id, generation_dir,
+    plan_boot_decision, read_leased_generations, read_pointer, retire_stale_generations,
+    retry_on_windows_lock, should_back_off_auto_retry, sweep_retired, write_pointer_atomic,
 };
 
 const DEFAULT_BOOT_TIMEOUT_MS: u64 = 20_000;
@@ -276,22 +276,28 @@ fn retire_stale_generations_after_commit_best_effort(
     running_generation: Option<&str>,
     now_ms: u64,
 ) {
-    let Ok(Some(pointer)) = read_pointer(install_root) else {
-        return;
+    let should_sweep = {
+        let _stage_guard = STAGE_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Ok(Some(pointer)) = read_pointer(install_root) else {
+            return;
+        };
+        let last_good = pointer.previous.as_deref().unwrap_or(&pointer.generation);
+        let mut leased = read_leased_generations(install_root);
+        if let Some(running) = running_generation {
+            leased.insert(running.to_string());
+        }
+        let _ = retire_stale_generations(
+            install_root,
+            &pointer.generation,
+            last_good,
+            &leased,
+            now_ms,
+        );
+        install_root.join("retired").exists()
     };
-    let last_good = pointer.previous.as_deref().unwrap_or(&pointer.generation);
-    let mut leased = read_leased_generations(install_root);
-    if let Some(running) = running_generation {
-        leased.insert(running.to_string());
-    }
-    let _ = retire_stale_generations(
-        install_root,
-        &pointer.generation,
-        last_good,
-        &leased,
-        now_ms,
-    );
-    if install_root.join("retired").exists() {
+    if should_sweep {
         let root_owned = install_root.to_path_buf();
         let _ = std::thread::spawn(move || {
             let _ = sweep_retired(&root_owned);
@@ -1268,6 +1274,27 @@ fn stage_and_activate_core(
     updates_dir_opt: Option<&Path>,
     timeout_ms: u64,
 ) -> io::Result<(CurrentPointer, PathBuf)> {
+    stage_and_activate_core_with_hook(
+        install_root,
+        version,
+        archive_path_arg,
+        updates_dir_opt,
+        timeout_ms,
+        |_| {},
+    )
+}
+
+fn stage_and_activate_core_with_hook<F>(
+    install_root: &Path,
+    version: &str,
+    archive_path_arg: &str,
+    updates_dir_opt: Option<&Path>,
+    timeout_ms: u64,
+    mut after_stage_hook: F,
+) -> io::Result<(CurrentPointer, PathBuf)>
+where
+    F: FnMut(&Path),
+{
     let _stage_guard = STAGE_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -1312,8 +1339,10 @@ fn stage_and_activate_core(
         let hash = content_hash_payload(&payload_root)?;
         failed_generation = format_generation_id(version, &hash)?;
         failed_phase = "stage";
+        let _candidate_lease = acquire_generation_lease(install_root, &failed_generation)?;
         let staged = stage_generation(install_root, &payload_root, version, &hash)?;
         drop(payload_root);
+        after_stage_hook(install_root);
 
         failed_phase = "switch";
         let archive_keep = archive_path.clone();
@@ -1342,7 +1371,14 @@ fn stage_and_activate_core(
         let pending = begin_pending_boot(&next_pointer, fallback_good, switch_now)?;
         write_pending_boot_file(install_root, &pending, &archive_keep, timeout_ms)?;
         let switch_res = if prior_pending_rollback.is_some() {
-            write_pointer_atomic(install_root, &next_pointer).map(|()| next_pointer)
+            if !generation_dir(install_root, &staged.generation)?.is_dir() {
+                Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "candidate generation is not materialized",
+                ))
+            } else {
+                write_pointer_atomic(install_root, &next_pointer).map(|()| next_pointer)
+            }
         } else {
             activate_generation(install_root, &staged.generation, switch_now)
         };
@@ -3285,6 +3321,130 @@ mod tests {
         assert_eq!(res.generation, "0.2.0");
         let launches = fs::read_to_string(&open_log).unwrap();
         assert!(launches.lines().count() >= 2);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn stage_and_activate_protects_candidate_from_concurrent_post_commit_gc() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-vu-stage-gc-race-{}-{}",
+            std::process::id(),
+            next_scratch_seq()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let g1 = "0.1.1-111111111111";
+        let g2 = "0.1.2-222222222222";
+        for g in [g1, g2] {
+            fs::create_dir_all(root.join("versions").join(g)).unwrap();
+            fs::write(root.join("versions").join(g).join("Cairn.exe"), g).unwrap();
+        }
+        write_pointer_atomic(
+            &root,
+            &CurrentPointer {
+                generation: g2.to_string(),
+                previous: Some(g1.to_string()),
+                switched_at_unix_ms: 100,
+            },
+        )
+        .unwrap();
+
+        let updates = root.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        let archive = updates.join("download-0.1.3.zip");
+        make_zip_archive(&archive, "v3-candidate");
+
+        let mut retired_during_stage = Vec::new();
+        let (ptr, _) = stage_and_activate_core_with_hook(
+            &root,
+            "0.1.3",
+            &archive.to_string_lossy(),
+            None,
+            20_000,
+            |install_root| {
+                let leased = read_leased_generations(install_root);
+                retired_during_stage =
+                    retire_stale_generations(install_root, g2, g1, &leased, 500).unwrap();
+            },
+        )
+        .expect("staging must survive concurrent post-commit GC");
+
+        assert!(retired_during_stage.is_empty());
+        assert!(ptr.generation.starts_with("0.1.3-"));
+        assert_eq!(ptr.previous.as_deref(), Some(g2));
+        assert!(root.join("versions").join(&ptr.generation).is_dir());
+        assert!(read_leased_generations(&root).contains(&ptr.generation));
+        let leases_dir = root.join("state").join("leases");
+        let remaining_leases = fs::read_dir(&leases_dir)
+            .map(|rd| rd.flatten().count())
+            .unwrap_or(0);
+        assert_eq!(remaining_leases, 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn restage_while_pending_boot_protects_new_candidate_from_concurrent_gc() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-vu-restage-gc-race-{}-{}",
+            std::process::id(),
+            next_scratch_seq()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let g1 = "0.1.1-111111111111";
+        let g2 = "0.1.2-222222222222";
+        for g in [g1, g2] {
+            fs::create_dir_all(root.join("versions").join(g)).unwrap();
+            fs::write(root.join("versions").join(g).join("Cairn.exe"), g).unwrap();
+        }
+        write_pointer_atomic(
+            &root,
+            &CurrentPointer {
+                generation: g2.to_string(),
+                previous: Some(g1.to_string()),
+                switched_at_unix_ms: 100,
+            },
+        )
+        .unwrap();
+        let updates = root.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        let archive2 = updates.join("download-0.1.2.zip");
+        make_zip_archive(&archive2, "v2-pending");
+        write_pending_boot_file(
+            &root,
+            &PendingBoot {
+                candidate: g2.to_string(),
+                rollback_to: g1.to_string(),
+                started_at_unix_ms: 100,
+            },
+            &archive2,
+            20_000,
+        )
+        .unwrap();
+
+        let archive3 = updates.join("download-0.1.3.zip");
+        make_zip_archive(&archive3, "v3-restaged");
+
+        let mut retired_during_restage = Vec::new();
+        let (ptr, _) = stage_and_activate_core_with_hook(
+            &root,
+            "0.1.3",
+            &archive3.to_string_lossy(),
+            None,
+            20_000,
+            |install_root| {
+                let leased = read_leased_generations(install_root);
+                retired_during_restage =
+                    retire_stale_generations(install_root, g2, g1, &leased, 500).unwrap();
+            },
+        )
+        .expect("restage must survive concurrent post-commit GC");
+
+        assert!(retired_during_restage.is_empty());
+        assert!(ptr.generation.starts_with("0.1.3-"));
+        assert_eq!(ptr.previous.as_deref(), Some(g1));
+        assert!(root.join("versions").join(&ptr.generation).is_dir());
+        let (pending, _, _) = read_pending_boot_entry(&root).unwrap().unwrap();
+        assert_eq!(pending.candidate, ptr.generation);
+        assert_eq!(pending.rollback_to, g1);
         let _ = fs::remove_dir_all(&root);
     }
 }
