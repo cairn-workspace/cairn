@@ -1,3 +1,4 @@
+import { reconcileTraceItems } from "./work-trace-reconcile";
 import { stripStandaloneAntigravityQuotaNotice } from "../../../../packages/shared/src/models/runner-accounts";
 import {
   inputRepeatFilter,
@@ -612,7 +613,7 @@ function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" |
   return undefined;
 }
 
-export function groupOarRecords(records: OarStreamRecord[], active = false): TraceItem[] {
+export function groupOarRecords(records: OarStreamRecord[], active = false, previous?: TraceItem[]): TraceItem[] {
   const out: TraceItem[] = [];
   const calls = new Map<string, WorkStep>();
   const repeatsShownInput = inputRepeatFilter();
@@ -925,7 +926,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       rows.push(item);
     }
   }
-  return rows;
+  return previous ? reconcileTraceItems(previous, rows) : rows;
 }
 export interface PlacedWork {
   key: string;
@@ -1296,7 +1297,7 @@ export function projectWorkTrace(source: WorkTraceSource): WorkTraceProjection {
 }
 
 export type ConversationTimelineInput =
-  | { mode: "worker"; records: OarStreamRecord[]; active: boolean }
+  | { mode: "worker"; records: OarStreamRecord[]; active: boolean; previous?: TraceItem[] }
   | { mode: "coordinator"; messages: CairnMessage[]; records: OarStreamRecord[]; running: boolean };
 
 export type ConversationTimelineProjection =
@@ -1308,7 +1309,7 @@ export function projectConversationTimeline(input: Extract<ConversationTimelineI
 export function projectConversationTimeline(input: ConversationTimelineInput): ConversationTimelineProjection;
 export function projectConversationTimeline(input: ConversationTimelineInput): ConversationTimelineProjection {
   if (input.mode === "worker") {
-    return { mode: "worker", items: groupOarRecords(input.records, input.active) };
+    return { mode: "worker", items: groupOarRecords(input.records, input.active, input.previous) };
   }
   return {
     mode: "coordinator",
