@@ -3,9 +3,6 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
-import { enUSScene } from '../../apps/nsh/src/i18n/en-US/scene.ts';
-import { zhCNScene } from '../../apps/nsh/src/i18n/zh-CN/scene.ts';
-import { registrationStory } from './registration-story.mjs';
 
 const apps = resolve(dirname(fileURLToPath(import.meta.url)), '../../apps');
 const app = join(apps, 'nsh');
@@ -76,17 +73,6 @@ export function buildProductScene(outDir = join(app, '.nsh/product-scene')) {
   try {
     for (const part of ['src', 'assets', 'tokens.json'])
       cpSync(join(app, part), join(work, part), { recursive: true });
-    for (const [locale, name, source] of [
-      ['zh-CN', 'zhCNScene', zhCNScene],
-      ['en-US', 'enUSScene', enUSScene],
-    ]) {
-      const copy = JSON.stringify(registrationStory(source, locale));
-      writeFileSync(
-        join(work, 'src/i18n', locale, 'scene.ts'),
-        `export const ${name} = ${copy} as const;
-`,
-      );
-    }
     const {
       tailwind,
       theme,

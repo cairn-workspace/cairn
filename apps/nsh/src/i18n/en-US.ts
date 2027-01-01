@@ -58,6 +58,7 @@ export const enUS: Record<I18nKey, string> = {
   "feedback.messagePlaceholder": "Tell us what went wrong or what could be better…",
   "feedback.preview": "Preview",
   "feedback.backToEdit": "Edit",
+  "evalSession.loading": "Loading real eval session {caseId}…",
   "feedback.uploading": "Uploading…",
   "feedback.uploadFailedRetry": "Upload failed · Retry",
   "feedback.logsTitle": "Recent logs",

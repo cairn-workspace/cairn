@@ -674,6 +674,7 @@ export function createRunnerStreamHandlers(options: {
           ...(event.limitedUntil !== undefined ? { limitedUntil: event.limitedUntil } : {}),
           ...(event.cooldownUntil !== undefined ? { cooldownUntil: event.cooldownUntil } : {}),
           ...(event.quotaGroup !== undefined ? { quotaGroup: event.quotaGroup } : {}),
+          ...(event.model !== undefined ? { model: event.model } : {}),
           ...(event.suspended !== undefined ? { suspended: event.suspended } : {}),
         });
       }),

@@ -1,0 +1,29 @@
+<script is:inline>
+  (() => {
+    const root = document.documentElement;
+    const valid = (value) => value === 'light' || value === 'dark';
+    function apply(preference) {
+      const theme = valid(preference) ? preference : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.querySelectorAll('starlight-theme-select select').forEach((select) => {
+        select.value = preference;
+      });
+      root.dataset.theme = theme;
+      root.classList.toggle('light', theme === 'light');
+    }
+    function read() {
+      try {
+        const preference = localStorage.getItem('starlight-theme');
+        if (valid(preference)) return preference;
+      } catch {}
+      return 'auto';
+    }
+    const query = new URLSearchParams(location.search).get('theme');
+    if (valid(query)) {
+      try { localStorage.setItem('starlight-theme', query); } catch {}
+    }
+    apply(valid(query) ? query : read());
+    addEventListener('pageshow', (event) => {
+      if (event.persisted) apply(read());
+    });
+  })();
+</script>

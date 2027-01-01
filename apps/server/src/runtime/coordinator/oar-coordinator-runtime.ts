@@ -41,6 +41,8 @@ import {
   type OarStreamRecordPart,
   OarStreamRecordPump,
   type OarWorkerLifecycle,
+  OPENCODE_COORDINATOR_DENIED_PERMISSIONS,
+  OPENCODE_READ_ONLY_DENIED_PERMISSIONS,
   oarSessionOptions,
   openOarRuntimeSession,
   planContextCompaction,
@@ -53,6 +55,7 @@ import {
   type UserQuestionAnswer,
   type WorkerPersistedState,
   withAcpToolPermissionPolicy,
+  withOpencodeToolPermissionPolicy,
 } from '@cairn/oar-runtime';
 import {
   asRecord,
@@ -709,7 +712,15 @@ async function prepareCoordinatorNativeOpen(opts: CoordinatorNativeOpenOptions):
           kind: 'mcp-server-allowlist',
           allowedServerNames: (effectiveMcpServers ?? []).map((server) => server.name),
         })
-      : base;
+      : opts.runtime === 'opencode' && roleProfile.toolTier !== 'workspace'
+        ? withOpencodeToolPermissionPolicy(
+            base,
+            roleProfile.toolTier === 'read_only'
+              ? OPENCODE_READ_ONLY_DENIED_PERMISSIONS
+              : OPENCODE_COORDINATOR_DENIED_PERMISSIONS,
+            probeEnv,
+          )
+        : base;
   return { runtimeImpl, client, installation: installationSnapshot, baseOptions };
 }
 
@@ -855,7 +866,9 @@ export async function openCoordinatorOarSession(
   const resumesDisposed = (effectivePersistedState?.phase ?? 'active') === 'disposed';
   const allocatedEpoch = resumesDisposed
     ? (effectivePersistedState?.runEpoch ?? 0) + 1
-    : (effectivePersistedState?.runEpoch ?? 1);
+    : // Nothing was persisted, yet an open that was cut off may have left records behind. Numbering
+      // from 0 in their epoch would clash with them on every try.
+      (effectivePersistedState?.runEpoch ?? opts.store.unusedRunEpoch(opts.sessionId));
   opts.store.setRunEpoch(opts.sessionId, allocatedEpoch);
 
   const lifecycle = createOarSessionLifecycle(openedSession, {

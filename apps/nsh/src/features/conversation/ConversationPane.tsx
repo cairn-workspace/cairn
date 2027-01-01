@@ -18,6 +18,7 @@ import {
   untracked,
 } from "nsh";
 import { fetchChiefContextBreakdown, fetchOarContextBreakdown } from "../../api/cairn-client";
+import { evalReadOnly } from "../../lib/eval-readonly";
 import { t } from "../../i18n";
 import { type FindBlock } from "../../lib/conversation-find";
 import {
@@ -294,7 +295,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     quiet: () => false,
     pickModel: () => modelPickerOpen.set(true),
   });
-  const composerWidth = signal(720);
+  const composerWidth = signal(0);
   const scopedComposer = createScopedComposer({ fileDropSignal: fileDropActive });
   followArtifactNotes();
   followTaskApps();
@@ -325,10 +326,12 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const composerSingleRow = () =>
     !composerNeedsTwoRows({
       draft: mentionsAsText(draft()),
-      placeholder: composerPlaceholder(),
+      placeholder: t(
+        activeView().kind === "worker" ? "convPane.placeholderWorker" : "convPane.placeholderDefault",
+      ),
       composerWidth: composerWidth(),
       controlsWidth: composerBottomControlsWidth({
-        hasContextRing: Boolean(conversationContext()),
+        hasContextRing: Boolean(conversationContext()) || !starting(),
         hasVoiceButton: voice.available(),
         question: null,
         modelLabel: selectedModelLabel() || t("modelPicker.emptyDefault"),
@@ -441,9 +444,20 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     },
     { equals: setsEqual },
   );
+  let prevGroupedHelperOar: TraceItem[] | undefined;
   const groupedHelperOar = computed(() => {
     const view = helperView();
-    return view ? projectConversationTimeline({ mode: "worker", records: view.records, active: view.session.status === "active" }).items : [];
+    if (!view) {
+      prevGroupedHelperOar = undefined;
+      return [];
+    }
+    prevGroupedHelperOar = projectConversationTimeline({
+      mode: "worker",
+      records: view.records,
+      active: view.session.status === "active",
+      previous: prevGroupedHelperOar,
+    }).items;
+    return prevGroupedHelperOar;
   });
   const isRunningNow = () =>
     workerRunning() || Boolean(activeRun() && (activeRun() as { phase?: string }).phase !== "holding_updates") || liveStreamText().length > 0 || liveStreamThinking();
@@ -516,6 +530,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     { equals: (a, b) => a.join("\n") === b.join("\n") },
   );
   const sendSuggested = async (index: number) => {
+    if (evalReadOnly()) return;
     const text = suggestedReplies()[index];
     if (!text || replyAction.pending()) return;
     lastSuggestedIndex = index;
@@ -657,7 +672,16 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     if (visibleMessages().at(-1)?.id === id && isRunningNow()) return "active";
     return undefined;
   };
-  const groupedOar = computed(() => projectConversationTimeline({ mode: "worker", records: oarRecords(), active: workerRunning() }).items);
+  let prevGroupedOar: TraceItem[] | undefined;
+  const groupedOar = computed(() => {
+    prevGroupedOar = projectConversationTimeline({
+      mode: "worker",
+      records: oarRecords(),
+      active: workerRunning(),
+      previous: prevGroupedOar,
+    }).items;
+    return prevGroupedOar;
+  });
   const checkoutBranch = computed(() => taskCheckoutBranch(oarRecords()));
   const taskOrigin = computed(() =>
     activeView().kind === "worker" ? taskOriginConversation(currentTodo(), bootstrapData(), traceLocale()) : null,
@@ -1221,7 +1245,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
             <If when={cardShown()}>
               {(session) => (
                 <Reveal open={question() !== null} onClosed={() => cardShown.set(null)}>
-                  <View class="pb-2">
+                  <View class="pb-2" style={evalReadOnly() ? { pointerEvents: "none" } : undefined}>
                     <QuestionPanel
                       session={session()}
                       live={activeQuestion() !== null && questionBridge.editingQuestion()}
@@ -1240,6 +1264,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
               )}
             </If>
             <InlineErrorSlot testID="suggested-reply-error" compact class="mb-1.5" message={replyAction.error()} onRetry={() => lastSuggestedIndex !== null && void sendSuggested(lastSuggestedIndex)} onDismiss={replyAction.clearError} />
+            <If when={!evalReadOnly()}>
             <If
               when={isPhone && voice.active() && !talk.active()}
               else={
@@ -1345,8 +1370,12 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
             >
               <PhoneVoicePanel voice={voice} onSend={() => voice.finishAndSend(() => void sendDraft())} />
             </If>
+            </If>
           </View>
         </View>
+      </If>
+      <If when={Boolean(helperView())}>
+        <LatestButton shown={farFromLatest()} bottom={20} onPress={scroller.jumpToLatest} />
       </If>
       <FileDropOverlay active={scopedComposer.fileDropActive()} />
     </View>

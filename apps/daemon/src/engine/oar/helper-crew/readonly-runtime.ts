@@ -1,11 +1,21 @@
 import type { SubagentsOptions } from '@cairn/oar-runtime';
 import {
+  createOarHarnessRegistry,
   getRoleProfile,
   type Runtime,
   resolveRuntimeToolPolicy,
   UnsupportedOptionError,
 } from '@cairn/oar-runtime';
-import type { HarnessRuntime } from '@cairn/shared';
+import { createAcpOarRuntime, type HomeAcpRuntime } from '@cairn/oar-runtime/acp';
+import {
+  acpAgentIdFromProvider,
+  canonicalHarnessWireModel,
+  DOUBAO_ACP_AGENT_ID,
+  formatAcpWireModel,
+  type HarnessRuntime,
+  isAcpProviderId,
+  parseAcpWireModel,
+} from '@cairn/shared';
 import { type HelperMcpMountConfig, startHelperMcpBridge } from './mcp-mount.js';
 import {
   type CallHelperInput,
@@ -129,6 +139,70 @@ export function wrapRuntimesForReadOnlyHelpers(
   };
 }
 
+export function createHelperRuntimeRegistry(
+  acpRuntime?: HomeAcpRuntime,
+): NonNullable<SubagentsOptions['runtimes']> {
+  const managed = createOarHarnessRegistry();
+  if (acpRuntime === undefined) return managed;
+  const acpOarRuntime = createAcpOarRuntime(acpRuntime);
+  return {
+    get(id: string): Runtime | undefined {
+      return id === 'acp' ? acpOarRuntime : managed.has(id) ? managed.get(id) : undefined;
+    },
+  };
+}
+
+export function normalizeHelperTarget(
+  runtime: string,
+  model?: string,
+): { readonly runtime: string; readonly model?: string } {
+  const rawRuntime = runtime.trim();
+  const rawModel = model?.trim();
+  const hasModel = rawModel !== undefined && rawModel !== '';
+
+  if (rawRuntime === 'doubao' || isAcpProviderId(rawRuntime) || rawRuntime === 'acp') {
+    const explicitAgent =
+      rawRuntime === 'doubao'
+        ? DOUBAO_ACP_AGENT_ID
+        : isAcpProviderId(rawRuntime)
+          ? acpAgentIdFromProvider(rawRuntime)
+          : null;
+    if (!hasModel) {
+      return {
+        runtime: 'acp',
+        ...(explicitAgent !== null ? { model: formatAcpWireModel(explicitAgent) } : {}),
+      };
+    }
+    const parsed = parseAcpWireModel(rawModel);
+    if (explicitAgent !== null) {
+      const modelId =
+        parsed !== null && (rawModel.startsWith('acp:') || parsed.agentId === explicitAgent)
+          ? parsed.modelId
+          : rawModel;
+      return { runtime: 'acp', model: formatAcpWireModel(explicitAgent, modelId) };
+    }
+    if (parsed !== null) {
+      return { runtime: 'acp', model: formatAcpWireModel(parsed.agentId, parsed.modelId) };
+    }
+    return { runtime: 'acp', model: rawModel };
+  }
+
+  const normalizedRuntime: string = rawRuntime === 'claude-code' ? 'claude' : rawRuntime;
+  if (!hasModel) return { runtime: normalizedRuntime };
+
+  let stripped = rawModel;
+  if (normalizedRuntime !== 'pi' && normalizedRuntime !== 'opencode') {
+    for (const prefix of new Set([`${rawRuntime}/`, `${normalizedRuntime}/`])) {
+      if (stripped.startsWith(prefix) && stripped.length > prefix.length) {
+        stripped = stripped.slice(prefix.length);
+        break;
+      }
+    }
+  }
+  const canonical = canonicalHarnessWireModel(normalizedRuntime, stripped);
+  return { runtime: normalizedRuntime, ...(canonical !== '' ? { model: canonical } : {}) };
+}
+
 export function buildHelperSpawnOptions(params: {
   readonly input: CallHelperInput;
   readonly workspaceMode: HelperWorkspaceMode;
@@ -138,8 +212,9 @@ export function buildHelperSpawnOptions(params: {
   readonly nameOverride?: string;
 }): HelperSpawnOptions {
   const { input, workspaceMode, targetCwd, depth, parentSessionId, nameOverride } = params;
+  const normalizedTarget = normalizeHelperTarget(input.runtime, input.model);
   const policy = resolveRuntimeToolPolicy(
-    input.runtime as HarnessRuntime,
+    normalizedTarget.runtime as HarnessRuntime,
     getRoleProfile('worker', {
       depth: Math.max(1, depth + 1),
       readOnly: workspaceMode === 'shared',
@@ -154,7 +229,7 @@ export function buildHelperSpawnOptions(params: {
       : input.task;
   const resolvedName = nameOverride ?? input.name;
   return {
-    runtime: input.runtime,
+    runtime: normalizedTarget.runtime,
     task: effectiveTask,
     cwd: targetCwd,
     env: {
@@ -166,7 +241,7 @@ export function buildHelperSpawnOptions(params: {
       ? { disallowedTools: [...policy.sessionDisallowedTools] }
       : {}),
     ...(resolvedName !== undefined ? { name: resolvedName } : {}),
-    ...(input.model !== undefined ? { model: input.model } : {}),
+    ...(normalizedTarget.model !== undefined ? { model: normalizedTarget.model } : {}),
     ...(input.effort !== undefined ? { effort: input.effort } : {}),
   };
 }

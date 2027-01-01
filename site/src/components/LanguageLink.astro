@@ -1,0 +1,24 @@
+---
+import { alternatePage } from '../lib/manual.mjs';
+
+interface Props {
+  header?: boolean;
+}
+const { header = false } = Astro.props;
+const zh = Astro.url.pathname.startsWith('/zh-cn/');
+---
+<a
+  id={header ? 'lang' : undefined}
+  class={header ? 'hdr-btn' : 'alternate'}
+  href={alternatePage(Astro.url.pathname)}
+  data-site-lang={zh ? 'en' : 'zh'}
+  hreflang={zh ? 'en' : 'zh-CN'}
+  title={zh ? 'Switch to English' : '切换到中文'}
+>
+  <svg class="i" aria-hidden="true" viewBox="0 0 16 16"><use href="#ui-globe"/></svg>
+  <span>{zh ? (header ? 'EN' : 'English') : '中文'}</span>
+</a>
+<style>
+  .alternate { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.6rem; color: var(--pen); text-decoration: none; }
+  .alternate svg { width: 1em; height: 1em; }
+</style>

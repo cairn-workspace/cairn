@@ -9,7 +9,10 @@ import { resolveHelperRuntimeEnv } from './helper-crew/account-inheritance.js';
 import { defaultGitExec, SharedBaselineTracker } from './helper-crew/git-workspace.js';
 import { buildHelperHostTools as buildHelperHostToolsFromTarget } from './helper-crew/host-tools.js';
 import { callHelperImpl } from './helper-crew/launch.js';
-import { wrapRuntimesForReadOnlyHelpers } from './helper-crew/readonly-runtime.js';
+import {
+  normalizeHelperTarget,
+  wrapRuntimesForReadOnlyHelpers,
+} from './helper-crew/readonly-runtime.js';
 import { closeAllImpl, mergeHelperImpl, stopHelperImpl } from './helper-crew/reclaim.js';
 import {
   answerHelperImpl,
@@ -74,6 +77,9 @@ export class HelperCrewManager {
   readonly worktreeRoot: string;
 
   private readonly staticOptions?: readonly HelperOptionItem[];
+  private readonly runtimesRegistry: NonNullable<
+    HelperCrewManagerOptions['subagentsOptions']
+  >['runtimes'];
   private readonly listOptionsCallback?: () =>
     | Promise<readonly HelperOptionItem[]>
     | readonly HelperOptionItem[];
@@ -106,6 +112,8 @@ export class HelperCrewManager {
               parentAccountId: options.parentAccountId,
             })?.env
         : undefined);
+    const resolvedRuntimes = options.subagentsOptions?.runtimes ?? createOarHarnessRegistry();
+    this.runtimesRegistry = resolvedRuntimes;
     const subagents: HelperSubagents = options.createSubagents
       ? options.createSubagents()
       : createSubagents({
@@ -113,7 +121,7 @@ export class HelperCrewManager {
           maxRunning: Number.MAX_SAFE_INTEGER,
           ...options.subagentsOptions,
           runtimes: wrapRuntimesForReadOnlyHelpers(
-            options.subagentsOptions?.runtimes ?? createOarHarnessRegistry(),
+            resolvedRuntimes,
             effectiveEnvForRuntime,
             this.depth < this.maxDepth ? options.helperMcp : undefined,
             (cleanup) => {
@@ -203,14 +211,40 @@ export class HelperCrewManager {
   }
 
   async listHelperOptions(): Promise<readonly HelperOptionItem[]> {
-    if (this.listOptionsCallback) return await this.listOptionsCallback();
-    if (this.ctx.transport?.listHelperOptions) {
-      return await this.ctx.transport.listHelperOptions({
-        parentSessionId: this.parentSessionId,
-        ...(this.machineId !== undefined ? { machineId: this.machineId } : {}),
-      });
+    const raw = this.listOptionsCallback
+      ? await this.listOptionsCallback()
+      : this.ctx.transport?.listHelperOptions
+        ? await this.ctx.transport.listHelperOptions({
+            parentSessionId: this.parentSessionId,
+            ...(this.machineId !== undefined ? { machineId: this.machineId } : {}),
+          })
+        : (this.staticOptions ?? []);
+    const registry = this.runtimesRegistry;
+    if (registry === undefined) return raw;
+    const merged = new Map<string, { available?: boolean; models: string[] }>();
+    for (const item of raw) {
+      const normalizedRuntime = normalizeHelperTarget(item.runtime, item.models?.[0]).runtime;
+      if (registry.get(normalizedRuntime) === undefined) continue;
+      const existing = merged.get(normalizedRuntime);
+      if (existing === undefined) {
+        merged.set(normalizedRuntime, {
+          available: item.available,
+          models: [...(item.models ?? [])],
+        });
+      } else {
+        if (item.available !== undefined) {
+          existing.available = existing.available === true || item.available;
+        }
+        for (const model of item.models ?? []) {
+          if (!existing.models.includes(model)) existing.models.push(model);
+        }
+      }
     }
-    return this.staticOptions ?? [];
+    return [...merged.entries()].map(([runtime, entry]) => ({
+      runtime,
+      ...(entry.available !== undefined ? { available: entry.available } : {}),
+      ...(entry.models.length > 0 ? { models: entry.models } : {}),
+    }));
   }
 
   async callHelper(input: CallHelperInput): Promise<CallHelperResult> {

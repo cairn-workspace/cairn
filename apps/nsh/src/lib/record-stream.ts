@@ -3,6 +3,66 @@ import { type RecordStreamHandlers, subscribeHostOarRecordStream } from "./oar-w
 
 export type { RecordStreamHandlers };
 
+export const MAX_LIVE_OAR_RECORDS = 1500;
+
+const DEFAULT_BATCH_DELAY_MS = 80;
+
+export function capLiveRecords(
+  records: OarStreamRecord[],
+  max = MAX_LIVE_OAR_RECORDS,
+): OarStreamRecord[] {
+  return records.length > max ? records.slice(-max) : records;
+}
+
+export function isBatchableStreamRecord(rec: OarStreamRecord): boolean {
+  if (rec.kind === "thinking" || rec.kind === "usage" || rec.kind === "raw") {
+    return true;
+  }
+  const payload = rec.payload;
+  if (rec.kind === "tool") {
+    return (
+      payload?.stage === "input" ||
+      payload?.stage === "output" ||
+      payload?.stage === "started" ||
+      payload?.stage === "ended"
+    );
+  }
+  if (rec.kind === "assistant") {
+    return payload?.final !== true && payload?.settled !== true;
+  }
+  return false;
+}
+
+export function createOarRecordBatcher(
+  onFlush: (records: OarStreamRecord[]) => void,
+  delayMs = DEFAULT_BATCH_DELAY_MS,
+) {
+  let pending: OarStreamRecord[] = [];
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const flush = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (pending.length === 0) return;
+    const records = pending;
+    pending = [];
+    onFlush(records);
+  };
+  return {
+    push(records: OarStreamRecord[]) {
+      if (records.length === 0) return;
+      for (const rec of records) pending.push(rec);
+      if (records.every(isBatchableStreamRecord)) {
+        if (!timer) timer = setTimeout(flush, delayMs);
+        return;
+      }
+      flush();
+    },
+    close: flush,
+  };
+}
+
 export function mergeRecords(existing: OarStreamRecord[], incoming: OarStreamRecord[]): OarStreamRecord[] {
   const last = existing.at(-1)?.globalSeq ?? 0;
   if (incoming.every((r, i) => r.globalSeq > (i ? incoming[i - 1].globalSeq : last)))

@@ -1,4 +1,5 @@
-export { type Mention, type MentionKind, mentionPieces, mentionsAsText, mentionToken, parseMentionLink } from "../../../../packages/shared/src/tools/mentions";
+import { MENTION_KINDS, type Mention, type MentionKind } from "../../../../packages/shared/src/tools/mentions";
+export { MENTION_KINDS, type Mention, type MentionKind, mentionPieces, mentionsAsText, mentionToken, parseMentionLink } from "../../../../packages/shared/src/tools/mentions";
 
 export interface Suggestion {
   id: string;
@@ -38,4 +39,15 @@ export function stepSuggestion(rows: readonly Suggestion[], from: number, by: 1 
 
 export function startsMention(before: string): boolean {
   return !/[A-Za-z0-9._%+-]$/.test(before);
+}
+
+const isMentionKind = (value: unknown): value is MentionKind =>
+  typeof value === "string" && (MENTION_KINDS as readonly string[]).includes(value);
+
+export function mentionFromAttrs(attrs: Record<string, unknown>): Mention {
+  return {
+    kind: isMentionKind(attrs.kind) ? attrs.kind : "skill",
+    id: typeof attrs.id === "string" ? attrs.id : "",
+    label: typeof attrs.label === "string" ? attrs.label : "",
+  };
 }

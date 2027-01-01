@@ -696,4 +696,147 @@ describe('runTaskCliCommand unit flows', () => {
     }
     expect(fetchCalled).toBe(false);
   });
+
+  test('wait settles on waiting_merge with exit 0, ok=true, and output-schema validation', async () => {
+    const fakeFetch: typeof fetch = async (input) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/api/todos/todo_wm')) {
+        return new Response(
+          JSON.stringify({
+            id: 'todo_wm',
+            projectId: 'proj_1',
+            title: 'Write output',
+            phase: 'waiting_merge',
+            latestBuildId: 'run_wm',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.includes('/api/conversations/run_wm/messages')) {
+        return new Response(
+          JSON.stringify({
+            messages: [{ id: 'm1', role: 'assistant', content: '{"result":425}', createdAt: 1000 }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response('not found', { status: 404 });
+    };
+    let out = '';
+    const code = await runTaskCliCommand(
+      [
+        '--host',
+        '127.0.0.1:8787',
+        'wait',
+        'todo_wm',
+        '--timeout',
+        '300',
+        '--poll-ms',
+        '20',
+        '--output-schema',
+        '{"type":"object","required":["result"],"properties":{"result":{"type":"number"}}}',
+        '--json',
+      ],
+      {
+        command: 'cairn',
+        env: {},
+        fetchImpl: fakeFetch,
+        writeOut: (chunk) => {
+          out += chunk;
+        },
+        writeErr: () => {},
+      },
+    );
+    expect(code).toBe(0);
+    const parsed = JSON.parse(out);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.phase).toBe('waiting_merge');
+    expect(parsed.structured).toEqual({ result: 425 });
+  });
+
+  test('wait settles on stopped with exit 1 and ok=false without timing out', async () => {
+    const fakeFetch: typeof fetch = async (input) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/api/todos/todo_stopped')) {
+        return new Response(
+          JSON.stringify({
+            id: 'todo_stopped',
+            projectId: 'proj_1',
+            title: 'Long sleep',
+            phase: 'stopped',
+            latestBuildId: null,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response('not found', { status: 404 });
+    };
+    let out = '';
+    const code = await runTaskCliCommand(
+      [
+        '--host',
+        '127.0.0.1:8787',
+        'wait',
+        'todo_stopped',
+        '--timeout',
+        '300',
+        '--poll-ms',
+        '20',
+        '--json',
+      ],
+      {
+        command: 'cairn',
+        env: {},
+        fetchImpl: fakeFetch,
+        writeOut: (chunk) => {
+          out += chunk;
+        },
+        writeErr: () => {},
+      },
+    );
+    expect(code).toBe(1);
+    const parsed = JSON.parse(out);
+    expect(parsed.ok).toBe(false);
+    expect(parsed.phase).toBe('stopped');
+  });
+
+  test('status excludes stopped tasks from active count', async () => {
+    const fakeFetch: typeof fetch = async (input) => {
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/api/instance')) {
+        return new Response(JSON.stringify({ version: '0.1.0' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/api/todos')) {
+        return new Response(
+          JSON.stringify([
+            { id: 't1', title: 'a', phase: 'building' },
+            { id: 't2', title: 'b', phase: 'stopped' },
+            { id: 't3', title: 'c', phase: 'done' },
+            { id: 't4', title: 'd', phase: 'waiting_merge' },
+          ]),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response('not found', { status: 404 });
+    };
+    let out = '';
+    const code = await runTaskCliCommand(['--host', '127.0.0.1:8787', 'status', '--json'], {
+      command: 'cairn',
+      env: {},
+      fetchImpl: fakeFetch,
+      writeOut: (chunk) => {
+        out += chunk;
+      },
+      writeErr: () => {},
+    });
+    expect(code).toBe(0);
+    const parsed = JSON.parse(out);
+    expect(parsed.tasks).toEqual({ total: 4, active: 2 });
+  });
 });

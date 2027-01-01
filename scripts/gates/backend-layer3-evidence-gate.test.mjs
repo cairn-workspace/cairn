@@ -178,3 +178,43 @@ test('runBackendLayer3EvidenceGate evaluates a real git diff end to end', (t) =>
   });
   assert.equal(rerun.code, 0);
 });
+
+test('hasCairnCliSnippet accepts leading --home and --host target flags before a command and rejects flag-only invocations', () => {
+  assert.equal(hasCairnCliSnippet(['$ cairn --host http://127.0.0.1:<port> ls --all']), true);
+  assert.equal(hasCairnCliSnippet(['`cairn --host http://127.0.0.1:4100 ls --all`']), true);
+  assert.equal(hasCairnCliSnippet(['`cairn --home /tmp/cairn-home status`']), true);
+  assert.equal(hasCairnCliSnippet(['`cairn --home "/tmp/my home" status`']), true);
+  assert.equal(hasCairnCliSnippet(["`cairn --home '/tmp/my home' status`"]), true);
+  assert.equal(hasCairnCliSnippet(['`cairn --host=http://127.0.0.1:4100 ls --all`']), true);
+  assert.equal(hasCairnCliSnippet(['`cairn --home=/tmp/cairn-home status`']), true);
+  assert.equal(
+    hasCairnCliSnippet(['$ cairn --home /tmp/cairn-home --host http://127.0.0.1:4100 ls --all']),
+    true,
+  );
+  assert.equal(
+    hasCairnCliSnippet(['$ cairn --host http://127.0.0.1:4100 --home /tmp/cairn-home status']),
+    true,
+  );
+
+  assert.equal(hasCairnCliSnippet(['`cairn --host`']), false);
+  assert.equal(hasCairnCliSnippet(['$ cairn --host']), false);
+  assert.equal(hasCairnCliSnippet(['`cairn --home`']), false);
+  assert.equal(hasCairnCliSnippet(['`cairn --host http://127.0.0.1:4100`']), false);
+  assert.equal(hasCairnCliSnippet(['`cairn --host=http://127.0.0.1:4100`']), false);
+  assert.equal(hasCairnCliSnippet(['`cairn --home /tmp/cairn-home`']), false);
+  assert.equal(hasCairnCliSnippet(['`cairn --host --all`']), false);
+  assert.equal(hasCairnCliSnippet(['cairn --host http://127.0.0.1:4100\nstatus']), false);
+  assert.equal(hasCairnCliSnippet(['`cairn --unknown foo status`']), false);
+
+  const validWithHost = evaluateBackendLayer3Evidence({
+    changedFiles: ['apps/server/src/routes/foo.ts'],
+    prBody: '[backend-cli-verified]\n```bash\n$ cairn --host http://127.0.0.1:<port> ls --all\n```',
+  });
+  assert.equal(validWithHost.ok, true);
+
+  const flagOnly = evaluateBackendLayer3Evidence({
+    changedFiles: ['apps/server/src/routes/foo.ts'],
+    prBody: '[backend-cli-verified]\n```bash\n$ cairn --host\n```',
+  });
+  assert.equal(flagOnly.ok, false);
+});

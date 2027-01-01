@@ -37,6 +37,7 @@ import { Spinner } from "./loading";
 import { TaskSign } from "./state-sign";
 import { SegmentedControl } from "./option-row";
 import { type BadgeGlyph, badgeUri } from "./badge-glyphs";
+import { systemIcons, type SystemIconName } from "../lib/system-icons";
 import { GlassFill } from "./glass-fill";
 import { MenuButton, menuOpener } from "./menu-button";
 import { FILL, HOVER_FADE, SURFACE_PRESETS, surfaceShellClass } from "./surface-tokens";
@@ -357,9 +358,31 @@ export function GlassPillGroup(props: { children?: JSX.Element; class?: string; 
   );
 }
 
+export const SETTINGS_BADGE_SYSTEM_ICON: Partial<Record<BadgeGlyph, SystemIconName>> = {
+  settings: "settings-general",
+  folder: "settings-folder",
+  models: "settings-models",
+  monitor: "settings-monitor",
+  globe: "settings-globe",
+  layers: "settings-layers",
+  clock: "settings-clock",
+  "bar-chart": "settings-usage",
+  sliders: "settings-sliders",
+  search: "settings-search",
+  message: "settings-message",
+  key: "settings-key",
+  microphone: "settings-microphone",
+  route: "settings-route",
+  "file-text": "settings-file-text",
+};
+
 export function SettingsIconBadge(props: { icon: BadgeGlyph; size?: number }) {
   const side = () => props.size ?? 24;
-  return <Mark src={badgeUri(props.icon)} style={{ width: side(), height: side(), flexShrink: 0 }} />;
+  const src = () => {
+    const nativeKey = SETTINGS_BADGE_SYSTEM_ICON[props.icon];
+    return (nativeKey ? systemIcons()[nativeKey] : undefined) ?? badgeUri(props.icon);
+  };
+  return <Mark src={src()} style={{ width: side(), height: side(), flexShrink: 0 }} />;
 }
 
 export function NavHistoryPill(props: {

@@ -63,12 +63,12 @@ function createFakeSession(opts: {
 }
 
 describe('s156: OAR native serveMcpTools HTTP bridge, native images, and installation diagnostics', () => {
-  it('routes HTTP MCP support to antigravity/claude/codex/opencode/pi and keeps cursor on stdio', () => {
+  it('routes HTTP MCP support to claude/codex/opencode/pi and keeps antigravity/cursor on stdio', () => {
     expect(supportsHttpMcpHostTools('claude')).toBe(true);
     expect(supportsHttpMcpHostTools('codex')).toBe(true);
     expect(supportsHttpMcpHostTools('opencode')).toBe(true);
     expect(supportsHttpMcpHostTools('pi')).toBe(true);
-    expect(supportsHttpMcpHostTools('antigravity')).toBe(true);
+    expect(supportsHttpMcpHostTools('antigravity')).toBe(false);
     expect(supportsHttpMcpHostTools('cursor')).toBe(false);
   });
 
@@ -104,7 +104,7 @@ describe('s156: OAR native serveMcpTools HTTP bridge, native images, and install
     }
   });
 
-  it('runOarWorkerSession uses HTTP MCP bridge for claude/antigravity and stdio bridge for cursor', async () => {
+  it('runOarWorkerSession uses HTTP MCP bridge for claude and stdio bridge for cursor/antigravity', async () => {
     const tmpDir = mkdtempSync(join(tmpdir(), 'cairn-s156-'));
     try {
       const seenClaudeServers: McpServer[][] = [];

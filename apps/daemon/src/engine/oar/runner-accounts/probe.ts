@@ -626,6 +626,7 @@ export async function probeRunnerAccount(
                 cooldownUntil: _cu,
                 heldAt: _ha,
                 groupHolds: _gh,
+                modelHolds: _mh,
                 ...rest
               }) => rest)(latestMeta)
             : withoutLastIdentity(latestMeta);
@@ -828,11 +829,36 @@ export async function probeRunnerAccount(
           ? ctx.lastProbedModels?.get(accountKey)
           : undefined;
   const resolvedMeta = currentProbe ? (ctx.vendors[vendor].accounts[meta.id] ?? meta) : meta;
+  const activeModelHolds =
+    resolvedMeta.modelHolds === undefined
+      ? undefined
+      : Object.fromEntries(
+          Object.entries(resolvedMeta.modelHolds).filter(
+            ([, hold]) =>
+              (typeof hold.limitedUntil === 'number' && hold.limitedUntil > nowMs) ||
+              (typeof hold.cooldownUntil === 'number' && hold.cooldownUntil > nowMs),
+          ),
+        );
+  // Self-heal historical stale account-level holds on per-model vendors (e.g., CodeBuddy)
+  // when usage windows confirm account-level credits are not exhausted.
+  const healStaleAccountHold =
+    vendor === 'codebuddy' &&
+    state === 'limited' &&
+    typeof resolvedMeta.limitedUntil === 'number' &&
+    usage !== undefined &&
+    usage.windows.length > 0 &&
+    !usage.windows.some((w) => {
+      if (w.usedPercent < 100) return false;
+      if (w.resetsAt === undefined) return true;
+      const resetMs = Date.parse(w.resetsAt);
+      return !Number.isFinite(resetMs) || resetMs > nowMs;
+    }) &&
+    resolvedMeta.limitedUntil <= nowMs;
   return {
     id: resolvedMeta.id,
     label: resolvedMeta.label,
     ...(identity !== undefined ? { identity } : {}),
-    state,
+    state: healStaleAccountHold ? 'signed-in' : state,
     ...(suspended?.appealUrl !== undefined ? { appealUrl: suspended.appealUrl } : {}),
     ...(resolvedMeta.system === true || accountVendorSignsInOncePerRunner(vendor)
       ? { hostLogin: true as const }
@@ -844,11 +870,16 @@ export async function probeRunnerAccount(
       : {}),
     ...(probedLimitResets !== undefined ? { limitResets: probedLimitResets } : {}),
     paused: resolvedMeta.paused,
-    ...(resolvedMeta.limitedUntil !== undefined ? { limitedUntil: resolvedMeta.limitedUntil } : {}),
+    ...(resolvedMeta.limitedUntil !== undefined && !healStaleAccountHold
+      ? { limitedUntil: resolvedMeta.limitedUntil }
+      : {}),
     ...(resolvedMeta.cooldownUntil !== undefined
       ? { cooldownUntil: resolvedMeta.cooldownUntil }
       : {}),
     ...(resolvedMeta.heldAt !== undefined ? { heldAt: resolvedMeta.heldAt } : {}),
     ...(resolvedMeta.groupHolds !== undefined ? { groupHolds: resolvedMeta.groupHolds } : {}),
+    ...(activeModelHolds !== undefined && Object.keys(activeModelHolds).length > 0
+      ? { modelHolds: activeModelHolds }
+      : {}),
   };
 }

@@ -2,6 +2,7 @@ import { cleanup, computed, type JSX, View, type ViewRef } from "nsh";
 import { liveQuickReplies } from "../../../../../packages/shared/src/protocol/quick-replies";
 import type { CairnArtifact, CairnTodo, OarStreamRecord } from "../../api/types";
 import { t } from "../../i18n";
+import { evalReadOnly } from "../../lib/eval-readonly";
 import { codeCardOf, connectorCardOf, isCardMessage, projectCreateCardOf } from "../../lib/code-card";
 import {
   extractAccountSwitchedNotice,
@@ -709,6 +710,7 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
                   </If>
                   <If when={!isUser() && workTrace().steps.length > 0}>
                     <WorkTraceDisclosure
+                      traceKey={msg().id}
                       testID="chief-work-group"
                       steps={workTrace().steps}
                       state={props.chiefWorkState(msg().id, workTrace().steps)}
@@ -773,8 +775,8 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
             itemID="quick-reply"
             label={t("convPane.suggestedReplies")}
             replies={props.suggestedReplies()}
-            disabled={props.sendingReply() || sendingMessage()}
-            keyed={props.draft().trim().length === 0 && !modelPickerOpen()}
+            disabled={evalReadOnly() || props.sendingReply() || sendingMessage()}
+            keyed={!evalReadOnly() && props.draft().trim().length === 0 && !modelPickerOpen()}
             onPick={props.onPickSuggested}
           />
         </If>

@@ -1,8 +1,11 @@
 import { expect, test } from "nsh/test";
+import { ACCOUNT_VENDORS } from "../../../packages/shared/src/models/runner-accounts";
 import { engineBrand, executionEngineKey, modelBrand, sourceBrand } from "../src/lib/brand-identity";
 import { providerName } from "../src/lib/format";
 import { outsideToolLabel } from "../src/lib/usage-model";
-import { hasEngineMark } from "../src/ui/icons";
+import { BRAND_REGISTRY } from "../src/ui/brand-registry";
+import { HARNESS_BRAND_URIS } from "../src/ui/harness-icons";
+import { hasEngineMark, resolveBrandMarkUri } from "../src/ui/icons";
 
 test("a model shows its own family's mark, whichever provider serves it, as the web app does", () => {
   expect(modelBrand({ provider: "opencode-go", modelId: "claude-haiku-5-5" })).toEqual({ kind: "mark", key: "claude" });
@@ -66,4 +69,22 @@ test("executionEngineKey resolves ACP providers like Doubao while preserving non
 test("Pi outside tool label and brand mark reuse the Pi brand identity", () => {
   expect(outsideToolLabel("pi")).toBe("Pi");
   expect(engineBrand("pi")).toEqual({ kind: "mark", key: "pi" });
+});
+
+test("every account vendor and harness brand key resolves to a real non-MCP mark", () => {
+  for (const vendor of ACCOUNT_VENDORS) {
+    expect(hasEngineMark(vendor)).toBe(true);
+    expect(sourceBrand(vendor)).not.toEqual({ kind: "box" });
+    expect(resolveBrandMarkUri(vendor, false)).not.toBe(BRAND_REGISTRY.mcp.light);
+    expect(resolveBrandMarkUri(vendor, true)).not.toBe(BRAND_REGISTRY.mcp.dark);
+  }
+  for (const key of Object.keys(HARNESS_BRAND_URIS)) {
+    const brand = sourceBrand(key);
+    expect(brand).not.toEqual({ kind: "box" });
+    if (key !== "mcp") {
+      expect(hasEngineMark(key)).toBe(true);
+      expect(resolveBrandMarkUri(key, false)).not.toBe(BRAND_REGISTRY.mcp.light);
+      expect(resolveBrandMarkUri(key, true)).not.toBe(BRAND_REGISTRY.mcp.dark);
+    }
+  }
 });

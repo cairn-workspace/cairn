@@ -20,11 +20,27 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
   const busy = signal(false);
 
   const machines = () => bootstrapData()?.machines ?? [];
+  const isPreferredRunnerMode = () => Boolean(props.project.repositories) || props.project.repoKind === "github";
+  const machineNameOf = (id: string) => {
+    const found = machines().find((m) => m.id === id);
+    return found?.name || found?.hostname || id;
+  };
   const machineLabel = () => {
     const id = props.project.localMachineId;
     if (!id) return t("projectGit.autoSelect");
-    const found = machines().find((m) => m.id === id);
-    return found?.name || found?.hostname || id;
+    return machineNameOf(id);
+  };
+  const followTeamDefaultLabel = () => {
+    const defaultId = bootstrapData()?.defaultMachineId;
+    if (!defaultId) return t("projectGit.followTeamDefault");
+    const found = machines().find((m) => m.id === defaultId);
+    const name = found?.name || found?.hostname;
+    return name ? t("projectGit.followTeamDefaultWithName", { name }) : t("projectGit.followTeamDefault");
+  };
+  const preferredMachineLabel = () => {
+    const id = props.project.preferredMachineId;
+    if (!id) return followTeamDefaultLabel();
+    return machineNameOf(id);
   };
 
   const applyPatch = async (patch: Parameters<typeof updateProjectGitSettingsResult>[1]) => {
@@ -100,6 +116,32 @@ export function ProjectGitSettings(props: { project: CairnProject; source: strin
         </SettingsRow>
       </If>
 
+      <If when={isPreferredRunnerMode() && machines().length > 0}>
+        <SettingsRow label={t("projectGit.preferredRunnerLabel")} description={t("projectGit.preferredRunnerDesc")}>
+          <PopUpButton
+            testID={`git-preferred-machine-${props.project.id}`}
+            accessibilityLabel={t("projectGit.preferredRunnerA11y", { name: props.project.name })}
+            value={preferredMachineLabel()}
+            disabled={busy()}
+            items={() => [
+              {
+                label: followTeamDefaultLabel(),
+                checked: !props.project.preferredMachineId,
+                onSelect: () => {
+                  void applyInlinePatch({ preferredMachineId: null });
+                },
+              },
+              ...machines().map((m) => ({
+                label: m.name || m.hostname || m.id,
+                checked: props.project.preferredMachineId === m.id,
+                onSelect: () => {
+                  void applyInlinePatch({ preferredMachineId: m.id });
+                },
+              })),
+            ]}
+          />
+        </SettingsRow>
+      </If>
       <If when={!props.project.repositories && props.project.repoKind === "github"}>
         <SettingsRow label={t("projectGit.githubRepoLabel")} description={props.source}>
           <NativePopover

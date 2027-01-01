@@ -144,6 +144,24 @@ const GLASS: ViewStyle = hasGlass
 export const glassOverPage = (): ViewStyle =>
   hasGlass ? { glassEffect: "clear interactive", borderCurve: "continuous" } : {};
 
+export const popoverGlassStyle = (): ViewStyle =>
+  hasGlass
+    ? {
+        backgroundColor: colorScheme() === "dark" ? "#252527eb" : "#ffffffef",
+        glassTintColor: colorScheme() === "dark" ? "#252527e0" : "#ffffffe0",
+      }
+    : {};
+
+export const mediaOverlayGlassStyle = (): ViewStyle =>
+  hasGlass
+    ? {
+        glassEffect: "regular interactive",
+        backgroundColor: colorScheme() === "dark" ? "#232326f2" : "#fffffff2",
+        glassTintColor: colorScheme() === "dark" ? "#232326eb" : "#fffffff0",
+        borderCurve: "continuous",
+      }
+    : {};
+
 export const GLASS_PANE: { system: boolean; edge: string; frosted: ViewStyle; scrim: ViewStyle; lens: Record<"light" | "dark", Record<string, number | string>> } = {
   system: hasGlass,
   edge: GLASS_EDGE,

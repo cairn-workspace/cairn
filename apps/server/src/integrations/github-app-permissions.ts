@@ -7,7 +7,11 @@ import {
   getCachedGithubAppPermissions,
   setCachedGithubAppPermissions,
 } from './github-app-permissions-cache.js';
-import { findMissingAppPermissions, githubAppUpdatePermissionsUrl } from './github-app-token.js';
+import {
+  findMissingAppPermissions,
+  findMissingRequestedPermissions,
+  githubAppUpdatePermissionsUrl,
+} from './github-app-token.js';
 import {
   type GithubTokenDeps,
   refreshingGithubFetch,
@@ -125,6 +129,102 @@ export async function checkGithubInstallationPermissions(
     return result;
   } catch {
     return { missingPermissions: [] };
+  }
+}
+
+export type GithubPermissionVerifyOutcome =
+  | {
+      readonly ok: true;
+      readonly missingPermissions: string[];
+      readonly updatePermissionsUrl?: string;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: 'not_connected' | 'request_failed';
+      readonly status?: number;
+    };
+
+export async function verifyGithubInstallationPermissions(
+  deps: GithubTokenDeps & {
+    readonly app?: Readonly<{ slug: string }> | null;
+    readonly now?: () => number;
+  },
+  teamId: string,
+  requestedPermissions?: readonly string[],
+): Promise<GithubPermissionVerifyOutcome> {
+  const access = await teamGithubToken(deps, teamId);
+  if (!('token' in access)) return { ok: false, reason: 'not_connected' };
+  if (!isGithubAppUserToken(access.token)) return { ok: true, missingPermissions: [] };
+  const now = deps.now ?? Date.now;
+  const baseFetch: FetchLike = deps.githubBaseFetch ?? deps.githubFetch ?? fetch;
+  const fetchImpl = refreshingGithubFetch(deps, baseFetch, teamId);
+  try {
+    const response = await fetchImpl(`${githubApiBaseUrl()}/user/installations?per_page=100`, {
+      method: 'GET',
+      headers: {
+        accept: 'application/vnd.github+json',
+        authorization: `Bearer ${access.token}`,
+        'user-agent': 'cairn',
+        'x-github-api-version': '2022-11-28',
+      },
+      signal: AbortSignal.timeout(GITHUB_HTTP_TIMEOUT_MS),
+    });
+    if (!response.ok) return { ok: false, reason: 'request_failed', status: response.status };
+    const payload = (await response.json()) as { installations?: unknown } | null;
+    const installations = Array.isArray(payload?.installations)
+      ? (payload.installations as RawInstallation[])
+      : [];
+    const app = deps.app ?? null;
+    const evaluated = evaluateInstallations(installations, app);
+    setCachedGithubAppPermissions(
+      deps.db,
+      teamId,
+      access.token,
+      now() + PERMISSIONS_CACHE_TTL_MS,
+      evaluated,
+    );
+    const relevant =
+      app === null
+        ? installations
+        : installations.filter(
+            (inst) =>
+              typeof inst.app_slug !== 'string' ||
+              inst.app_slug.toLowerCase() === app.slug.toLowerCase(),
+          );
+    const requested = requestedPermissions?.filter((item) => item.trim().length > 0) ?? [];
+    if (relevant.length === 0) {
+      const fallbackMissing =
+        requested.length > 0
+          ? [...new Set(requested)].sort()
+          : findMissingAppPermissions(null, { isOrganization: false });
+      return {
+        ok: true,
+        missingPermissions: fallbackMissing,
+        ...(evaluated.updatePermissionsUrl !== undefined
+          ? { updatePermissionsUrl: evaluated.updatePermissionsUrl }
+          : {}),
+      };
+    }
+    if (requested.length === 0) return { ok: true, ...evaluated };
+    const missingSet = new Set<string>();
+    for (const inst of relevant) {
+      const granted =
+        typeof inst.permissions === 'object' &&
+        inst.permissions !== null &&
+        !Array.isArray(inst.permissions)
+          ? (inst.permissions as Readonly<Record<string, unknown>>)
+          : null;
+      for (const perm of findMissingRequestedPermissions(granted, requested)) missingSet.add(perm);
+    }
+    return {
+      ok: true,
+      missingPermissions: [...missingSet].sort(),
+      ...(evaluated.updatePermissionsUrl !== undefined
+        ? { updatePermissionsUrl: evaluated.updatePermissionsUrl }
+        : {}),
+    };
+  } catch {
+    return { ok: false, reason: 'request_failed' };
   }
 }
 

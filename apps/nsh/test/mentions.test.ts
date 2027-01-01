@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { composerDocText, composerTextDoc } from "../src/lib/composer-doc";
-import { matchSuggestions, mentionPieces, mentionsAsText, mentionToken, startsMention, stepSuggestion } from "../src/lib/mentions";
+import { matchSuggestions, mentionFromAttrs, mentionPieces, mentionsAsText, mentionToken, startsMention, stepSuggestion } from "../src/lib/mentions";
 
 test("a mention is written as the token the web app sends, and read back", () => {
   const mention = { kind: "skill" as const, id: "s1", label: "a]b\\c" };
@@ -39,4 +39,22 @@ test("an @ inside an address is text, one after Chinese or a space is a mention"
   expect(startsMention("看看")).toBe(true);
   expect(startsMention(" ")).toBe(true);
   expect(startsMention("")).toBe(true);
+});
+
+test("mentionFromAttrs validates node attributes and falls back safely on invalid values", () => {
+  expect(mentionFromAttrs({ kind: "project", id: "p1", label: "cairn" })).toEqual({
+    kind: "project",
+    id: "p1",
+    label: "cairn",
+  });
+  expect(mentionFromAttrs({ kind: "unknown-kind", id: 123, label: null })).toEqual({
+    kind: "skill",
+    id: "",
+    label: "",
+  });
+  expect(mentionFromAttrs({})).toEqual({
+    kind: "skill",
+    id: "",
+    label: "",
+  });
 });

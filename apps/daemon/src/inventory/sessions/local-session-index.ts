@@ -578,7 +578,12 @@ export class LocalSessionIndex {
     const matchQuery = buildBigramMatchQuery(query);
     if (matchQuery === '') return [];
     const db = this.openDb();
-    const limit = Math.min(Math.max(options.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
+    const rawLimit = options.limit;
+    const normalizedLimit =
+      typeof rawLimit === 'number' && Number.isFinite(rawLimit)
+        ? Math.trunc(rawLimit)
+        : DEFAULT_LIMIT;
+    const limit = Math.min(Math.max(normalizedLimit, 1), MAX_LIMIT);
     const clauses = ['local_session_fts MATCH ?'];
     const params: Array<string | number> = [matchQuery];
     if (options.source !== undefined) {

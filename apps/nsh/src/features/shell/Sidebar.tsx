@@ -14,6 +14,7 @@ import type {
   MachineVendorAccounts,
 } from "../../api/types";
 import { t } from "../../i18n";
+import { evalReadOnly } from "../../lib/eval-readonly";
 import { deviceName, machineActivity, providerName } from "../../lib/format";
 import { accountQuotaBodyHeightPx, accountQuotaSlotCount, accountQuotaStatusTagKey } from "../../lib/accounts";
 import { partitionMachineVendors } from "../../lib/machine-popover";
@@ -822,8 +823,10 @@ export function Sidebar() {
         <SidebarProjectsSection />
       </TopBarScroll>
 
-      <DiskCard />
-      <View class={`px-2.5 py-2.5 flex-row items-center gap-1 ${dimmedBehind()}`}>
+      <If when={!evalReadOnly()}>
+        <DiskCard />
+      </If>
+      <View style={evalReadOnly() ? { pointerEvents: "none" } : undefined} class={`px-2.5 py-2.5 flex-row items-center gap-1 ${dimmedBehind()}`}>
         <View class="flex-1 min-w-0 flex-row">
           <AccountMenu />
         </View>

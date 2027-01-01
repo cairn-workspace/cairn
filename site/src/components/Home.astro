@@ -1,4 +1,5 @@
 ---
+import { renderAssignments } from '../lib/assignments.mjs';
 import { deskObjects } from '../lib/workbench.mjs';
 import { CAIRN_SCREEN, renderAgents, renderCommunity } from '../lib/agents.mjs';
 import { renderPartials, renderProduct } from '../lib/product.mjs';
@@ -6,6 +7,7 @@ import { inkCss } from '../lib/ink.mjs';
 import { manual } from '../lib/manual.mjs';
 import { SHARE_CARD_HEIGHT, SHARE_CARD_WIDTH, shareCardImageUrl } from '../lib/share-card.mjs';
 import homeCss from '../styles/home.css?raw';
+import SiteTheme from './SiteTheme.astro';
 import SiteHeader from './SiteHeader.astro';
 import CloudflareBeacon from './CloudflareBeacon.astro';
 import tokens from '../../../packages/shared/src/ui-tokens/tokens.css?raw';
@@ -27,9 +29,9 @@ const shareImage = shareCardImageUrl(site, lang);
 const meta = zh
   ? {
       htmlLang: 'zh-CN',
-      title: 'Cairn · 一个助手，调度所有 agents。',
+      title: 'Cairn · 一个总管，调度所有 agents。',
       description:
-        '告诉 Cairn 你想做什么，它会安排你常用的编程 Agent 分头完成。改动由你看过，再决定何时合并或发送。Cairn 开源，可自托管。',
+        '把不同的项目交给不同的 Agent，Cairn 总管在一个对话里汇报各自的进展。改动由你看过，再决定何时合并或发送。Cairn 开源，可自托管。',
     }
   : {
       htmlLang: 'en',
@@ -46,8 +48,9 @@ const packagesPattern = /<div id="packages">[\s\S]*?<\/div>/;
 if (!packagesPattern.test(homeTemplate)) {
   throw new Error('home-template.html is missing the #packages container');
 }
-const partials = renderPartials();
+const partials = renderPartials(zh);
 const slots = {
+  '<div class="assignment-slot"></div>': renderAssignments(zh),
   '<g id="desk-objects"></g>': deskObjects,
   '<div class="product-window"></div>': renderProduct(zh),
   ...Object.fromEntries(
@@ -111,6 +114,7 @@ const jsonLd = JSON.stringify({
     <meta name="twitter:title" content={meta.title} />
     <meta name="twitter:description" content={meta.description} />
     <meta name="twitter:image" content={shareImage} />
+    <SiteTheme />
     <CloudflareBeacon />
     <style is:inline set:html={tokens}></style>
     <style is:inline set:html={inkCss}></style>
@@ -119,23 +123,6 @@ const jsonLd = JSON.stringify({
     <script is:inline define:vars={{ lang }}>
       (() => {
         const requested = new URLSearchParams(location.search);
-        const queryTheme = requested.get('theme');
-        let storedTheme = null;
-        try {
-          storedTheme = localStorage.getItem('starlight-theme');
-        } catch {}
-        const validStored = storedTheme === 'light' || storedTheme === 'dark' ? storedTheme : null;
-        const theme =
-          queryTheme === 'light' || queryTheme === 'dark'
-            ? queryTheme
-            : (validStored ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
-        if (queryTheme === 'light' || queryTheme === 'dark') {
-          try {
-            localStorage.setItem('starlight-theme', queryTheme);
-          } catch {}
-        }
-        document.documentElement.classList.toggle('light', theme === 'light');
-        document.documentElement.dataset.theme = theme;
         let langPref = null;
         try {
           langPref = localStorage.getItem('cairn-lang');

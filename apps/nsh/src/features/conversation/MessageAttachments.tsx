@@ -3,6 +3,7 @@ import { cleanup, Clipboard, computed, createMotion, Easing, effect, Image, keym
 import { Button } from "nsh/base";
 import { attachmentSource } from "../../api/cairn-client";
 import { prefetchAttachmentSource } from "../../api/projects-and-conversations";
+import { evalReadOnly } from "../../lib/eval-readonly";
 import type { PendingAttachment } from "../../api/types"; import { t } from "../../i18n";
 import type { OutboxItemStatus } from "../../lib/offline-outbox";
 import { formatMessageTime } from "../../lib/format";
@@ -1134,18 +1135,20 @@ export function MediaViewer(props: { width: number; height: number }) {
             </If>
           </View>
           <View class="flex-row items-center gap-2.5" style={{ position: "absolute", top: 16 + barTop(), right: isPhone ? 16 : 20 }}>
-            <If when={!isPhone}>
+            <If when={!isPhone && !evalReadOnly()}>
               <ViewerAnnotate attachmentId={item().attachmentId} />
             </If>
-            <Button
-              testID="media-viewer-open"
-              onPress={() => void openInDefaultApp(item())}
-              style={VIEWER_CONTROL.style}
-              class={`h-9 flex-row items-center gap-1.5 rounded-full px-4 ${VIEWER_CONTROL.class}`}
-            >
-              <Icon name="external-link" size={15} tone="viewer" />
-              <Text class="text-[13px] font-medium text-white">{isPhone ? t("phone.share") : t("attachments.openDefault")}</Text>
-            </Button>
+            <If when={!evalReadOnly()}>
+              <Button
+                testID="media-viewer-open"
+                onPress={() => void openInDefaultApp(item())}
+                style={VIEWER_CONTROL.style}
+                class={`h-9 flex-row items-center gap-1.5 rounded-full px-4 ${VIEWER_CONTROL.class}`}
+              >
+                <Icon name="external-link" size={15} tone="viewer" />
+                <Text class="text-[13px] font-medium text-white">{isPhone ? t("phone.share") : t("attachments.openDefault")}</Text>
+              </Button>
+            </If>
             <Button
               testID="media-viewer-close"
               accessibilityLabel={t("attachments.close")}

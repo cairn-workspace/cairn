@@ -92,24 +92,16 @@ test('the featured agents match the three visible assignments through each hando
     const rows = queue.news();
     const featured = queue.jobs().filter((job) => queue.featured(job));
     assert.deepEqual(featured.map((j) => j.id).sort(), rows.map((j) => j.id).sort());
-    for (const job of featured) {
-      if (job.worker != null && job.phase !== 'done') {
-        assert.ok(queue.jobs().some((worker) => worker.id === job.worker));
-      }
-    }
+    for (const job of featured) assert.equal(job.task, job.desk % 12);
   }
 });
 
-test('live and reduced-motion views open with the registration fix, notes and mobile test', () => {
+test('live and reduced motion start with three independent owners', () => {
   for (const still of [false, true]) {
-    const queue = dispatch(12, AGENTS.length);
+    const queue = dispatch(AGENTS.length, AGENTS.length);
     if (still) queue.still();
     else for (let i = 0; i < 15; i++) queue.step(100, 1);
-    const [repair, notes, test] = queue.news();
-    assert.equal(AGENTS[repair.desk].id, 'claude');
-    assert.equal(AGENTS[notes.desk].id, 'opencode');
-    assert.equal(AGENTS[test.desk].id, 'codex');
-    assert.equal(test.worker, repair.id);
-    assert.deepEqual([repair.task, notes.task, test.task], [0, 1, 2]);
+    assert.deepEqual(queue.news().map(job=>AGENTS[job.desk].id), ['claude','opencode','codex']);
+    assert.deepEqual(queue.news().map(job=>job.task), [0,2,1]);
   }
 });

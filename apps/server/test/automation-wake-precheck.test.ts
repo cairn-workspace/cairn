@@ -12,7 +12,10 @@ import {
 } from '../src/db/schema.js';
 import { consumeCoordinatorInput } from '../src/runtime/coordinator/coordinator-inputs.js';
 import { settleChiefActiveRun } from '../src/runtime/coordinator/coordinator-turns.js';
-import { admitAutomationTrigger } from '../src/state/schedules/automation-pipeline.js';
+import {
+  admitAutomationTrigger,
+  markAutomationRunWakeFailed,
+} from '../src/state/schedules/automation-pipeline.js';
 import { createScheduleRunner } from '../src/state/schedules/scheduler-fire.js';
 import {
   captureCoordinatorWakeSnapshot,
@@ -144,6 +147,27 @@ describe('deterministic automation_wake pre-check and live snapshot injection (#
     expect(manual.decision).toBe('wake');
     if (manual.decision !== 'wake') throw new Error('expected manual wake');
     expect(manual.wakeSnapshot?.digest).toBe(third.wakeSnapshot?.digest);
+  });
+
+  test('a wake that failed did not look at the state, so the next one still runs', async () => {
+    const s = boot();
+    const projectId = await postProject(s.app, 'wake-failed-proj');
+    const task = (await (
+      await req(s.app, 'POST', `/api/projects/${projectId}/todos`, { title: 'T', spec: 'x' })
+    ).json()) as { id: string };
+    const sched = createChiefSchedule(s, { id: 'sched-failed', threadId: 'thread-failed' });
+    const fire = (now: number) =>
+      admitAutomationTrigger(s.db, sched, { triggerKind: 'schedule', now });
+
+    expect((await fire(1_000)).decision).toBe('wake');
+    s.db.update(todo).set({ phase: 'waiting_merge', v: 2 }).where(eq(todo.id, task.id)).run();
+    const changed = await fire(2_000);
+    expect(changed.decision).toBe('wake');
+    // The model was down: nobody saw the change.
+    markAutomationRunWakeFailed(s.db, changed.run.id, 'the model service disconnected', 2_500);
+
+    expect((await fire(3_000)).decision).toBe('wake');
+    expect((await fire(4_000)).decision).toBe('skip');
   });
 
   test('injects live read-only state snapshot into scheduled coordinator wake prompt and skips unchanged fire', async () => {
