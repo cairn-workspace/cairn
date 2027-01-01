@@ -14,7 +14,7 @@ async function maybeShoot(target: { screenshot: (path?: string | null) => Promis
   }
 }
 
-test("left sidebar hides completed/archived tasks, folds up_next >3, and right panel splits 已完成 · N vs 已归档 · M", async () => {
+test("the left sidebar shows and counts only open tasks; done, stopped and archived ones are 已完成 on the right", async () => {
   const todos = [
     { id: "coord-work", projectId: null, title: "整理季度发布节奏", phase: "building", section: "working", seqNum: 15, lastRunAt: NOW - 60_000, phaseAt: NOW - 60_000 },
     { id: "coord-wait", projectId: null, title: "确认上线审批单", phase: "needs_input", section: "needs_input", seqNum: 14, lastRunAt: NOW - 120_000, phaseAt: NOW - 120_000 },
@@ -26,6 +26,7 @@ test("left sidebar hides completed/archived tasks, folds up_next >3, and right p
     { id: "p1-work", projectId: "p1", title: "修复侧边栏折叠态", phase: "building", section: "working", seqNum: 8, lastRunAt: NOW - 90_000, phaseAt: NOW - 90_000 },
     { id: "p1-merged-1", projectId: "p1", title: "合并发布分支", phase: "merged", section: "", seqNum: 7, lastRunAt: NOW - 400_000, phaseAt: NOW - 400_000 },
     { id: "p1-closed-1", projectId: "p1", title: "关闭旧需求单", phase: "closed", section: "closed", seqNum: 6, lastRunAt: NOW - 500_000, phaseAt: NOW - 500_000 },
+    { id: "p1-stopped-1", projectId: "p1", title: "停下的旧任务", phase: "stopped", section: "stopped", seqNum: 16, lastRunAt: NOW - 450_000, phaseAt: NOW - 450_000 },
     { id: "p2-work", projectId: "p2", title: "更新接口文档", phase: "building", section: "working", seqNum: 4, lastRunAt: NOW - 150_000, phaseAt: NOW - 150_000 },
     { id: "p2-up-1", projectId: "p2", title: "补充示例一", phase: "queued", section: "up_next", seqNum: 3, lastRunAt: NOW - 200_000, phaseAt: NOW - 200_000 },
     { id: "p2-up-2", projectId: "p2", title: "补充示例二", phase: "queued", section: "up_next", seqNum: 2, lastRunAt: NOW - 210_000, phaseAt: NOW - 210_000 },
@@ -83,11 +84,14 @@ test("left sidebar hides completed/archived tasks, folds up_next >3, and right p
   expect(app.shows("worker-row-p1-merged-1")).toBe(false);
   expect(app.shows("worker-row-p1-closed-1")).toBe(false);
   expect(app.shows("worker-row-p1-arch-1")).toBe(false);
+  expect(app.shows("worker-row-p1-stopped-1")).toBe(false);
   expect(app.shows("sidebar-completed-toggle-coordinator")).toBe(false);
   expect(app.shows("sidebar-completed-toggle-p1")).toBe(false);
   expect(app.shows("sidebar-up-next-toggle-p2")).toBe(false);
   expect(app.shows("worker-row-coord-up-1")).toBe(false);
   expect(app.texts()).toContain("待开始 · 4");
+  const texts = app.texts();
+  expect(texts[texts.indexOf("cairn") + 1]).toBe("1");
   expect(app.texts().some((line) => line.includes("已完成 ·"))).toBe(false);
 
   await app.wait(600);
@@ -98,24 +102,22 @@ test("left sidebar hides completed/archived tasks, folds up_next >3, and right p
   await app.waitFor("worker-row-coord-up-4");
 
   await app.press("right-toggle-btn");
-  await app.waitFor("tasks-section-resolved");
-  await app.waitFor("tasks-section-archived");
+  await app.waitFor("tasks-section-completed");
   expect(app.shows("task-row-coord-done-1")).toBe(false);
   expect(app.shows("task-row-p1-arch-1")).toBe(false);
-  expect(app.texts()).toContain("已完成 · 2");
-  expect(app.texts()).toContain("已归档 · 2");
+  expect(["tasks-section-needs_you", "tasks-section-in_progress", "tasks-section-completed"].map((id) => app.count(id))).toEqual([1, 1, 1]);
+  expect(app.texts()).toContain("已完成");
   expect(app.texts()).not.toContain("已解决");
 
   await app.wait(600);
   await maybeShoot(app, "02-right-panel-history-collapsed");
 
-  await app.press("tasks-section-resolved");
+  await app.press("tasks-section-completed");
   await app.waitFor("task-row-coord-done-1");
   await app.waitFor("task-row-p1-merged-1");
-  expect(app.shows("task-row-p1-arch-1")).toBe(false);
-
-  await app.press("tasks-section-archived");
   await app.waitFor("task-row-p1-closed-1");
+  await app.waitFor("task-row-p1-stopped-1");
+  expect(app.texts()).not.toContain("已停止");
   await app.waitFor("task-row-p1-arch-1");
 
   await app.wait(600);

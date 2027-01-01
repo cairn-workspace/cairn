@@ -132,8 +132,8 @@ test("archived task opens read-only with restore overlay and multi-select shows 
 
   await app.waitFor("right-toggle-btn");
   await app.press("right-toggle-btn");
-  await app.waitFor("tasks-section-archived");
-  await app.press("tasks-section-archived");
+  await app.waitFor("tasks-section-completed");
+  await app.press("tasks-section-completed");
   await app.waitFor("task-row-t-arch");
   await app.press("task-row-t-arch");
 

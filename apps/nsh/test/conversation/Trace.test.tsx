@@ -166,7 +166,7 @@ test("a message sent mid-command leaves the command running, and the owner's sto
 });
 
 test("a stopped task is labelled in Chinese", () => {
-  expect(phaseLabel("stopped")).toBe("已停止");
+  expect(phaseLabel("stopped")).toBe("已完成");
 });
 
 test("the git receipt written after a turn does not fold the final reply away", () => {

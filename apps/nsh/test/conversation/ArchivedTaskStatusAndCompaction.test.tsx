@@ -243,15 +243,15 @@ async function openReproApp() {
 test("archived task status stays consistent across reported group, inline mention, hover card, right panel, and opens transcript; compaction summary offers retry", async () => {
   const { app, getCompactionCalls } = await openReproApp();
 
-  if (!app.shows("tasks-section-archived") && app.shows("right-toggle-btn")) {
+  if (!app.shows("tasks-section-completed") && app.shows("right-toggle-btn")) {
     await app.press("right-toggle-btn");
   }
-  await app.waitFor("tasks-section-archived");
-  await app.press("tasks-section-archived");
+  await app.waitFor("tasks-section-completed");
+  await app.press("tasks-section-completed");
   await app.waitFor("task-row-t-arch");
 
   const helpCount = app.count("task-help");
-  const archivedCount = app.count("task-minus-circle");
+  const archivedCount = app.count("task-check-circle");
   await app.screenshot("dist/nsh-screenshots/01-archived-status-consistent.png").catch(() => undefined);
 
   const layoutOpts = {
@@ -281,7 +281,7 @@ test("archived task status stays consistent across reported group, inline mentio
   expect(app.shows("task-row-t-arch")).toBe(true);
   expect(helpCount).toBe(0);
   expect(archivedCount).toBe(3);
-  expect(hoverTexts).toContain("已归档");
+  expect(hoverTexts).toContain("已完成");
   expect(hoverTexts).not.toContain("需要你处理");
   assertZeroLayoutShift(restingSnap, hoverSnap, 1);
   assertZeroLayoutShift(restingSnap, errorSnap, 1);

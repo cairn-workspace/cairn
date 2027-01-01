@@ -16,7 +16,7 @@ import {
   localCopyOf,
   outputs,
   selectView,
-  tasksBySection,
+  tasksByGroup,
 } from "../../store/app-store";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
@@ -107,7 +107,7 @@ export function PhoneMake(props: { bottomInset?: number } = {}) {
     selectView({ kind: "coordinator" });
     setTimeout(focusComposer, 400);
   };
-  const hasNotice = () => tasksBySection().some((s) => (s.id === "needs_input" || s.id === "failed") && s.items.length > 0);
+  const hasNotice = () => tasksByGroup().some((group) => group.id === "needs_you");
   const visibleItems = () => {
     const filtered = filterMakeItems(buildMakeItems(outputs()), category(), query());
     return sortByName() ? [...filtered].sort((a, b) => a.title.localeCompare(b.title)) : filtered;

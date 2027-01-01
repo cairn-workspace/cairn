@@ -124,7 +124,7 @@ import {
   sidebarLaidWidth,
   sidebarWidth,
   toggleRightPanel,
-  tasksBySection,
+  tasksByGroup,
   appUpdatePhase,
   relaunchIntoUpdate,
   toggleSidebar,
@@ -366,7 +366,7 @@ function Workspace() {
   return (
     <TooltipZoom.Provider value={appZoom}>
     <If when={hasNativeControls}>
-      <NativeDockBadge label={trayWaitingCount(tasksBySection()) > 0 ? String(trayWaitingCount(tasksBySection())) : ""} style={{ position: "absolute", width: 0, height: 0 }} />
+      <NativeDockBadge label={trayWaitingCount(tasksByGroup()) > 0 ? String(trayWaitingCount(tasksByGroup())) : ""} style={{ position: "absolute", width: 0, height: 0 }} />
     </If>
     <View
       testID="workspace-root"
@@ -401,11 +401,16 @@ function Workspace() {
         <View class={`flex-1 ${sidebarSlide.arriving() || rightSlide.arriving() ? "bg-background" : ""}`}>
           <ResizablePanelGroup
             axis="horizontal"
-            handleClass="w-[2px] bg-background"
+            handleClass="w-[2px]"
             handleAccessibilityLabel={t("menubar.resizePanels")}
             renderHandle={(ctx) => {
               syncHandleState(ctx.index, ctx.state);
-              return <View class="w-[2px] flex-1 bg-background" />;
+              const slide = () => (ctx.index === 0 && sidebarSlide.mounted() ? sidebarSlide : rightSlide);
+              return (
+                <If when={!slide().leaving()}>
+                  <View testID={`panel-seam-${ctx.index}`} class="w-[2px] bg-background" style={{ height: rootSize().height }} />
+                </If>
+              );
             }}
 
             class="flex-1"
@@ -563,7 +568,7 @@ function showMainWindow() {
 }
 
 function syncTray() {
-  const sections = tasksBySection();
+  const sections = tasksByGroup();
   const waiting = trayWaitingCount(sections);
   const awake = keepAwakeEnabled();
   const boot = bootstrapData();

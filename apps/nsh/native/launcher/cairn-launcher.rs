@@ -552,6 +552,13 @@ fn read_leased_generations(install_root: &Path) -> Vec<String> {
     if let Ok(entries) = fs::read_dir(&leases_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
+            if path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with('.'))
+            {
+                continue;
+            }
             if let Some(g) = read_lease_generation_with(&path, cfg!(windows), || {
                 fs::read_to_string(&path)
             }) {
@@ -1805,6 +1812,44 @@ mod tests {
         let res = fs::read_to_string(root.join("state/update-result.json")).unwrap();
         assert_eq!(extract_json_string(&res, "outcome").as_deref(), Some("rolled-back"));
         assert_eq!(extract_json_string(&res, "reason").as_deref(), Some("boot-health-timeout"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn post_commit_gc_preserves_in_flight_staging_lease_and_ignores_temp_files() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-launcher-staging-lease-{}-{}",
+            std::process::id(),
+            next_tmp_seq()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        for g in ["0.1.0-aaaa1111", "0.1.1-bbbb2222", "0.1.2-cccc3333", "0.1.3-dddd4444"] {
+            fs::create_dir_all(root.join("versions").join(g)).unwrap();
+            fs::write(root.join("versions").join(g).join("Cairn.exe"), g).unwrap();
+        }
+        fs::create_dir_all(root.join("state").join("leases")).unwrap();
+        fs::write(
+            root.join("state").join("current.json"),
+            "{\"generation\":\"0.1.2-cccc3333\",\"previous\":\"0.1.1-bbbb2222\",\"switchedAtUnixMs\":1}",
+        )
+        .unwrap();
+        fs::write(
+            root.join("state").join("leases").join("staging-1234-1.json"),
+            "{\"generation\":\"0.1.3-dddd4444\"}",
+        )
+        .unwrap();
+        fs::write(
+            root.join("state").join("leases").join(".staging-1234-2.tmp"),
+            "{\"generation\":\"0.1.0-aaaa1111\"}",
+        )
+        .unwrap();
+
+        let moved = retire_stale_generations_after_commit(&root, "0.1.2-cccc3333", 999);
+        assert_eq!(moved, 1);
+        assert!(!root.join("versions").join("0.1.0-aaaa1111").exists());
+        assert!(root.join("versions").join("0.1.1-bbbb2222").exists());
+        assert!(root.join("versions").join("0.1.2-cccc3333").exists());
+        assert!(root.join("versions").join("0.1.3-dddd4444").exists());
         let _ = fs::remove_dir_all(&root);
     }
 }

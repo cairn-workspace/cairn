@@ -14,7 +14,7 @@ import {
 import { batch, signal, Storage } from "nsh";
 import { createProject, fetchGithubRepos, fetchProjectBranches, patchProject, pickLocalFolder } from "../../api/cairn-client";
 import type { CairnProject, CairnTodo, CreateProjectInput, GithubReposResponse, PatchProjectInput, ProjectBranchesResponse } from "../../api/types";
-import { isArchivedSidebarTodo, isCompletedSidebarTodo, isStoppedSidebarTodo } from "../../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
+import { isArchivedSidebarTodo, isCompletedSidebarTodo } from "../../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import { hostConfig, bootstrapData, selectedModelChoice, settingsProjectId, activeProjects, activeTodos, allTodos, errorText, sessionBridge, foldedGroups } from "./state";
 import type { HostActionResult } from "./state";
 import { enqueueOptimisticMutation } from "./mutation-outbox";
@@ -22,10 +22,9 @@ import { openSettings } from "./settings";
 
 export function todoSection(t: CairnTodo): string {
   if (isArchivedSidebarTodo(t)) return "archived";
-  if (isStoppedSidebarTodo(t)) return "stopped";
   if (isCompletedSidebarTodo(t)) return "resolved";
   const raw = (t.section ?? "").trim();
-  if (raw) return raw;
+  if (raw in TASK_GROUP_OF) return raw;
   const p = (t.phase ?? "").toLowerCase();
   if (p.includes("wait") || p.includes("ask") || p.includes("need")) return "needs_input";
   if (p.includes("fail") || p.includes("error")) return "failed";
@@ -45,35 +44,33 @@ export function tasksUnderWay(
   };
 }
 
-export function tasksBySection(): {
-  id: string;
-  label: string;
-  tone: "waiting" | "error" | "running" | "done";
-  items: CairnTodo[];
-}[] {
-  const defs: { id: string; label: string; tone: "waiting" | "error" | "running" | "done" }[] = [
-    { id: "failed", label: t("storeProjects.sec.failed"), tone: "error" },
-    { id: "needs_input", label: t("storeProjects.sec.needsInput"), tone: "waiting" },
-    { id: "working", label: t("storeProjects.sec.working"), tone: "running" },
-    { id: "up_next", label: t("storeProjects.sec.upNext"), tone: "done" },
-    { id: "resolved", label: t("storeProjects.sec.resolved"), tone: "done" },
-    { id: "stopped", label: t("storeProjects.sec.stopped"), tone: "done" },
-    { id: "archived", label: t("storeProjects.sec.archived"), tone: "done" },
-  ];
-  const buckets = new Map<string, CairnTodo[]>();
-  for (const t of allTodos()) {
-    const sec = todoSection(t);
-    const list = buckets.get(sec) ?? [];
-    list.push(t);
-    buckets.set(sec, list);
-  }
-  return defs
-    .map((d) => {
-      const raw = buckets.get(d.id) ?? [];
-      const items = d.id === "up_next" ? sortTodosForQueue(raw) : d.id === "archived" ? sortArchivedTodosDesc(raw) : sortTodosByRecencyDesc(raw);
-      return { ...d, items };
-    })
-    .filter((g) => g.items.length > 0);
+export type TaskGroup = "needs_you" | "in_progress" | "completed";
+
+/** The one question a group answers: does the owner have to do something, is it under way, or is it over? */
+export const TASK_GROUP_OF: Record<string, TaskGroup> = {
+  failed: "needs_you",
+  needs_input: "needs_you",
+  working: "in_progress",
+  up_next: "in_progress",
+  resolved: "completed",
+  archived: "completed",
+};
+
+export function tasksByGroup(): { id: TaskGroup; label: string; items: CairnTodo[] }[] {
+  const of = (...sections: string[]) => allTodos().filter((todo) => sections.includes(todoSection(todo)));
+  return [
+    { id: "needs_you" as const, label: t("storeProjects.group.needsYou"), items: sortTodosByRecencyDesc(of("failed", "needs_input")) },
+    {
+      id: "in_progress" as const,
+      label: t("storeProjects.group.inProgress"),
+      items: [...sortTodosByRecencyDesc(of("working")), ...sortTodosForQueue(of("up_next"))],
+    },
+    {
+      id: "completed" as const,
+      label: t("storeProjects.group.completed"),
+      items: [...sortTodosByRecencyDesc(of("resolved")), ...sortArchivedTodosDesc(of("archived"))],
+    },
+  ].filter((group) => group.items.length > 0);
 }
 
 export const DEFAULT_PROJECT_GROUP = DEFAULT_SIDEBAR_GROUP;
