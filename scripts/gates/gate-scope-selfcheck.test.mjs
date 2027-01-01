@@ -122,6 +122,38 @@ test('drizzle-drift-gate prints scanned count on real repo and exits 2 when scop
   assert.match(shrunkRun.stderr, /only saw 0 drizzle migrations \(expected >= 200\)/);
 });
 
+test('drizzle-drift-gate refuses a generator that could not read the schema and still exits 0', (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), 'cairn-drizzle-blind-'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const server = join(tmp, 'apps/server');
+  mkdirSync(join(server, 'drizzle'), { recursive: true });
+  writeFileSync(join(server, 'drizzle/0000_first.sql'), 'SELECT 1;\n');
+  writeFileSync(join(tmp, 'package.json'), '{"name":"root","private":true}\n');
+  writeFileSync(join(tmp, 'pnpm-workspace.yaml'), "packages: ['apps/*']\n");
+  const answer = (line) =>
+    writeFileSync(
+      join(server, 'package.json'),
+      JSON.stringify({ name: '@xiechimon/cairn', scripts: { 'db:generate': `echo "${line}"` } }),
+    );
+  const git = (...args) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
+      cwd: tmp,
+    });
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-qm', 'first');
+  const env = { DRIZZLE_DRIFT_MIN_MIGRATIONS: '1' };
+
+  answer('Error [ERR_PACKAGE_PATH_NOT_EXPORTED]');
+  const blind = runGate('drizzle-drift-gate.mjs', { cwd: tmp, env });
+  assert.equal(blind.status, 1, blind.stdout);
+  assert.match(blind.stdout, /ERR_PACKAGE_PATH_NOT_EXPORTED/);
+
+  answer('No schema changes, nothing to migrate');
+  const current = runGate('drizzle-drift-gate.mjs', { cwd: tmp, env });
+  assert.equal(current.status, 0, current.stdout + current.stderr);
+});
+
 test('migration-main-gate exits 2 when journal entries fall below threshold', (t) => {
   const tmp = mkdtempSync(join(tmpdir(), 'cairn-migration-scope-'));
   t.after(() => rmSync(tmp, { recursive: true, force: true }));

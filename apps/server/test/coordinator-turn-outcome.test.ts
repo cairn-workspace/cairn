@@ -1,10 +1,11 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { NO_ACTION_REASONS } from '@cairn/oar-runtime';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { openDbWithHandle } from '../src/db/client.js';
-import { coordinatorTurnOutcome, NO_ACTION_REASONS } from '../src/db/schema.js';
+import { coordinatorTurnOutcome } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { isStrictNoop } from '../src/lib/noop.js';
 import { TURN_CLOSING_PROMPT } from '../src/prompts/coordinator.js';
