@@ -72,3 +72,37 @@ test("eligibleSpareAccounts excludes limited, expired, and suspended accounts", 
 
   expect(modelQuotaBadgeText("unknown-provider", "foo", [machine], null, now)).toBeNull();
 });
+
+test("eligibleSpareAccounts shares server quota-group, pause, cooldown, and exhausted-window rules", () => {
+  const now = Date.now();
+  const accounts: MachineAccountEntry[] = [
+    makeAccount("acct-paused", { paused: true }),
+    makeAccount("acct-cooldown", { cooldownUntil: now + HOUR }),
+    makeAccount("acct-gemini-held", {
+      groupHolds: { gemini: { limitedUntil: now + HOUR } },
+    }),
+    makeAccount("acct-gemini-100pct", {
+      usage: {
+        updatedAt: now,
+        windows: [{ id: "gemini-5h", usedPercent: 100, resetsAt: new Date(now + HOUR).toISOString() }],
+      },
+    }),
+    makeAccount("acct-3p-only-limited", {
+      state: "limited",
+      groupHolds: { "3p": { limitedUntil: now + HOUR } },
+      usage: {
+        updatedAt: now,
+        windows: [
+          { id: "gemini-5h", usedPercent: 30, resetsAt: new Date(now + HOUR).toISOString() },
+          { id: "3p-5h", usedPercent: 100, resetsAt: new Date(now + HOUR).toISOString() },
+        ],
+      },
+    }),
+  ];
+
+  const spares = eligibleSpareAccounts(accounts, now, {
+    vendor: "antigravity",
+    model: "gemini-pro-orchestrator-neon",
+  });
+  expect(spares.map((a) => a.id)).toEqual(["acct-3p-only-limited"]);
+});

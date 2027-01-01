@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import type { CairnMachine, CairnTodo, OarStreamRecord } from "../src/api/types";
-import { resolveTaskAccountState } from "../src/lib/task-account";
+import { isSessionRateLimited, resolveTaskAccountState } from "../src/lib/task-account";
 
 const todo: CairnTodo = {
   id: "todo-1",
@@ -180,5 +180,137 @@ test("resolves aliased runtime names via shared canonical vendor selector", () =
   expect(state.vendor).toBe("claude");
   expect(state.status).toBe("switchable");
   expect(state.otherAccounts.map((a) => a.id)).toEqual(["acc-2"]);
+});
+
+test("scopes rate-limit detection to the active runEpoch so old epoch errors never flash after auto-switch", () => {
+  const records: OarStreamRecord[] = [
+    {
+      sessionId: "sess-1",
+      runEpoch: 1,
+      oarSeq: 1,
+      globalSeq: 1,
+      kind: "error",
+      at: 100,
+      payload: { failure: "quota", reason: "Individual quota reached" },
+    },
+  ];
+  expect(
+    isSessionRateLimited(
+      { id: "sess-1", runtime: "antigravity", status: "opening", runEpoch: 2 },
+      records,
+    ),
+  ).toBe(false);
+  expect(
+    isSessionRateLimited(
+      { id: "sess-1", runtime: "antigravity", status: "active", runEpoch: 1 },
+      records,
+    ),
+  ).toBe(true);
+});
+
+test("honors session.switchingAccount, filters spares by shared (vendor, model) eligibility, and reports unavailableReason", () => {
+  const now = 1_750_000_000_000;
+  const hour = 3_600_000;
+  const machine: CairnMachine = {
+    id: "m1",
+    name: "Mac mini",
+    online: true,
+    capabilities: {
+      accounts: {
+        antigravity: {
+          activeAccountId: "a1",
+          canSignIn: true,
+          accounts: [
+            { id: "a1", label: "Primary", state: "limited", paused: false, limitedUntil: now + hour },
+            { id: "a2", label: "Paused", state: "signed-in", paused: true },
+            {
+              id: "a3",
+              label: "Gemini Cooling",
+              state: "signed-in",
+              paused: false,
+              groupHolds: { gemini: { cooldownUntil: now + hour } },
+            },
+            {
+              id: "a4",
+              label: "Only 3p Limited",
+              state: "limited",
+              paused: false,
+              groupHolds: { "3p": { limitedUntil: now + hour } },
+              usage: {
+                updatedAt: now,
+                windows: [
+                  { id: "gemini-5h", usedPercent: 25, resetsAt: new Date(now + hour).toISOString() },
+                  { id: "3p-5h", usedPercent: 100, resetsAt: new Date(now + hour).toISOString() },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    },
+  };
+
+  const state = resolveTaskAccountState({
+    session: {
+      id: "sess-ag",
+      runtime: "antigravity",
+      status: "active",
+      runEpoch: 1,
+      machineId: "m1",
+      model: "gemini-pro-orchestrator-neon",
+      switchingAccount: true,
+      account: { vendor: "antigravity", accountId: "a1" },
+    },
+    todo: { ...todo, execution: { runtime: "antigravity", machineId: "m1" } },
+    machines: [machine],
+    serverHost: null,
+    records: [],
+    now,
+  });
+  expect(state.switching).toBe(true);
+  expect(state.eligibleSpares.map((a) => a.id)).toEqual(["a4"]);
+  expect(state.unavailableReason).toBeNull();
+
+  const noneAvailable = resolveTaskAccountState({
+    session: {
+      id: "sess-ag",
+      runtime: "antigravity",
+      status: "rate_limited",
+      runEpoch: 1,
+      machineId: "m1",
+      model: "gemini-pro-orchestrator-neon",
+      account: { vendor: "antigravity", accountId: "a1" },
+    },
+    todo: { ...todo, execution: { runtime: "antigravity", machineId: "m1" } },
+    machines: [
+      {
+        ...machine,
+        capabilities: {
+          accounts: {
+            antigravity: {
+              activeAccountId: "a1",
+              canSignIn: true,
+              accounts: [
+                { id: "a1", label: "Primary", state: "limited", paused: false, limitedUntil: now + hour },
+                { id: "a2", label: "Paused", state: "signed-in", paused: true },
+                {
+                  id: "a3",
+                  label: "Gemini Cooling",
+                  state: "signed-in",
+                  paused: false,
+                  groupHolds: { gemini: { cooldownUntil: now + hour } },
+                },
+              ],
+            },
+          },
+        },
+      },
+    ],
+    serverHost: null,
+    records: [],
+    now,
+  });
+  expect(noneAvailable.eligibleSpares).toEqual([]);
+  expect(noneAvailable.unavailableReason).toBe("all-paused-or-cooling");
 });
 

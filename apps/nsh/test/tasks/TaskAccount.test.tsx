@@ -180,6 +180,30 @@ test("shows account MenuButton for 2+ spares and opens macOS-style model picker 
   await maybeShoot(app, "03-model-picker-weekly-quota");
 });
 
+test("explains when automaticAccountSwitching is disabled while a healthy spare is available", async () => {
+  const boot = {
+    ...workerBootstrap({ phase: "waiting" }),
+    teams: [{ id: "team-demo", name: "Cairn", automaticAccountSwitching: false }],
+  };
+  const app = await openWorkerTask(boot, {
+    ...RATE_LIMITED_SESSION,
+    "PUT *oar/sessions/sess-1/account": {
+      status: 200,
+      body: {
+        ok: true,
+        restarted: true,
+        session: { id: "sess-1", runtime: "claude", status: "opening", runEpoch: 2, machineId: "m1", account: { vendor: "claude", accountId: "acc-2" } },
+      },
+    },
+  });
+  await app.waitFor("task-account-limit-notice");
+  await app.waitFor("task-account-limit-switch-acc-2");
+  expect(app.texts().join(" ")).toContain("已关闭自动换号");
+  await app.press("task-account-limit-switch-acc-2");
+  await app.waitUntil(() => sent(app, "PUT", "/api/oar/sessions/sess-1/account").length === 1);
+  await app.waitUntil(() => !app.shows("task-account-limit-notice"));
+});
+
 test("signed-in single-account CodeBuddy with a per-model hold hides sign-in button and names the limited model", async () => {
   const cbBoot = {
     teamId: "team-demo",
