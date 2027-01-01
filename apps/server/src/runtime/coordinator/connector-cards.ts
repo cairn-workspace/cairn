@@ -184,6 +184,11 @@ function isGithubPermissionsCard(card: ConnectorCardContent): boolean {
   );
 }
 
+function installationIdOf(actionUrl: string | undefined): number | undefined {
+  const match = /\/installations\/(\d+)(?:\/|$)/.exec(actionUrl ?? '');
+  return match === null ? undefined : Number(match[1]);
+}
+
 export async function answerConnectorCard(
   deps: ConnectorCardAnswerDeps,
   teamId: string,
@@ -221,6 +226,7 @@ export async function answerConnectorCard(
       },
       teamId,
       asked.missingPermissions,
+      installationIdOf(asked.actionUrl),
     );
     if (!verified.ok) {
       if (verified.reason === 'not_connected') {
@@ -230,12 +236,16 @@ export async function answerConnectorCard(
         verified.status !== undefined
           ? ` (GitHub returned HTTP ${verified.status}). Please try again.`
           : '. GitHub could not be reached; please try again.';
-      throw new HttpError(502, `Could not verify GitHub permissions${suffix}`);
+      throw new HttpError(502, `Could not verify GitHub permissions${suffix}`, undefined, {
+        code: 'github_permission_check_failed',
+      });
     }
     if (verified.missingPermissions.length > 0) {
       throw new HttpError(
         409,
         `GitHub permissions are still missing: ${verified.missingPermissions.join(', ')}. Accept them on GitHub and try again.`,
+        undefined,
+        { missingPermissions: verified.missingPermissions },
       );
     }
   }

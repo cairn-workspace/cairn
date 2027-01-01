@@ -151,6 +151,7 @@ export async function verifyGithubInstallationPermissions(
   },
   teamId: string,
   requestedPermissions?: readonly string[],
+  installationId?: number,
 ): Promise<GithubPermissionVerifyOutcome> {
   const access = await teamGithubToken(deps, teamId);
   if (!('token' in access)) return { ok: false, reason: 'not_connected' };
@@ -183,7 +184,7 @@ export async function verifyGithubInstallationPermissions(
       now() + PERMISSIONS_CACHE_TTL_MS,
       evaluated,
     );
-    const relevant =
+    const ofApp =
       app === null
         ? installations
         : installations.filter(
@@ -191,6 +192,8 @@ export async function verifyGithubInstallationPermissions(
               typeof inst.app_slug !== 'string' ||
               inst.app_slug.toLowerCase() === app.slug.toLowerCase(),
           );
+    const asked = ofApp.filter((inst) => inst.id === installationId);
+    const relevant = asked.length > 0 ? asked : ofApp;
     const requested = requestedPermissions?.filter((item) => item.trim().length > 0) ?? [];
     if (relevant.length === 0) {
       const fallbackMissing =

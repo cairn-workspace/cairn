@@ -89,7 +89,8 @@ describe('GitHub permissions ConnectorCard verification (#9143)', () => {
     try {
       const res = await answer({ decision: 'connect', requestId: posted.requestId });
       expect(res.status).toBe(409);
-      const body = (await res.json()) as { error?: string };
+      const body = (await res.json()) as { error?: string; missingPermissions?: string[] };
+      expect(body.missingPermissions).toEqual(['actions:read', 'checks:read']);
       expect(body.error).toContain('actions:read');
       expect(body.error).toContain('checks:read');
       expect(card()?.status).toBe('waiting');
@@ -113,6 +114,12 @@ describe('GitHub permissions ConnectorCard verification (#9143)', () => {
             permissions: accepted
               ? { ...basePerms, actions: 'read', checks: 'read', statuses: 'read' }
               : basePerms,
+          },
+          {
+            id: 888,
+            app_slug: 'cairnwright',
+            target_type: 'Organization',
+            permissions: basePerms,
           },
         ],
       }),
@@ -143,7 +150,8 @@ describe('GitHub permissions ConnectorCard verification (#9143)', () => {
     try {
       const res = await answer({ decision: 'connect', requestId: posted.requestId });
       expect(res.status).toBe(502);
-      const body = (await res.json()) as { error?: string };
+      const body = (await res.json()) as { error?: string; code?: string };
+      expect(body.code).toBe('github_permission_check_failed');
       expect(body.error).toMatch(/could not verify github permissions/i);
       expect(card()?.status).toBe('waiting');
       expect(wakes()).toHaveLength(0);

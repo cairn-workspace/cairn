@@ -155,7 +155,9 @@ test("ConnectorCard handles GitHub missing permissions one-click open and in-pla
     logoUrl: null,
     askedFor: ["owner-perm-1"],
   };
+  let confirms = 0;
   const fixture = createRichTimelineFixture();
+  const shows = (text: string) => app.texts().some((line) => line.includes(text));
 
   const app = await open("../App.tsx", {
     platform: "macos",
@@ -199,7 +201,19 @@ test("ConnectorCard handles GitHub missing permissions one-click open and in-pla
         },
       }),
       "GET *oar/sessions*": () => ({ status: 200, body: { sessions: [], records: [], hasMore: false } }),
-      "POST *connector-requests": () => {
+      "POST *connector-requests": (req) => {
+        const { decision } = JSON.parse(String(req.body)) as { decision: string };
+        if (decision === "cancel") {
+          cardState = { ...cardState, status: "declined" };
+          return { status: 200, body: cardState };
+        }
+        confirms += 1;
+        if (confirms === 1) {
+          return { status: 409, body: { error: "not granted", missingPermissions: ["actions:read"] } };
+        }
+        if (confirms === 2) {
+          return { status: 502, body: { error: "unreachable", code: "github_permission_check_failed" } };
+        }
         cardState = {
           ...cardState,
           status: "connected",
@@ -212,6 +226,9 @@ test("ConnectorCard handles GitHub missing permissions one-click open and in-pla
 
   await app.waitFor("connector-card-connector-perm-1");
   await app.waitFor("connector-missing-permissions");
+  expect(shows("读取 Actions 运行结果、读取检查结果")).toBe(true);
+  expect(shows("actions:read")).toBe(false);
+  expect(shows("暂不更新")).toBe(true);
   await snap(app, "8977-01-permissions-waiting.png");
 
   const beforeOpen = captureLayoutSnapshot(app, {
@@ -225,6 +242,26 @@ test("ConnectorCard handles GitHub missing permissions one-click open and in-pla
   assertZeroLayoutShift(beforeOpen, afterOpen, 1);
   await snap(app, "8977-02-permissions-opened.png");
 
+  await app.press("connector-connect");
+  await app.waitFor("connector-problem");
+  expect(app.shows("connector-receipt-connector-perm-1")).toBe(false);
+  expect(shows("GitHub 上还没有接受，仍缺少：读取 Actions 运行结果")).toBe(true);
+  expect(shows("接受新权限")).toBe(true);
+  await snap(app, "9143-01-still-missing.png");
+
+  await app.press("connector-connect");
+  await app.press("connector-connect");
+  await app.waitUntil(() => shows("没能从 GitHub 查到权限"));
+  await snap(app, "9143-02-check-failed.png");
+
+  await app.press("connector-decline");
+  await app.waitFor("connector-reopen");
+  expect(shows("未更新 GitHub 权限")).toBe(true);
+  expect(shows("更新权限")).toBe(true);
+  await snap(app, "9143-03-declined.png");
+
+  await app.press("connector-reopen");
+  await app.press("connector-connect");
   await app.press("connector-connect");
   await app.waitFor("connector-receipt-connector-perm-1");
   await snap(app, "8977-03-permissions-settled.png");
