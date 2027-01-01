@@ -1,10 +1,11 @@
 import type { ActiveRun, ChiefThread } from '@cairn/shared';
 import { isChiefSideThreadId, TURN_ERROR_ID_PREFIX } from '@cairn/shared';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { chiefMessage, chiefThread, coordinatorInput, imTurnOrigin } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import { LATE_RETRY_NOTE } from '../../prompts/cut-off-turn.js';
 import {
   foldWatchWakes,
   isWatchWake,
@@ -15,6 +16,7 @@ import { wakeCoordinator } from './coordinator-context.js';
 import { askQuestionContentOf } from './coordinator-question-store.js';
 import { CHIEF_MSG_ID_PREFIX } from './coordinator-rows.js';
 import type { ChiefDeps } from './coordinator-store.js';
+import { consumedSteers } from './cut-off-turn.js';
 import {
   getChiefThread,
   requireUnarchivedProject,
@@ -44,35 +46,10 @@ interface RequeuedTurn {
   readonly fromStepIds: readonly string[];
 }
 
-function consumedSteers(
-  db: Db,
-  stepId: string,
-): { readonly contents: readonly string[]; readonly ownerMessageIds: readonly string[] } {
-  const steers = db
-    .select({
-      content: coordinatorInput.content,
-      ownerMessageIds: coordinatorInput.ownerMessageIds,
-    })
-    .from(coordinatorInput)
-    .where(
-      and(
-        eq(coordinatorInput.stepId, stepId),
-        eq(coordinatorInput.kind, 'steer'),
-        eq(coordinatorInput.state, 'consumed'),
-      ),
-    )
-    .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
-    .all();
-  return {
-    contents: steers.map((steer) => steer.content),
-    ownerMessageIds: steers.flatMap((steer) => steer.ownerMessageIds),
-  };
-}
-
 export function failedTurnsSinceLastRun(
   db: Db,
   threadId: string,
-  opts: { endedStepId?: string } = {},
+  opts: { endedStepId?: string; onLaterTurn?: (content: string) => void } = {},
 ): FailedTurn[] {
   const inputs = db
     .select()
@@ -102,7 +79,9 @@ export function failedTurnsSinceLastRun(
       .get();
     if (error === undefined) {
       if (input.state === 'released') continue;
-      break;
+      if (opts.onLaterTurn === undefined || failed.length > 0) break;
+      opts.onLaterTurn(input.content);
+      continue;
     }
     const steers = consumedSteers(db, input.stepId);
     const hotHold = hotHoldAnsweredCoordinatorCardsForStep(db, threadId, input.stepId);
@@ -118,6 +97,30 @@ export function failedTurnsSinceLastRun(
     });
   }
   return failed;
+}
+
+/**
+ * The newest failed turns with everything that ran after them stepped over, so an owner who wrote
+ * again before pressing Retry can still retry them. Each carries a note that newer work ran since,
+ * and a worker update that a later turn already handled is left out.
+ */
+function failedTurnsBehindLaterRuns(db: Db, threadId: string): FailedTurn[] {
+  const covered = new Set<string>();
+  const failed = failedTurnsSinceLastRun(db, threadId, {
+    onLaterTurn: (content) => {
+      for (const provenance of watchWakeProvenances(content)) covered.add(provenance);
+    },
+  });
+  return failed.map((turn) => {
+    const initialContent = isWatchWake(turn.initialContent)
+      ? (withoutWatchBlocks(turn.initialContent, covered) ?? '')
+      : turn.initialContent;
+    const parts = [initialContent, ...turn.steerContents].filter((part) => part !== '');
+    const late = { ...turn, initialContent, content: parts.join('\n\n') };
+    return late.content === '' || isPureWatchWake(late) || late.content.endsWith(LATE_RETRY_NOTE)
+      ? late
+      : { ...late, content: `${late.content}\n\n${LATE_RETRY_NOTE}` };
+  });
 }
 
 function requeuedTurns(failed: readonly FailedTurn[]): RequeuedTurn[] {
@@ -308,7 +311,7 @@ export function retryFailedChiefTurns(
   deps: ChiefDeps,
   teamId: string,
   threadId: string,
-): { retried: number; thread: ChiefThread } {
+): { retried: number; clearedMessageIds: string[]; thread: ChiefThread } {
   const result = deps.db.transaction((tx) => {
     const threadRow = getChiefThread({ db: tx }, threadId);
     if (!threadRow || threadRow.teamId !== teamId || isChiefSideThreadId(threadRow.id)) {
@@ -318,12 +321,16 @@ export function retryFailedChiefTurns(
     if (threadRow.activeRun !== null) {
       throw new HttpError(409, 'chief thread turn in flight');
     }
-    const failed = failedTurnsSinceLastRun(tx, threadId);
+    const sinceLastRun = failedTurnsSinceLastRun(tx, threadId);
+    const failed =
+      sinceLastRun.length > 0 ? sinceLastRun : failedTurnsBehindLaterRuns(tx, threadId);
     if (failed.length === 0) {
       throw new HttpError(409, 'no failed Coordinator turn to retry', 'conflict');
     }
     const replayable = failed.filter(
-      (turn) => !(isPureWatchWake(turn) && watchWakeAlreadyDelivered(tx, threadId, turn.stepId)),
+      (turn) =>
+        turn.content !== '' &&
+        !(isPureWatchWake(turn) && watchWakeAlreadyDelivered(tx, threadId, turn.stepId)),
     );
     for (const turn of replayable) {
       if (turn.projectId !== null) requireUnarchivedProject(tx, turn.projectId);
@@ -341,7 +348,11 @@ export function retryFailedChiefTurns(
     }
     const fresh = getChiefThread({ db: tx }, threadId);
     if (!fresh) throw new Error('chief thread missing after retry');
-    return { retried: replayable.length, thread: toLiveChiefThreadRecord(tx, teamId, fresh) };
+    return {
+      retried: replayable.length,
+      clearedMessageIds: failed.map((turn) => `${TURN_ERROR_ID_PREFIX}${turn.stepId}`),
+      thread: toLiveChiefThreadRecord(tx, teamId, fresh),
+    };
   });
   deps.hub.publish(teamId, () => ({ type: 'chief.updated' }));
   if (result.retried > 0) {

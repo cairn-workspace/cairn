@@ -481,7 +481,7 @@ describe('Coordinator ask_user owner answer preservation and replay (#8957)', ()
     );
   });
 
-  test('4. hot-hold ask_user answer followed by post-answer tool call does NOT auto-replay on quota failure', async () => {
+  test('4. hot-hold ask_user answer followed by post-answer tool call continues on the next account and names the finished call', async () => {
     let ctxRef!: ReturnType<typeof setupSupervisor>;
     const stepId = 'step-post-tool-guard';
     const ctx = setupSupervisor(
@@ -527,7 +527,7 @@ describe('Coordinator ask_user owner answer preservation and replay (#8957)', ()
             });
             return;
           }
-          emit({ kind: 'text_delta', text: 'unexpected replay after side effect' });
+          emit({ kind: 'text_delta', text: 'finished after the guarded step' });
           emit({ kind: 'turn_ended', outcome: { kind: 'completed' } });
         },
       },
@@ -546,8 +546,13 @@ describe('Coordinator ask_user owner answer preservation and replay (#8957)', ()
       model: GEMINI,
     });
 
-    expect(res.status).toBe('failed');
-    expect(ctx.prompts).toHaveLength(1);
+    expect(res.status).toBe('completed');
+    expect(ctx.prompts).toHaveLength(2);
+    expect(ctx.prompts[1]?.prompt).toContain('[Continue this turn]');
+    expect(ctx.prompts[1]?.prompt).toContain('- bash: done');
+    expect(ctx.prompts[1]?.prompt).toContain(
+      '[owner answered Coordinator question: Run: Proceed? -> yes]',
+    );
     expect(
       threadAccountId(ctx.store, { teamId: ctx.s.team.id, threadId: ctx.threadId }, 'antigravity'),
     ).toBe('acct-b');

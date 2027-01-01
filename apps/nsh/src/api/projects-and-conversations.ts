@@ -90,8 +90,12 @@ export function reportNotificationDeliveryFailed(
   return nshApiClient(host).chief.notificationDeliveryFailed<{ ok: boolean }>(teamId, entityId, deliveryId);
 }
 
-export function retryFailedTurns(host: HostConfig, teamId: string, threadId: string): Promise<unknown> {
-  return nshApiClient(host).chief.retry(teamId, threadId);
+export function retryFailedTurns(
+  host: HostConfig,
+  teamId: string,
+  threadId: string,
+): Promise<{ clearedMessageIds?: string[] }> {
+  return nshApiClient(host).chief.retry<{ clearedMessageIds?: string[] }>(teamId, threadId);
 }
 
 interface OutgoingMessage {
