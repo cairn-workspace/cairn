@@ -1,4 +1,4 @@
-import { markedParagraph } from "../../../../packages/shared/src/protocol/reply-mark";
+import { markedParagraph, withoutMarks } from "../../../../packages/shared/src/protocol/reply-mark";
 import { type ReplyWidget, splitReplyWidgets } from "../../../../packages/shared/src/protocol/reply-widget";
 import {
   INLINE_IMAGE_MIME_BY_EXT,
@@ -358,8 +358,10 @@ function addWords(text: string, parts: ReplyPart[], streaming: boolean) {
         continue;
       }
       const joined = piece.text.replace(/^\s*\n|\s+$/g, "");
-      const marked = streaming || parts.some((part) => part.kind === "text" && part.marked) ? null : markedParagraph(joined);
-      for (const segment of marked ? [marked.before, marked.paragraph, marked.after] : [joined]) {
+      const alreadyMarked = parts.some((part) => part.kind === "text" && part.marked);
+      const marked = streaming || alreadyMarked ? null : markedParagraph(joined);
+      const plainJoined = !streaming && alreadyMarked ? withoutMarks(joined) : joined;
+      for (const segment of marked ? [marked.before, marked.paragraph, marked.after] : [plainJoined]) {
         if (segment.trim()) parts.push({ kind: "text", key: `text-${parts.length}`, text: segment.replace(/^\s*\n|\s+$/g, ""), ...(segment === marked?.paragraph ? { marked: true } : {}) });
       }
     }

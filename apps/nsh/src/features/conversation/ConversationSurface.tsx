@@ -1,4 +1,4 @@
-import { cleanup, computed, type JSX, View, type ViewRef } from "nsh";
+import { cleanup, computed, type JSX, Text, View, type ViewRef } from "nsh";
 import { liveQuickReplies } from "../../../../../packages/shared/src/protocol/quick-replies";
 import type { CairnArtifact, CairnTodo, OarStreamRecord } from "../../api/types";
 import { t } from "../../i18n";
@@ -25,7 +25,7 @@ import { takeoverCardOf } from "../../lib/takeover-card";
 import type { resolveTaskAccountState } from "../../lib/task-account";
 import { anchorTaskArtifacts } from "../../lib/task-artifact-anchors";
 import type { taskOriginConversation } from "../../lib/task-origin";
-import { preparingLabel } from "../../lib/task-standing";
+import { preparingLabel, watchStanding, withLatinSpaces } from "../../lib/task-standing";
 import { createSelectionHandlers } from "../../lib/transcript-pane";
 import { extractChangedFiles, mergeChangedFilesWithPaths } from "../../lib/turn-summary";
 import { type PlacedWork, projectWorkTrace, type TraceItem, visibleReply, type WorkStep, hasCheckoutWorkStep, taskReceiptChangedFiles, type StepTokenUsage } from "../../lib/work-trace";
@@ -65,6 +65,7 @@ import {
   withdrawQueuedOarInput,
 } from "../../store/app-store";
 import { InlineErrorSlot } from "../../ui/feedback";
+import { Icon } from "../../ui/icons";
 import { LoadingLine, ShimmerText, SkeletonMessages } from "../../ui/loading";
 import { NoticeCard } from "../../ui/notice-card";
 import { ReplyChips } from "../../ui/reply-chips";
@@ -269,6 +270,12 @@ function OarTranscript(props: OarTranscriptProps) {
   const firstUserIdx = computed(() => props.groupedOar().findIndex((entry) => entry.kind === "user"));
   const hasUser = computed(() => firstUserIdx() !== -1);
   const hasCheckoutInWork = computed(() => hasCheckoutWorkStep(props.groupedOar()));
+  const activeWatchTodo = () => {
+    const todo = props.todo();
+    return todo?.waitingOn?.on === "watch" && todo.phase !== "done" && todo.phase !== "cancelled"
+      ? todo
+      : null;
+  };
   const receiptFiles = computed(() => taskReceiptChangedFiles(props.rawRecords?.() ?? []));
   const rowMeta = computed(() => {
     const list = props.groupedOar();
@@ -445,6 +452,42 @@ function OarTranscript(props: OarTranscriptProps) {
           </If>
           <View class="w-full gap-1.5">
             {props.handoffNode?.()}
+            <If when={activeWatchTodo()}>
+              {(watching) => {
+                const w = () => (watching().waitingOn?.on === "watch" ? watching().waitingOn?.watch : undefined);
+                const iconName = () =>
+                  w()?.kind === "pr"
+                    ? "git-pull-request"
+                    : w()?.kind === "webhook"
+                      ? "webhook"
+                      : w()?.kind === "script"
+                        ? "terminal"
+                        : "clock";
+                const detail = () => (w()?.kind === "pr" ? t("standing.watchPrHint") : t("standing.watchActiveHint"));
+                return (
+                  <View
+                    testID="task-watch-notice"
+                    class="w-full flex-row items-center gap-2 rounded-[10px] border border-foreground/[0.08] bg-foreground/[0.04] px-3 py-1.5"
+                  >
+                    <Icon name={iconName()} size={15} tone="muted" />
+                    <Text
+                      testID="task-watch-notice-title"
+                      class="min-w-0 shrink text-[13px] text-foreground"
+                      style={{ numberOfLines: 1 }}
+                    >
+                      {withLatinSpaces(watchStanding(watching()))}
+                    </Text>
+                    <Text
+                      testID="task-watch-notice-detail"
+                      class="min-w-0 flex-1 text-right text-[12px] text-muted-foreground"
+                      style={{ numberOfLines: 1 }}
+                    >
+                      {detail()}
+                    </Text>
+                  </View>
+                );
+              }}
+            </If>
             <TaskLimitNotice todo={props.todo} state={props.taskAccount} />
           </View>
         </If>
@@ -750,7 +793,7 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
                         msgId={msg().id}
                         at={msg().createdAt}
                         leadsOn={props.leadsOn(tailMsg().id)}
-                        awaited={entry().memberIds.includes(props.awaitedReply() ?? "")}
+                        awaited={entry().memberIds.includes(props.awaitedReply() ?? "") && !props.question()}
                         interrupted={props.chiefWorkState(tailMsg().id, workTrace().steps) === "stopped"}
                         tokenUsage={tailMsg().tokenUsage ?? undefined}
                         reports={props.reportedTasks().forReply.get(tailMsg().id)}

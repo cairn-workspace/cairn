@@ -86,7 +86,7 @@ export function createReplyToOwnerTool(
     description:
       `Deliver your message to ${audience} explicitly through a tool and close this turn's reply. ` +
       'Use this for answers to questions, research summaries, and informational/status wake reports ' +
-      '(put a decision question in <mark>...</mark> and concrete options in text; when a wake prompt explicitly requests ask_user with mergeSessionId or targetSessionId, call ask_user instead). ' +
+      '(pair any <mark>...</mark> decision sentence with matching `suggestedReplies` or a `<replies>` tail; when a wake prompt explicitly requests ask_user with mergeSessionId or targetSessionId, call ask_user instead). ' +
       'Pass authorized attachmentIds (from wake summaries `[attachmentId=...]`) when referencing Worker deliverables. ' +
       'For status answers and factual reports where no owner decision is required, write crisp declarative sentences without trailing offer questions (for example "需要我…吗？" or "Want me to ...?"). ' +
       'Call at most one closing tool per turn; do not also call no_action_needed. ' +

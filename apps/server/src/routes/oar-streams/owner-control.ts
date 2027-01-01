@@ -459,11 +459,14 @@ async function stopOarSessionByOwner(
   }
   if (row.kind === 'worker') {
     try {
-      settleOarWorkerTodoStopped(svcOf(ctx), {
-        id: sessionId,
-        teamId: ctx.team.id,
-        kind: 'worker',
-      });
+      settleOarWorkerTodoStopped(
+        { ...svcOf(ctx), machineHub: ctx.machineHub },
+        {
+          id: sessionId,
+          teamId: ctx.team.id,
+          kind: 'worker',
+        },
+      );
     } catch (err) {
       ctx.logger?.warn({ err, sessionId }, 'failed to settle stopped worker todo');
     }

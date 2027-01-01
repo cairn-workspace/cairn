@@ -14616,6 +14616,7 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                     "machine",
                     "quota",
                     "github-lookup",
+                    "watch",
                   ],
                   "type": "string",
                 },
@@ -14653,6 +14654,73 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                       "type": "null",
                     },
                   ],
+                },
+                "watch": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "cron": {
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                    "events": {
+                      "items": {
+                        "enum": [
+                          "merged",
+                          "comment",
+                          "review",
+                          "check_failed",
+                          "checks_passed",
+                        ],
+                        "type": "string",
+                      },
+                      "maxItems": 5,
+                      "minItems": 1,
+                      "type": "array",
+                    },
+                    "id": {
+                      "type": "string",
+                    },
+                    "kind": {
+                      "enum": [
+                        "timer",
+                        "pr",
+                        "webhook",
+                        "script",
+                        "recurring",
+                      ],
+                      "type": "string",
+                    },
+                    "nextRunAt": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer",
+                        },
+                        {
+                          "type": "null",
+                        },
+                      ],
+                    },
+                    "prNumber": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer",
+                    },
+                    "repo": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "nextRunAt",
+                  ],
+                  "type": "object",
                 },
               },
               "required": [
@@ -33865,6 +33933,7 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
             "machine",
             "quota",
             "github-lookup",
+            "watch",
           ],
           "type": "string",
         },
@@ -33902,6 +33971,73 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
               "type": "null",
             },
           ],
+        },
+        "watch": {
+          "additionalProperties": false,
+          "properties": {
+            "cron": {
+              "type": [
+                "string",
+                "null",
+              ],
+            },
+            "events": {
+              "items": {
+                "enum": [
+                  "merged",
+                  "comment",
+                  "review",
+                  "check_failed",
+                  "checks_passed",
+                ],
+                "type": "string",
+              },
+              "maxItems": 5,
+              "minItems": 1,
+              "type": "array",
+            },
+            "id": {
+              "type": "string",
+            },
+            "kind": {
+              "enum": [
+                "timer",
+                "pr",
+                "webhook",
+                "script",
+                "recurring",
+              ],
+              "type": "string",
+            },
+            "nextRunAt": {
+              "anyOf": [
+                {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer",
+                },
+                {
+                  "type": "null",
+                },
+              ],
+            },
+            "prNumber": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer",
+            },
+            "repo": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string",
+            },
+          },
+          "required": [
+            "id",
+            "kind",
+            "nextRunAt",
+          ],
+          "type": "object",
         },
       },
       "required": [

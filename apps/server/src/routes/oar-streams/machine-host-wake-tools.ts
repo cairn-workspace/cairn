@@ -14,6 +14,7 @@ import { todo } from '../../db/schema.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { oarStreamStoreOf } from '../../runtime/oar/oar-worker-dispatch-context.js';
 import { offerTaskApp } from '../../runtime/tasks/task-apps.js';
+import { getTodo } from '../../runtime/tasks/todo-read.js';
 import {
   createScriptWatch,
   scriptWatchCreateSchemaFields,
@@ -128,6 +129,10 @@ export function registerMachineOarHostWakeToolRoutes(app: Hono, ctx: AppContext)
     const body = parseWith(oarHostToolWatchBodySchema, await jsonBody(c), 'body');
     const bound = hostToolWorkerSession(ctx, runner, body);
     const targetTodo = requireLinkedTodo(ctx, runner.teamId, bound.id);
+    const publishWatchTodo = () => {
+      const updated = getTodo(ctx, targetTodo.id);
+      if (updated !== null) ctx.hub.publishTodoDoc(updated.teamId, updated);
+    };
     if (body.action === 'cancel') {
       const result = cancelWatch(
         { db: ctx.db, hub: ctx.hub, user: ctx.user, machineHub: ctx.machineHub },
@@ -137,6 +142,7 @@ export function registerMachineOarHostWakeToolRoutes(app: Hono, ctx: AppContext)
           todoId: targetTodo.id,
         },
       );
+      publishWatchTodo();
       return c.json(result);
     }
     if (body.kind === 'timer') {
@@ -153,6 +159,7 @@ export function registerMachineOarHostWakeToolRoutes(app: Hono, ctx: AppContext)
           ...(body.delaySeconds !== undefined ? { delaySeconds: body.delaySeconds } : {}),
         },
       );
+      publishWatchTodo();
       return c.json(record);
     }
     if (body.kind === 'pr') {
@@ -175,6 +182,7 @@ export function registerMachineOarHostWakeToolRoutes(app: Hono, ctx: AppContext)
           ...(body.debounceMs !== undefined ? { debounceMs: body.debounceMs } : {}),
         },
       );
+      publishWatchTodo();
       return c.json(record);
     }
     if (body.kind === 'script') {
@@ -202,6 +210,7 @@ export function registerMachineOarHostWakeToolRoutes(app: Hono, ctx: AppContext)
             : {}),
         },
       );
+      publishWatchTodo();
       return c.json(record);
     }
     const record = createWatchUrl(
@@ -218,6 +227,7 @@ export function registerMachineOarHostWakeToolRoutes(app: Hono, ctx: AppContext)
         ...(body.filter !== undefined ? { filter: body.filter } : {}),
       },
     );
+    publishWatchTodo();
     return c.json(record);
   });
 }

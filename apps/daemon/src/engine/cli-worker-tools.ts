@@ -729,7 +729,7 @@ export function createOarHostTools(
       name: TOOL_NAMES.watch,
       alwaysLoad: true,
       description:
-        'Create or cancel a one-shot wake watch for this task: timer (delaySeconds/runAt), GitHub PR event (prNumber, including checks_passed/check_failed/merged/comment/review), inbound webhook callback URL, or bounded daemon-side script condition probe (kind="script", keeping noisy stdout/stderr/errors out of context until matched). Use action="create" with kind="timer"|"pr"|"webhook"|"script", or action="cancel" with watchId. After opening a PR, attach kind="pr" instead of polling with sleep. For repeated timer checks, use exponential backoff and stop + report to the owner after repeated unchanged checks.',
+        'Create or cancel a one-shot wake watch for this task: timer (delaySeconds/runAt), GitHub PR event (prNumber, including checks_passed/check_failed/merged/comment/review), inbound webhook callback URL, or bounded daemon-side script condition probe (kind="script", keeping noisy stdout/stderr/errors out of context until matched). Use action="create" with kind="timer"|"pr"|"webhook"|"script", or action="cancel" with watchId. After opening a PR, attach Cairn kind="pr" (automatically polls GitHub as fallback even without webhooks) instead of sleep loops or harness-native schedule. For repeated timer checks, use exponential backoff and stop + report to the owner after repeated unchanged checks.',
       inputSchema: WATCH_TOOL_INPUT_SCHEMA,
       invoke: async (args) => {
         const action = typeof args.action === 'string' ? args.action : '';

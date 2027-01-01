@@ -15,14 +15,19 @@ import {
   titleAuthor,
   type WorkerHandBack,
 } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
-import { session } from '../../db/schema.js';
+import { and, eq } from 'drizzle-orm';
+import { schedule, session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import type { ReconcileStaleMemoryHintsResult } from '../../memory/memory-conflict.js';
 import { handBackInstruction } from '../../prompts/worker.js';
 import { escapedOutputsNoticeForReply } from '../../runtime/tasks/reply-external-outputs.js';
 import { getTodo } from '../../runtime/tasks/todo-read.js';
 import { setTodoPhase } from '../../runtime/tasks/todos.js';
+import { notifyScheduleClock } from '../../state/schedules/schedules.js';
+import {
+  type ScriptWatchHub,
+  stopScriptWatchOnMachine,
+} from '../../state/schedules/script-watch.js';
 import type { ChiefDeps } from '../coordinator/coordinator-store.js';
 import { baseBranchOf, shipLandedOnBase } from '../coordinator/delivery-fact.js';
 import { safeTaskLink } from '../coordinator/service.js';
@@ -111,9 +116,11 @@ export function completedWakePrompt(
   staleMemoryOutcome: ReconcileStaleMemoryHintsResult | null = null,
   verification: RunVerificationSummary | null = null,
   hasOpenWorkerCard = false,
+  activeWatchSummary?: string,
 ): string {
   const sid = sessionId ? ` (sessionId=${sessionId})` : '';
-  const statusSuffix = `${sid} status=completed. ${wakeStateToken('headline-worker', record.id)}`;
+  const watchData = activeWatchSummary !== undefined ? { activeWatchSummary } : undefined;
+  const statusSuffix = `${sid} status=completed. ${wakeStateToken('headline-worker', record.id, watchData)}`;
   const shipLine = deliveryLine(record.id, sessionId ?? '', gitReceipt);
   const artifactCheck = evaluateWorkerArtifactCheck({
     title: record.title,
@@ -144,6 +151,7 @@ export function completedWakePrompt(
     wakeStateToken('closing', record.id, {
       sessionId: sessionId ?? '',
       ...(hasOpenWorkerCard ? { hasOpenWorkerCard: true } : {}),
+      ...(activeWatchSummary !== undefined ? { activeWatchSummary } : {}),
     }),
   ].join('\n');
 }
@@ -271,6 +279,7 @@ export function notifyCoordinatorOfStoppedWorker(
 export function settleOarWorkerTodoStopped(
   deps: ChiefDeps & {
     store?: Pick<OarStreamStore, 'readSessionMetadata' | 'writeSessionMetadata'>;
+    machineHub?: ScriptWatchHub | undefined;
   },
   sessionRow: {
     id: string;
@@ -298,6 +307,22 @@ export function settleOarWorkerTodoStopped(
   if (row.hasChanges && !shipLandedOnBase(sess?.ship, baseBranchOf(deps.db, row.projectId))) {
     if (row.phase === 'waiting_merge') return getTodo(deps, row.id);
     return setTodoPhase(deps, row.id, 'waiting_merge', { lastRunAt: nowMs() }, { cause: 'stop' });
+  }
+  const activeSchedules = deps.db
+    .select()
+    .from(schedule)
+    .where(and(eq(schedule.todoId, row.id), eq(schedule.enabled, true)))
+    .all();
+  if (activeSchedules.length > 0) {
+    deps.db
+      .update(schedule)
+      .set({ enabled: false, nextRunAt: null, pausedReason: 'Stopped by user' })
+      .where(and(eq(schedule.todoId, row.id), eq(schedule.enabled, true)))
+      .run();
+    for (const sched of activeSchedules) {
+      stopScriptWatchOnMachine(deps.machineHub, sched);
+    }
+    notifyScheduleClock(deps.db);
   }
   return setTodoPhase(deps, row.id, 'stopped', { lastRunAt: nowMs() }, { cause: 'stop' });
 }

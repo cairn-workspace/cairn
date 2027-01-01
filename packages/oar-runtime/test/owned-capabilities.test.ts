@@ -158,7 +158,9 @@ test('ownedPromptGuidanceForRuntime appends rules idempotently only when runtime
   const bare = ownedPromptGuidanceForRuntime(promptRuntimeId, undefined, true);
   expect(bare).toBeDefined();
   expect(bare).toContain('Publish pages and HTML artifacts through Cairn outputs');
-  expect(bare).toContain('Reminders and recurring jobs use Cairn automations');
+  expect(bare).toContain(
+    'Reminders, recurring jobs, and task waits/timers use Cairn automations or watch',
+  );
 
   const withContext = ownedPromptGuidanceForRuntime(promptRuntimeId, 'Base context.', true);
   expect(withContext?.startsWith('Base context.\n\n')).toBe(true);
@@ -283,7 +285,9 @@ describe('first-turn prompt guidance fallback for adapters refusing appendSystem
     const prompt = 'Draw a diagram of the auth flow.';
     const acpPrompt = ownedFirstTurnPromptGuidanceForRuntime('acp', prompt, true);
     expect(acpPrompt).toContain('Publish pages and HTML artifacts through Cairn outputs');
-    expect(acpPrompt).toContain('Reminders and recurring jobs use Cairn automations');
+    expect(acpPrompt).toContain(
+      'Reminders, recurring jobs, and task waits/timers use Cairn automations or watch',
+    );
     expect(acpPrompt).toContain('Deliver files through Cairn outputs inside the workspace');
     expect(acpPrompt.endsWith(prompt)).toBe(true);
     expect(ownedFirstTurnPromptGuidanceForRuntime('acp', acpPrompt, true)).toBe(acpPrompt);

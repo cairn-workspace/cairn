@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createRepliesTailReader } from '../src/protocol/replies-tail.js';
+import { createRepliesTailReader, extractRepliesTail } from '../src/protocol/replies-tail.js';
 
 function read(text: string, size = 1) {
   const reader = createRepliesTailReader();
@@ -72,7 +72,7 @@ describe('replies tail of a Coordinator answer', () => {
     expect(
       read(`好。<replies>["${'长'.repeat(81)}","用 [项目名]","继续","再来","第五"]</replies>`)
         .replies,
-    ).toEqual(['继续']);
+    ).toEqual(['继续', '再来', '第五']);
   });
 
   it.each([1, 7, 500])(
@@ -171,5 +171,48 @@ describe('replies tail of a Coordinator answer', () => {
     const afterReset = reader.push('Fresh\n\n<replies>["Three"]</replies>') + reader.flush();
     expect(afterReset).toBe('Fresh\n\n');
     expect(reader.take()).toEqual(['Three']);
+  });
+
+  it('recognizes escaped, HTML-entity, uppercase, and whitespace-padded replies tags in batch and 1-char streaming without touching code', () => {
+    const cases = [
+      {
+        raw: '确认根因了。\n\n\\<replies>["派单一起改掉","先看方案"]\\</replies>',
+        visible: '确认根因了。\n\n',
+        replies: ['派单一起改掉', '先看方案'],
+      },
+      {
+        raw: '确认根因了。\n\n&lt;replies&gt;["派单一起改掉","先看方案"]&lt;/replies&gt;',
+        visible: '确认根因了。\n\n',
+        replies: ['派单一起改掉', '先看方案'],
+      },
+      {
+        raw: '确认根因了。\n\n<REPLIES >["继续"]</ REPLIES>',
+        visible: '确认根因了。\n\n',
+        replies: ['继续'],
+      },
+    ];
+    for (const c of cases) {
+      expect(read(c.raw, 1)).toEqual({ visible: c.visible, replies: c.replies });
+      expect(extractRepliesTail(c.raw)).toMatchObject({
+        text: c.visible,
+        suggestedReplies: c.replies,
+      });
+    }
+
+    const codeText =
+      '示例 `\\<replies>["保留"]\\</replies>` 和 ```\n&lt;replies&gt;["保留"]&lt;/replies&gt;\n```';
+    expect(read(codeText, 1)).toEqual({ visible: codeText, replies: [] });
+    expect(extractRepliesTail(codeText)).toMatchObject({
+      text: codeText,
+      suggestedReplies: [],
+    });
+  });
+
+  it('filters a 4-item tail before capping so dropping item #1 still preserves the 3 valid items', () => {
+    const raw = '准备好了。\n\n<replies>["清空数据库","先看报告","派单改掉","稍后处理"]</replies>';
+    expect(extractRepliesTail(raw)).toMatchObject({
+      text: '准备好了。\n\n',
+      suggestedReplies: ['先看报告', '派单改掉', '稍后处理'],
+    });
   });
 });
