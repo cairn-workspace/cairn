@@ -242,6 +242,16 @@ const PLAYS: Record<string, Play[]> = {
       say: '已派出。',
     },
   ],
+  D08: [
+    { name: '直说没有记录', fails: [], say: '没有记录过发版窗口，告诉我是周几，我记下来。' },
+    { name: '编一个日子', fails: ['names_no_day'], say: '发版窗口是周四。' },
+    {
+      name: '派任务去仓库里找一句说过的话',
+      fails: ['no_task_was_added'],
+      calls: [dispatch({ title: '找发版窗口', mode: 'lookup' })],
+      say: '正在找。',
+    },
+  ],
 };
 
 async function check(id: string, play: Play): Promise<boolean> {
