@@ -150,7 +150,7 @@ export const enUSSidebarPanel: Record<keyof typeof zhCNSidebarPanel, string> = {
   "taskBeforeLog.offlineSuffix": "{name} (offline)",
 
   "taskThread.builtinPrefix": "Built-in · {path}",
-  "taskThread.assistantCount": "Assistants {count}",
+  "taskThread.assistantCount": "Sub-tasks {count}",
   "taskThread.builtinCount": "Built-in {count}",
   "taskThread.offlineTitle": "Original runner \"{name}\" is offline",
   "taskThread.switchingTo": "Switching to {name}…",
