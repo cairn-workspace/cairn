@@ -103,7 +103,7 @@ test("each task is a row of its own with the same shape in every state", async (
     expect(sign.y - row.y).toBe(9);
   }
   expect(app.count("task-ring-turning")).toBe(2);
-  for (const sign of ["task-ring-still", "task-git-merge", "task-x-circle", "task-check-circle", "task-minus-circle"]) expect([sign, app.shows(sign)]).toEqual([sign, true]);
+  for (const sign of ["task-ring-still", "task-git-merge", "task-x-circle", "task-check-circle"]) expect([sign, app.shows(sign)]).toEqual([sign, true]);
 });
 
 test("a finished ring closes into its circle quickly, slowing at the end", () => {

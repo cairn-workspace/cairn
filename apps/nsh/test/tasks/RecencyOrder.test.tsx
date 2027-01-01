@@ -71,8 +71,8 @@ test("desktop tasks panel, coordinator sidebar, project sidebar, and mentions so
 
   // Open right panel Tasks tab and expand the ended group.
   await app.press("right-toggle-btn");
-  await app.waitFor("tasks-section-ended");
-  await app.press("tasks-section-ended");
+  await app.waitFor("tasks-section-completed");
+  await app.press("tasks-section-completed");
   await app.waitFor("task-row-res-new");
   await app.waitFor("task-row-res-old");
   await app.waitFor("task-row-arch-new");

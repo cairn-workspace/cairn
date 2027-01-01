@@ -14,7 +14,7 @@ import {
 import { batch, signal, Storage } from "nsh";
 import { createProject, fetchGithubRepos, fetchProjectBranches, patchProject, pickLocalFolder } from "../../api/cairn-client";
 import type { CairnProject, CairnTodo, CreateProjectInput, GithubReposResponse, PatchProjectInput, ProjectBranchesResponse } from "../../api/types";
-import { isArchivedSidebarTodo, isCompletedSidebarTodo, isStoppedSidebarTodo } from "../../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
+import { isArchivedSidebarTodo, isCompletedSidebarTodo } from "../../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import { hostConfig, bootstrapData, selectedModelChoice, settingsProjectId, activeProjects, activeTodos, allTodos, errorText, sessionBridge, foldedGroups } from "./state";
 import type { HostActionResult } from "./state";
 import { enqueueOptimisticMutation } from "./mutation-outbox";
@@ -22,7 +22,6 @@ import { openSettings } from "./settings";
 
 export function todoSection(t: CairnTodo): string {
   if (isArchivedSidebarTodo(t)) return "archived";
-  if (isStoppedSidebarTodo(t)) return "stopped";
   if (isCompletedSidebarTodo(t)) return "resolved";
   const raw = (t.section ?? "").trim();
   if (raw in TASK_GROUP_OF) return raw;
@@ -45,7 +44,7 @@ export function tasksUnderWay(
   };
 }
 
-export type TaskGroup = "needs_you" | "in_progress" | "ended";
+export type TaskGroup = "needs_you" | "in_progress" | "completed";
 
 /** The one question a group answers: does the owner have to do something, is it under way, or is it over? */
 export const TASK_GROUP_OF: Record<string, TaskGroup> = {
@@ -53,9 +52,8 @@ export const TASK_GROUP_OF: Record<string, TaskGroup> = {
   needs_input: "needs_you",
   working: "in_progress",
   up_next: "in_progress",
-  resolved: "ended",
-  stopped: "ended",
-  archived: "ended",
+  resolved: "completed",
+  archived: "completed",
 };
 
 export function tasksByGroup(): { id: TaskGroup; label: string; items: CairnTodo[] }[] {
@@ -68,9 +66,9 @@ export function tasksByGroup(): { id: TaskGroup; label: string; items: CairnTodo
       items: [...sortTodosByRecencyDesc(of("working")), ...sortTodosForQueue(of("up_next"))],
     },
     {
-      id: "ended" as const,
-      label: t("storeProjects.group.ended"),
-      items: [...sortTodosByRecencyDesc(of("resolved", "stopped")), ...sortArchivedTodosDesc(of("archived"))],
+      id: "completed" as const,
+      label: t("storeProjects.group.completed"),
+      items: [...sortTodosByRecencyDesc(of("resolved")), ...sortArchivedTodosDesc(of("archived"))],
     },
   ].filter((group) => group.items.length > 0);
 }

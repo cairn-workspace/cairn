@@ -48,7 +48,7 @@ export const zhCNApiStoreB = {
 
   "storeProjects.group.needsYou": "等你处理",
   "storeProjects.group.inProgress": "进行中",
-  "storeProjects.group.ended": "已结束",
+  "storeProjects.group.completed": "已完成",
   "storeProjects.moveFailed": "无法移动项目，请重试",
   "storeProjects.renameFailed": "重命名项目失败，请重试",
   "storeProjects.renameGroupFailed": "重命名分组失败，请重试",

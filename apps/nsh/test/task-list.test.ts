@@ -28,7 +28,7 @@ test("a row in the task list names its project and leaves out what its heading a
   expect(rowDetail(todo({ phase: "done", section: "resolved", lastRunAt: hourAgo }), "")).toBe("1 小时前");
   expect(rowDetail(todo({ phase: "building", section: "working" }), "")).toBe("运行中");
   expect(rowDetail(todo({ phase: "done", section: "resolved", hasChanges: true, lastRunAt: hourAgo }), "cairn")).toBe("cairn · 有改动 · 1 小时前");
-  expect(rowDetail(todo({ phase: "stopped", section: "stopped", lastRunAt: hourAgo }), "cairn")).toBe("cairn · 已停止 · 1 小时前");
+  expect(rowDetail(todo({ phase: "stopped", section: "stopped", lastRunAt: hourAgo }), "cairn")).toBe("cairn · 1 小时前");
 });
 
 test("waiting_merge renders git-merge sign, stuck conflict renders x-circle, and every task is in one of three groups", () => {
@@ -63,7 +63,7 @@ test("waiting_merge renders git-merge sign, stuck conflict renders x-circle, and
     expect(sections.map((group) => [group.id, group.items.map((x) => x.id)])).toEqual([
       ["needs_you", ["fail-1", "ask-1"]],
       ["in_progress", ["work-1", "next-1"]],
-      ["ended", ["stop-1", "done-1", "arch-1"]],
+      ["completed", ["stop-1", "done-1", "arch-1"]],
     ]);
   } finally {
     bootstrapData.set(prev);
@@ -82,9 +82,9 @@ test("archived todos use done tone, closed standing, omit redundant standing, an
   });
   expect(taskTone(archivedFromWorking)).toBe("done");
   expect(taskTone(todo({ phase: "failed", section: "failed", archivedAt: twoHoursAgo }))).toBe("done");
-  expect(taskStanding(archivedFromWorking)).toBe("已归档");
-  expect(rowDetail(archivedFromWorking, "cairn")).toBe("cairn · 已归档 · 2 小时前");
-  expect(rowDetail(archivedFromWorking, "")).toBe("已归档 · 2 小时前");
+  expect(taskStanding(archivedFromWorking)).toBe("已完成");
+  expect(rowDetail(archivedFromWorking, "cairn")).toBe("cairn · 2 小时前");
+  expect(rowDetail(archivedFromWorking, "")).toBe("2 小时前");
 
   const fallbackToLastRun = todo({
     phase: "done",
@@ -93,7 +93,7 @@ test("archived todos use done tone, closed standing, omit redundant standing, an
     lastRunAt: twoHoursAgo,
     phaseAt: twoDaysAgo,
   });
-  expect(rowDetail(fallbackToLastRun, "cairn")).toBe("cairn · 已归档 · 2 小时前");
+  expect(rowDetail(fallbackToLastRun, "cairn")).toBe("cairn · 2 小时前");
 
   const fallbackToPhaseAt = todo({
     phase: "done",
@@ -102,7 +102,7 @@ test("archived todos use done tone, closed standing, omit redundant standing, an
     lastRunAt: null,
     phaseAt: twoHoursAgo,
   });
-  expect(rowDetail(fallbackToPhaseAt, "")).toBe("已归档 · 2 小时前");
+  expect(rowDetail(fallbackToPhaseAt, "")).toBe("2 小时前");
 });
 
 test("tasksByGroup sorts archived tasks by archivedAt descending before lastRunAt", () => {

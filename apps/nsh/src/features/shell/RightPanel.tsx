@@ -179,7 +179,7 @@ function NewTabMenu() {
   );
 }
 
-export const foldedTaskSections = signal<Record<string, boolean>>({ ended: true });
+export const foldedTaskSections = signal<Record<string, boolean>>({ completed: true });
 export const selectedTaskIds = signal<Set<string>>(new Set());
 
 function TasksTab() {
