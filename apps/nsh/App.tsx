@@ -124,7 +124,7 @@ import {
   sidebarLaidWidth,
   sidebarWidth,
   toggleRightPanel,
-  tasksBySection,
+  tasksByGroup,
   appUpdatePhase,
   relaunchIntoUpdate,
   toggleSidebar,
@@ -366,7 +366,7 @@ function Workspace() {
   return (
     <TooltipZoom.Provider value={appZoom}>
     <If when={hasNativeControls}>
-      <NativeDockBadge label={trayWaitingCount(tasksBySection()) > 0 ? String(trayWaitingCount(tasksBySection())) : ""} style={{ position: "absolute", width: 0, height: 0 }} />
+      <NativeDockBadge label={trayWaitingCount(tasksByGroup()) > 0 ? String(trayWaitingCount(tasksByGroup())) : ""} style={{ position: "absolute", width: 0, height: 0 }} />
     </If>
     <View
       testID="workspace-root"
@@ -563,7 +563,7 @@ function showMainWindow() {
 }
 
 function syncTray() {
-  const sections = tasksBySection();
+  const sections = tasksByGroup();
   const waiting = trayWaitingCount(sections);
   const awake = keepAwakeEnabled();
   const boot = bootstrapData();

@@ -49,7 +49,7 @@ import {
   browserLaunchingMachineIds, launchComputerScreen, openMachineBrowser, loadArtifactsForActiveView,
   loadComputers, mediaViewer, moveRightTab, openMobileLiveTab, openNativeMenu, openSettings,
   rightExpanded, rightOpen, rightTabs, rightWidth, selectView, selectedBrowserMachineId, selfMachineId,
-  settingsCache, runTodoAction, setRightTab, sidebarOpen, tasksBySection, toggleRightExpanded,
+  settingsCache, runTodoAction, setRightTab, sidebarOpen, tasksByGroup, toggleRightExpanded,
   toggleRightPanel,
   visitedRightTabIds,
 } from "../../store/app-store";
@@ -179,11 +179,11 @@ function NewTabMenu() {
   );
 }
 
-export const foldedTaskSections = signal<Record<string, boolean>>({ resolved: true, archived: true });
+export const foldedTaskSections = signal<Record<string, boolean>>({ completed: true });
 export const selectedTaskIds = signal<Set<string>>(new Set());
 
 function TasksTab() {
-  const sections = () => tasksBySection();
+  const sections = () => tasksByGroup();
   const projectName = (id?: string | null) => bootstrapData()?.projects.find((p) => p.id === id)?.name ?? "";
   const selectedTodos = computed(() => {
     const ids = selectedTaskIds();
@@ -218,21 +218,10 @@ function TasksTab() {
                 class={`h-8 self-start flex-row items-center gap-2 rounded-[10px] px-2 ${FILL.idle}`}
               >
                 <FoldChevron open={!isFolded()} />
-                <If when={sec().id === "resolved" || sec().id === "stopped" || sec().id === "archived"}>
-                  <Text class="text-[13px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
-                    {sec().id === "resolved"
-                      ? t("rightPanel.completedCount", { count: sec().items.length })
-                      : sec().id === "stopped"
-                        ? t("rightPanel.stoppedCount", { count: sec().items.length })
-                        : t("rightPanel.archivedCount", { count: sec().items.length })}
-                  </Text>
-                </If>
-                <If when={sec().id !== "resolved" && sec().id !== "stopped" && sec().id !== "archived"}>
-                  <Text class="text-[13px] text-muted-foreground">{sec().label}</Text>
-                  <View class="h-[17px] min-w-[17px] items-center justify-center rounded-full bg-foreground/[0.08] px-1.5">
-                    <Text class="font-mono text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{sec().items.length}</Text>
-                  </View>
-                </If>
+                <Text class="text-[13px] text-muted-foreground">{sec().label}</Text>
+                <View class="h-[17px] min-w-[17px] items-center justify-center rounded-full bg-foreground/[0.08] px-1.5">
+                  <Text class="font-mono text-[11px] text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>{sec().items.length}</Text>
+                </View>
               </Button>
               <If when={!isFolded()}>
                 <View class="gap-0 pl-2.5">

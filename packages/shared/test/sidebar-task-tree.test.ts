@@ -5,7 +5,6 @@ import {
   classifySidebarTodo,
   isArchivedSidebarTodo,
   isCompletedSidebarTodo,
-  isResolvedSidebarTodo,
   planSidebarTaskTree,
   resolveUpNextExpanded,
   SIDEBAR_UP_NEXT_COLLAPSE_THRESHOLD,
@@ -40,23 +39,22 @@ describe('sidebar-task-tree', () => {
     expect(isCompletedSidebarTodo({ section: 'up_next', phase: 'queued' })).toBe(false);
   });
 
-  it('distinguishes resolved (unarchived done) from archived (archivedAt or closed)', () => {
-    expect(isResolvedSidebarTodo({ section: 'resolved', phase: 'done' })).toBe(true);
+  it('counts done, stopped and archived as completed, and still knows which one is archived', () => {
     expect(isArchivedSidebarTodo({ section: 'resolved', phase: 'done' })).toBe(false);
-    expect(classifySidebarTodo({ section: 'resolved', phase: 'done' })).toBe('resolved');
-    expect(classifySidebarTodo({ section: '', phase: 'merged' })).toBe('resolved');
+    expect(classifySidebarTodo({ section: 'resolved', phase: 'done' })).toBe('completed');
+    expect(classifySidebarTodo({ section: '', phase: 'merged' })).toBe('completed');
 
     expect(
       isArchivedSidebarTodo({ section: 'archived', phase: 'done', archivedAt: 1700000000 }),
     ).toBe(true);
-    expect(
-      isResolvedSidebarTodo({ section: 'archived', phase: 'done', archivedAt: 1700000000 }),
-    ).toBe(false);
+    expect(isCompletedSidebarTodo({ section: 'stopped', phase: 'stopped' })).toBe(true);
+    expect(isCompletedSidebarTodo({ section: null, phase: 'stopped' })).toBe(true);
+    expect(isArchivedSidebarTodo({ section: 'stopped', phase: 'stopped' })).toBe(false);
     expect(
       classifySidebarTodo({ section: 'working', phase: 'building', archivedAt: 1700000000 }),
-    ).toBe('archived');
-    expect(classifySidebarTodo({ section: 'closed', phase: 'closed' })).toBe('archived');
-    expect(classifySidebarTodo({ section: '', phase: 'closed' })).toBe('archived');
+    ).toBe('completed');
+    expect(classifySidebarTodo({ section: 'closed', phase: 'closed' })).toBe('completed');
+    expect(classifySidebarTodo({ section: '', phase: 'closed' })).toBe('completed');
   });
 
   it('removes completed/archived tasks and orders active groups failed -> needs_input -> working -> up_next', () => {

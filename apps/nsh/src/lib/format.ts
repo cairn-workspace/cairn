@@ -63,13 +63,13 @@ export function phaseLabel(phase?: string | null): string {
   if (p === "confirm") return t("format.phase.confirm");
   if (p === "needs_input") return t("format.phase.needsInput");
   if (p === "waiting_merge") return t("format.phase.waitingMerge");
-  if (p === "closed") return t("format.phase.closed");
+  if (p === "closed") return t("format.phase.done");
   if (p.includes("run") || p.includes("work") || p.includes("build")) return t("format.phase.running");
   if (p.includes("plan")) return t("format.phase.planning");
   if (p.includes("wait") || p.includes("ask") || p.includes("need")) return t("format.phase.awaitingYou");
   if (p.includes("review")) return t("format.phase.review");
   if (p.includes("fail") || p.includes("error")) return t("format.phase.failed");
-  if (p.includes("stop") || p.includes("cancel")) return t("format.phase.stopped");
+  if (p.includes("stop") || p.includes("cancel")) return t("format.phase.done");
   if (p.includes("done") || p.includes("complete") || p.includes("merged") || p.includes("landed"))
     return t("format.phase.done");
   return phase ?? t("format.phase.standby");

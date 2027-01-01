@@ -17,7 +17,7 @@ import {
   searchOpen,
   selectView,
   sessionsSheetOpen,
-  tasksBySection,
+  tasksByGroup,
   sidebarTodosForProject,
   toggleGroupFold,
 } from "../../store/app-store";
@@ -41,7 +41,7 @@ export function PhoneDrawer(props: { width: number }) {
   const groups = () => groupedProjects().filter((group) => group.projects.length > 0);
   const waitingProjectIds = () =>
     new Set(
-      (tasksBySection().find((section) => section.id === "needs_input")?.items ?? [])
+      (tasksByGroup().find((section) => section.id === "needs_you")?.items ?? [])
         .map((item) => item.projectId)
         .filter((id): id is string => Boolean(id)),
     );

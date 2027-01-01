@@ -89,7 +89,7 @@ test("each task is a row of its own with the same shape in every state", async (
   const ids = phases.map((_, i) => `t${i}`);
   const app = await start(
     [ASK, PLAN, ...ids.map((id, i) => made(`d${i}`, { id }, 3000 + i))],
-    phases.map((phase, i) => todo(`t${i}`, `任务 ${phase}`, { phase, seqNum: i + 1, ...(phase === "queued" ? { section: "up_next" } : {}) })),
+    phases.map((phase, i) => todo(`t${i}`, `任务 ${phase}`, { phase, seqNum: i + 1, ...({ queued: { section: "up_next" }, done: { section: "resolved" }, stopped: { section: "stopped" } } as Record<string, object>)[phase] })),
   );
   await app.waitFor("started-task-t5");
   const rows = ids.map((id) => app.layout(`started-task-${id}`)!);
@@ -103,7 +103,9 @@ test("each task is a row of its own with the same shape in every state", async (
     expect(sign.y - row.y).toBe(9);
   }
   expect(app.count("task-ring-turning")).toBe(2);
-  for (const sign of ["task-ring-still", "task-git-merge", "task-x-circle", "task-check-circle", "task-minus-circle"]) expect([sign, app.shows(sign)]).toEqual([sign, true]);
+  expect(app.count("task-check-circle")).toBe(2);
+  expect(app.texts()).not.toContain("已停止");
+  for (const sign of ["task-ring-still", "task-git-merge", "task-x-circle", "task-check-circle"]) expect([sign, app.shows(sign)]).toEqual([sign, true]);
 });
 
 test("a finished ring closes into its circle quickly, slowing at the end", () => {
@@ -121,7 +123,7 @@ test("a task about to start already turns, one behind another task stays still",
 test("each row says what the task needs from the owner, and opens the task", async () => {
   const app = await start(TWO, [
     todo("t1", "修复登录", { phase: "waiting_merge", hasChanges: true, seqNum: 12 }),
-    todo("t2", "写更新日志", { phase: "done" }),
+    todo("t2", "写更新日志", { phase: "done", section: "resolved" }),
   ]);
   await app.waitFor("text:待合并");
   expect(app.texts()).toContain("已完成");

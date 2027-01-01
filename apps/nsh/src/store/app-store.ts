@@ -403,7 +403,7 @@ export type {
 export {
   todoSection,
   tasksUnderWay,
-  tasksBySection,
+  tasksByGroup,
   DEFAULT_PROJECT_GROUP,
   projectOrder,
   loadProjectOrder,
