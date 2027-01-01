@@ -3,6 +3,7 @@ import {
   CLOCK_MERIDIEM_EARLY,
   CLOCK_MERIDIEM_EVENING,
   LOCAL_DATE_AND_CLOCK_RE,
+  MONTHLY_QUOTA_EXHAUSTED_ZH_RE,
 } from '../tools/chinese-detection-patterns.js';
 
 const FAILURE_TEXT_SCAN_LIMIT = 8_192;
@@ -228,6 +229,16 @@ export function parseQuotaResetAt(
     }
   }
 
+  if (MONTHLY_QUOTA_EXHAUSTED_ZH_RE.test(text)) {
+    const parts = timeZone !== undefined ? zonedParts(now, timeZone) : null;
+    const year = parts !== null ? Number(parts.year) : new Date(now).getFullYear();
+    const month = parts !== null ? Number(parts.month) : new Date(now).getMonth() + 1;
+    const nextYear = month === 12 ? year + 1 : year;
+    const nextMonth = month === 12 ? 1 : month + 1;
+    const ts = wallClockMs(timeZone, nextYear, nextMonth, 1, 0, 0, now);
+    if (Number.isFinite(ts) && ts > now && ts - now <= horizonMs) return ts;
+  }
+
   return null;
 }
 
@@ -274,9 +285,13 @@ export function parseRetryDelayMs(rawText: string, now = Date.now()): number | n
   return null;
 }
 
-export function parseQuotaResetsAtMs(rawText: string, now = Date.now()): number | null {
+export function parseQuotaResetsAtMs(
+  rawText: string,
+  now = Date.now(),
+  timeZone?: string,
+): number | null {
   const text = scanFailureText(rawText);
-  const absolute = parseQuotaResetAt(text, now, QUOTA_RESUME_MAX_MS);
+  const absolute = parseQuotaResetAt(text, now, QUOTA_RESUME_MAX_MS, timeZone);
   if (absolute !== null) return absolute;
   const delay = naturalDelayMs(text, QUOTA_RESUME_MAX_MS);
   return delay === null ? null : now + delay;

@@ -29,6 +29,17 @@ export function stripNegatedActions(text: string): string {
 export const QUOTA_TURN_ERROR_PATTERN =
   /insufficient_quota|insufficient.balance|quota|billing|余额|额度/i;
 
+export const QUOTA_EXHAUSTED_ZH_RE =
+  /(?:(?:本月|今日|今天|本周|近\s*\d+\s*天)\s*)?(?:免费)?额度已(?:用完|耗尽|达上限)/;
+
+export const STANDALONE_QUOTA_LEAD_ZH_RE =
+  /^(?:(?:本月|今日|今天|本周|近\s*\d+\s*天)\s*)?(?:免费)?额度已(?:用完|耗尽|达上限)(?:$|[。，,!！；;.\s])/u;
+
+export const MONTHLY_QUOTA_EXHAUSTED_ZH_RE = /本月\s*(?:免费)?额度已(?:用完|耗尽|达上限)/;
+
+export const HAS_ZH_QUOTA_TIME_HINT_RE =
+  /(?:本月\s*(?:免费)?额度已(?:用完|耗尽|达上限)|\d{1,2}\s*月\s*\d{1,2}\s*(?:日|号))/;
+
 export const QUOTA_PATTERN =
   /\b402\b|usage[_\s-]?limit|insufficient\s+(?:quota|credit|balance)|(?:quota|credit|balance)\s+is\s+insufficient|quota\s+(?:exceed|exhaust|limit|reached)|credit\s+balance|billing|余额不足|额度(?:不足|用完|耗尽|已用尽)|欠费/i;
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { parseQuotaResetsAtMs } from '../protocol/task-failure.js';
+import { QUOTA_EXHAUSTED_ZH_RE } from '../tools/chinese-detection-patterns.js';
 
 export const ACCOUNT_VENDORS = [
   'claude',
@@ -450,7 +451,10 @@ export function isQuotaOrRateLimitError(payload: unknown): boolean {
     .filter((value): value is string => typeof value === 'string')
     .join('\n');
 
-  return haystack !== '' && QUOTA_OR_RATE_LIMIT_TEXT.test(haystack);
+  return (
+    haystack !== '' &&
+    (QUOTA_OR_RATE_LIMIT_TEXT.test(haystack) || QUOTA_EXHAUSTED_ZH_RE.test(haystack))
+  );
 }
 
 function textResetAt(payload: Record<string, unknown>, now: number): number | null {

@@ -494,7 +494,13 @@ export async function executeTurn(
           } else if (event.outcome.kind === 'aborted') {
             terminalStatus ??= 'aborted';
           } else {
-            if (assistantText.trim() !== '' && isStandaloneQuotaNoticeText(assistantText)) {
+            const trimmedAssistant = assistantText.trim();
+            if (
+              trimmedAssistant !== '' &&
+              (isStandaloneQuotaNoticeText(trimmedAssistant) ||
+                ((event.outcome.failure === 'quota' || event.outcome.failure === 'rate_limited') &&
+                  event.outcome.reason.trim().startsWith(trimmedAssistant)))
+            ) {
               assistantText = '';
             }
             terminalStatus ??= 'failed';

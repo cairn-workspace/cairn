@@ -1,5 +1,12 @@
 import type { RawEvent } from '@botiverse/oar';
-import { antigravityQuotaGroupOfModel, type ModelFamilyQuotaGroup } from '@cairn/shared';
+import {
+  antigravityQuotaGroupOfModel,
+  HAS_ZH_QUOTA_TIME_HINT_RE,
+  type ModelFamilyQuotaGroup,
+  parseQuotaResetsAtMs,
+  QUOTA_EXHAUSTED_ZH_RE,
+  STANDALONE_QUOTA_LEAD_ZH_RE,
+} from '@cairn/shared';
 import type { AcpStreamRecordPart } from '../harnesses/acp/translate.js';
 
 export const MIN_QUOTA_SIGNAL_COOLDOWN_MS = 60_000;
@@ -48,7 +55,7 @@ export function isStandaloneQuotaNoticeText(text: string): boolean {
   if (trimmed === '' || trimmed.length > STANDALONE_QUOTA_MAX_CHARS) return false;
   if (trimmed.includes('```') || /\n\s*\n/.test(trimmed)) return false;
   const cleaned = trimmed.replace(/^(?:\u26a0\ufe0f?|\u26a0|!)\s*/u, '').trimStart();
-  return STANDALONE_QUOTA_LEAD_RE.test(cleaned);
+  return STANDALONE_QUOTA_LEAD_RE.test(cleaned) || STANDALONE_QUOTA_LEAD_ZH_RE.test(cleaned);
 }
 
 export function parseResetsInDurationMs(text: string): number | null {
@@ -95,6 +102,9 @@ export function parseResetsAtEpochMs(
       const parsed = Date.parse(isoMatch[1]);
       if (Number.isFinite(parsed)) return parsed;
     }
+    const timeZone = HAS_ZH_QUOTA_TIME_HINT_RE.test(input.text) ? 'Asia/Shanghai' : undefined;
+    const sharedParsed = parseQuotaResetsAtMs(input.text, now, timeZone);
+    if (sharedParsed !== null) return sharedParsed;
   }
   return null;
 }
@@ -121,7 +131,7 @@ export function normalizeQuotaSignal(input: QuotaSignalInput): NormalizedQuotaSi
   const statusIs429 = input.status === 429 || input.code === 429 || input.code === '429';
   const textMatches =
     text !== '' &&
-    QUOTA_LIMIT_TEXT_RE.test(text) &&
+    (QUOTA_LIMIT_TEXT_RE.test(text) || QUOTA_EXHAUSTED_ZH_RE.test(text)) &&
     (input.standalone !== true || isStandaloneQuotaNoticeText(text));
   if (!statusIs429 && !textMatches) return null;
 
@@ -221,6 +231,63 @@ export interface NativeOarQuotaTurnNormalizer {
   processRawEvent(record: RawEvent): RawEvent | null;
 }
 
+function acpQuotaErrorSignalOf(
+  record: RawEvent,
+  options: { readonly vendor: string; readonly model: string | undefined; readonly now: number },
+): NormalizedQuotaSignal | null {
+  if (record.kind !== 'frame' || record.body.type !== 'acp/record') return null;
+  const native = record.body.native;
+  if (typeof native !== 'object' || native === null) return null;
+  const part = native as { readonly kind?: unknown; readonly payload?: unknown };
+  if (part.kind !== 'error' || typeof part.payload !== 'object' || part.payload === null) {
+    return null;
+  }
+  const payload = part.payload as Record<string, unknown>;
+  if (
+    payload.event !== 'rate_limited' &&
+    payload.failure !== 'rate_limited' &&
+    payload.failure !== 'quota'
+  ) {
+    return null;
+  }
+  const reason =
+    typeof payload.message === 'string' && payload.message.trim() !== ''
+      ? payload.message.trim()
+      : typeof payload.text === 'string' && payload.text.trim() !== ''
+        ? payload.text.trim()
+        : 'Upstream quota throttled.';
+  const vendor =
+    typeof payload.vendor === 'string' && payload.vendor.trim() !== ''
+      ? payload.vendor.trim().toLowerCase()
+      : options.vendor.trim().toLowerCase() || 'unknown';
+  const quotaGroup = resolveNormalizedQuotaGroup(
+    vendor,
+    options.model,
+    reason,
+    typeof payload.quotaGroup === 'string' ? payload.quotaGroup : undefined,
+  );
+  const parsedResetsAt = parseResetsAtEpochMs(
+    {
+      text: reason,
+      resetsAt:
+        typeof payload.resetsAt === 'number' || typeof payload.resetsAt === 'string'
+          ? payload.resetsAt
+          : undefined,
+    },
+    options.now,
+  );
+  return {
+    kind: 'rate_limited',
+    vendor,
+    quotaGroup,
+    resetsAtMs:
+      parsedResetsAt !== null && parsedResetsAt > options.now
+        ? parsedResetsAt
+        : options.now + MIN_QUOTA_SIGNAL_COOLDOWN_MS,
+    reason,
+  };
+}
+
 export function createNativeOarQuotaTurnNormalizer(options: {
   readonly vendor: string;
   readonly model?: string | undefined;
@@ -240,12 +307,6 @@ export function createNativeOarQuotaTurnNormalizer(options: {
     resetTurn: resetStep,
     processRawEvent(record: RawEvent): RawEvent | null {
       if (record.kind !== 'frame' || record.agentPath.length > 0) return record;
-      const events = record.body.events;
-      if (events.length === 0) {
-        if (record.body.type === 'session/prompt') resetStep();
-        return record;
-      }
-
       const eventNow =
         typeof record.receivedAt === 'number' &&
         Number.isFinite(record.receivedAt) &&
@@ -253,6 +314,20 @@ export function createNativeOarQuotaTurnNormalizer(options: {
           ? record.receivedAt
           : nowFn();
       const activeModel = options.getModel?.() ?? options.model;
+      const events = record.body.events;
+      if (events.length === 0) {
+        if (record.body.type === 'session/prompt') {
+          resetStep();
+        } else {
+          const acpSignal = acpQuotaErrorSignalOf(record, {
+            vendor: options.vendor,
+            model: activeModel,
+            now: eventNow,
+          });
+          if (acpSignal !== null) detectedSignal ??= acpSignal;
+        }
+        return record;
+      }
 
       let changed = false;
       const outEvents: Array<(typeof events)[number]> = [];

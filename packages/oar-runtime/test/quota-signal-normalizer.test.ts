@@ -259,4 +259,105 @@ describe('issue #8150 & #8956: single-source QuotaSignalNormalizer', () => {
       outcome: { kind: 'completed' },
     });
   });
+
+  test('normalizes Doubao monthly and 7-day free allowance notices and ignores quota discussion prose', () => {
+    const dec15 = Date.UTC(2026, 11, 15, 2, 0, 0);
+    const monthlyNotice =
+      '本月额度已用完。升级到标准套餐畅享更多额度。[升级正式订阅](https://www.doubao.com/member/subscription?from=cli)';
+    expect(isStandaloneQuotaNoticeText(monthlyNotice)).toBe(true);
+    const monthlySignal = normalizeQuotaSignal({
+      vendor: 'doubao',
+      model: 'person-deepseek-v4-1-flash-261017',
+      text: monthlyNotice,
+      standalone: true,
+      now: dec15,
+    });
+    expect(monthlySignal).toMatchObject({
+      kind: 'rate_limited',
+      vendor: 'doubao',
+      quotaGroup: 'default',
+      resetsAtMs: Date.UTC(2026, 11, 31, 16, 0, 0),
+    });
+
+    const dec1 = Date.UTC(2026, 11, 1, 2, 0, 0);
+    const freeNotice = '近 7 天免费额度已用完，预计12月5日 04:20 恢复';
+    expect(isStandaloneQuotaNoticeText(freeNotice)).toBe(true);
+    const freeSignal = normalizeQuotaSignal({
+      vendor: 'doubao',
+      model: 'person-deepseek-v4-1-flash-261017',
+      text: freeNotice,
+      standalone: true,
+      now: dec1,
+    });
+    expect(freeSignal).toMatchObject({
+      kind: 'rate_limited',
+      vendor: 'doubao',
+      quotaGroup: 'default',
+      resetsAtMs: Date.UTC(2026, 11, 4, 20, 20, 0),
+    });
+
+    expect(isStandaloneQuotaNoticeText('当本月额度已用完时，系统应当切换账号。')).toBe(false);
+    expect(isStandaloneQuotaNoticeText('“本月额度已用完。升级到标准套餐畅享更多额度。”')).toBe(
+      false,
+    );
+    expect(isStandaloneQuotaNoticeText('本月额度已用完是一个常见状态，说明订阅额度耗尽。')).toBe(
+      false,
+    );
+    expect(
+      isStandaloneQuotaNoticeText(
+        '关于近 7 天免费额度已用完，预计12月5日 04:20 恢复 这条提示，我们可以这样处理。',
+      ),
+    ).toBe(false);
+  });
+
+  test('native OAR turn normalizer converts ACP rate_limited error frame into failed quota turn_ended', () => {
+    const dec15 = Date.UTC(2026, 11, 15, 2, 0, 0);
+    const monthlyNotice =
+      '本月额度已用完。升级到标准套餐畅享更多额度。[升级正式订阅](https://www.doubao.com/member/subscription?from=cli)';
+    const acpNormalizer = createQuotaSignalTurnNormalizer({
+      vendor: 'doubao',
+      model: 'person-deepseek-v4-1-flash-261017',
+      now: () => dec15,
+    });
+    const errorPart = acpNormalizer.processRecord({
+      at: dec15,
+      kind: 'assistant',
+      payload: { event: 'text_delta', text: monthlyNotice },
+    });
+    expect(errorPart?.kind).toBe('error');
+
+    const nativeNormalizer = createNativeOarQuotaTurnNormalizer({
+      vendor: 'doubao',
+      model: 'person-deepseek-v4-1-flash-261017',
+      now: () => dec15,
+    });
+    const acpErrorFrame: RawEvent = {
+      seq: 1,
+      sessionId: 'sess-doubao',
+      agentPath: [],
+      receivedAt: dec15,
+      kind: 'frame',
+      body: {
+        type: 'acp/record',
+        native: errorPart,
+        events: [],
+      },
+    };
+    const endFrame = makeFrame(
+      'acp/record',
+      [{ kind: 'turn_ended', outcome: { kind: 'completed' } }],
+      2,
+    );
+    nativeNormalizer.processRawEvent(acpErrorFrame);
+    const rewritten = nativeNormalizer.processRawEvent(endFrame);
+    expect(rewritten?.kind === 'frame' ? rewritten.body.events[0] : null).toMatchObject({
+      kind: 'turn_ended',
+      outcome: {
+        kind: 'failed',
+        failure: 'quota',
+        reason: monthlyNotice,
+        resetsAt: new Date(Date.UTC(2026, 11, 31, 16, 0, 0)).toISOString(),
+      },
+    });
+  });
 });
