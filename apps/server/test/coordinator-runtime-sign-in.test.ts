@@ -186,6 +186,7 @@ function writeDoubaoAgent(dir: string, signedInMarker: string): string {
       '  if (msg.method === "session/set_model") { send({ jsonrpc: "2.0", id: msg.id, result: {} }); return; }',
       '  if (msg.method === "session/prompt") {',
       '    const sid = msg.params?.sessionId;',
+      '    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "tool_call", toolCallId: "seen", title: "list_tasks", status: "completed" } } });',
       '    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "doubao answered" } } } });',
       '    send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });',
       '  }',

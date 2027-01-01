@@ -429,6 +429,8 @@ describe('coordinator cross-account resume & wake replay fixes', () => {
             });
             return;
           }
+          emit({ kind: 'tool_call_started', callId: 'tc-2', tool: 'list_tasks' });
+          emit({ kind: 'tool_call_ended', callId: 'tc-2', result: 'ok' });
           emit({ kind: 'text_delta', text: 'retried on acct-b' });
           emit({ kind: 'turn_ended', outcome: { kind: 'completed' } });
         },
