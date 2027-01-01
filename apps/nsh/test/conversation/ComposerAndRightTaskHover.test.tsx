@@ -436,6 +436,7 @@ test("composer stays two rows when typing short text, pending images copy on rig
       if (!taskClosed) await app.keyboard.press("escape");
       const taskCopied = await waitForShows(app, () => app.texts().some((line) => line === "已复制"), 1500);
       if (!taskCopied) failures.push("task composer Copy image did not show 已复制 toast");
+      await app.wait(500);
       audit.push({
         surface: "右侧任务输入框",
         control: "图片右键复制",
