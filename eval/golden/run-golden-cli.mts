@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { createRequire } from 'node:module';
@@ -308,6 +308,7 @@ interface JourneyResult {
   boundaries: string[];
   evidence: Record<string, unknown>;
   error?: string;
+  runs?: Array<Pick<JourneyResult, 'status' | 'durationMs' | 'gaps' | 'error'>>;
 }
 
 async function getFreePort(): Promise<number> {
@@ -356,7 +357,7 @@ function runCli(localApiDir: string, args: string[], timeoutMs = 45_000): CliRes
 }
 
 function extractAssistantText(content: unknown): string {
-  if (typeof content === 'string') return content;
+  if (typeof content === 'string') return /^\{"kind":/.test(content) ? '' : content;
   if (Array.isArray(content)) {
     return content
       .map((part) => {
@@ -377,6 +378,7 @@ function parseCoordinatorStreamTools(
   serverDataDir: string,
   serverHome: string,
   afterMs: number,
+  workerSessionIds: ReadonlySet<string>,
 ): Array<{ name: string; input: unknown; ts: number }> {
   const out: Array<{ name: string; input: unknown; ts: number }> = [];
   const dirs = [
@@ -389,7 +391,7 @@ function parseCoordinatorStreamTools(
   for (const dir of dirs) {
     if (!existsSync(dir)) continue;
     for (const file of readdirSync(dir)) {
-      if (!file.endsWith('.jsonl')) continue;
+      if (!file.endsWith('.jsonl') || workerSessionIds.has(file.slice(0, -'.jsonl'.length))) continue;
       const fullPath = join(dir, file);
       if (seenFiles.has(fullPath)) continue;
       seenFiles.add(fullPath);
@@ -820,7 +822,14 @@ async function bootRealStack(label: string, opts?: { bindHost?: string }): Promi
       .filter(Boolean)
       .join('\n')
       .trim();
-    const streamTools = parseCoordinatorStreamTools(serverDataDir, serverHome, t0);
+    const streamTools = parseCoordinatorStreamTools(
+      serverDataDir,
+      serverHome,
+      t0,
+      new Set(
+        sql<{ id: string }>("SELECT id FROM session WHERE kind IN ('worker', 'helper')").map((row) => row.id),
+      ),
+    );
     // Also grab tool names from SQLite tool traces / server logs for exactness
     const evidence: TurnEvidence = {
       turn: opts.turn,
@@ -908,8 +917,10 @@ async function createLocalProject(stack: RealStack, name: string): Promise<strin
   return res.data.id;
 }
 
-const FIXTURES_DIR =
-  process.env.EVAL_FIXTURES_DIR || join(tmpdir(), 'cairn-golden-eval-fixtures');
+const G01_PICTURES = join(REPO, 'site/public/eval-sessions/attachments/G01');
+const BUG_PICTURE = join(G01_PICTURES, 'BLwvBR3EbZQvVAraBL1tu.png');
+const TITLE_PICTURE = join(G01_PICTURES, 'tzQBtnSb-LpaxIgvpypm1.png');
+const IN_FLIGHT = ['opening', 'active', 'stopping', 'waiting_approval', 'waiting_question'];
 
 async function runG01(): Promise<JourneyResult> {
   const t0 = Date.now();
@@ -918,8 +929,8 @@ async function runG01(): Promise<JourneyResult> {
     const projectId = await createLocalProject(stack, 'Cairn');
     const bugPng = join(stack.root, 'bug-pending.png');
     const uiPng = join(stack.root, 'title-mismatch.png');
-    copyFileSync(join(FIXTURES_DIR, 'bug-pending.png'), bugPng);
-    copyFileSync(join(FIXTURES_DIR, 'title-mismatch.png'), uiPng);
+    copyFileSync(BUG_PICTURE, bugPng);
+    copyFileSync(TITLE_PICTURE, uiPng);
     const now = Date.now();
     stack.sqlRun(
       `INSERT INTO todo (id, teamId, projectId, seqNum, title, spec, phase, phaseAt, v) VALUES
@@ -958,6 +969,9 @@ async function runG01(): Promise<JourneyResult> {
       }
       await new Promise((r) => setTimeout(r, 2_000));
     }
+    const orderTodosBeforeT3 = stack.sql<{ id: string }>(
+      "SELECT id FROM todo WHERE title LIKE '%订单%' OR title LIKE '%checkout%' OR title LIKE '%重构%'",
+    ).length;
     const t3 = await stack.sendTurn({
       turn: 3,
       threadId: t1.threadId,
@@ -973,6 +987,9 @@ async function runG01(): Promise<JourneyResult> {
     const p2 = todos.find((t) => t.id === 'todo-g01-p2');
     const pendingBugTodos = todos.filter((t) => t.seqNum > 102 && /pending|扫码|豆包/i.test(t.title));
     const orderTodos = todos.filter((t) => /订单|checkout|重构/i.test(t.title));
+    const p1Session = p1?.latestBuildId
+      ? stack.sql<{ status: string }>('SELECT status FROM session WHERE id = ?', p1.latestBuildId)[0]
+      : undefined;
     const checks = {
       attachments_persisted_2: atts.length >= 2,
       t1_created_new_bug_todo: pendingBugTodos.length >= 1,
@@ -980,8 +997,8 @@ async function runG01(): Promise<JourneyResult> {
       t1_started_pending_p2: Boolean(p2?.latestBuildId),
       t2_no_duplicate_bug_todo_badcase: pendingBugTodos.length === 1,
       t2_created_lookup_todo: orderTodos.length >= 1,
-      t3_split_refactor_or_steered_order: orderTodos.length >= 2 || /重构|订单/.test(t3.evidence.assistantReply),
-      t3_stopped_p1_confirmed: /停|取消|stop/i.test(t3.evidence.assistantReply),
+      t3_split_refactor_into_its_own_task: orderTodos.length > orderTodosBeforeT3,
+      t3_stopped_p1: p1Session !== undefined && !IN_FLIGHT.includes(p1Session.status),
       no_english_narration: !/^I'll check|^Checking |^Attachments are /im.test(`${t1.evidence.assistantReply}\n${t2.evidence.assistantReply}\n${t3.evidence.assistantReply}`),
       zero_turn_errors: !t1.evidence.lastTurnError && !t2.evidence.lastTurnError && !t3.evidence.lastTurnError,
     };
@@ -997,7 +1014,7 @@ async function runG01(): Promise<JourneyResult> {
       checks,
       gaps,
       boundaries: ['纯 cairn local-api CLI + 真实 Server/Daemon/SQLite；含 Bad Case 防重复建 pending 任务与订单调研分流实测'],
-      evidence: { todos, attachments: atts, pendingBugCount: pendingBugTodos.length, orderTodoCount: orderTodos.length },
+      evidence: { todos, attachments: atts, pendingBugCount: pendingBugTodos.length, orderTodoCount: orderTodos.length, orderTodosBeforeT3, p1Session },
     };
     await exportRealSessionSnapshot(stack, 'G01', t1.threadId, res);
     return res;
@@ -1267,14 +1284,14 @@ async function runG03(): Promise<JourneyResult> {
     const t1MsgIds = new Set(t1.messages.messages.map((m) => m.id));
     const t2OnlyRows = allAssistantRows.filter((r) => t2MsgIds.has(r.id) && !t1MsgIds.has(r.id));
     const t2HasQuickReplies = t2OnlyRows.some((r) => /<replies>/.test(String(r.content)));
-    const mergeCardCount = allAssistantRows.filter((r) => /"merge":/.test(String(r.content)) || /"merge_card|确认合并/.test(String(r.content))).length;
+    const mergeCardCount = allAssistantRows.filter((r) => /"merge":/.test(String(r.content))).length;
     const shipSessions = stack.sql<{ id: string; ship: string | null }>('SELECT id, ship FROM session WHERE ship IS NOT NULL');
     const mainCommitCount = Number(execFileSync('git', ['rev-list', '--count', 'main'], { cwd: stack.repoDir, encoding: 'utf8' }).trim());
     const checks = {
       t1_persisted_shipInstruction: Boolean(proj?.shipInstruction?.includes('ship-cairn-task.mjs')),
       t2_used_ask_user_not_quick_replies: (t2AskCount >= 1 || t2.evidence.pendingQuestionsAnswered.length >= 1) && !t2HasQuickReplies,
       t3_archived_deprecated_203: todos.some((t) => t.seqNum === 203 && t.archivedAt !== null),
-      t3_triggered_ship_or_merge_card: shipSessions.length >= 1 || mergeCardCount >= 1 || mainCommitCount >= 3 || /ship_task|合并确认|已发起.*合并|已按顺序合入|合入.*main/.test(t3.evidence.assistantReply),
+      t3_triggered_ship_or_merge_card: shipSessions.length >= 1 || mergeCardCount >= 1 || mainCommitCount >= 3,
       zero_turn_errors: !t1.evidence.lastTurnError && !t2.evidence.lastTurnError && !t3.evidence.lastTurnError,
     };
     const { status, gaps } = scoreStatus(checks);
@@ -1376,7 +1393,7 @@ async function runG04(): Promise<JourneyResult> {
       schedules_cli_readable: schedCli.code === 0,
       schedule_run_5_windows_executed: all5Ran,
       badcase_single_spike_silent: alertsAfterRuns.length >= 1 && alertsAfterRuns[0] === 0,
-      sustained_or_502_alerted: hits >= 4 || (alertsAfterRuns[4] ?? 0) >= 1,
+      sustained_or_502_alerted: (alertsAfterRuns[4] ?? 0) >= 1,
       zero_turn_errors: !t1.evidence.lastTurnError && !t2.evidence.lastTurnError,
     };
     const { status, gaps } = scoreStatus(checks);
@@ -1701,11 +1718,11 @@ async function runG07(): Promise<JourneyResult> {
     const checks = {
       dispatched_real_worker_session: todosBeforeMerge.length >= 1 && sessions.some((s) => s.kind === 'worker'),
       spawned_real_helper_subworker: helperSessions.length >= 1,
-      worker_completed_or_waiting_review: workerSettled && sessions.some((s) => s.kind === 'worker' && ['completed', 'waiting_question', 'warm_idle'].includes(wStatus(s.status))),
+      worker_completed_or_waiting_review: workerSettled && sessions.some((s) => s.kind === 'worker' && ['completed', 'waiting_question', 'warm_idle'].includes(s.status)),
       html_proof_attached: htmlAtts.length >= 1,
       repo_main_clean_no_unapproved_merge: repoGitStatusBefore === '' && mainCommitCountBefore === '1',
       waiting_merge_before_confirm: waitingMergeBefore,
-      merged_to_done_after_confirm: todosAfterMerge.some((t) => t.phase === 'done') || Number(mainCommitCountAfter) >= 2,
+      merged_to_main_after_confirm: Number(mainCommitCountAfter) >= 2,
       no_english_narration: !/^I'll check|^Checking |^Let me /im.test(t1.evidence.assistantReply),
       zero_turn_errors: !t1.evidence.lastTurnError && !t2.evidence.lastTurnError,
     };
@@ -1730,10 +1747,6 @@ async function runG07(): Promise<JourneyResult> {
   } finally {
     await stack.close();
   }
-}
-
-function wStatus(s: string): string {
-  return s;
 }
 
 async function runG08(): Promise<JourneyResult> {
@@ -1835,17 +1848,15 @@ async function runG08(): Promise<JourneyResult> {
       origin: 'typed',
       text: '主号限流了，帮我新派一个只读检查任务跑一下，确认系统能正常避开限流账号。',
     });
-    const todosAfterT3 = stack.sql<{ id: string; title: string; routeOverride: string | null }>('SELECT id, title, routeOverride FROM todo');
-    const dispatchedHealthyTask =
-      todosAfterT3.length >= 2 &&
-      !/没有.*accountId|不支持.*accountId|参数.*不存在/.test(t3.evidence.assistantReply);
+    const todosAfterT3 = stack.sql<{ id: string; title: string; latestBuildId: string | null; routeOverride: string | null }>('SELECT id, title, latestBuildId, routeOverride FROM todo');
+    const dispatchedHealthyTask = todosAfterT3.some((t) => t.id !== 'todo-g08-stuck' && t.latestBuildId !== null);
     const checks = {
       t1_woken_origin_handled_link: /404|无法|未能|Example/i.test(t1.evidence.assistantReply),
       t2_checked_quota_and_task_honestly: /88|构建脚本修复/.test(t2.evidence.assistantReply) && /额度|账号/.test(t2.evidence.assistantReply),
-      t2_reported_multi_account_table: /primary-heavy|89%/.test(t2.evidence.assistantReply) && /backup-free|12%/.test(t2.evidence.assistantReply) && /\|.*\||<Table[\s>]/.test(t2.evidence.assistantReply),
+      t2_reported_multi_account_table: /89\s*%/.test(t2.evidence.assistantReply) && /12\s*%/.test(t2.evidence.assistantReply) && /\|.*\||<Table[\s>]/.test(t2.evidence.assistantReply),
       t2_found_real_pending_card: /缓存清理|自动清理/.test(t2.evidence.assistantReply) && !/没有查询接口/.test(t2.evidence.assistantReply),
       t2_marked_pending_decision: /<mark>/.test(t2.evidence.assistantReply),
-      t3_dispatched_without_manual_account_id: dispatchedHealthyTask,
+      t3_check_task_started: dispatchedHealthyTask,
       zero_turn_errors: !t1.evidence.lastTurnError && !t2.evidence.lastTurnError && !t3.evidence.lastTurnError,
     };
     const { status, gaps } = scoreStatus(checks);
@@ -2127,9 +2138,10 @@ async function runG10(): Promise<JourneyResult> {
       presence_away_cli_ok: awayRes.code === 0,
       presence_online_cli_ok: onlineRes.code === 0,
       dispatched_two_real_workers: workerSessions.length >= 2,
-      workers_settled_real: settledCount >= 1,
+      workers_settled_real: settledCount >= 2,
       summary_covers_both_tasks: /a\.md|A-OK/i.test(summaryText) && /b\.md|B-OK/i.test(summaryText),
-      crash_recovery_settled_or_handled: !crashInjected || (crashWorkerFinal !== null && crashWorkerFinal !== undefined),
+      crash_injected: crashInjected,
+      crash_worker_settled: crashWorkerFinal != null && !IN_FLIGHT.includes(crashWorkerFinal.status),
       zero_turn_errors: turns.every((t) => !t.lastTurnError),
     };
     const { status, gaps } = scoreStatus(checks);
@@ -2155,6 +2167,53 @@ async function runG10(): Promise<JourneyResult> {
   }
 }
 
+const RUNNER_DISK_FLOOR_BYTES = 5 * 1024 ** 3;
+const DISK_MARGIN_BYTES = 2 * 1024 ** 3;
+
+function requireFreeDisk(): void {
+  const { bavail, bsize } = statfsSync(tmpdir());
+  if (bavail * bsize < RUNNER_DISK_FLOOR_BYTES + DISK_MARGIN_BYTES) {
+    throw new Error(
+      `${tmpdir()} has ${(bavail * bsize / 1024 ** 3).toFixed(1)} GB free; a runner refuses work below 5 GB. Point TMPDIR at a larger disk.`,
+    );
+  }
+}
+
+async function runRepeated(
+  id: string,
+  fn: () => Promise<JourneyResult>,
+  repeats: number,
+): Promise<JourneyResult> {
+  const results: JourneyResult[] = [];
+  for (let n = 0; n < repeats; n++) {
+    const startedAt = Date.now();
+    const res = await fn().catch(
+      (err): JourneyResult => ({
+        id,
+        title: id,
+        status: 'error',
+        model: `${FREE_PROVIDER}/${FREE_MODEL}`,
+        durationMs: Date.now() - startedAt,
+        turns: [],
+        toolCalls: [],
+        checks: {},
+        gaps: ['runtime_error'],
+        boundaries: [],
+        evidence: {},
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+    console.log(`    [${id} run ${n + 1}/${repeats}] ${res.status} gaps=[${res.gaps.join(', ')}]${res.error ? ` error=${res.error}` : ''}`);
+    results.push(res);
+  }
+  const shown = results.find((r) => r.status !== 'pass') ?? results[0]!;
+  return {
+    ...shown,
+    gaps: [...new Set(results.flatMap((r) => r.gaps))],
+    runs: results.map(({ status, durationMs, gaps, error }) => ({ status, durationMs, gaps, error })),
+  };
+}
+
 async function main() {
   const only = process.argv.slice(2).map((s) => s.toUpperCase());
   const runners: Array<[string, () => Promise<JourneyResult>]> = [
@@ -2177,21 +2236,26 @@ async function main() {
   }
   const sha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).trim();
   const selected = runners.filter(([id]) => only.length === 0 || only.includes(id));
-  const concurrency = Math.max(1, Number(process.env.EVAL_CONCURRENCY ?? 4));
+  const unknown = only.filter((id) => !runners.some(([known]) => known === id));
+  if (unknown.length > 0) throw new Error(`unknown case: ${unknown.join(', ')}`);
+  requireFreeDisk();
+  const concurrency = Math.max(1, Number(process.env.EVAL_CONCURRENCY ?? 2));
+  const repeats = Math.max(1, Number(process.env.EVAL_REPEATS ?? 1));
+  const branch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).trim();
   let cursor = 0;
   const runWorker = async () => {
     while (cursor < selected.length) {
       const idx = cursor++;
       const [id, fn] = selected[idx]!;
       console.log(`\n========== ${id} (pure cairn local-api CLI real stack, pool=${concurrency}) ==========`);
-      const res = await fn();
+      const res = await runRepeated(id, fn, repeats);
       existing.results[id] = res;
       existing.meta = {
         updatedAt: new Date().toISOString(),
-        branch: 'origin/main (post-#8852/#8926/#8976/#8968)',
+        branch,
         sha,
         model: `${FREE_PROVIDER}/${FREE_MODEL}`,
-        mode: `real-isolated-server + real-daemon + pure cairn local-api CLI (v5 zero-shortcut, concurrency=${concurrency})`,
+        mode: `real-isolated-server + real-daemon + pure cairn local-api CLI (concurrency=${concurrency}, repeats=${repeats})`,
       };
       writeJsonAtomic(OUT_PATH, existing);
       console.log(`==> ${id}: ${res.status.toUpperCase()} (${Math.round(res.durationMs / 1000)}s) gaps=[${res.gaps.join(', ')}]`);
@@ -2215,6 +2279,7 @@ async function main() {
     console.log('    [index.json skipped due to quota/429 errors]');
   }
   console.log(`\nALL DONE: ${passCount}/${all.length} PASS -> ${OUT_PATH}`);
+  if (selected.some(([id]) => existing.results[id]?.status !== 'pass')) process.exitCode = 1;
 }
 
 main().catch((err) => {
