@@ -11,7 +11,6 @@ import { and, eq } from 'drizzle-orm';
 import { ProviderCredentialStateMachine } from './accounts/providers/provider-state-machine.js';
 import { seedDefaultRouting } from './accounts/providers/routing-migration.js';
 import { backfillTokenUsageCost } from './accounts/providers/token-usage-cost.js';
-import { startTopModelsOrganizeScheduler } from './accounts/providers/top-models-organize-scheduler.js';
 import { openDbWithHandle } from './db/client.js';
 import { todo } from './db/schema.js';
 import { seed } from './db/seed.js';
@@ -730,17 +729,6 @@ const autoDreamWatch = setInterval(() => {
 autoDreamWatch.unref();
 
 const feedbackOutboxWatch = startFeedbackOutboxWorker({ db: ctx.db });
-const topModelsAutoOrganizeWatch = startTopModelsOrganizeScheduler({
-  db: ctx.db,
-  box: ctx.secretBox,
-  dataDir: ctx.dataDir,
-  logger,
-  hub: ctx.hub,
-  resolveOarOneShot: () => {
-    const sup = ctx.oarCoordinatorSupervisor;
-    return sup ? (req) => sup.runOneShot(req) : undefined;
-  },
-});
 
 const COORDINATOR_CLOSE_MS = SHUTDOWN_TURN_DRAIN_MS;
 const SHUTDOWN_STEP_MS = 3_000;
@@ -754,7 +742,6 @@ async function shutdown(): Promise<void> {
   clearInterval(skillUpdateWatch);
   clearInterval(autoDreamWatch);
   clearInterval(feedbackOutboxWatch);
-  topModelsAutoOrganizeWatch.stop();
   scheduler.stop();
   clearShutdownHoldingState(ctx.db);
   killInFlightPick();

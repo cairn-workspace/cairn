@@ -18,7 +18,6 @@
     "./site-config": "./src/ui-tokens/site-config.ts",
     "./desktop-shell": "./src/protocol/desktop-shell.ts",
     "./client-host/sidecar": "./src/node/client-host/sidecar.ts",
-    "./client-host/unlock": "./src/node/client-host/unlock.ts",
     "./client-host/tray": "./src/node/client-host/tray.ts",
     "./client-host/notifications": "./src/node/client-host/notifications.ts",
     "./machine-display-name": "./src/tools/machine-display-name.ts",

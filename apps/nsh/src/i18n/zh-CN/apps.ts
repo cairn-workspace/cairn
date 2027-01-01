@@ -128,7 +128,6 @@ export const zhCNApps = {
   "automations.group.code": "代码",
   "automations.group.work": "工作",
   "automations.group.local": "本机",
-  "automations.yamlBadge": "仓库 YAML",
   "automations.webhookBadge": "Webhook",
   "automations.pageRule": "规则",
   "automations.runsHeading": "运行记录",

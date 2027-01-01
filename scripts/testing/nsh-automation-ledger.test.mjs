@@ -3,14 +3,10 @@ import test from 'node:test';
 import {
   buildWebhookCurlSnippet,
   buildWebhookUrl,
-  isRepoYamlSchedule,
   isWebhookSchedule,
 } from '../../apps/nsh/src/lib/automation-runs.ts';
 
-test('isRepoYamlSchedule and isWebhookSchedule classify schedules accurately', () => {
-  assert.equal(isRepoYamlSchedule({ kind: 'cron', sourceKind: 'repo_yaml' }), true);
-  assert.equal(isRepoYamlSchedule({ kind: 'cron', sourceFile: '.cairn/triggers/ci.yml' }), true);
-  assert.equal(isRepoYamlSchedule({ kind: 'cron', sourceKind: 'manual' }), false);
+test('isWebhookSchedule tells a webhook from a cron', () => {
   assert.equal(isWebhookSchedule({ kind: 'webhook' }), true);
   assert.equal(isWebhookSchedule({ kind: 'cron' }), false);
 });

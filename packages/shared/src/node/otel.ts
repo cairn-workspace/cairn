@@ -268,18 +268,6 @@ function otlpExporter(target: OtlpTarget, timeoutMs: number): OTLPTraceExporter 
   }
 }
 
-function reportingExporter(exporter: OTLPTraceExporter, onSent: () => void): SpanExporter {
-  return {
-    export: (spans, done) =>
-      exporter.export(spans, (result) => {
-        if (result.code === ExportResultCode.SUCCESS) onSent();
-        done(result);
-      }),
-    forceFlush: () => exporter.forceFlush(),
-    shutdown: () => exporter.shutdown(),
-  };
-}
-
 export interface CairnTracing {
   record(spans: readonly CairnSpan[]): void;
   forceFlush(): Promise<void>;
@@ -292,7 +280,6 @@ export interface CairnTracingPool {
     resource: Attributes,
     environment: string | null,
     onError?: (error: Error) => void,
-    onSent?: () => void,
   ): CairnTracing;
   forceFlush(): Promise<void>;
   shutdown(): Promise<void>;
@@ -305,11 +292,11 @@ export function otelJsonText(value: unknown): string {
 export function createTracingPool(scope: string): CairnTracingPool {
   const tracings = new Map<string, CairnTracing>();
   return {
-    get(target, resource, environment, onError, onSent) {
+    get(target, resource, environment, onError) {
       const key = JSON.stringify([target.url.href, target.headers, environment]);
       let tracing = tracings.get(key);
       if (tracing === undefined) {
-        tracing = createCairnTracing(target, resource, scope, onError, EXPORT_TIMEOUT_MS, onSent);
+        tracing = createCairnTracing(target, resource, scope, onError);
         tracings.set(key, tracing);
       }
       return tracing;
@@ -331,10 +318,9 @@ export function createCairnTracing(
   scope: string,
   onError: (error: Error) => void = () => {},
   timeoutMs = EXPORT_TIMEOUT_MS,
-  onSent: () => void = () => {},
 ): CairnTracing {
   const processor = new BatchSpanProcessor({
-    exporter: reportingExporter(otlpExporter(target, timeoutMs), onSent),
+    exporter: otlpExporter(target, timeoutMs),
     exportTimeoutMillis: timeoutMs,
   });
   const recorder = spanRecorder(resource, scope, processor);

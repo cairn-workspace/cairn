@@ -35,12 +35,7 @@ import { routeOf } from './credentials.js';
 import { providerBinding } from './provider-binding.js';
 
 export type CoordinatorOneShotPurpose =
-  | 'autodream'
-  | 'compaction-summary'
-  | 'oar-handoff'
-  | 'btw'
-  | 'favorite-role-note'
-  | 'organize-top-models';
+  'autodream' | 'compaction-summary' | 'oar-handoff' | 'btw' | 'favorite-role-note';
 
 export interface OneShotTokenUsage {
   readonly input: number;

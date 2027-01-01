@@ -4,7 +4,6 @@ import {
   eventTriggerFilterRulesSchema,
   PR_SUBSCRIPTION_DEFAULT_DEBOUNCE_MS,
   PR_SUBSCRIPTION_DEFAULT_MAX_WAKES,
-  parseTriggerYamlFile,
   prSubscriptionSpecSchema,
   SCRIPT_PROBE_DEFAULT_INTERVAL_SECONDS,
   SCRIPT_PROBE_DEFAULT_MAX_CONSECUTIVE_ERRORS,
@@ -14,56 +13,6 @@ import {
 } from '../src/protocol/event-triggers.js';
 
 describe('event-triggers', () => {
-  it('parses valid trigger YAML and rejects path traversal, malformed YAML, and source/topic mismatches', () => {
-    expect(parseTriggerYamlFile('source: github\nprompt: Check PR\n', '   ')).toEqual({
-      ok: false,
-      error: 'invalid trigger file name',
-    });
-    expect(parseTriggerYamlFile('source: github\nprompt: Check PR\n', '../evil.yaml')).toEqual({
-      ok: false,
-      error: 'invalid trigger file name',
-    });
-    expect(parseTriggerYamlFile('source: github\nprompt: Check PR\n', 'sub\\evil.yaml')).toEqual({
-      ok: false,
-      error: 'invalid trigger file name',
-    });
-
-    const malformed = parseTriggerYamlFile('source: [unclosed', 'bad.yaml');
-    expect(malformed.ok).toBe(false);
-
-    const mismatch = parseTriggerYamlFile(
-      'source: github\ntopic: slack.mention\nprompt: Check\n',
-      'mismatch.yaml',
-    );
-    expect(mismatch).toEqual({
-      ok: false,
-      error: 'topic slack.mention does not match source github',
-    });
-
-    const unknownKey = parseTriggerYamlFile(
-      'source: github\nprompt: Check\nextraField: 1\n',
-      'extra.yaml',
-    );
-    expect(unknownKey.ok).toBe(false);
-
-    const ok = parseTriggerYamlFile(
-      'name: PR Watcher\nsource: github\ntopic: github.pull_request\nprompt: Review PR\nrules:\n  label: urgent\n  pattern: "^fix:"\n',
-      '  pr-watch.yaml  ',
-    );
-    expect(ok).toEqual({
-      ok: true,
-      trigger: {
-        name: 'PR Watcher',
-        source: 'github',
-        topic: 'github.pull_request',
-        enabled: true,
-        prompt: 'Review PR',
-        rules: { label: 'urgent', pattern: '^fix:' },
-        codeKey: 'code:.cairn/triggers/pr-watch.yaml',
-      },
-    });
-  });
-
   it('enforces prSubscriptionSpecSchema defaults, bounds, and strictness', () => {
     expect(
       prSubscriptionSpecSchema.parse({

@@ -24,7 +24,6 @@ import {
 import {
   buildWebhookCurlSnippet,
   buildWebhookUrl,
-  isRepoYamlSchedule,
   isWebhookSchedule,
 } from "../../lib/automation-runs";
 import { projectColorValue } from "../../lib/project-colors";
@@ -151,12 +150,11 @@ function scheduleCadence(schedule: CairnSchedule): Cadence | null {
 }
 
 function isEditable(schedule: CairnSchedule): boolean {
-  return !isRepoYamlSchedule(schedule) && (isWebhookSchedule(schedule) || scheduleCadence(schedule) !== null);
+  return isWebhookSchedule(schedule) || scheduleCadence(schedule) !== null;
 }
 
 function AutomationRow(props: { schedule: CairnSchedule; action: FallibleAction<string> }) {
   const s = () => props.schedule;
-  const repoYaml = () => isRepoYamlSchedule(s());
   const webhook = () => isWebhookSchedule(s());
   const editable = () => isEditable(s());
   const state = () => scheduleState(s());
@@ -192,11 +190,6 @@ function AutomationRow(props: { schedule: CairnSchedule; action: FallibleAction<
         <View class="min-w-0 flex-1 gap-0.5">
           <View class="flex-row items-center gap-1.5">
             <ClippedText class="text-[13px] text-foreground" text={automationTitle(s().prompt) || where()} />
-            <If when={repoYaml()}>
-              <View testID={`automation-yaml-badge-${s().id}`} class="rounded-full bg-foreground/[0.08] px-1.5 py-0.5">
-                <Text class="text-[10px] font-medium text-muted-foreground">{t("automations.yamlBadge")}</Text>
-              </View>
-            </If>
             <If when={webhook()}>
               <View testID={`automation-webhook-badge-${s().id}`} class="rounded-full bg-accent/15 px-1.5 py-0.5">
                 <Text class="text-[10px] font-medium text-accent">{t("automations.webhookBadge")}</Text>

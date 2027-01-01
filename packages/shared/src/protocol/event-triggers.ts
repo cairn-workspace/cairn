@@ -1,4 +1,3 @@
-import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 import {
   AUTOMATION_MAX_REGEX_LENGTH,
@@ -157,61 +156,3 @@ export const eventDeliveryLogRecordSchema = z.object({
   createdAt: epochMs,
 });
 export type EventDeliveryLogRecord = z.infer<typeof eventDeliveryLogRecordSchema>;
-
-const triggerCodeFileSchema = z
-  .strictObject({
-    name: z.string().trim().min(1).max(200).optional(),
-    source: eventTriggerSourceSchema,
-    topic: externalEventTopicSchema.optional(),
-    enabled: z.boolean().default(true),
-    prompt: z.string().trim().min(1).max(16_000),
-    rules: eventTriggerFilterRulesSchema.optional(),
-    filter: automationFilterSchema.optional(),
-    precheck: automationPrecheckSchema.optional(),
-  })
-  .superRefine((val, ctx) => {
-    if (val.topic !== undefined && !val.topic.startsWith(`${val.source}.`)) {
-      ctx.addIssue({
-        code: 'custom',
-        message: `topic ${val.topic} does not match source ${val.source}`,
-        path: ['topic'],
-      });
-    }
-  });
-
-export type TriggerCodeDefinition = z.infer<typeof triggerCodeFileSchema> & {
-  codeKey: string;
-};
-
-export type ParseTriggerYamlResult =
-  { ok: true; trigger: TriggerCodeDefinition } | { ok: false; error: string };
-
-export function parseTriggerYamlFile(rawYaml: string, fileName: string): ParseTriggerYamlResult {
-  const normalizedName = fileName.trim();
-  if (normalizedName === '' || normalizedName.includes('/') || normalizedName.includes('\\')) {
-    return { ok: false, error: 'invalid trigger file name' };
-  }
-  let parsed: unknown;
-  try {
-    parsed = parseYaml(rawYaml);
-  } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : 'failed to parse trigger YAML',
-    };
-  }
-  const checked = triggerCodeFileSchema.safeParse(parsed);
-  if (!checked.success) {
-    return {
-      ok: false,
-      error: checked.error.issues.map((issue) => issue.message).join('; '),
-    };
-  }
-  return {
-    ok: true,
-    trigger: {
-      ...checked.data,
-      codeKey: `code:.cairn/triggers/${normalizedName}`,
-    },
-  };
-}

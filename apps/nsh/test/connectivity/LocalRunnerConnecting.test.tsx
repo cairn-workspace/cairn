@@ -67,10 +67,6 @@ async function openBootHarness(initial: {
         status: 200,
         body: { mode: "off", runnerActive: false, active: false, keepAwake: "system" },
       },
-      [`GET ${BRIDGE}/host/macos-unlock`]: {
-        status: 200,
-        body: { supported: true, enabled: false, username: null, defaultUsername: "ian" },
-      },
       [`GET ${BRIDGE}/host/events`]: { status: 200, body: "" },
       [`POST ${BRIDGE}/host/presence/*`]: { status: 200, body: { ok: true, status: 200 } },
       [`GET ${LOCAL_URL}/api/bootstrap*`]: () => ({

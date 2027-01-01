@@ -59,11 +59,6 @@ import {
   createTrayController,
   deriveTrayRunnerStateFromSidecar,
 } from '@cairn/shared/client-host/tray';
-import {
-  createMacosUnlockAdapter,
-  type KeychainRunner,
-  type MacosUnlockAdapter,
-} from '@cairn/shared/client-host/unlock';
 import { timingSafeTokenEqual } from '@cairn/shared/timing-safe';
 import { createRunnerCapabilityRegistry } from '../../inventory/capabilities/toggles.js';
 import { type DesktopHostPaths, resolveDesktopHostPaths } from './paths.js';
@@ -80,8 +75,6 @@ export interface DesktopHostServiceOptions {
   readonly adapters?: SidecarAdapters;
   readonly tokenStore?: DeviceTokenStore;
   readonly awakeController?: AwakeController;
-  readonly macosUnlock?: MacosUnlockAdapter;
-  readonly keychainRunner?: KeychainRunner;
   readonly discoverLan?: (
     timeoutMs?: number,
     options?: { refresh?: boolean; excludeInstanceIds?: Iterable<string> },
@@ -167,7 +160,6 @@ export interface DesktopHostController {
     timeoutMs?: number,
     options?: { refresh?: boolean; excludeInstanceIds?: Iterable<string> },
   ): Promise<readonly DiscoveredLanHost[]>;
-  macosUnlock(): MacosUnlockAdapter;
   reportNotificationDeliveryFailed(input: {
     origin?: string;
     teamId: string;
@@ -288,12 +280,6 @@ export function createDesktopHostController(
     platform,
     bonjourBrowse: options.bonjourBrowse ?? ((timeoutMs) => browseLanCairnHosts({ timeoutMs })),
   });
-  const unlock =
-    options.macosUnlock ??
-    createMacosUnlockAdapter({
-      platform,
-      ...(options.keychainRunner !== undefined ? { runner: options.keychainRunner } : {}),
-    });
   const notifications = createNotificationDeliveryFailedDispatcher();
   const capabilities = createRunnerCapabilityRegistry({
     home: paths.appDataDir,
@@ -540,7 +526,6 @@ export function createDesktopHostController(
       options.discoverLan
         ? options.discoverLan(timeoutMs, discoverOpts)
         : mdns.discover(timeoutMs, discoverOpts),
-    macosUnlock: () => unlock,
     reportNotificationDeliveryFailed: async (input) => {
       notifications.emit(input.deliveryId);
       const origin = resolveOrigin(input.origin);
@@ -830,26 +815,6 @@ export async function startDesktopHostServer(
             ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
           }),
         );
-        return;
-      }
-      if (method === 'GET' && path === '/host/macos-unlock') {
-        sendJson(res, 200, await controller.macosUnlock().status());
-        return;
-      }
-      if (method === 'POST' && path === '/host/macos-unlock') {
-        const body = await readJsonBody(req);
-        sendJson(
-          res,
-          200,
-          await controller.macosUnlock().save({
-            ...(typeof body.username === 'string' ? { username: body.username } : {}),
-            password: String(body.password ?? ''),
-          }),
-        );
-        return;
-      }
-      if (method === 'DELETE' && path === '/host/macos-unlock') {
-        sendJson(res, 200, await controller.macosUnlock().clear());
         return;
       }
       if (method === 'GET' && path === '/host/presence') {

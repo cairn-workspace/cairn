@@ -52,8 +52,6 @@ async function openHarness(options?: {
   const state = {
     awakeMode: "off" as "off" | "when_runner_active" | "always",
     awakeActive: false,
-    unlockEnabled: false,
-    unlockUsername: null as string | null,
     runner: "on" as "on" | "off" | "starting" | "served" | "failed",
     runnerFail: options?.runnerFail ?? false,
     awakeFail: options?.awakeFail ?? false,
@@ -61,8 +59,6 @@ async function openHarness(options?: {
     presenceWindows: [] as Array<Record<string, unknown>>,
     presencePushes: [] as Array<Record<string, unknown>>,
     awakePosts: [] as Array<Record<string, unknown>>,
-    unlockPosts: [] as Array<Record<string, unknown>>,
-    unlockDeletes: 0,
     runnerPosts: [] as Array<Record<string, unknown>>,
     stops: 0,
   };
@@ -149,44 +145,6 @@ async function openHarness(options?: {
             runnerActive: state.runner === "on",
             active: state.awakeActive,
             keepAwake: state.awakeMode === "off" ? "system" : "screen-on",
-          },
-        };
-      },
-      [`GET ${BRIDGE}/host/macos-unlock`]: () => ({
-        status: 200,
-        body: {
-          supported: true,
-          enabled: state.unlockEnabled,
-          username: state.unlockUsername,
-          defaultUsername: "ian",
-        },
-      }),
-      [`POST ${BRIDGE}/host/macos-unlock`]: (req) => {
-        const body = JSON.parse(String(req.body ?? "{}")) as { username?: string; password?: string };
-        state.unlockPosts.push(body);
-        state.unlockEnabled = true;
-        state.unlockUsername = body.username?.trim() || "ian";
-        return {
-          status: 200,
-          body: {
-            supported: true,
-            enabled: true,
-            username: state.unlockUsername,
-            defaultUsername: "ian",
-          },
-        };
-      },
-      [`DELETE ${BRIDGE}/host/macos-unlock`]: () => {
-        state.unlockDeletes += 1;
-        state.unlockEnabled = false;
-        state.unlockUsername = null;
-        return {
-          status: 200,
-          body: {
-            supported: true,
-            enabled: false,
-            username: null,
-            defaultUsername: "ian",
           },
         };
       },
