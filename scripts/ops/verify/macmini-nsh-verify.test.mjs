@@ -163,6 +163,9 @@ test('isolation paths and generated scripts enforce mutex lock, detached /tmp wo
   assert.match(shotScript, /MIN_AUTO_GC_FREE_KB=10485760/);
   assert.match(shotScript, /MIN_HARD_FREE_KB=4194304/);
   assert.match(shotScript, /nsh test --target macos "\$TEST_REL"/);
+  assert.match(shotScript, /ensure_pinned_nsh/);
+  assert.match(shotScript, /cairn-nsh-cli/);
+  assert.doesNotMatch(shotScript, /\.local\/bin\/nsh/);
   assert.doesNotMatch(shotScript, /--foreground/);
   assert.match(
     shotScript,
@@ -183,6 +186,9 @@ test('isolation paths and generated scripts enforce mutex lock, detached /tmp wo
   assert.match(recScript, /ensure_disk_headroom/);
   assert.match(recScript, /insufficient disk space on host/);
   assert.match(recScript, /nsh test --target macos --display 1 --foreground "\$TEST_REL"/);
+  assert.match(recScript, /ensure_pinned_nsh/);
+  assert.match(recScript, /cairn-nsh-cli/);
+  assert.doesNotMatch(recScript, /\.local\/bin\/nsh/);
   assert.match(recScript, /nsh run --target macos --display 1 "\$TEST_REL"/);
   assert.doesNotMatch(recScript, /nsh run[^\n]*--foreground/);
   assert.match(recScript, /import ScreenCaptureKit/);

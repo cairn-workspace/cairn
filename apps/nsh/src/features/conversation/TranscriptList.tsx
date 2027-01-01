@@ -96,7 +96,7 @@ export function SideChatTranscriptBody(props: {
                   <View
                     selectable
                     onSelectionChange={props.selectionHandlers.onSelectionChange}
-                    selectionMenu={props.selectionHandlers.selectionMenu}
+                    contextMenu={props.selectionHandlers.contextMenu}
                     ref={(el) => { props.onReplyView(`side-chat-${turn().id}`, el); }}
                   >
                     <AssistantReply text={answer()} msgId={`side-chat-${turn().id}`} at={turn().createdAt} streaming={turn().loading} drawnPages={props.drawnPages()} />
@@ -212,7 +212,7 @@ export function LegacyTaskMessagesBody(props: {
                   <View
                     selectable
                     onSelectionChange={props.selectionHandlers.onSelectionChange}
-                    selectionMenu={props.selectionHandlers.selectionMenu}
+                    contextMenu={props.selectionHandlers.contextMenu}
                     class="w-full"
                   >
                     <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} drawnPages={props.drawnPages()} />

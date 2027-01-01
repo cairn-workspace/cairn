@@ -242,9 +242,37 @@ test('each hand-drawn effect is recognised', () => {
   assert.deepEqual(violations('class="bg-card"'), []);
 });
 
-test('glass keeps the shadow the system draws for it, except what floats inside the window', () => {
+test('floating glass keeps calibrated tints, transparent liquid fills, and hairline shadows with dark inset rim', () => {
   const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
-  const shadowed = [...tokens.matchAll(/\{[^{}]*(?:glassEffect|\.\.\.GLASS)[^{}]*\}/g)]
+  assert.match(tokens, /export function floatingGlassEdgeShadow\(dark: boolean\): string/);
+  assert.match(tokens, /inset 0 0 0 0\.5px rgba\(255, 255, 255,/);
+  assert.match(tokens, /0 0 0 0\.5px rgba\(0, 0, 0,/);
+  assert.match(tokens, /0 6px 20px rgba\(0, 0, 0,/);
+  for (const fnName of [
+    'popoverGlassStyle',
+    'mediaOverlayGlassStyle',
+    'floatingGlassSurfaceStyle',
+  ]) {
+    const start = tokens.indexOf(fnName);
+    assert.ok(start > -1, fnName);
+    const slice = tokens.slice(start, start + 900);
+    assert.match(slice, /backgroundColor:\s*"transparent"/, fnName);
+    assert.match(slice, /borderWidth:\s*0/, fnName);
+    assert.match(slice, /glassTintColor:/, fnName);
+  }
+  const overPage = tokens.slice(
+    tokens.indexOf('export const glassOverPage'),
+    tokens.indexOf('export const popoverGlassStyle'),
+  );
+  assert.match(overPage, /glassEffect:\s*"regular interactive"/);
+  assert.doesNotMatch(overPage, /"clear interactive"/);
+  const presets = tokens.slice(
+    tokens.indexOf('export const SURFACE_PRESETS'),
+    tokens.indexOf('const FLAT_PRESETS'),
+  );
+  assert.doesNotMatch(presets, /"clear interactive"/);
+  assert.match(tokens, /VIEWER_CONTROL[\s\S]{0,200}glassEffect:\s*"clear interactive"/);
+  const shadowed = [...presets.matchAll(/\{[^{}]*(?:glassEffect|\.\.\.GLASS)[^{}]*\}/g)]
     .map((m) => m[0])
     .filter((glass) => glass.includes('boxShadow'));
   assert.deepEqual(
@@ -1015,7 +1043,7 @@ test('macOS/iOS glassEffect tokens keep interactive while nsh clips static glass
   assert.deepEqual(still, ['src/ui/surface-tokens.ts: question']);
   const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
   assert.match(tokens, /glassEffect\s*:\s*["']regular interactive["']/);
-  assert.match(tokens, /glassEffect\s*:\s*["']clear interactive["']/);
+  assert.match(tokens, /VIEWER_CONTROL[\s\S]{0,200}glassEffect\s*:\s*["']clear interactive["']/);
 });
 test('OutputPreview keeps one AnnotatedPage, adapts fluidly without fixed mobile toggle, and forbids source view (#8267)', () => {
   const preview = readFileSync(join(APP, 'src/features/preview/OutputPreview.tsx'), 'utf8');

@@ -615,7 +615,7 @@ export function OarRecordRow(props: {
         <View
           selectable={Boolean(props.selectionHandlers)}
           onSelectionChange={props.selectionHandlers?.onSelectionChange}
-          selectionMenu={props.selectionHandlers?.selectionMenu}
+          contextMenu={props.selectionHandlers?.contextMenu}
           class="w-full"
         >
           <AssistantReply text={it().text} msgId={it().key} at={it().at} streaming={it().streaming} interrupted={it().state === "stopped"} tokenUsage={props.tokenUsage} drawnPages={props.drawnPages} changedFiles={props.changedFiles} freshFiles={props.freshFiles} />
