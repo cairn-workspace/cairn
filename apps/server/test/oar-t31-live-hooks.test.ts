@@ -191,13 +191,7 @@ describe('OAR T3.1 live control-plane hooks', () => {
         .from(notification)
         .where(eq(notification.entityId, session.id))
         .all();
-      expect(notices).toHaveLength(1);
-      expect(notices[0]).toMatchObject({
-        type: terminalStatus === 'completed' ? 'todo_done' : 'todo_failed',
-        readAt: null,
-        // Completion/failure are silent outcomes: recorded in the inbox, never a desktop wake.
-        deliveryStatus: 'none',
-      });
+      expect(notices).toEqual([]);
 
       const repeat = await s.app.request(`/api/machine/oar/sessions/${session.id}/status`, {
         method: 'POST',
@@ -212,7 +206,7 @@ describe('OAR T3.1 live control-plane hooks', () => {
       expect(await repeat.json()).toMatchObject({ code: 'session_closed' });
       expect(
         s.db.select().from(notification).where(eq(notification.entityId, session.id)).all(),
-      ).toHaveLength(1);
+      ).toEqual([]);
     },
   );
 

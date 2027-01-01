@@ -8,7 +8,7 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { notificationDisplayText } from '../src/integrations/notifications/notification-router.js';
-import { notifyChiefMessage } from '../src/integrations/notifications/notifications.js';
+import { notifyChiefMessage, notifyTodo } from '../src/integrations/notifications/notifications.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
 import {
   oarLifecycleTargetOf,
@@ -49,11 +49,12 @@ function lifecycleOutcome(
   sessionId: string,
   outcome: Parameters<typeof routeOarLifecycleOutcome>[2],
 ) {
-  return routeOarLifecycleOutcome(
-    { db: s.db, hub: s.hub, user: s.user, vapidKeys: s.vapidKeys },
-    oarLifecycleTargetOf(s.db, { sessionId, teamId: s.team.id, kind: 'worker' }),
-    outcome,
-  );
+  const deps = { db: s.db, hub: s.hub, user: s.user, vapidKeys: s.vapidKeys };
+  const target = oarLifecycleTargetOf(s.db, { sessionId, teamId: s.team.id, kind: 'worker' });
+  const routed = routeOarLifecycleOutcome(deps, target, outcome);
+  expect(routed.notification).toBeNull();
+  notifyTodo(deps, target, routed.notificationType);
+  return routed;
 }
 
 function notificationFrames(stream: Awaited<ReturnType<typeof openStream>>) {

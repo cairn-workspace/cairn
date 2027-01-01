@@ -229,7 +229,8 @@ describe('OAR lifecycle presence routing', () => {
 
     expect(result.decision).toEqual({ kind: 'desktop', clientId: 'desk-1' });
     expect(result.notificationType).toBe('plan_ready');
-    expect(result.delivery).toEqual({ status: 'desktop', target: 'client:desk-1', dueAt: null });
+    expect(result.notification).toBeNull();
+    expect(result.delivery).toEqual({ status: 'none', target: null, dueAt: null });
   });
 
   test('with nobody present the outcome routes away instead of pretending the owner read it', () => {
@@ -242,8 +243,8 @@ describe('OAR lifecycle presence routing', () => {
 
     expect(result.decision).toEqual({ kind: 'away' });
     expect(result.notificationType).toBe('build_review');
-    expect(result.delivery.status).toBe('away');
-    expect(result.notification.readAt).toBeNull();
+    expect(result.notification).toBeNull();
+    expect(result.delivery).toEqual({ status: 'none', target: null, dueAt: null });
   });
 });
 

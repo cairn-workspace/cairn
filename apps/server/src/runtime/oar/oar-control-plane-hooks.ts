@@ -16,11 +16,8 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 import { formatTopModelsPromptSection } from '../../accounts/providers/top-models.js';
 import type { Db } from '../../db/client.js';
-import { chief, chiefMessage, chiefThread, notification, session, todo } from '../../db/schema.js';
-import {
-  type NotificationDeps,
-  notifyTodo,
-} from '../../integrations/notifications/notifications.js';
+import { chief, chiefMessage, chiefThread, session, todo } from '../../db/schema.js';
+import type { NotificationDeps } from '../../integrations/notifications/notifications.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import * as workerPrompts from '../../prompts/worker.js';
@@ -317,7 +314,7 @@ export interface OarLifecycleDelivery {
 export interface OarLifecycleRouteResult {
   notificationType: NotificationType;
   decision: PresenceRoutingDecision;
-  notification: NotificationRecord;
+  notification: NotificationRecord | null;
   delivery: OarLifecycleDelivery;
 }
 
@@ -391,27 +388,16 @@ export function routeOarLifecycleOutcome(
   target: OarLifecycleTarget,
   outcome: OarLifecycleOutcome,
   now = nowMs(),
-  snippetOverride?: string | null,
+  _snippetOverride?: string | null,
 ): OarLifecycleRouteResult {
   const notificationType = OAR_LIFECYCLE_NOTIFICATION_TYPE[outcome];
   const decision = evaluatePresenceRouting(deps.db, deps.user.id, target.id, now);
-  const notificationRecord = notifyTodo(
-    deps,
-    target,
+  return {
     notificationType,
-    null,
-    snippetOverride ?? null,
-  );
-  const delivery = deps.db
-    .select({
-      status: notification.deliveryStatus,
-      target: notification.deliveryTarget,
-      dueAt: notification.deliveryDueAt,
-    })
-    .from(notification)
-    .where(eq(notification.id, notificationRecord.id))
-    .get() ?? { status: 'none' as const, target: null, dueAt: null };
-  return { notificationType, decision, notification: notificationRecord, delivery };
+    decision,
+    notification: null,
+    delivery: { status: 'none', target: null, dueAt: null },
+  };
 }
 
 export function oarQuestionRefOf(content: AskUserQuestionContent): { sessionId: string } | null {

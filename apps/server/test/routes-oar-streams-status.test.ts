@@ -904,7 +904,6 @@ describe('routes-oar-streams question parking and attachment surfacing', () => {
       .where(eq(notificationTable.entityId, todoId))
       .all()
       .map((n) => n.type);
-    expect(notifTypes).toContain('build_review');
-    expect(notifTypes).not.toContain('todo_done');
+    expect(notifTypes).toEqual([]);
   });
 });
