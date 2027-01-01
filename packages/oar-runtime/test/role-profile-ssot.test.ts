@@ -58,8 +58,7 @@ describe('RoleProfile single source of truth (#8542)', () => {
       resolve(REPO_ROOT, 'packages/oar-runtime/src/engine/adapter-lifecycle-open.ts'),
       'utf8',
     );
-    expect(adapterOpen).toContain("getRoleProfile('worker')");
-    expect(adapterOpen).toContain('resolveRuntimeToolPolicy(');
+    expect(adapterOpen).toContain('prepareRoleSessionOpen(');
 
     const daemonHostTools = readFileSync(
       resolve(REPO_ROOT, 'apps/daemon/src/engine/cli-worker-tools.ts'),
@@ -122,8 +121,8 @@ describe('RoleProfile single source of truth (#8542)', () => {
       resolve(REPO_ROOT, 'apps/server/src/runtime/coordinator/oar-coordinator-runtime.ts'),
       'utf8',
     );
-    expect(coordRuntime).toContain('getRoleProfile(role)');
-    expect(coordRuntime).toContain('roleProfile.supportsHostTools');
+    expect(coordRuntime).toContain('prepareRoleSessionOpen(');
+    expect(coordRuntime).not.toContain('oarSessionOptions(');
     expect(coordRuntime).not.toContain('COORDINATOR_DISALLOWED_HOST_TOOLS');
 
     const coordLifecycle = readFileSync(

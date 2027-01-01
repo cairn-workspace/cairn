@@ -22,7 +22,6 @@ import {
   ensureHostToolsReadyAfterOpen,
   ensureStandardCliPathsInEnv,
   forkOarRuntimeSession,
-  getRoleProfile,
   type HarnessDegradation,
   type HomeAcpRuntime,
   type HostToolsReadinessProbe,
@@ -43,10 +42,10 @@ import {
   type OarWorkerLifecycle,
   OPENCODE_COORDINATOR_DENIED_PERMISSIONS,
   OPENCODE_READ_ONLY_DENIED_PERMISSIONS,
-  oarSessionOptions,
   openOarRuntimeSession,
   planContextCompaction,
   planHarnessDegradations,
+  prepareRoleSessionOpen,
   type RawEvent,
   type Runtime,
   resolveDefaultPiRuntime,
@@ -643,6 +642,7 @@ async function prepareCoordinatorNativeOpen(opts: CoordinatorNativeOpenOptions):
   readonly client: OarRuntimeClient;
   readonly installation: AvailableInstallation;
   readonly baseOptions: SessionOptions;
+  readonly allowRefusedDisallowedTools: boolean;
 }> {
   ensureStandardCliPathsInEnv();
   const runtimeImpl = opts.registry.get(opts.runtime);
@@ -676,25 +676,25 @@ async function prepareCoordinatorNativeOpen(opts: CoordinatorNativeOpenOptions):
     );
   }
   const role: AgentRole = opts.role ?? 'coordinator';
-  const roleProfile = getRoleProfile(role);
-  const effectiveMcpServers = roleProfile.supportsHostTools ? opts.mcpServers : [];
-  const sanitized = oarSessionOptions(
-    {
+  const prepared = prepareRoleSessionOpen({
+    runtime: opts.runtime,
+    role,
+    ...(opts.mcpServers !== undefined ? { mcpServers: opts.mcpServers } : {}),
+    sessionInput: {
       cwd: opts.cwd,
-      runtime: opts.runtime,
       ...(opts.appendSystemPrompt !== undefined
         ? { appendSystemPrompt: opts.appendSystemPrompt }
         : {}),
       ...(opts.model !== undefined ? { model: opts.model } : {}),
       ...(opts.effort !== undefined ? { effort: opts.effort } : {}),
       ...(opts.env !== undefined ? { env: opts.env } : {}),
+      ...(opts.runtime === 'claude' ? { userConfiguration: { exclude: ['mcp'] } } : {}),
     },
-    effectiveMcpServers,
-  );
+  });
+  const sanitized = prepared.sessionOptions;
   const turnLockFile = opts.env?.[CAIRN_TURN_LOCK_ENV];
   const base: SessionOptions = {
     ...sanitized,
-    ...(opts.runtime === 'claude' ? { userConfiguration: { exclude: ['mcp'] } } : {}),
     ...(typeof turnLockFile === 'string' ||
     (opts.accountEnv !== undefined && Object.keys(opts.accountEnv).length > 0)
       ? {
@@ -710,33 +710,48 @@ async function prepareCoordinatorNativeOpen(opts: CoordinatorNativeOpenOptions):
     opts.runtime === 'acp'
       ? withAcpToolPermissionPolicy(base, {
           kind: 'mcp-server-allowlist',
-          allowedServerNames: (effectiveMcpServers ?? []).map((server) => server.name),
+          allowedServerNames: (prepared.effectiveMcpServers ?? []).map((server) => server.name),
         })
-      : opts.runtime === 'opencode' && roleProfile.toolTier !== 'workspace'
+      : opts.runtime === 'opencode' && prepared.roleProfile.toolTier !== 'workspace'
         ? withOpencodeToolPermissionPolicy(
             base,
-            roleProfile.toolTier === 'read_only'
+            prepared.roleProfile.toolTier === 'read_only'
               ? OPENCODE_READ_ONLY_DENIED_PERMISSIONS
               : OPENCODE_COORDINATOR_DENIED_PERMISSIONS,
             probeEnv,
           )
         : base;
-  return { runtimeImpl, client, installation: installationSnapshot, baseOptions };
+  return {
+    runtimeImpl,
+    client,
+    installation: installationSnapshot,
+    baseOptions,
+    allowRefusedDisallowedTools: prepared.allowRefusedDisallowedTools,
+  };
 }
 
 export async function checkCoordinatorNativeOpen(
   opts: CoordinatorNativeOpenOptions,
 ): Promise<void> {
-  const { client, installation, baseOptions } = await prepareCoordinatorNativeOpen(opts);
-  const session = await openWithAppendFallback(client, installation, baseOptions, () => {});
+  const { client, installation, baseOptions, allowRefusedDisallowedTools } =
+    await prepareCoordinatorNativeOpen(opts);
+  const session = await openWithAppendFallback(
+    client,
+    installation,
+    baseOptions,
+    () => {},
+    allowRefusedDisallowedTools ? { allowRefusedDisallowedTools: true } : undefined,
+  );
   await session.dispose();
 }
 
 export async function openCoordinatorOarSession(
   opts: CoordinatorSessionOpenOptions,
 ): Promise<LiveCoordinatorSession> {
-  const { runtimeImpl, client, installation, baseOptions } =
+  const { runtimeImpl, client, installation, baseOptions, allowRefusedDisallowedTools } =
     await prepareCoordinatorNativeOpen(opts);
+  const effectiveAllowRefusedDisallowedTools =
+    opts.allowRefusedDisallowedTools ?? allowRefusedDisallowedTools;
   const host = createLocalCoordinatorHostAdapter({ store: opts.store, sessionId: opts.sessionId });
 
   const storedState = opts.lifecycleStore.load(opts.sessionId);
@@ -758,8 +773,12 @@ export async function openCoordinatorOarSession(
       ...baseOptions,
       resume: nativeSessionId,
     };
-    return openWithAppendFallback(client, installation, resumeOpts, (parts) =>
-      openDropParts.push(...parts),
+    return openWithAppendFallback(
+      client,
+      installation,
+      resumeOpts,
+      (parts) => openDropParts.push(...parts),
+      effectiveAllowRefusedDisallowedTools ? { allowRefusedDisallowedTools: true } : undefined,
     );
   };
 
@@ -823,7 +842,9 @@ export async function openCoordinatorOarSession(
             installation,
             baseOptions,
             (parts) => openDropParts.push(...parts),
-            opts.allowRefusedDisallowedTools ? { allowRefusedDisallowedTools: true } : undefined,
+            effectiveAllowRefusedDisallowedTools
+              ? { allowRefusedDisallowedTools: true }
+              : undefined,
           ),
         undefined,
         error instanceof HostToolsUnavailableError ? 0 : 1,
@@ -836,7 +857,7 @@ export async function openCoordinatorOarSession(
         installation,
         baseOptions,
         (parts) => openDropParts.push(...parts),
-        opts.allowRefusedDisallowedTools ? { allowRefusedDisallowedTools: true } : undefined,
+        effectiveAllowRefusedDisallowedTools ? { allowRefusedDisallowedTools: true } : undefined,
       ),
     );
   }
