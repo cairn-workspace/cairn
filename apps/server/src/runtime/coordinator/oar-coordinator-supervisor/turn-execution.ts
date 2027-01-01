@@ -21,10 +21,7 @@ import { chiefMessage, coordinatorInput } from '../../../db/schema.js';
 import { HttpError } from '../../../lib/errors.js';
 import { newRecordId, nowMs } from '../../../lib/ids.js';
 import { markSessionMemoryDelivered } from '../../../memory/memory-prefix-cache.js';
-import {
-  COORDINATOR_MEMORY_FLUSH_PROMPT,
-  TOOL_ACCESS_PROBE_PROMPT,
-} from '../../../prompts/coordinator.js';
+import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../../../prompts/coordinator.js';
 import { writeTurnLockFile } from '../../../runtime/oar/oar-pi-turn-lock-extension.js';
 import { emitLangfuseScore } from '../../../system/runtime-otel.js';
 import { recordTurnInjection } from '../context-inspection.js';
@@ -72,6 +69,11 @@ import {
   reopenFreshSession,
   selectAccount,
 } from './session-lifecycle.js';
+import {
+  calledToolLately,
+  NO_TOOLS_ERROR,
+  probeCoordinatorToolAccess,
+} from './tool-access-probe.js';
 import { recordTurnTelemetry, type TurnToolCallEntry } from './turn-telemetry.js';
 import type {
   CoordinatorTurnInput,
@@ -79,63 +81,6 @@ import type {
   ManagedThreadSession,
   SupervisorState,
 } from './types.js';
-
-/** How long one tool call vouches for a session. */
-export const TOOL_CALL_VOUCHES_MS = 15 * 60_000;
-
-const NO_TOOLS_ERROR =
-  'quota: this model answered without any tools, which happens when its usage limit is reached. Nothing was done. Choose another model, or try again later.';
-
-function calledToolLately(managed: ManagedThreadSession): boolean {
-  return managed.toolCallAt !== null && nowMs() - managed.toolCallAt < TOOL_CALL_VOUCHES_MS;
-}
-
-async function probeCoordinatorToolAccess(
-  managed: ManagedThreadSession,
-  signal: AbortSignal,
-): Promise<boolean> {
-  if (signal.aborted) return false;
-  let calledTool = false;
-  let resolveProbe!: () => void;
-  const probeDone = new Promise<void>((resolve) => {
-    resolveProbe = resolve;
-  });
-  const onAbort = (): void => {
-    resolveProbe();
-  };
-  const onProbeRaw = (record: RawEvent): void => {
-    if (record.kind === 'frame' && record.agentPath.length === 0) {
-      for (const event of record.body.events) {
-        if (event.kind === 'tool_call_started') {
-          calledTool = true;
-        } else if (event.kind === 'turn_ended' || event.kind === 'input_dropped') {
-          resolveProbe();
-        }
-      }
-    } else if (
-      record.kind === 'response' &&
-      (record.body.kind === 'rejected' ||
-        record.body.kind === 'exited' ||
-        record.body.kind === 'released')
-    ) {
-      resolveProbe();
-    }
-  };
-  managed.rawEventListeners.add(onProbeRaw);
-  signal.addEventListener('abort', onAbort, { once: true });
-  try {
-    const outcome = await managed.live.prompt(TOOL_ACCESS_PROBE_PROMPT);
-    if (outcome.kind === 'rejected') return false;
-    await probeDone;
-    await managed.live.waitForIdle();
-    return calledTool;
-  } catch {
-    return false;
-  } finally {
-    signal.removeEventListener('abort', onAbort);
-    managed.rawEventListeners.delete(onProbeRaw);
-  }
-}
 
 export async function executeTurn(
   state: SupervisorState,
