@@ -103,6 +103,7 @@ export class OarStreamCache {
       }
       const emptyPosition: StreamPosition = {
         cursors: {},
+        seenEpochs: new Set(),
         fingerprints: new Map(),
         maxGlobalSeq: 0,
         syncedGlobalSeq: 0,
@@ -117,6 +118,7 @@ export class OarStreamCache {
     const records = this.readFileRecords(row.id, { healTornTail: true });
     const position: StreamPosition = {
       cursors: {},
+      seenEpochs: new Set(),
       fingerprints: new Map(),
       maxGlobalSeq: 0,
       syncedGlobalSeq: 0,
@@ -126,18 +128,21 @@ export class OarStreamCache {
       providerFailure: createProviderFailureFoldState(),
     };
     for (const record of records) {
-      const key = String(record.runEpoch);
-      const cursor = position.cursors[key] ?? -1;
-      if (record.oarSeq !== cursor + 1) {
-        throw new Error(
-          `corrupt stream ${row.id}: epoch ${record.runEpoch} expected oarSeq ${cursor + 1}, got ${record.oarSeq}`,
+      position.seenEpochs.add(record.runEpoch);
+      if (record.origin !== 'server') {
+        const key = String(record.runEpoch);
+        const cursor = position.cursors[key] ?? -1;
+        if (record.oarSeq !== cursor + 1) {
+          throw new Error(
+            `corrupt stream ${row.id}: epoch ${record.runEpoch} expected oarSeq ${cursor + 1}, got ${record.oarSeq}`,
+          );
+        }
+        position.cursors[key] = record.oarSeq;
+        position.fingerprints.set(
+          `${record.runEpoch}:${record.oarSeq}`,
+          fingerprintFrame({ at: record.at, kind: record.kind, payload: record.payload }),
         );
       }
-      position.cursors[key] = record.oarSeq;
-      position.fingerprints.set(
-        `${record.runEpoch}:${record.oarSeq}`,
-        fingerprintFrame({ at: record.at, kind: record.kind, payload: record.payload }),
-      );
       position.maxGlobalSeq = record.globalSeq;
       if (foldsStreamTokenUsageForRole(row.kind))
         consumeWorkerUsageRecord(position.workerUsage, record);

@@ -40,6 +40,7 @@ export interface WorkerUsageFoldState {
 
 export interface StreamPosition {
   cursors: Record<string, number>;
+  seenEpochs: Set<number>;
   fingerprints: Map<string, string>;
   maxGlobalSeq: number;
   /**

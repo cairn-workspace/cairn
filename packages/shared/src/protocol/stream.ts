@@ -48,6 +48,7 @@ export type StreamRecord = z.infer<typeof streamRecordSchema>;
 
 export const streamFileRecordSchema = streamRecordSchema.extend({
   v: z.literal(STREAM_RECORD_FORMAT_VERSION),
+  origin: z.enum(['runner', 'server']).optional(),
 });
 export type StreamFileRecord = z.infer<typeof streamFileRecordSchema>;
 

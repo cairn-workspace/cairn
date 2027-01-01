@@ -462,9 +462,36 @@ export async function connectOarMachineRunner(
             await preparing.flush();
             return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
           }
+          const allUnacked = ctx.lifecycle?.unackedBufferFor?.(event.sessionId) ?? [];
+          const heldUnacked = allUnacked
+            .filter((record) => record.runEpoch === event.runEpoch)
+            .sort((a, b) => a.oarSeq - b.oarSeq);
+          if (heldUnacked.length > 0) {
+            for (let i = 0; i < heldUnacked.length; i += 500) {
+              const chunk = heldUnacked.slice(i, i + 500);
+              await ctx.append({
+                sessionId: event.sessionId,
+                runEpoch: event.runEpoch,
+                records: chunk.map(({ oarSeq, at, kind, payload }) => ({
+                  oarSeq,
+                  at,
+                  kind,
+                  payload,
+                })),
+              });
+            }
+            ctx.lifecycle
+              ?.unackedSpoolFor?.(event.sessionId)
+              ?.trim(allUnacked.filter((record) => record.runEpoch !== event.runEpoch));
+            initialNextOarSeq = Math.max(
+              initialNextOarSeq,
+              (heldUnacked[heldUnacked.length - 1]?.oarSeq ?? -1) + 1,
+            );
+          }
           initialNextOarSeq = await appendAtNextOarSeq(ctx.append, {
             sessionId: event.sessionId,
             runEpoch: event.runEpoch,
+            startSeq: initialNextOarSeq,
             record: {
               at: Date.now(),
               kind: 'tool',

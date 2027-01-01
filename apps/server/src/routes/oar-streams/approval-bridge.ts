@@ -152,7 +152,7 @@ async function appendSettledApprovalRecord(
   if (already) return;
   const last = epochRecords[epochRecords.length - 1];
   const oarSeq = (last?.oarSeq ?? -1) + 1;
-  await store.append({
+  await store.appendServerOwned({
     sessionId: row.id,
     runEpoch: row.runEpoch,
     records: [

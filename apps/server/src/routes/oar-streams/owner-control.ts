@@ -422,7 +422,7 @@ async function stopOarSessionByOwner(
       .filter((record) => record.runEpoch === row.runEpoch);
     const last = epochRecords[epochRecords.length - 1];
     const oarSeq = (last?.oarSeq ?? -1) + 1;
-    await store.append({
+    await store.appendServerOwned({
       sessionId,
       runEpoch: row.runEpoch,
       records: [

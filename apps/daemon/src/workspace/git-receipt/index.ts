@@ -66,7 +66,12 @@ function sequenceFields(error: unknown): { reason?: string; expectedSeq?: number
 
 export async function appendAtNextOarSeq(
   append: (input: StreamAppendRequest) => Promise<unknown>,
-  input: { sessionId: string; runEpoch: number; record: Omit<StreamRecordInput, 'oarSeq'> },
+  input: {
+    sessionId: string;
+    runEpoch: number;
+    record: Omit<StreamRecordInput, 'oarSeq'>;
+    startSeq?: number;
+  },
 ): Promise<number> {
   const attempt = (oarSeq: number) =>
     append({
@@ -74,7 +79,7 @@ export async function appendAtNextOarSeq(
       runEpoch: input.runEpoch,
       records: [{ ...input.record, oarSeq }],
     });
-  let oarSeq = 0;
+  let oarSeq = input.startSeq ?? 0;
   for (let tries = 0; tries < 4; tries += 1) {
     try {
       await attempt(oarSeq);

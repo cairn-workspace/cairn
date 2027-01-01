@@ -325,7 +325,8 @@ export class OarStreamStore implements RecordStream {
   /** The first epoch at or after the session's own that has no record on disk yet. */
   unusedRunEpoch(sessionId: string): number {
     const row = this.requireSession(sessionId);
-    const used = Object.keys(this.cache.positionFor(row).cursors).map(Number);
+    const position = this.cache.positionFor(row);
+    const used = [...Object.keys(position.cursors).map(Number), ...position.seenEpochs];
     return Math.max(row.runEpoch, ...used.map((epoch) => epoch + 1));
   }
 
@@ -443,6 +444,21 @@ export class OarStreamStore implements RecordStream {
     const acceptedFingerprints: Array<[string, string]> = [];
     for (const record of input.records) {
       const redacted = redactStreamRecordPayload(input.sessionId, record.payload, expectedBranch);
+      if (serverOwned) {
+        accepted.push({
+          v: STREAM_RECORD_FORMAT_VERSION,
+          sessionId: input.sessionId,
+          runEpoch: input.runEpoch,
+          oarSeq: record.oarSeq,
+          globalSeq: nextGlobalSeq,
+          at: record.at,
+          kind: record.kind,
+          payload: redacted.value,
+          origin: 'server',
+        });
+        nextGlobalSeq += 1;
+        continue;
+      }
       const fingerprint = fingerprintFrame({
         at: record.at,
         kind: record.kind,
@@ -506,7 +522,8 @@ export class OarStreamStore implements RecordStream {
       for (const [frameKey, fingerprint] of acceptedFingerprints) {
         position.fingerprints.set(frameKey, fingerprint);
       }
-      position.cursors[key] = cursor;
+      position.seenEpochs.add(input.runEpoch);
+      if (!serverOwned) position.cursors[key] = cursor;
       const prevMaxGlobalSeq = position.maxGlobalSeq;
       position.maxGlobalSeq = accepted[accepted.length - 1]?.globalSeq ?? position.maxGlobalSeq;
       position.syncedGlobalSeq = position.maxGlobalSeq;
