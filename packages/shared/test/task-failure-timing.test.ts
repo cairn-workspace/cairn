@@ -122,4 +122,20 @@ describe('parseRetryDelayMs, parseQuotaResetsAtMs, & parseQuotaResumeMs', () => 
     expect(parseQuotaResumeMs('retry-after: 20s', NOW)).toBe(20_000);
     expect(parseQuotaResumeMs('unknown error', NOW)).toBeNull();
   });
+
+  test('parses Doubao monthly allowance reset to next month and 7-day free notice reset time', () => {
+    const dec15 = Date.UTC(2026, 11, 15, 2, 0, 0);
+    expect(
+      parseQuotaResetsAtMs(
+        '本月额度已用完。升级到标准套餐畅享更多额度。[升级正式订阅](https://www.doubao.com/member/subscription?source=cli)',
+        dec15,
+        'Asia/Shanghai',
+      ),
+    ).toBe(Date.UTC(2026, 11, 31, 16, 0, 0));
+
+    const dec1 = Date.UTC(2026, 11, 1, 2, 0, 0);
+    expect(
+      parseQuotaResetsAtMs('近 7 天免费额度已用完，预计12月5日 04:20 恢复', dec1, 'Asia/Shanghai'),
+    ).toBe(Date.UTC(2026, 11, 4, 20, 20, 0));
+  });
 });

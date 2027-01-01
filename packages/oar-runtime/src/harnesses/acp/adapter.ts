@@ -156,6 +156,7 @@ interface SharedSessionState {
   turnInFlight: boolean;
   disposed: boolean;
   sawTurnUsageTokens: boolean;
+  resetQuotaTurn?: () => void;
 }
 
 function connectAcpAgent(args: {
@@ -176,6 +177,7 @@ function connectAcpAgent(args: {
   const quotaTurnNormalizer = createQuotaSignalTurnNormalizer({
     vendor: args.agent.id,
   });
+  args.shared.resetQuotaTurn = () => quotaTurnNormalizer.resetTurn();
   return new AcpProcess(
     {
       command: writeSandboxProfile !== null ? '/usr/bin/sandbox-exec' : args.agent.command,
@@ -601,6 +603,7 @@ class AcpLiveSession implements AcpRuntimeSession {
     }
     this.shared.turnInFlight = true;
     this.shared.sawTurnUsageTokens = false;
+    this.shared.resetQuotaTurn?.();
     try {
       const prompt = toPromptContentBlocks(input, images);
       const result = await this.proc.sendRequest(ACP_METHOD.sessionPrompt, {
