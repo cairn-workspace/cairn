@@ -268,17 +268,6 @@ export {
   updateFavoriteModelRole,
   reorderFavoriteModels,
   reorderFavoriteModelsResult,
-  applyFavoriteModelsPresetResult,
-  organizeFavoriteModelsResult,
-  organizingTopModels,
-  activeOrganizeJobId,
-  topModelsAutoOrganize,
-  triggerOrganizeFavoriteModels,
-  undoLastOrganizeFavoriteModels,
-  handleTopModelsOrganizeEvent,
-  setTopModelsAutoOrganize,
-  notifyNewModelSourceAdded,
-  setOnOrganizeSettled,
 } from "./app-store/top-models";
 export type {
   FavoriteRoleSaveResult,
@@ -372,7 +361,6 @@ export {
   cancelPendingGithubPermissions,
   checkPendingGithubPermissionsNow,
   connectGithubAccount,
-  connectLocalMcp,
   pendingGithubPermissions,
   startGithubPermissionsUpdate,
   submitComposioKey,
@@ -470,7 +458,6 @@ export {
   connectComputer,
   disconnectComputer,
   launchComputerScreen,
-  openMobileLiveTab,
   openTaskApp,
 } from "./app-store/panels";
 export {

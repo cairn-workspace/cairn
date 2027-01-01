@@ -23,7 +23,6 @@ import { hostConfig, bootstrapData, selectedMachineId, settingsMachineId, todoDe
 import { currentPresenceClientId } from "./local-host";
 import { closeWorkerStream, closeHelper, scheduleChildrenRefresh, refreshCurrentOarSession, closeCoordinatorStream, loadCoordinatorRecords, getWorkerSessionId, resetWorkerRecordState } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
-import { handleTopModelsOrganizeEvent } from "./top-models";
 import { loadServerAccounts, maybeNotifyRuntimeUpdates, openMachineEnrollmentFromDeepLink, refreshPendingMachineEnrollments } from "./machines";
 import { activeTaskTodo, openTaskTab, openTaskTabIds, outputs, pruneVisitedRightTabs } from "./panels";
 import { disposeAllTaskThreads, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
@@ -433,10 +432,6 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
         refreshOpenTaskThreadChildren(host, openTaskTabIds());
       }
       if (event.type === "machine_enrollments") void refreshPendingMachineEnrollments(host, teamId);
-      if (event.type === SSE_EVENT_TYPES.topModelsOrganize) {
-        handleTopModelsOrganizeEvent(event);
-        return;
-      }
       const oauthOutcome = parseOAuthCallbackEvent(event);
       if (oauthOutcome) {
         void applyAuthOutcomeRoute(oauthOutcome);

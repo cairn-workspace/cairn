@@ -3,7 +3,7 @@ import { t } from "../../i18n";
 import { showToast } from "../../lib/toast";
 import { batch, openUrl, signal, Storage } from "nsh";
 import { Window } from "nsh/desktop";
-import { connectApp, createSchedule, createStdioMcpConnector, type CreateStdioMcpInput, deleteConnector, deleteSchedule, deleteSkill, fetchArchivedSkills, fetchGithubConnectionStatus, fetchSchedules, fetchSkillText, importSkill, restoreArchivedSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateConnector, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
+import { connectApp, createSchedule, deleteConnector, deleteSchedule, deleteSkill, fetchArchivedSkills, fetchGithubConnectionStatus, fetchSchedules, fetchSkillText, importSkill, restoreArchivedSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateConnector, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
 import type { ConnectAppInput, HostConfig, SettingsSectionId } from "../../api/types";
 import type { RawComposioToolkit } from "../../lib/mcp-directory";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
@@ -693,17 +693,6 @@ export async function removeAppResult(connectorId: string): Promise<HostActionRe
 export async function removeApp(connectorId: string) {
   const res = await removeAppResult(connectorId);
   if (!res.ok) showToast(res.error);
-}
-
-export async function connectLocalMcp(input: CreateStdioMcpInput): Promise<HostActionResult> {
-  const res = await withHostResult(t("storeSettings.connectMcpFailed", { label: input.label }), (host, teamId) =>
-    createStdioMcpConnector(host, teamId, input),
-  );
-  if (res.ok) {
-    showToast(t("storeSettings.connectedMcp", { label: input.label }));
-    await loadSettingsSection("apps", { force: true });
-  }
-  return res;
 }
 
 export async function toggleSkillResult(skillId: string, enabled: boolean): Promise<HostActionResult> {

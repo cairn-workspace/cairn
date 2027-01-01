@@ -18,7 +18,6 @@ import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineE
 import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
 import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, settingDefaultMachineId, selectedMachineId, selectedModelChoice, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, onboardingOpen, type HostActionResult, withHost, withHostResult, sessionBridge } from "./state";
 import { refreshHostBootState, refreshHostTrayState } from "./local-host";
-import { notifyNewModelSourceAdded } from "./top-models";
 import { requestQuotaEnsureFresh } from "./quota-ensure";
 import { openSettings } from "./settings";
 import { updateTaskThreadSession } from "./task-threads";
@@ -418,11 +417,7 @@ export async function importDetectedAccounts(
     }
     if (imported.length > 0 && failed === 0) {
       const importedMessage = t("addProvider.toastImported", { count: imported.length });
-      if (onboardingOpen()) {
-        showToast(importedMessage, { tone: "ok" });
-      } else {
-        notifyNewModelSourceAdded(undefined, { message: importedMessage, tone: "ok" });
-      }
+      showToast(importedMessage, { tone: "ok" });
     } else if (imported.length > 0 && failed > 0) {
       showToast(t("addProvider.toastImportedPartial", { ok: imported.length, failed }), { tone: "warn" });
     } else if (!interactive && failed > 0) {

@@ -14,8 +14,6 @@ import { AddRunnerSheet } from "./AddRunnerSheet";
 import { confirmRemoveMachine, machineSpecLine, onlineNote } from "./machines-section-helpers";
 import { openServerConnectionSheet } from "./ServerConnectionSheet";
 import browserMcpIcon from "../../../assets/browser-mcp.svg";
-import iphoneUseIcon from "../../../assets/iphone-use.png";
-import mobileMcpIcon from "../../../assets/mobile-mcp.svg";
 import type { CairnMachine } from "../../api/types";
 import { MachinesEmptyOrLoading, machineCollectionState } from "../shell/AsyncCollection";
 import { accountDisplay } from "../../lib/accounts";
@@ -74,29 +72,6 @@ import { FormSheet, GithubLinkButton, RowMenuButton, SheetCard, SheetRow } from 
 import { TABULAR_STYLE } from "../../ui/typography-tokens";
 
 
-function LocalMcpIcon(props: { id: LocalMcpPreset["id"]; size?: number }) {
-  const box = () => props.size ?? 32;
-  if (props.id === "iphone-use") {
-    return (
-      <View
-        class="shrink-0 items-center justify-center overflow-hidden rounded-[9px]"
-        style={{ width: box(), height: box(), borderCurve: "continuous" }}
-      >
-        <Mark src={iphoneUseIcon} style={{ width: box(), height: box() }} />
-      </View>
-    );
-  }
-  const inner = () => Math.round(box() * 0.64);
-  return (
-    <View
-      class="shrink-0 items-center justify-center rounded-[9px] border-[0.5px] border-hairline bg-card"
-      style={{ width: box(), height: box(), borderCurve: "continuous" }}
-    >
-      <Mark src={mobileMcpIcon} style={{ width: inner(), height: inner() }} />
-    </View>
-  );
-}
-
 const addOpen = signal(false);
 const refreshing = signal(false);
 
@@ -138,15 +113,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   const renameAcc = signal<{ hostId: string; vendor: string; accountId: string; initial: string } | null>(null);
   const renameValue = signal("");
   const renameAccAction = useFallibleAction({ resetOn: () => [renameAcc()?.accountId, renameValue()] });
-  const localMcpRemoveAction = useFallibleAction<string>();
-  const mcpPreset = signal<LocalMcpPreset | null>(null);
-  const mcpLabel = signal("");
-  const mcpCommand = signal("");
-  const mcpArgs = signal("");
-  const mcpAction = useFallibleAction({ resetOn: () => [mcpPreset()?.slug, mcpLabel(), mcpCommand(), mcpArgs()] });
 
-  const connectors = () => parseConnectedLocalMcps(settingsCache().apps?.data);
-  const visiblePresets = () => localMcpPresetsForOs();
   const browserCap = () =>
     describeBrowserCapability({
       machines: list(),
@@ -163,55 +130,6 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
     }
   });
 
-  const openLocalMcp = (preset: LocalMcpPreset) => {
-    mcpPreset.set(preset);
-    mcpLabel.set(preset.name);
-    mcpCommand.set(preset.command);
-    mcpArgs.set(formatStdioArgs(preset.args));
-  };
-
-  const closeLocalMcp = () => {
-    mcpPreset.set(null);
-    mcpLabel.set("");
-    mcpCommand.set("");
-    mcpArgs.set("");
-    mcpAction.clearError();
-  };
-
-  const submitLocalMcp = async () => {
-    const preset = mcpPreset();
-    if (!preset || !mcpLabel().trim() || !mcpCommand().trim()) return;
-    const ok = await mcpAction.run(
-      () =>
-        connectLocalMcp(
-          buildStdioConnectorBody({
-            slug: preset.slug,
-            label: mcpLabel(),
-            command: mcpCommand(),
-            argsText: mcpArgs(),
-          }),
-        ),
-      { fallbackError: t("storeSettings.connectMcpFailed", { label: mcpLabel() }) },
-    );
-    if (ok) closeLocalMcp();
-  };
-
-  const confirmRemoveLocalMcp = async (id: string, label: string) => {
-    const answer = await AlertDialog.show({
-      title: t("machinesSec.removeMcpTitle", { label }),
-      description: t("machinesSec.removeMcpDesc"),
-      actions: [
-        { id: "cancel", label: t("machinesSec.cancel"), role: "cancel" },
-        { id: "delete", label: t("machinesSec.remove"), role: "destructive" },
-      ],
-    });
-    if (answer.action === "delete") {
-      await localMcpRemoveAction.run(() => removeAppResult(id), {
-        key: id,
-        fallbackError: t("storeSettings.removeFailed"),
-      });
-    }
-  };
 
   const canUpdateRuntime = (runtime: string) =>
     (MANAGED_UPDATE_RUNTIMES as readonly string[]).includes(runtime);
@@ -596,75 +514,6 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
               </View>
             </View>
           </SettingsGroup>
-        </View>
-
-        <View testID="mobile-control-section">
-          <SettingsGroup title={t("machinesSec.mobileGroup")} note={t("machinesSec.mobileNote")}>
-            <Each of={visiblePresets()} key={(p) => p.id}>
-              {(preset, index) => {
-                const connected = () => findConnectedPreset(connectors(), preset());
-                const cmdPreview = () => [preset().command, ...preset().args].filter(Boolean).join(" ");
-                return (
-                  <View
-                    testID={`local-mcp-row-${preset().id}`}
-                    class={`min-h-[56px] flex-row items-center gap-3 py-2.5 ${
-                      index() === visiblePresets().length - 1 ? "" : "border-b-[0.5px] border-hairline"
-                    }`}
-                  >
-                    <LocalMcpIcon id={preset().id} size={32} />
-                    <View class="flex-1 min-w-0 gap-0.5">
-                      <View class="flex-row items-center gap-2">
-                        <ClippedText class="text-[13px] font-medium text-foreground" text={preset().name} />
-                        <ClippedText class="font-mono text-[11px] text-muted-foreground" text={cmdPreview()} />
-                      </View>
-                      <ClippedText class="text-[12px] text-muted-foreground" text={preset().description} />
-                    </View>
-                    <If
-                      when={connected()}
-                      else={
-                        <MacButton
-                          testID={`local-mcp-setup-${preset().id}`}
-                          label={t("machinesSec.connectEllipsis")}
-                          onPress={() => openLocalMcp(preset())}
-                        />
-                      }
-                    >
-                      {(conn) => (
-                        <View testID={`local-mcp-connected-${preset().id}`} class="shrink-0 flex-row items-center gap-1.5">
-                          <StatusBadge label={t("machinesSec.connectedBadge")} tone="running" />
-                          <RowMenuButton
-                            testID={`local-mcp-menu-${preset().id}`}
-                            accessibilityLabel={t("machinesSec.actionsFor", { name: preset().name })}
-                            menu={() => [
-                              {
-                                label: t("machinesSec.viewGithubDocs"),
-                                onSelect: () => void openUrl(preset().docsUrl),
-                              },
-                              { type: "separator" },
-                              {
-                                label: t("machinesSec.removeEllipsis"),
-                                destructive: true,
-                                disabled: localMcpRemoveAction.pending(),
-                                onSelect: () => void confirmRemoveLocalMcp(conn().id, conn().label),
-                              },
-                            ]}
-                          />
-                        </View>
-                      )}
-                    </If>
-                  </View>
-                );
-              }}
-            </Each>
-          </SettingsGroup>
-          <InlineErrorSlot
-            compact
-            slotHeight={36}
-            slotTestID="local-mcp-error-slot"
-            testID="local-mcp-error"
-            message={localMcpRemoveAction.error()}
-            onDismiss={localMcpRemoveAction.clearError}
-          />
         </View>
       </If>
 
@@ -1197,93 +1046,6 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
       </If>
 
       <AddRunnerSheet open={addOpen()} onClose={() => addOpen.set(false)} />
-
-      <FormSheet
-        testID="local-mcp-sheet"
-        open={mcpPreset() !== null}
-        width={580}
-        icon={mcpPreset() ? <LocalMcpIcon id={mcpPreset()!.id} size={24} /> : undefined}
-        title={t("machinesSec.mcpConnectTitle", { name: mcpPreset()?.name ?? "" })}
-        confirm={t("machinesSec.mcpConnect")}
-        busy={mcpAction.pending()}
-        disabled={!mcpLabel().trim() || !mcpCommand().trim()}
-        error={mcpAction.error()}
-        onDismissError={mcpAction.clearError}
-        footer={
-          mcpPreset() ? (
-            <GithubLinkButton
-              testID="local-mcp-github-link"
-              url={mcpPreset()!.docsUrl}
-              label={mcpPreset()!.githubLabel}
-            />
-          ) : undefined
-        }
-        onConfirm={() => void submitLocalMcp()}
-        onClose={closeLocalMcp}
-      >
-        <View class="gap-3">
-          <SheetCard>
-            <SheetRow label={t("machinesSec.mcpNameLabel")} hint={t("machinesSec.mcpNameHint")}>
-              <Input
-                testID="local-mcp-label"
-                value={mcpLabel()}
-                onChange={(e) => mcpLabel.set(e.value)}
-                class={SHEET_INPUT}
-                style={{ width: 310 }}
-              />
-            </SheetRow>
-            <SheetRow label={t("machinesSec.mcpCmdLabel")} hint={t("machinesSec.mcpCmdHint")}>
-              <Input
-                testID="local-mcp-command"
-                value={mcpCommand()}
-                onChange={(e) => mcpCommand.set(e.value)}
-                class={`${SHEET_INPUT} font-mono`}
-                style={{ width: 310 }}
-              />
-            </SheetRow>
-            <SheetRow label={t("machinesSec.mcpArgsLabel")} hint={t("machinesSec.mcpArgsHint")}>
-              <Input
-                testID="local-mcp-args"
-                value={mcpArgs()}
-                placeholder={t("machinesSec.optional")}
-                onChange={(e) => mcpArgs.set(e.value)}
-                onSubmit={() => void submitLocalMcp()}
-                class={`${SHEET_INPUT} font-mono`}
-                style={{ width: 310 }}
-              />
-            </SheetRow>
-          </SheetCard>
-          <If when={mcpPreset()?.installCommand}>
-            {(cmd) => (
-              <SheetCard>
-                <View class="gap-1.5 py-2.5">
-                  <Text class="text-[12px] font-medium text-muted-foreground">{t("machinesSec.mcpBootstrapHeading")}</Text>
-                  <View class="flex-row items-center gap-2">
-                    <Text
-                      testID="local-mcp-install-cmd"
-                      class="flex-1 min-w-0 font-mono text-[12px] text-foreground"
-                      style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", userSelect: "text" }}
-                    >
-                      {cmd()}
-                    </Text>
-                    <CopyButton
-                      testID="local-mcp-copy-install"
-                      text={cmd}
-                      label={t("machinesSec.copyInstall")}
-                      copiedLabel={t("machinesSec.copiedInstall")}
-                    />
-                  </View>
-                </View>
-              </SheetCard>
-            )}
-          </If>
-          <If when={mcpPreset()?.hint}>
-            {(hint) => (
-              <Text class="px-1 text-[12px] text-muted-foreground">{hint()}</Text>
-            )}
-          </If>
-        </View>
-      </FormSheet>
 
       <FormSheet
         testID="machine-account-rename-sheet"

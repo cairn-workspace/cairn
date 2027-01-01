@@ -74,12 +74,11 @@ import { UsageSection } from "./UsageSection";
 import { VoiceSection } from "./VoiceSection";
 import { TracingSection } from "./TracingSection";
 import { WebSearchSection } from "./WebSearchSection";
-import { accountDetail, GeneralSection } from "./GeneralSection";
+import { GeneralSection } from "./GeneralSection";
 import { ImSection } from "./ImSection";
 import { RemoteSection } from "./RemoteSection";
 import { SecretsSection } from "./SecretsSection";
 
-export { accountDetail };
 
 const SEARCH_HINT: Partial<Record<SettingsSectionId, I18nKey>> = {
   git: "settings.search.git",

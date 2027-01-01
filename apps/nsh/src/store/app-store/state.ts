@@ -390,7 +390,7 @@ export const shortcutsOpen = signal(false);
 export const runnersPopoverOpen = signal(false);
 export const sidebarAccountsDetailOpen = signal(false);
 
-type ClosedTab = { index: number; number?: number; kind: Exclude<RightPanelTab["kind"], "new-tab">; title: string; machineId?: string; artifact?: CairnArtifact; todoId?: string; projectId?: string | null; mobileDevice?: RightPanelTab["mobileDevice"] };
+type ClosedTab = { index: number; number?: number; kind: Exclude<RightPanelTab["kind"], "new-tab">; title: string; machineId?: string; artifact?: CairnArtifact; todoId?: string; projectId?: string | null };
 
 export const recentlyClosed: ClosedTab[] = [];
 

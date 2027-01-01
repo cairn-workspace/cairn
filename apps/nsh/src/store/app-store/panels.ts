@@ -14,7 +14,7 @@ import { collectOutputs, replyTexts } from "../../lib/outputs";
 import { type Attachment, isMarkdownFile, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
 import { type ComputerConnectSource, createComputerControlCoordinator, isLeaseRequiredError } from "../../lib/computer-control";
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
-import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelMobileDevice, RightPanelTab, RightTabId } from "../../api/types";
+import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelTab, RightTabId } from "../../api/types";
 import { hostConfig, bootstrapData, activeView, activeTodos, allTodos, messages, oarRecords, rightOpen, rightExpanded, rightWidth, rightTabs, activeRightTabId, visitedRightTabIds, computerScreenSessions, artifacts, artifactStatus, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
 import { reportedTaskOf } from "../../lib/reported-tasks";
 import { startedIn } from "../../lib/started-tasks";
@@ -161,7 +161,7 @@ export function activateRightTab(tabId: string) {
     if (hit.todoId) void ensureTaskThreadLoaded(hit.todoId);
     return;
   }
-  if (hit.kind !== "output-preview" && hit.kind !== "app" && hit.kind !== "computer-live" && hit.kind !== "mobile-live" && hit.kind !== "new-tab") {
+  if (hit.kind !== "output-preview" && hit.kind !== "app" && hit.kind !== "computer-live" && hit.kind !== "new-tab") {
     hydrateRightTabData(hit.kind, { revisit: alreadyVisited });
   }
 }
@@ -350,12 +350,8 @@ export function restoreRightTab() {
     void openArtifact(last.artifact, last.index);
     return;
   }
-  if (last.kind === "mobile-live" && last.mobileDevice) {
-    openMobileLiveTab(last.mobileDevice, { index: last.index });
-    return;
-  }
   const kind =
-    last.kind === "computer-live" || last.kind === "mobile-live"
+    last.kind === "computer-live"
       ? "computers"
       : last.kind === "output-preview"
         ? "outputs"
@@ -380,7 +376,6 @@ export function closeRightTab(tabId: string, opts?: { recordClosed?: boolean }) 
       artifact: closing.outputItem?.artifact,
       todoId: closing.todoId,
       projectId: closing.projectId,
-      mobileDevice: closing.mobileDevice,
     });
   }
   if (recentlyClosed.length > 25) recentlyClosed.shift();
@@ -762,46 +757,3 @@ export function launchComputerScreen(computerId: string, title: string, control 
   syncRightTabShortcutTarget(next);
 }
 
-export function openMobileLiveTab(
-  device: RightPanelMobileDevice,
-  opts?: { initialControl?: "human" | "agent"; index?: number },
-) {
-  const tabs = rightTabs();
-  const chooser = tabs.find((t) => t.id === activeRightTabId() && t.kind === "new-tab");
-  const existing = tabs.find((t) => t.kind === "mobile-live" && t.mobileDevice?.id === device.id);
-  if (existing) {
-    batch(() => {
-      rightTabs.set(
-        tabs
-          .filter((t) => !chooser || t.id !== chooser.id)
-          .map((t) => (t.id === existing.id ? { ...t, title: device.name, mobileDevice: device } : t)),
-      );
-      if (chooser) forgetRightTabVisited(chooser.id);
-      activeRightTabId.set(existing.id);
-      markRightTabVisited(existing.id);
-      rightOpen.set(true);
-    });
-    syncRightTabShortcutTarget(existing);
-    return;
-  }
-  const next: RightPanelTab = {
-    id: nextRightTabId("mobile"),
-    kind: "mobile-live",
-    title: device.name,
-    mobileDevice: device,
-    mobileInitialControl: opts?.initialControl,
-  };
-  batch(() => {
-    if (chooser && opts?.index === undefined) {
-      rightTabs.set(tabs.map((t) => (t.id === chooser.id ? next : t)));
-      forgetRightTabVisited(chooser.id);
-    } else {
-      const at = opts?.index === undefined ? tabs.length : Math.max(0, Math.min(opts.index, tabs.length));
-      rightTabs.set([...tabs.slice(0, at), next, ...tabs.slice(at)]);
-    }
-    activeRightTabId.set(next.id);
-    markRightTabVisited(next.id);
-    rightOpen.set(true);
-  });
-  syncRightTabShortcutTarget(next);
-}

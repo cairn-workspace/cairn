@@ -461,25 +461,6 @@ export interface CairnBootstrap {
   topModels?: {
     models?: CairnModelChoice[] | null;
     updatedAt?: number | null;
-    autoOrganize?: boolean;
-    lastOrganizedAt?: number | null;
-    activeOrganizeJob?: {
-      jobId: string;
-      status: "running" | "completed" | "failed";
-      trigger: "manual" | "periodic";
-      startedAt: number;
-      finishedAt?: number;
-      count?: number;
-      models?: CairnModelChoice[];
-      updatedAt?: number | null;
-      previousModels?: CairnModelChoice[];
-      unverifiedCount?: number;
-      cacheHits?: number;
-      webLookups?: number;
-      skippedUnchanged?: boolean;
-      error?: string;
-      code?: string;
-    } | null;
   } | null;
   routingSettings?: {
     rules: {
@@ -593,19 +574,8 @@ export type RightPanelTabKind =
   | "output-preview"
   | "app"
   | "computer-live"
-  | "mobile-live"
   | "new-tab"
   | "task-thread";
-
-export interface RightPanelMobileDevice {
-  id: string;
-  name: string;
-  os: "ios" | "android";
-  osVersion?: string;
-  isSimulator: boolean;
-  online: boolean;
-  frameUri?: string | null;
-}
 
 export interface RightPanelTab {
   id: string;
@@ -615,8 +585,6 @@ export interface RightPanelTab {
   outputItem?: OutputPreviewItem;
   computerId?: string;
   initialControl?: boolean;
-  mobileDevice?: RightPanelMobileDevice;
-  mobileInitialControl?: "human" | "agent";
   machineId?: string;
   todoId?: string;
   projectId?: string | null;

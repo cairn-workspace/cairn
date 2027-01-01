@@ -177,244 +177,44 @@ function ThemeCards() {
   );
 }
 
-export const accountDetail = () => {
-  const login = bootstrapData()?.githubLogin;
-  return login ? `GitHub · ${login}` : (bootstrapData()?.user?.email ?? null);
-};
-
 export function GeneralSection() {
-  const user = () => bootstrapData()?.user;
-  const name = () => user()?.displayName ?? user()?.name ?? "Cairn";
-  const here = () => hostConfig()?.source === "this-computer";
   const signOutAction = useFallibleAction();
-  const changingRunner = signal(false);
-  const setRunner = async (on: boolean) => {
-    changingRunner.set(true);
-    await setRunsTasksHere(on);
-    changingRunner.set(false);
+  const name = () => {
+    const user = bootstrapData()?.user;
+    return user?.displayName ?? user?.name ?? "Cairn";
   };
-  const unlockSheetOpen = signal(false);
-  const unlockUserInput = signal("");
-  const unlockPasswordInput = signal("");
-  if (canUseThisComputer() && supportsLocalHostUnlock() && !unlockStatus()) {
-    void loadUnlockStatus();
-  }
-  const closeUnlockSheet = () => {
-    unlockSheetOpen.set(false);
-    unlockPasswordInput.set("");
-  };
-  const openUnlockSheet = () => {
-    unlockUserInput.set(unlockStatus()?.username ?? unlockStatus()?.defaultUsername ?? "");
-    unlockPasswordInput.set("");
-    unlockSheetOpen.set(true);
-  };
-  const submitUnlock = async () => {
-    const password = unlockPasswordInput();
-    const username = unlockUserInput().trim();
-    unlockPasswordInput.set("");
-    if (!password) return;
-    const saved = await saveUnlockCredentials({ ...(username ? { username } : {}), password });
-    if (saved) closeUnlockSheet();
-  };
-  const awakeSummary = () => {
-    const mode = keepAwakeMode();
-    if (mode === "off") return t("settings.awake.off");
-    if (keepAwakeActive()) return t("settings.awake.active");
-    return t("settings.awake.pending");
-  };
-  const unlockSummary = () => {
-    const st = unlockStatus();
-    if (!st) return t("settings.unlock.loading");
-    if (!st.supported) return t("settings.unlock.unsupported");
-    if (st.enabled) return t("settings.unlock.saved", { user: st.username ? t("settings.unlock.savedUser", { user: st.username }) : "" });
-    return t("settings.unlock.unsaved");
-  };
-  const localRunnerChecked = () => {
-    const state = localRunnerState();
-    return state === "on" || state === "starting";
-  };
-  const scalePercent = () => `${Math.round(appZoom() * 100)}%`;
 
   return (
     <View class="gap-5">
-      <FormSheet
-        testID="macos-unlock-sheet"
-        open={unlockSheetOpen()}
-        title={t("settings.unlock.title")}
-        width={400}
-        confirm={t("settings.unlock.confirm")}
-        busy={unlockBusy()}
-        disabled={unlockPasswordInput().length === 0}
-        onConfirm={() => void submitUnlock()}
-        onClose={closeUnlockSheet}
-      >
-        <View class="gap-3">
-          <SheetRow label={t("settings.unlock.username")}>
-            <Input
-              {...LITERAL_TEXT} testID="macos-unlock-user-input"
-              value={unlockUserInput()}
-              onChange={(e) => unlockUserInput.set(e.value)}
-              placeholder={unlockStatus()?.defaultUsername ?? t("settings.unlock.usernamePlaceholder")}
-              class={SHEET_INPUT}
-            />
-          </SheetRow>
-          <SheetRow label={t("settings.unlock.password")} hint={t("settings.unlock.passwordHint")}>
-            <Input
-              {...LITERAL_TEXT} testID="macos-unlock-password-input"
-              value={unlockPasswordInput()}
-              masked
-              onChange={(e) => unlockPasswordInput.set(e.value)}
-              placeholder={t("settings.unlock.password")}
-              submitBehavior="submit"
-              onSubmit={() => void submitUnlock()}
-              class={SHEET_INPUT}
-            />
-          </SheetRow>
-        </View>
-      </FormSheet>
       <SettingsGroup title={t("settings.account.group")}>
-        <View class={`py-3 flex-row items-center gap-3.5 ${isPhone ? "flex-wrap" : ""}`}>
-          <AccountFace name={name()} picture={user()?.avatarUrl} size={40} />
-          <View class="flex-1 min-w-0 gap-0.5">
-            <View class="flex-row items-center gap-2">
-              <Text testID="account-name" class="text-[13px] font-semibold text-foreground" style={{ numberOfLines: 1 }}>
-                {name()}
-              </Text>
-              <If when={here()}>
-                <LocalBadge />
-              </If>
-              <If when={!here()}>
-                <Text class="text-[11px] text-muted-foreground">
-                  {hostConfig()?.source === "local-config" ? t("settings.account.localPaired") : t("settings.account.connected")}
-                </Text>
-              </If>
-            </View>
-            <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {accountDetail() ?? (here() ? t("settings.account.githubHint") : (hostConfig()?.url ?? t("settings.account.disconnected")))}
-            </Text>
-          </View>
-          <View class={`flex-row items-center gap-2 shrink-0 ${isPhone ? "w-full justify-end" : ""}`}>
-            <MacButton
-              testID="sign-out-host-btn"
-              label={t("settings.account.signOut")}
-              busy={signOutAction.pending()}
-              disabled={signOutAction.pending()}
-              onPress={() =>
-                void signOutAction.run(
-                  async () => {
-                    await signOutHost();
-                    return { ok: true };
-                  },
-                  { fallbackError: t("settings.account.signOutFailed") },
-                )
-              }
-            />
-          </View>
-        </View>
+        <SettingsRow label={name()}>
+          <MacButton
+            testID="sign-out-host-btn"
+            label={t("settings.account.signOut")}
+            busy={signOutAction.pending()}
+            disabled={signOutAction.pending()}
+            onPress={() =>
+              void signOutAction.run(
+                async () => {
+                  await signOutHost();
+                  return { ok: true };
+                },
+                { fallbackError: t("settings.account.signOutFailed") },
+              )
+            }
+          />
+        </SettingsRow>
         <InlineErrorSlot
           compact
           testID="sign-out-error"
           message={signOutAction.error()}
           onDismiss={signOutAction.clearError}
         />
-        <If when={canUseThisComputer() && !here() && (hostConfig()?.runsTasksHere || selfMachineId() === null)}>
-          <SettingsRow label={t("settings.account.runHere")} description={t("settings.account.runHereDesc")}>
-            <ToggleSwitch
-              testID="runs-tasks-here"
-              accessibilityLabel={t("settings.account.runHere")}
-              checked={Boolean(hostConfig()?.runsTasksHere)}
-              disabled={changingRunner()}
-              onChange={(on) => void setRunner(on)}
-            />
-          </SettingsRow>
-        </If>
       </SettingsGroup>
-
-      <If when={localHostBridgeActive() || supportsLocalHostUnlock()}>
-        <SettingsGroup title={t("settings.local.group")}>
-          <View testID="local-host-controls">
-            <SettingsRow label={t("settings.local.awakeLabel")} description={awakeSummary()}>
-              <PopUpButton
-                testID="awake-mode-picker"
-                accessibilityLabel={t("settings.local.awakeA11y")}
-                value={awakeModeLabel(keepAwakeMode())}
-                items={() => {
-                  const modes: LocalAwakeMode[] = ["off", "when_runner_active", "always"];
-                  return modes.map((mode) => ({
-                    label: awakeModeLabel(mode),
-                    checked: keepAwakeMode() === mode,
-                    onSelect: () => void setKeepAwakeMode(mode),
-                  }));
-                }}
-              />
-            </SettingsRow>
-            <InlineErrorSlot testID="awake-error" message={keepAwakeError()} class="py-2" />
-            <If when={canUseThisComputer() && supportsLocalHostUnlock()}>
-              <SettingsRow label={t("settings.local.unlockLabel")} description={unlockSummary()}>
-                <View class="flex-row items-center gap-2 shrink-0">
-                  <MacButton
-                    testID="macos-unlock-save-btn"
-                    label={unlockStatus()?.enabled ? t("settings.local.update") : t("settings.local.save")}
-                    disabled={unlockBusy()}
-                    onPress={openUnlockSheet}
-                  />
-                  <If when={Boolean(unlockStatus()?.enabled)}>
-                    <MacButton
-                      testID="macos-unlock-clear-btn"
-                      label={t("settings.local.clear")}
-                      busy={unlockBusy()}
-                      onPress={() => void clearUnlockCredentials()}
-                    />
-                  </If>
-                </View>
-              </SettingsRow>
-            </If>
-            <If when={localRunnerManaged()}>
-              <SettingsRow
-                label={t("settings.local.runnerLabel")}
-                description={t("settings.local.runnerDesc", { state: runnerStateLabel(localRunnerState()) })}
-              >
-                <ToggleSwitch
-                  testID="local-runner-toggle"
-                  accessibilityLabel={t("settings.local.runnerA11y")}
-                  checked={localRunnerChecked()}
-                  disabled={togglingLocalRunner()}
-                  onChange={(on) => void toggleLocalRunner(on)}
-                />
-              </SettingsRow>
-              <InlineErrorSlot testID="local-runner-error" message={localRunnerError()} class="py-2" />
-            </If>
-          </View>
-        </SettingsGroup>
-      </If>
 
       <SettingsGroup title={t("settings.appearance.group")}>
         <SettingsRow label={t("settings.appearance.theme")}>
           <ThemeCards />
-        </SettingsRow>
-        <SettingsRow label={t("settings.appearance.scheme")} description={t("settings.appearance.schemeDesc")}>
-          <View class="flex-row items-center gap-2.5">
-            <Each of={COLOR_SCHEMES} key={(c) => c.id}>
-              {(c) => (
-                <Button
-                  testID={`scheme-btn-${c().id}`}
-                  accessibilityLabel={c().label}
-                  selected={colorSchemeId() === c().id}
-                  onPress={() => applyColorScheme(c().id)}
-                  class="items-center gap-1"
-                >
-                  <View
-                    class={`h-7 w-7 rounded-full items-center justify-center border-2 ${
-                      colorSchemeId() === c().id ? "border-foreground/70" : "border-transparent"
-                    }`}
-                  >
-                    <View class="h-5 w-5 rounded-full" style={{ backgroundColor: c().swatch }} />
-                  </View>
-                  <Text class="text-[11px] text-muted-foreground">{c().label}</Text>
-                </Button>
-              )}
-            </Each>
-          </View>
         </SettingsRow>
         <SettingsRow label={t("settings.language.label")}>
           <PopUpButton
@@ -430,15 +230,6 @@ export function GeneralSection() {
             }
           />
         </SettingsRow>
-        <If when={!isPhone}>
-          <SettingsRow label={t("settings.appearance.zoom")} description={shortcutText("⌘+ / ⌘− / ⌘0")}>
-            <View class="flex-row items-center gap-1.5">
-              <MacButton label="−" onPress={() => stepZoom(-1)} />
-              <Text class="w-12 text-center text-[13px] text-foreground" style={TABULAR_STYLE}>{scalePercent()}</Text>
-              <MacButton label="+" onPress={() => stepZoom(1)} />
-            </View>
-          </SettingsRow>
-        </If>
       </SettingsGroup>
 
       <SettingsGroup title={t("settings.notify.group")}>
@@ -464,99 +255,12 @@ export function GeneralSection() {
           </SettingsRow>
         </If>
         <If when={!isPhone}><GeneralUpdateRow /></If>
-        <If when={!isPhone}>
-          <SettingsRow label={t("settings.errorReport.label")} description={t("settings.errorReport.desc")}>
-            <ToggleSwitch
-              testID="error-auto-report-toggle"
-              accessibilityLabel={t("settings.errorReport.a11y")}
-              checked={errorAutoReportEnabled()}
-              onChange={(on) => setClientErrorAutoReportEnabled(on)}
-            />
-          </SettingsRow>
-        </If>
-        <If when={!isPhone && errorAutoReportEnabled()}>
-          <SettingsRow label={t("settings.errorReport.statusLabel")}>
-            <ErrorAutoReportStatusContent />
-          </SettingsRow>
-        </If>
-        <If when={!isPhone}>
-          <SettingsRow
-            label={t("settings.app.closeBehavior")}
-            description={t("settings.app.closeBehaviorDesc")}
-          >
-            <PopUpButton
-              testID="close-behavior-picker"
-              accessibilityLabel={t("settings.app.closeBehaviorA11y")}
-              value={closeBehaviorLabel(closeBehavior())}
-              items={() => {
-                const options: CloseBehavior[] = ["tray", "quit"];
-                return options.map((option) => ({
-                  label: closeBehaviorLabel(option),
-                  checked: closeBehavior() === option,
-                  onSelect: () => {
-                    setCloseBehavior(option);
-                  },
-                }));
-              }}
-            />
-          </SettingsRow>
-        </If>
         <If when={isDevelopmentBuild()}>
-          <SettingsRow label={t("settings.app.onboarding")} description={t("settings.app.onboardingDesc")}>
+          <SettingsRow label={t("settings.app.onboarding")}>
             <MacButton testID="reopen-onboarding-btn" label={t("settings.app.reopen")} onPress={() => openOnboarding()} />
           </SettingsRow>
         </If>
-        <SettingsRow label={t("settings.app.docs")} description={t("settings.app.docsDesc")}>
-          <MacButton testID="open-docs-btn" label={t("settings.app.open")} onPress={() => void openCairnDocs(traceLocale())} />
-        </SettingsRow>
-        <If when={!isPhone}>
-          <SettingsRow label={t("settings.app.shortcuts")} description={shortcutText("⌘/")}>
-            <MacButton testID="open-shortcuts-btn" label={t("settings.app.view")} onPress={() => shortcutsOpen.set(true)} />
-          </SettingsRow>
-        </If>
       </SettingsGroup>
-    </View>
-  );
-}
-
-function closeBehaviorLabel(mode: CloseBehavior): string {
-  return mode === "quit" ? t("settings.app.closeToQuit") : t("settings.app.closeToTray");
-}
-
-function ErrorAutoReportStatusContent() {
-  const status = () => errorReportStatus();
-  const showAction = () => {
-    const s = status();
-    return s.kind === "pending" || s.kind === "failed";
-  };
-  const text = (): string => {
-    const s = status();
-    if (s.kind === "idle") return t("settings.errorReport.idle");
-    if (s.kind === "pending") return s.mode === "sending" ? t("settings.errorReport.sending") : t("settings.errorReport.cached");
-    if (s.kind === "failed") return t("settings.errorReport.rejected");
-    if (s.issueNumber !== null) return t("settings.errorReport.sentIssue", { issue: s.issueNumber });
-    return s.onServer === "queued" ? t("settings.errorReport.queuedServer") : t("settings.errorReport.sent");
-  };
-  return (
-    <View
-      testID="error-auto-report-status-slot"
-      class="overflow-hidden flex-row items-center justify-end gap-2"
-      style={{ height: 28, width: 320 }}
-    >
-      <Text style={{ numberOfLines: 1, flexShrink: 1 }} class={`text-[12px] ${status().kind === "failed" ? "text-status-error" : "text-muted-foreground"}`}>
-        {text()}
-      </Text>
-      <If when={showAction()}>
-        <MacButton
-          testID="error-auto-report-retry"
-          label={t("settings.errorReport.retry")}
-          variant="default"
-          busy={status().kind === "pending"}
-          onPress={() => {
-            if (errorReportStatus().kind === "failed") retryClientErrorReportNow();
-          }}
-        />
-      </If>
     </View>
   );
 }
