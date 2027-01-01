@@ -916,7 +916,7 @@ describe('OAR stream store', () => {
     expect(store.cacheStats().sessions).toBe(0);
   });
 
-  test('enforces bounded LRU session and record caps and skips caching oversized single sessions', async () => {
+  test('enforces bounded LRU session and record caps and keeps one stream longer than the budget', async () => {
     const { db, teamId } = world();
     const dir = streamDir();
     const writer = new OarStreamStore({ db, streamsDir: dir });
@@ -968,10 +968,18 @@ describe('OAR stream store', () => {
     await bounded.read({ sessionId: sA.id, viewKind: 'worker', limit: 10 });
     expect(bounded.cacheStats().coldReads).toBe(coldBeforeA);
 
-    // Oversized single session (> maxCachedRecords) still reads accurately without blowing the cache budget.
+    // A stream longer than the whole budget is read from disk once and leaves the others in place.
     const bigPage = await bounded.read({ sessionId: sBig.id, viewKind: 'worker', limit: 5 });
     expect(bigPage.records.map((r) => r.globalSeq)).toEqual([8, 9, 10, 11, 12]);
-    expect(bounded.cacheStats().records).toBeLessThanOrEqual(10);
+    const coldBeforeBig = bounded.cacheStats().coldReads;
+    await bounded.read({ sessionId: sBig.id, viewKind: 'worker', limit: 5 });
+    await bounded.read({ sessionId: sA.id, viewKind: 'worker', limit: 10 });
+    await bounded.read({ sessionId: sBig.id, viewKind: 'worker', limit: 5 });
+    expect(bounded.cacheStats()).toMatchObject({
+      sessions: 2,
+      records: 16,
+      coldReads: coldBeforeBig,
+    });
   });
 
   test('O(1) window slicing handles all boundary cursors and isolates cached arrays from caller mutation', async () => {
