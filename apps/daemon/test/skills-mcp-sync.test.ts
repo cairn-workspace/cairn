@@ -927,8 +927,8 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
     expect(backedUpContents).toContain('# Legacy Local Rules\nKeep me safe!\n');
 
     const canonicalReal = realpathSync(canonicalPath);
+    expect(readdirSync(homeDir)).not.toContain('AGENTS.md');
     for (const relLink of [
-      'AGENTS.md',
       '.claude/CLAUDE.md',
       '.codex/AGENTS.md',
       '.gemini/GEMINI.md',
@@ -958,6 +958,54 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
     });
     expect(ffRes.globalInstructionsStatus).toBe('synced');
     expect(readFileSync(canonicalPath, 'utf8')).toBe('# Team Canonical Rules v2\n');
+  });
+
+  it('keeps one copy of the global instructions above a working folder, and a file the owner wrote there', async () => {
+    const mod = await import('../src/sync/index.js');
+    const content = '# Team rules\n';
+    const sync = async (homeDir: string, canSymlink = true) => {
+      const res = await mod.convergeSkillsAndMcp({
+        homeDir,
+        machineId: 'm-1',
+        harnesses: ['claude'],
+        skills: [],
+        ...(canSymlink
+          ? {}
+          : {
+              symlinkSync: () => {
+                throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
+              },
+            }),
+        globalInstructions: {
+          content,
+          contentHash: createHash('sha256').update(content, 'utf8').digest('hex'),
+          updatedAt: Date.now(),
+          forceApply: true,
+        },
+      });
+      expect(res.globalInstructionsStatus).toBe('synced');
+      expect(readFileSync(join(homeDir, '.claude', 'CLAUDE.md'), 'utf8')).toBe(content);
+    };
+    const home = (prepare: (dir: string) => void) => {
+      const dir = mkdtempSync(join(tmpdir(), 'cairn-gi-once-'));
+      mkdirSync(join(dir, '.claude'));
+      mkdirSync(join(dir, '.agents'));
+      writeFileSync(join(dir, '.agents', 'AGENTS.md'), content);
+      prepare(dir);
+      return dir;
+    };
+
+    const linked = home((dir) => symlinkSync('.agents/AGENTS.md', join(dir, 'AGENTS.md')));
+    await sync(linked);
+    expect(readdirSync(linked)).not.toContain('AGENTS.md');
+
+    const copied = home((dir) => writeFileSync(join(dir, 'AGENTS.md'), content));
+    await sync(copied, false);
+    expect(readdirSync(copied)).not.toContain('AGENTS.md');
+
+    const own = home((dir) => writeFileSync(join(dir, 'AGENTS.md'), '# My own notes\n'));
+    await sync(own);
+    expect(readFileSync(join(own, 'AGENTS.md'), 'utf8')).toBe('# My own notes\n');
   });
 
   it('resolves Windows PATHEXT commands and avoids rewriting unchanged EPERM fallback files on repeated converge', async () => {
