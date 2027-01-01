@@ -1005,6 +1005,7 @@ async function dispatchTask(
       ? { effort: effectiveThinkingLevel, thinkingLevel: effectiveThinkingLevel }
       : {}),
     asyncDispatch: true,
+    ...runtime.ownerFilesLeft(grantAttachmentIds),
     summary: deduplicated ? dedupSummary : plain.summary,
     note: deduplicated ? dedupNote : plain.note,
   };
