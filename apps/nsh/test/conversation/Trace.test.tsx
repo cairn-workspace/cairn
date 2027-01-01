@@ -133,7 +133,7 @@ test("a dispatched prompt shows once, in the owner's own words, though the runti
     ["work", ""],
     ["user", "再看一遍"],
   ]);
-  expect(rows[1].steps?.map((s) => [s.title, s.status])).toEqual([["Call Helper", "done"]]);
+  expect(rows[1].steps?.map((s) => [s.title, s.status])).toEqual([["Start sub-task", "done"]]);
 });
 
 test("a message sent mid-command leaves the command running, and the owner's stop marks it stopped", () => {
@@ -195,7 +195,7 @@ test("trace titles follow the chosen language, and Chinese like the rest of the 
   const step = (name: string) => ({ key: name, kind: "tool" as const, detail: "", status: "done" as const, ...describeTool(name) });
   const mixed = [step("run_command"), step("call_helper"), step("LatestNews")];
   expect(groupTitle(mixed, false, "zh")).toBe("运行 1 条命令、分出子任务和LatestNews");
-  expect(groupTitle(mixed, false, "en")).toBe("Run a command, call helper and LatestNews");
+  expect(groupTitle(mixed, false, "en")).toBe("Run a command, start sub-task and LatestNews");
   expect(Object.keys(TRACE_TEXT.zh.activity)).toEqual(Object.keys(TRACE_TEXT.en.activity));
 });
 
