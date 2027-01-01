@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { PROVIDER_PRESET_LABELS, PROVIDER_PRESET_META } from './provider-preset-meta.js';
+import {
+  PROVIDER_PRESET_LABELS,
+  PROVIDER_PRESET_META,
+  type ProviderApi,
+  type ProviderModel,
+} from './provider-preset-meta.js';
 
 export type ApiKeyBatchInvalidReason =
   'empty-key' | 'placeholder-key' | 'malformed-key' | 'unknown-vendor';
@@ -43,9 +48,12 @@ const ENV_KEY_TO_VENDOR: Readonly<Record<string, string>> = Object.freeze({
   BASETEN_API_KEY: 'baseten',
   VERCEL_AI_GATEWAY_API_KEY: 'vercel-ai-gateway',
   AI_GATEWAY_API_KEY: 'vercel-ai-gateway',
+  GEMINI_API_KEY: 'google',
+  GOOGLE_API_KEY: 'google',
 });
 
 const PREFIX_VENDOR_RULES: ReadonlyArray<readonly [string, string]> = [
+  ['AIza', 'google'],
   ['sk-ant-', 'anthropic'],
   ['sk-or-v1-', 'openrouter'],
   ['xai-', 'xai'],
@@ -82,13 +90,39 @@ function unquoteEnvValue(raw: string): string {
   return (commentIdx >= 0 ? trimmed.slice(0, commentIdx) : trimmed).trim();
 }
 
+interface BatchVendorMeta {
+  readonly baseUrl: string;
+  readonly api: ProviderApi;
+  readonly authHeader: boolean;
+  readonly models?: readonly ProviderModel[];
+}
+
+const GOOGLE_BATCH_VENDOR_META: BatchVendorMeta = Object.freeze({
+  baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+  api: 'openai-completions',
+  authHeader: true,
+  models: [
+    { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite', free: true },
+    { id: 'gemini-3.1-flash-lite', name: 'Gemini 3.1 Flash-Lite', free: true },
+    { id: 'gemini-helium', name: 'Gemini Helium', free: true },
+    { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash', free: true },
+  ],
+});
+
+export function resolveBatchVendorMeta(vendor: string): BatchVendorMeta | null {
+  const preset = PROVIDER_PRESET_META[vendor];
+  if (preset) return preset;
+  if (vendor === 'google') return GOOGLE_BATCH_VENDOR_META;
+  return null;
+}
+
 export function detectApiKeyVendor(envKey: string | null, apiKey: string): string | null {
   if (envKey) {
     const mapped = ENV_KEY_TO_VENDOR[envKey.toUpperCase()];
-    if (mapped && PROVIDER_PRESET_META[mapped]) return mapped;
+    if (mapped && resolveBatchVendorMeta(mapped)) return mapped;
   }
   for (const [prefix, vendor] of PREFIX_VENDOR_RULES) {
-    if (apiKey.startsWith(prefix) && PROVIDER_PRESET_META[vendor]) return vendor;
+    if (apiKey.startsWith(prefix) && resolveBatchVendorMeta(vendor)) return vendor;
   }
   return null;
 }

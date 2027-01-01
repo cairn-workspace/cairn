@@ -120,4 +120,18 @@ describe('parseApiKeyBatchText', () => {
       ['"mismatched_quote_value', null],
     ]);
   });
+
+  test('detects Google AI Studio keys via GEMINI_API_KEY, GOOGLE_API_KEY, and raw prefix lines', () => {
+    const g1 = ['AI' + 'za', 'fixture000101'].join('-');
+    const g2 = ['AI' + 'za', 'fixture000102'].join('-');
+    const g3 = ['AI' + 'za', 'fixture000103'].join('-');
+    const parsed = parseApiKeyBatchText(
+      [`GEMINI_API_KEY=${g1}`, `GOOGLE_API_KEY="${g2}"`, g3].join('\n'),
+    );
+    expect(parsed.map((item) => [item.vendor, item.label, item.invalidReason])).toEqual([
+      ['google', 'Google', null],
+      ['google', 'Google', null],
+      ['google', 'Google', null],
+    ]);
+  });
 });
