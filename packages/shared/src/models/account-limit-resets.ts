@@ -35,3 +35,9 @@ export const machineAccountLimitResetsSchema = z.object({
   resets: z.array(machineAccountLimitResetEntrySchema).max(32).optional(),
 });
 export type MachineAccountLimitResets = z.infer<typeof machineAccountLimitResetsSchema>;
+
+const UNSTORED_QUOTA_HOLD_VENDORS: ReadonlySet<string> = new Set(['codebuddy']);
+
+export function storesQuotaHoldsForVendor(vendor: string): boolean {
+  return !UNSTORED_QUOTA_HOLD_VENDORS.has(vendor);
+}

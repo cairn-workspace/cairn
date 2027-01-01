@@ -33,11 +33,7 @@ export function quotaWindowMetersModel(
   return modelGroup === null || windowGroup === null || modelGroup === windowGroup;
 }
 
-const UNSTORED_QUOTA_HOLD_VENDORS: ReadonlySet<AccountVendor> = new Set(['codebuddy']);
-
-export function storesQuotaHoldsForVendor(vendor: AccountVendor): boolean {
-  return !UNSTORED_QUOTA_HOLD_VENDORS.has(vendor);
-}
+export { storesQuotaHoldsForVendor } from './account-limit-resets.js';
 
 export function quotaGroupOfModel(
   vendor: AccountVendor,

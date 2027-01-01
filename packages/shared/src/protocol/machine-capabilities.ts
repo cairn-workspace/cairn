@@ -12,7 +12,7 @@ import {
   oarRuntimeInventoryEntrySchema,
   oarRuntimeModelSchema,
 } from '../contracts/oar-harnesses.js';
-import { storesQuotaHoldsForVendor } from '../models/account-quota-scope.js';
+import { storesQuotaHoldsForVendor } from '../models/account-limit-resets.js';
 import {
   accountRoutingModeSchema,
   accountWeightSchema,

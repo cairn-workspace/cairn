@@ -956,7 +956,7 @@ describe('provider credential state machine', () => {
       expect(
         teamWideProviderQuotaCooldownUntil(db, 'team-1', provider, now),
         `${provider} cooldown`,
-      ).toBe(now + 60_000);
+      ).toBe(provider === 'codebuddy' ? null : now + 60_000);
     }
   });
 
