@@ -12,6 +12,8 @@ import {
   CLIENT_ERROR_CODES,
   MACHINE_API_ROUTES,
   MANAGED_INSTALL_RUNTIME_IDS,
+  type MachineOarWorkerCredentialRequest,
+  type MachineOarWorkerCredentialResponse,
   type ManagedInstallRuntime,
   machineOarWorkerCredentialResponseSchema,
   type RunnerAutoUpdateReport,
@@ -23,6 +25,7 @@ import {
   hostToolsRunnerCommand,
   nodeCliArgv,
   type WorkerConnectorToolDescriptor,
+  waitForServer,
   workerToolTransport,
 } from '../engine/cli-worker-tools.js';
 import type {
@@ -138,6 +141,16 @@ export function foregroundRunnerOptions(
         ...(probationMs !== undefined ? { probationMs } : {}),
       });
   const credentialTransport = workerToolTransport(input.config, input.paths, input.fetchImpl);
+  const fetchCredential = waitForServer<
+    MachineOarWorkerCredentialRequest,
+    MachineOarWorkerCredentialResponse
+  >(
+    async (request) =>
+      machineOarWorkerCredentialResponseSchema.parse(
+        await credentialTransport.post(MACHINE_API_ROUTES.oarCredential, request),
+      ),
+    input.signal,
+  );
   const helperSpool = createHelperSpoolStore(input.paths.home);
   void backfillHelperSpools({
     store: helperSpool,
@@ -250,10 +263,7 @@ export function foregroundRunnerOptions(
       onDesktopChangeImpl = onChange;
     },
     accounts,
-    fetchCredential: async (request) =>
-      machineOarWorkerCredentialResponseSchema.parse(
-        await credentialTransport.post(MACHINE_API_ROUTES.oarCredential, request),
-      ),
+    fetchCredential,
     ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
     worker: buildOarWorkerRuntime({
       home: input.paths.home,
@@ -261,10 +271,7 @@ export function foregroundRunnerOptions(
       acpRuntime,
       runnerCommand: runner.command,
       runnerArgs: runner.args,
-      fetchCredential: async (request) =>
-        machineOarWorkerCredentialResponseSchema.parse(
-          await credentialTransport.post(MACHINE_API_ROUTES.oarCredential, request),
-        ),
+      fetchCredential,
       createTools: async (worker, live) => {
         let connectorTools: WorkerConnectorToolDescriptor[] = [];
         try {
