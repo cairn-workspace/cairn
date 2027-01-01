@@ -919,3 +919,36 @@ test('requires richTimelineFixture coverage when editing timeline rendering file
   });
   assert.equal(passesWithRichFixture.ok, true);
 });
+
+test('allows sub-1% non-zero maxDiffPct while still rejecting zero maxDiffPct (#9185)', () => {
+  const uiFiles = ['apps/nsh/src/features/settings/Banner.tsx'];
+  for (const sample of [
+    'maxDiffPct=0.48%',
+    'maxDiffPct=0.05%',
+    'maxDiffPct=0.001%',
+    'maxDiffPct: 0.48',
+    'diffPct=0.48%',
+  ]) {
+    const res = evaluateVisualEvidence({
+      changedFiles: uiFiles,
+      prTitle: 'fix(nsh): adjust spacing',
+      prBody: `https://example.test/compare-before-after.mp4 (${sample})\n[video-self-verified]`,
+    });
+    assert.equal(res.ok, true, `expected ${sample} to pass, got: ${res.reason}`);
+  }
+  for (const zeroSample of [
+    'maxDiffPct=0',
+    'maxDiffPct=0%',
+    'maxDiffPct=0.0%',
+    'maxDiffPct=0.00%',
+    'maxDiffPct: 0.00',
+  ]) {
+    const res = evaluateVisualEvidence({
+      changedFiles: uiFiles,
+      prTitle: 'fix(nsh): adjust spacing',
+      prBody: `https://example.test/compare-before-after.mp4 (${zeroSample})\n[video-self-verified]`,
+    });
+    assert.equal(res.ok, false, `expected ${zeroSample} to fail`);
+    assert.match(res.reason, /maxDiffPct=0/);
+  }
+});

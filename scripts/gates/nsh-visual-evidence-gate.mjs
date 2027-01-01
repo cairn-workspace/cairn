@@ -34,7 +34,10 @@ const BEFORE_MARKER_RE = /\b(?:before|baseline|pre-fix)\b|改前/i;
 const AFTER_MARKER_RE = /\b(?:after|post-fix)\b|改后/i;
 const ZERO_DIFF_SIGNALS = [
   { re: /\bdiffPct\s*[:=]\s*0(?:\.0+)?%/i, label: 'diffPct=0% (zero visual change)' },
-  { re: /\bmaxDiffPct\s*[:=]\s*0(?:\.0+)?%?\b/i, label: 'maxDiffPct=0 (zero visual change)' },
+  {
+    re: /\bmaxDiffPct\s*[:=]\s*0(?:\.0+)?(?![.\d])%?(?![.\w])/i,
+    label: 'maxDiffPct=0 (zero visual change)',
+  },
   { re: /\b0(?:\.0+)?%\s+pixel\s+diff\b/i, label: '0% pixel diff (zero visual change)' },
 ];
 const FLICKER_FAILURE_SIGNALS = [
