@@ -26,6 +26,7 @@ import {
   type MachinePresenceBody,
   type MachinePresenceResponse,
   type MachineRecord,
+  type MachineScriptWatchEventBody,
   type MachineStreamEvent,
   type MachineSyncPayload,
   type MachineSyncResponse,
@@ -664,6 +665,17 @@ export class MachineClient implements MachineApi {
   ): Promise<unknown> {
     return this.request('POST', machineApiPath.appOutput(requestId), {
       body,
+      ...(signal ? { signal } : {}),
+    });
+  }
+
+  async reportScriptWatchEvent(
+    body: MachineScriptWatchEventBody,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request('POST', MACHINE_API_ROUTES.watchScriptEvent, {
+      body,
+      retryTransient: true,
       ...(signal ? { signal } : {}),
     });
   }

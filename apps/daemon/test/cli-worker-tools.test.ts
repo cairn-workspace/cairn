@@ -408,5 +408,33 @@ describe('cli-worker-tools', () => {
       action: 'create',
       kind: 'webhook',
     });
+
+    await watch?.invoke({
+      requestId: 'req-script-full',
+      action: 'create',
+      kind: 'script',
+      command: '  test -f /tmp/ready && echo OK  ',
+      intervalSeconds: 10,
+      probeTimeoutSeconds: 5,
+      timeoutSeconds: 120,
+      expectStdoutRegex: '^OK$',
+      maxConsecutiveErrors: 3,
+      note: '  wake when file appears  ',
+    });
+    expect(calls[9]?.body).toEqual({
+      sessionId: 'sess-watch',
+      runEpoch: 2,
+      requestId: 'req-script-full',
+      action: 'create',
+      kind: 'script',
+      cwd: home,
+      command: 'test -f /tmp/ready && echo OK',
+      intervalSeconds: 10,
+      probeTimeoutSeconds: 5,
+      timeoutSeconds: 120,
+      expectStdoutRegex: '^OK$',
+      maxConsecutiveErrors: 3,
+      note: 'wake when file appears',
+    });
   });
 });

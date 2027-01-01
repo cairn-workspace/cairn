@@ -1,5 +1,7 @@
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { MachineClient } from '../../machine/client.js';
 import type { DaemonLogger } from '../../machine/log.js';
+import type { ScriptWatches } from '../../machine/script-watches.js';
 import type { StatePaths } from '../../machine/state.js';
 import type { TaskApps } from '../../machine/task-apps.js';
 import { clearBaseBranchGuard } from '../../workspace/base-branch-guard.js';
@@ -23,6 +25,22 @@ export interface WorkspaceReclaimer {
   readonly diskGuard: WorkspaceDiskGuard;
 }
 
+export function scriptWatchProtectedConversationIds(
+  workspacesRoot: string,
+  cwds: readonly string[],
+): Set<string> {
+  const root = resolve(workspacesRoot);
+  const protectedIds = new Set<string>();
+  for (const cwd of cwds) {
+    if (cwd === '') continue;
+    const rel = relative(root, resolve(cwd));
+    if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) continue;
+    const top = rel.split(sep)[0];
+    if (top !== undefined && top !== '') protectedIds.add(top);
+  }
+  return protectedIds;
+}
+
 export function createWorkspaceReclaimer(options: {
   readonly workspaces: WorkspaceManager;
   readonly paths: StatePaths;
@@ -33,6 +51,7 @@ export function createWorkspaceReclaimer(options: {
   readonly activeSessionIds: ReadonlySet<string>;
   readonly portAllocator: WorkspacePortAllocator;
   readonly taskApps: Pick<TaskApps, 'stopForWorkspaces' | 'liveSessionIds'>;
+  readonly scriptWatches?: Pick<ScriptWatches, 'activeCwds'>;
   readonly isServerShutdown: () => boolean;
   readonly measureDisk?: () => WorkspaceDiskReading | null;
   readonly diskFloorMb?: number;
@@ -46,6 +65,11 @@ export function createWorkspaceReclaimer(options: {
     let totalRemoved = 0;
     const localIds = options.workspaces.listConversationWorkspaces(options.paths.workspacesDir);
     const cachedProjectIds = options.workspaces.listCachedProjectIds(options.paths.workspacesDir);
+    const protectedScriptIds = scriptWatchProtectedConversationIds(
+      options.paths.workspacesDir,
+      options.scriptWatches?.activeCwds() ?? [],
+    );
+    const protectedIds = new Set<string>([...options.activeSessionIds, ...protectedScriptIds]);
     if (localIds.length > 0 || cachedProjectIds.length > 0) {
       try {
         const { conversationIds, archivedProjectIds } = await options.client.reclaimableWorkspaces(
@@ -55,18 +79,19 @@ export function createWorkspaceReclaimer(options: {
           cachedProjectIds,
         );
         diskGuard.recordSweep(true);
-        if (conversationIds.length > 0) {
-          await options.taskApps.stopForWorkspaces(conversationIds);
-          for (const id of conversationIds) {
-            if (!options.activeSessionIds.has(id)) {
+        const eligibleConversationIds = conversationIds.filter((id) => !protectedIds.has(id));
+        if (eligibleConversationIds.length > 0) {
+          await options.taskApps.stopForWorkspaces(eligibleConversationIds);
+          for (const id of eligibleConversationIds) {
+            if (!protectedIds.has(id)) {
               cleanupPiAgentDir(options.paths.home, id);
               clearBaseBranchGuard(options.paths.home, id);
             }
           }
           const removed = await options.workspaces.reclaimFinished({
             workspacesRoot: options.paths.workspacesDir,
-            conversationIds,
-            activeConversationIds: [...options.activeSessionIds],
+            conversationIds: eligibleConversationIds,
+            activeConversationIds: [...protectedIds],
           });
           for (const id of removed) options.portAllocator.release(id);
           totalRemoved += removed.length;
@@ -75,7 +100,7 @@ export function createWorkspaceReclaimer(options: {
           const reclaimedProjects = await options.workspaces.reclaimArchivedProjectRepos({
             workspacesRoot: options.paths.workspacesDir,
             archivedProjectIds,
-            activeConversationIds: [...options.activeSessionIds],
+            activeConversationIds: [...protectedIds],
           });
           totalRemoved += reclaimedProjects.length;
         }
@@ -97,10 +122,7 @@ export function createWorkspaceReclaimer(options: {
           workspacesRoot: options.paths.workspacesDir,
           ttlMs: DEFAULT_ORPHAN_SWEEP_TTL_MS,
           now,
-          activeConversationIds: [
-            ...options.activeSessionIds,
-            ...options.taskApps.liveSessionIds(),
-          ],
+          activeConversationIds: [...protectedIds, ...options.taskApps.liveSessionIds()],
           reclaimUnpushedAfterGrace: true,
         });
         for (const id of orphans) {

@@ -212,7 +212,7 @@ describe('Tool Surface SSOT and parameter accuracy eval (real server + SQLite + 
         kind: 'pr',
         prNumber: 8494,
         repo: 'cairn-workspace/cairn',
-        events: ['merged', 'review'],
+        events: ['merged', 'review', 'checks_passed'],
         maxWakes: 3,
         debounceMs: 5000,
         note: 'Watch PR 8494',

@@ -729,7 +729,7 @@ export function createOarHostTools(
       name: TOOL_NAMES.watch,
       alwaysLoad: true,
       description:
-        'Create or cancel a one-shot wake watch for this task: timer (delaySeconds/runAt), GitHub PR event (prNumber), or inbound webhook callback URL. Use action="create" with kind="timer"|"pr"|"webhook", or action="cancel" with watchId. After opening a PR, attach kind="pr" instead of polling with sleep. For repeated timer checks, use exponential backoff and stop + report to the owner after repeated unchanged checks.',
+        'Create or cancel a one-shot wake watch for this task: timer (delaySeconds/runAt), GitHub PR event (prNumber, including checks_passed/check_failed/merged/comment/review), inbound webhook callback URL, or bounded daemon-side script condition probe (kind="script", keeping noisy stdout/stderr/errors out of context until matched). Use action="create" with kind="timer"|"pr"|"webhook"|"script", or action="cancel" with watchId. After opening a PR, attach kind="pr" instead of polling with sleep. For repeated timer checks, use exponential backoff and stop + report to the owner after repeated unchanged checks.',
       inputSchema: WATCH_TOOL_INPUT_SCHEMA,
       invoke: async (args) => {
         const action = typeof args.action === 'string' ? args.action : '';
@@ -771,6 +771,25 @@ export function createOarHostTools(
           if (Array.isArray(args.selfAuthors)) payload.selfAuthors = args.selfAuthors;
           if (typeof args.maxWakes === 'number') payload.maxWakes = args.maxWakes;
           if (typeof args.debounceMs === 'number') payload.debounceMs = args.debounceMs;
+        } else if (kind === 'script') {
+          assertRoleTrustTier(role, 'workspace_exec');
+          payload.cwd = worker.cwd;
+          if (typeof args.command === 'string' && args.command.trim() !== '') {
+            payload.command = args.command.trim();
+          }
+          if (typeof args.intervalSeconds === 'number') {
+            payload.intervalSeconds = args.intervalSeconds;
+          }
+          if (typeof args.probeTimeoutSeconds === 'number') {
+            payload.probeTimeoutSeconds = args.probeTimeoutSeconds;
+          }
+          if (typeof args.timeoutSeconds === 'number') payload.timeoutSeconds = args.timeoutSeconds;
+          if (typeof args.expectStdoutRegex === 'string' && args.expectStdoutRegex.length > 0) {
+            payload.expectStdoutRegex = args.expectStdoutRegex;
+          }
+          if (typeof args.maxConsecutiveErrors === 'number') {
+            payload.maxConsecutiveErrors = args.maxConsecutiveErrors;
+          }
         } else if (kind === 'webhook') {
           if (typeof args.timeoutSeconds === 'number') payload.timeoutSeconds = args.timeoutSeconds;
           if (args.filter !== undefined) payload.filter = args.filter;

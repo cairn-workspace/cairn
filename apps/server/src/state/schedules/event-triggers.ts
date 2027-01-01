@@ -241,7 +241,22 @@ export function ingestExternalEventTrigger(
     projectIdHint,
     normalized.repository,
   );
-  if (resolvedProject === null) {
+  const targetedRow =
+    input.targetScheduleId !== undefined
+      ? deps.db
+          .select()
+          .from(schedule)
+          .where(
+            and(
+              eq(schedule.id, input.targetScheduleId),
+              eq(schedule.teamId, teamId),
+              eq(schedule.kind, 'event'),
+              eq(schedule.enabled, true),
+            ),
+          )
+          .get()
+      : undefined;
+  if (resolvedProject === null && targetedRow === undefined) {
     recordDeliveryLog(deps.db, {
       teamId,
       projectId: null,
@@ -264,25 +279,33 @@ export function ingestExternalEventTrigger(
       routedScheduleIds: [],
     };
   }
+  const effectiveProjectId = resolvedProject?.id ?? targetedRow?.projectId ?? null;
 
-  const allSourceCandidates = deps.db
-    .select()
-    .from(schedule)
-    .where(
-      and(
-        eq(schedule.teamId, teamId),
-        eq(schedule.kind, 'event'),
-        eq(schedule.enabled, true),
-        or(eq(schedule.projectId, resolvedProject.id), isNull(schedule.projectId)),
-      ),
-    )
-    .all()
-    .filter((row) => matchesTriggerSource(row, input.source));
+  const allSourceCandidates =
+    input.targetScheduleId !== undefined
+      ? targetedRow !== undefined && matchesTriggerSource(targetedRow, input.source)
+        ? [targetedRow]
+        : []
+      : resolvedProject === null
+        ? []
+        : deps.db
+            .select()
+            .from(schedule)
+            .where(
+              and(
+                eq(schedule.teamId, teamId),
+                eq(schedule.kind, 'event'),
+                eq(schedule.enabled, true),
+                or(eq(schedule.projectId, resolvedProject.id), isNull(schedule.projectId)),
+              ),
+            )
+            .all()
+            .filter((row) => matchesTriggerSource(row, input.source));
 
   if (allSourceCandidates.length === 0) {
     recordDeliveryLog(deps.db, {
       teamId,
-      projectId: resolvedProject.id,
+      projectId: effectiveProjectId,
       scheduleId: null,
       source: input.source,
       topic: normalized.topic,
@@ -298,7 +321,7 @@ export function ingestExternalEventTrigger(
       status: 'unrouted',
       reason: 'no_trigger_for_source',
       deliveryId,
-      projectId: resolvedProject.id,
+      projectId: effectiveProjectId,
       routedScheduleIds: [],
     };
   }
@@ -309,7 +332,7 @@ export function ingestExternalEventTrigger(
   if (activeCandidates.length === 0) {
     recordDeliveryLog(deps.db, {
       teamId,
-      projectId: resolvedProject.id,
+      projectId: effectiveProjectId,
       scheduleId: null,
       source: input.source,
       topic: normalized.topic,
@@ -325,7 +348,7 @@ export function ingestExternalEventTrigger(
       status: 'unrouted',
       reason: 'configuration_unavailable',
       deliveryId,
-      projectId: resolvedProject.id,
+      projectId: effectiveProjectId,
       routedScheduleIds: [],
     };
   }
@@ -400,6 +423,21 @@ export function ingestExternalEventTrigger(
         sawFilterRejected = true;
         continue;
       }
+      const priorDelivery = deps.db
+        .select({ id: automationDeliveryLog.id })
+        .from(automationDeliveryLog)
+        .where(
+          and(
+            eq(automationDeliveryLog.scheduleId, row.id),
+            eq(automationDeliveryLog.deliveryId, deliveryId),
+            eq(automationDeliveryLog.status, 'routed'),
+          ),
+        )
+        .get();
+      if (priorDelivery !== undefined) {
+        sawDuplicate = true;
+        continue;
+      }
       const triggerKey = automationTriggerKey({
         triggerKind: 'event',
         deliveryId,
@@ -441,7 +479,7 @@ export function ingestExternalEventTrigger(
       routedScheduleIds.push(row.id);
       recordDeliveryLog(deps.db, {
         teamId,
-        projectId: resolvedProject.id,
+        projectId: effectiveProjectId,
         scheduleId: row.id,
         source: input.source,
         topic: normalized.topic,
@@ -497,7 +535,7 @@ export function ingestExternalEventTrigger(
     routedScheduleIds.push(row.id);
     recordDeliveryLog(deps.db, {
       teamId,
-      projectId: resolvedProject.id,
+      projectId: effectiveProjectId,
       scheduleId: row.id,
       source: input.source,
       topic: normalized.topic,
@@ -516,14 +554,14 @@ export function ingestExternalEventTrigger(
       status: 'routed',
       reason: null,
       deliveryId,
-      projectId: resolvedProject.id,
+      projectId: effectiveProjectId,
       routedScheduleIds,
     };
   }
   if (sawDuplicate) {
     recordDeliveryLog(deps.db, {
       teamId,
-      projectId: resolvedProject.id,
+      projectId: effectiveProjectId,
       scheduleId: null,
       source: input.source,
       topic: normalized.topic,
@@ -539,7 +577,7 @@ export function ingestExternalEventTrigger(
       status: 'duplicate',
       reason: null,
       deliveryId,
-      projectId: resolvedProject.id,
+      projectId: effectiveProjectId,
       routedScheduleIds: [],
     };
   }
@@ -548,7 +586,7 @@ export function ingestExternalEventTrigger(
     : 'no_trigger_for_source';
   recordDeliveryLog(deps.db, {
     teamId,
-    projectId: resolvedProject.id,
+    projectId: effectiveProjectId,
     scheduleId: null,
     source: input.source,
     topic: normalized.topic,
@@ -564,7 +602,7 @@ export function ingestExternalEventTrigger(
     status: 'unrouted',
     reason: finalReason,
     deliveryId,
-    projectId: resolvedProject.id,
+    projectId: effectiveProjectId,
     routedScheduleIds: [],
   };
 }

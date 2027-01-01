@@ -11,11 +11,17 @@ export {
 } from './github/oauth.js';
 export type {
   GithubCheckRun,
+  GithubListPage,
+  GithubPrCommentItem,
+  GithubPrReviewItem,
   GithubPullPanel,
 } from './github/pulls.js';
 export {
   githubCommitCheckRuns,
+  githubPullIssueComments,
   githubPullPanel,
+  githubPullReviewComments,
+  githubPullReviews,
   githubPullState,
 } from './github/pulls.js';
 export type {

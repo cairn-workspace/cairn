@@ -12,6 +12,7 @@ import type { Db } from '../../db/client.js';
 import { build, schedule, session, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { liveCoordinatorInputs } from '../../runtime/coordinator/coordinator-inputs.js';
+import { hasPendingTaskCard } from '../../runtime/coordinator/coordinator-question-store.js';
 import { scheduleChiefThreadTurn } from '../../runtime/coordinator/service.js';
 import { dispatchOarWorker } from '../../runtime/oar/oar-worker-dispatch.js';
 import { formatCrossBoundaryIngress } from '../../runtime/security/ingress-trust.js';
@@ -57,6 +58,11 @@ import {
   WORKER_SCHEDULE_MIN_INTERVAL_MS,
   workerScheduleRunHistory,
 } from './schedules.js';
+import {
+  formatScriptProbeWakePrompt,
+  parseScriptProbePayload,
+  stopScriptWatchOnMachine,
+} from './script-watch.js';
 import { injectCoordinatorWakeSnapshot } from './wake-state-snapshot.js';
 import { shouldDisableScheduleAfterFire } from './wake-tools.js';
 
@@ -105,6 +111,14 @@ function formatScheduleWakePrompt(
         prBatch,
       };
     }
+  }
+  const scriptProbe = row.triggerSpec?.scriptProbe;
+  if (row.kind === 'event' && scriptProbe !== undefined) {
+    const payload = parseScriptProbePayload(row.lastWebhookPayload);
+    return {
+      prompt: formatScriptProbeWakePrompt(basePrompt, scriptProbe, payload, triggerKind),
+      prBatch: null,
+    };
   }
   if (row.kind !== 'webhook') return { prompt: basePrompt, prBatch: null };
   if (
@@ -366,6 +380,12 @@ export function createScheduleRunner(deps: SchedulerDeps): {
       });
       if (outcome === 'fired') {
         finalizePrSubscriptionAfterFire(deps, row, formattedChief.prBatch);
+        if (
+          row.triggerSpec?.scriptProbe !== undefined &&
+          shouldDisableScheduleAfterFire(row, { triggerKind })
+        ) {
+          stopScriptWatchOnMachine(deps.machineHub, row);
+        }
         const stepped = deps.db.select().from(schedule).where(eq(schedule.id, row.id)).get();
         markAutomationRunStarted(deps.db, admission.run.id, stepped?.lastRunStepId ?? null, now);
         if (resolvedModel.fallbackNotice !== null) {
@@ -416,7 +436,12 @@ export function createScheduleRunner(deps: SchedulerDeps): {
     const workerCreated = isWorkerSchedule(row.createdBy);
     const history = workerCreated ? workerScheduleRunHistory(deps, row.todoId) : null;
     if (workerCreated && history !== null) {
-      if (SCHEDULE_GATE_PHASES.has(todoRow.phase)) {
+      const deferForGate = isTriggerKind(row.kind)
+        ? todoRow.phase === 'needs_input' &&
+          todoRow.latestBuildId !== null &&
+          hasPendingTaskCard(deps.db, todoRow.latestBuildId)
+        : SCHEDULE_GATE_PHASES.has(todoRow.phase);
+      if (deferForGate) {
         try {
           const next = isRecurring(row.kind)
             ? computeNextRunAt(row.kind, row.at, row.tz, now, row.cron)
@@ -437,6 +462,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
       }
       if (
         row.triggerSpec?.prSubscription === undefined &&
+        row.triggerSpec?.scriptProbe === undefined &&
         history.lastRunAt !== null &&
         now - history.lastRunAt < WORKER_SCHEDULE_MIN_INTERVAL_MS
       ) {
@@ -497,6 +523,25 @@ export function createScheduleRunner(deps: SchedulerDeps): {
         }),
       );
       if (!sent) throw new HttpError(409, 'Runner is offline.');
+      recordDispatchedScheduleRun(deps.db, row.id, row.nextRunAt, {
+        lastRunAt: now,
+        lastRunStepId: worker.id,
+        nextRunAt: wake.next,
+      });
+      markAutomationRunStarted(deps.db, admission.run.id, worker.id, now);
+    } else if (
+      workerCreated &&
+      worker !== undefined &&
+      !freshAtConfirm &&
+      oar !== undefined &&
+      (row.machineId === null || worker.machineId === row.machineId)
+    ) {
+      await sendBuildSteer(
+        deps,
+        worker.id,
+        { content: prompt, clientMessageId: `schedule-${row.id}-${now}` },
+        { afterTurn: true, human: false, origin: 'synthetic' },
+      );
       recordDispatchedScheduleRun(deps.db, row.id, row.nextRunAt, {
         lastRunAt: now,
         lastRunStepId: worker.id,
@@ -584,6 +629,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
         .set({ enabled: false, nextRunAt: null })
         .where(scheduleArmedWhere(row.id, wake.next))
         .run();
+      stopScriptWatchOnMachine(deps.machineHub, row);
     }
     notifyScheduleClock(deps.db);
   }
@@ -604,8 +650,19 @@ export function createScheduleRunner(deps: SchedulerDeps): {
         const task =
           row.todoId === null
             ? undefined
-            : deps.db.select({ phase: todo.phase }).from(todo).where(eq(todo.id, row.todoId)).get();
-        if (isWorkerSchedule(row.createdBy) && task && SCHEDULE_GATE_PHASES.has(task.phase)) {
+            : deps.db
+                .select({ phase: todo.phase, latestBuildId: todo.latestBuildId })
+                .from(todo)
+                .where(eq(todo.id, row.todoId))
+                .get();
+        const deferForGate =
+          task !== undefined &&
+          (isTriggerKind(row.kind)
+            ? task.phase === 'needs_input' &&
+              task.latestBuildId !== null &&
+              hasPendingTaskCard(deps.db, task.latestBuildId)
+            : SCHEDULE_GATE_PHASES.has(task.phase));
+        if (isWorkerSchedule(row.createdBy) && deferForGate) {
           updateNextRunAtIfUnmoved(
             deps,
             row.id,

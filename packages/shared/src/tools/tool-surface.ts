@@ -5,7 +5,7 @@ export type ToolSurfaceLayer = 'L0_shared' | 'L1_coordinator' | 'L1_worker' | 'L
 export const WATCH_ACTIONS = ['create', 'cancel'] as const;
 export type WatchAction = (typeof WATCH_ACTIONS)[number];
 
-export const WATCH_KINDS = ['timer', 'pr', 'webhook'] as const;
+export const WATCH_KINDS = ['timer', 'pr', 'webhook', 'script'] as const;
 export type WatchKind = (typeof WATCH_KINDS)[number];
 
 export const L0_SHARED_TOOL_NAMES = [
@@ -184,8 +184,8 @@ const WATCH_SHARED_PROPERTIES = {
   },
   kind: {
     type: 'string',
-    enum: ['timer', 'pr', 'webhook'],
-    description: 'Required for action="create": timer, pr, or webhook.',
+    enum: ['timer', 'pr', 'webhook', 'script'],
+    description: 'Required for action="create": timer, pr, webhook, or script.',
   },
   delaySeconds: { type: 'number', minimum: 1 },
   runAt: { type: ['number', 'string'] },
@@ -193,16 +193,24 @@ const WATCH_SHARED_PROPERTIES = {
   repo: { type: 'string', minLength: 1 },
   events: {
     type: 'array',
-    items: { type: 'string', enum: ['merged', 'comment', 'review', 'check_failed'] },
+    items: {
+      type: 'string',
+      enum: ['merged', 'comment', 'review', 'check_failed', 'checks_passed'],
+    },
     minItems: 1,
-    maxItems: 4,
+    maxItems: 5,
   },
   headSha: { type: 'string', minLength: 7, maxLength: 64 },
   allowedAuthors: { type: 'array', items: { type: 'string' }, maxItems: 50 },
   selfAuthors: { type: 'array', items: { type: 'string' }, maxItems: 20 },
   maxWakes: { type: 'integer', minimum: 1, maximum: 50 },
   debounceMs: { type: 'integer', minimum: 0, maximum: 300_000 },
-  timeoutSeconds: { type: 'number', minimum: 60, maximum: 604_800 },
+  command: { type: 'string', minLength: 1, maxLength: 4_000 },
+  intervalSeconds: { type: 'integer', minimum: 5, maximum: 3_600 },
+  probeTimeoutSeconds: { type: 'integer', minimum: 1, maximum: 60 },
+  expectStdoutRegex: { type: 'string', minLength: 1, maxLength: 200 },
+  maxConsecutiveErrors: { type: 'integer', minimum: 1, maximum: 20 },
+  timeoutSeconds: { type: 'number', minimum: 10, maximum: 604_800 },
   filter: { type: 'object' },
   note: { type: 'string', minLength: 1, maxLength: 16_000 },
   watchId: { type: 'string', minLength: 1 },
