@@ -115,10 +115,10 @@ EnterStage ==
 LeaveStage ==
   /\ active
   /\ active' = FALSE
-  /\ dock' = "full"
+  /\ dock' = IF Mut = "leave_keeps_compact" THEN dock ELSE "full"
   /\ expandOnHover' = TRUE
   /\ hoverExpandedClickOnly' = FALSE
-  /\ tailOpen' = FALSE
+  /\ tailOpen' = IF Mut = "leave_keeps_tail" THEN tailOpen ELSE FALSE
   /\ popoverOpen' = FALSE
   /\ inputFocused' = FALSE
   /\ hovering' = FALSE
@@ -190,8 +190,10 @@ HoverDock ==
 LeaveDock ==
   /\ active
   /\ hovering' = FALSE
+  /\ dock' = IF ~(inputFocused \/ hasDraft \/ popoverOpen \/ tailOpen \/ annotating \/ running \/ needsYou) THEN "compact" ELSE dock
+  /\ upAccum' = 0
   /\ lastEscLayer' = "none"
-  /\ UNCHANGED <<active, expandOnHover, hoverExpandedClickOnly, dock, tailOpen, popoverOpen, inputFocused, hasDraft, annotating, running, needsYou, upAccum, unread>>
+  /\ UNCHANGED <<active, expandOnHover, hoverExpandedClickOnly, tailOpen, popoverOpen, inputFocused, hasDraft, annotating, running, needsYou, unread>>
 
 ClickCompact ==
   /\ active

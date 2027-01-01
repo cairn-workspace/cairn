@@ -20,7 +20,7 @@ import {
   composerTextEnd,
   transformPastedComposerSlice,
 } from "../lib/composer-doc";
-import type { Mention } from "../lib/mentions";
+import { mentionFromAttrs } from "../lib/mentions";
 import { MentionChip } from "./mention-chip";
 
 const LINE_PX = 22;
@@ -63,7 +63,7 @@ const mentionNode = defineExtension({
     selectable: false,
     attrs: { kind: { default: "skill" }, id: { default: "" }, label: { default: "" } },
   },
-  addNodeView: () => (view) => <MentionChip testID="composer-mention" mention={view.node.attrs as unknown as Mention} selected={view.selected} />,
+  addNodeView: () => (view) => <MentionChip testID="composer-mention" mention={mentionFromAttrs(view.node.attrs)} selected={view.selected} />,
 });
 
 export interface ComposerEditorSession {

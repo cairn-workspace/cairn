@@ -133,13 +133,13 @@ const HTML_V2 = makeVersionHtml({
 const HTML_V3 = makeVersionHtml({
   badge: "v3 · 最新定稿",
   title: "发布评审仪表盘（响应式定稿）",
-  subtitle: "支持 390px 手机快切、左右旧版对比、一键还原历史版本与平滑面板过渡。",
+  subtitle: "支持随面板宽度自适应、左右旧版对比、一键还原历史版本与平滑面板过渡。",
   heroGrad: "linear-gradient(135deg, #0f172a 0%, #1d4ed8 100%)",
   accent: "#2563eb",
   kpi1: "1,482",
   kpi2: "74%",
   kpi3: "93%",
-  note: "v3 定稿：切换任务、Markdown、手机视图、放大舞台和左右对比时均使用平滑过渡。",
+  note: "v3 定稿：切换任务、Markdown、自适应宽度缩放、放大舞台和左右对比时均使用平滑过渡。",
 });
 
 const HTML_BY_ATTACHMENT: Record<string, string> = {
@@ -193,7 +193,7 @@ async function captureShot(
 
 const ok = (body: unknown): StubResponse => ({ status: 200, body });
 
-test("right panel transitions smoothly across HTML, Tasks, Markdown, mobile viewport, compare, zoom, and MediaViewer", async () => {
+test("right panel transitions smoothly across HTML, Tasks, Markdown, fluid resize, compare, zoom, and MediaViewer", async () => {
   setLocale("zh-CN");
   let versionsFetches = 0;
   const versions = [
@@ -354,25 +354,27 @@ test("right panel transitions smoothly across HTML, Tasks, Markdown, mobile view
   await app.press("page-card-att-v3");
   await app.waitFor("sandbox-webview");
   await app.waitFor("right-expand-btn");
-  await app.waitFor("right-viewport-btn");
   await app.waitFor("right-output-menu");
   await app.waitFor("output-preview-bar");
+  await app.waitFor("output-preview-stage");
+  expect(app.shows("right-viewport-btn")).toBe(false);
+  expect(app.shows("output-preview-mobile-frame")).toBe(false);
   await app.wait(settleMs(1100));
   const panelBox = app.layout("right-panel");
   if (panelBox) expect(panelBox.width).toBeGreaterThanOrEqual(475);
   await captureShot(app, "01-split-html-workbench");
 
-  // 3. Switch HTML -> Tasks tab (RightToolbar shrinks 5 -> 2 icons, RightTabTrack widens).
+  // 3. Switch HTML -> Tasks tab (RightToolbar shrinks, RightTabTrack widens).
   await app.press("任务");
   await app.waitFor("tasks-tab");
-  await app.waitUntil(() => !app.shows("right-viewport-btn") && !app.shows("right-output-menu"));
+  await app.waitUntil(() => !app.shows("right-output-menu"));
   await app.wait(settleMs(1000));
   await captureShot(app, "02-switch-to-tasks");
 
   // 4. Open Markdown preview (shares right panel, hides HTML toolbar & version bar).
   await app.press("reply-file-att-md-1");
   await app.waitFor("markdown-preview-pane");
-  expect(app.shows("right-viewport-btn")).toBe(false);
+  expect(app.shows("right-output-menu")).toBe(false);
   expect(app.shows("output-preview-bar")).toBe(false);
   await app.wait(settleMs(1000));
   await captureShot(app, "03-switch-to-markdown");
@@ -380,20 +382,15 @@ test("right panel transitions smoothly across HTML, Tasks, Markdown, mobile view
   // 5. Switch Markdown -> HTML tab (RightToolbar expands back smoothly).
   await app.press("release-review.html");
   await app.waitFor("sandbox-webview");
-  await app.waitFor("right-viewport-btn");
   await app.waitFor("right-output-menu");
   await app.wait(settleMs(900));
 
-  // 6. Toggle desktop -> 390px mobile inside 480px split pane.
-  await app.press("right-viewport-btn");
-  await app.waitFor("output-preview-mobile-frame");
-  await app.wait(settleMs(1100));
-
-  // 7. Expand right panel to full stage with StageCoordinatorPortal.
+  // 6. Expand right panel to full fluid stage with StageCoordinatorPortal.
   await app.press("right-expand-btn");
   await app.waitFor("stage-portal-root");
+  await app.waitFor("output-preview-stage");
   await app.wait(settleMs(1100));
-  await captureShot(app, "04-expanded-mobile-stage");
+  await captureShot(app, "04-expanded-fluid-stage");
 
   // 8. Toggle side-by-side compare on and back off.
   await app.press("preview-compare-toggle");

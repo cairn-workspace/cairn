@@ -9,7 +9,7 @@ import {
 import { and, eq, inArray, notInArray, or } from 'drizzle-orm';
 import { cancelQuotaWaitControl } from '../../accounts/providers/quota-classifier.js';
 import type { Db } from '../../db/client.js';
-import { session, todo } from '../../db/schema.js';
+import { session, todo, todoRun } from '../../db/schema.js';
 import { NotFoundError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import {
@@ -33,7 +33,10 @@ import {
 } from './queued-send.js';
 import { stopProjectTaskAppsIfLive, stopTaskAppIfLive } from './task-apps.js';
 import { endMergeOfStoppedSession } from './task-ship.js';
-import { cancelPendingOarFollowupsForTodo } from './todo-archive-cleanup.js';
+import {
+  cancelPendingOarFollowupsForTodo,
+  closeSessionCardsForCleanup,
+} from './todo-archive-cleanup.js';
 import { writeTodoPhase } from './todo-writers.js';
 import { setTodoPhase } from './todos.js';
 
@@ -299,12 +302,23 @@ export function stopProjectWorkerSessions(
     .all()) {
     projectSessionIds.add(row.id);
   }
+  const projectTodoIds: string[] = [];
   for (const row of deps.db
-    .select({ latestBuildId: todo.latestBuildId })
+    .select({ id: todo.id, latestBuildId: todo.latestBuildId })
     .from(todo)
     .where(and(eq(todo.teamId, teamId), eq(todo.projectId, projectId)))
     .all()) {
+    projectTodoIds.push(row.id);
     if (row.latestBuildId !== null) projectSessionIds.add(row.latestBuildId);
+  }
+  if (projectTodoIds.length > 0) {
+    for (const run of deps.db
+      .select({ runId: todoRun.runId })
+      .from(todoRun)
+      .where(inArray(todoRun.todoId, projectTodoIds))
+      .all()) {
+      projectSessionIds.add(run.runId);
+    }
   }
   const remainingHelpers = deps.db
     .select({
@@ -355,7 +369,13 @@ export function stopProjectWorkerSessions(
     deps.hub?.publish(teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   }
   if (projectSessionIds.size > 0) {
-    cancelPendingOarSessionFollowups(deps.db, [...projectSessionIds]);
+    const ids = [...projectSessionIds];
+    cancelPendingOarSessionFollowups(deps.db, ids);
+    closeSessionCardsForCleanup(
+      { db: deps.db, ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}) },
+      ids,
+      PROJECT_ARCHIVE_STOP_REASON,
+    );
   }
 
   return stoppedIds;

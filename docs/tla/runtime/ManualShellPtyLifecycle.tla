@@ -133,6 +133,12 @@ ViewerDetachMutUnbounded ==
   /\ UNCHANGED <<tokenState, shellGeneration, treeAlive, idleTimerActive>>
 
 NextMutOrphanOnClose == MintToken \/ ExpireToken \/ ConnectSpawn \/ ConnectReattach \/ ViewerDetachWarmIdle \/ ExplicitCloseMutOrphan \/ WarmIdleExpire \/ NaturalShellExit
+NaturalShellExitMutKeepWs ==
+  /\ ptyState \in {"attached", "warm_idle"}
+  /\ ptyState' = "absent" /\ treeAlive' = FALSE /\ idleTimerActive' = FALSE
+  /\ UNCHANGED <<tokenState, wsState, shellGeneration>>
+
 NextMutUnboundedWarmIdle == MintToken \/ ExpireToken \/ ConnectSpawn \/ ConnectReattach \/ ViewerDetachMutUnbounded \/ ExplicitClose \/ WarmIdleExpire \/ NaturalShellExit
+NextMutKeepWsOnExit == MintToken \/ ExpireToken \/ ConnectSpawn \/ ConnectReattach \/ ViewerDetachWarmIdle \/ ExplicitClose \/ WarmIdleExpire \/ NaturalShellExitMutKeepWs
 
 ====

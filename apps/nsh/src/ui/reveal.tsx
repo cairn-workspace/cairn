@@ -50,3 +50,40 @@ export function Arriving(props: { children?: JSX.Element }) {
   const motion = createMotion({ enter: { keyframes: { opacity: [0, 1] }, duration: REVEAL_MS, delay: 140, easing: "easeOut" } });
   return <View style={{ opacity: motion.opacity }}>{props.children}</View>;
 }
+
+const DOCK_SWITCH_LAYOUT = { type: "spring", springDamping: 0.92, duration: 240 } as const;
+
+export function SmoothDockSwitch(props: {
+  stateKey: string | boolean;
+  class?: string;
+  children?: JSX.Element;
+}) {
+  const motion = createMotion({ initial: { opacity: 1 } });
+  let frame: ViewRef | undefined;
+  let prevKey: string | boolean | undefined;
+  effect(() => {
+    const next = props.stateKey;
+    if (prevKey === undefined) {
+      prevKey = next;
+      return;
+    }
+    if (next === prevKey) return;
+    prevKey = next;
+    untracked(() => {
+      if (reduceMotion()) return;
+      frame?.animateLayout(DOCK_SWITCH_LAYOUT);
+      void motion.play({ keyframes: { opacity: [0.84, 1] }, duration: 180, easing: "easeOut" });
+    });
+  });
+  return (
+    <View
+      ref={(ref) => {
+        frame = ref ?? undefined;
+      }}
+      class={props.class}
+      style={{ opacity: motion.opacity }}
+    >
+      {props.children}
+    </View>
+  );
+}

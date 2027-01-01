@@ -99,7 +99,18 @@ function hostBlock(
   if (slot === undefined || slot.accounts.some((account) => !accountNeedsSignIn(account))) {
     return null;
   }
-  if (slot.accounts.length === 0 && !accountVendorSignsInOncePerRunner(vendor)) return null;
+  if (slot.accounts.length === 0) {
+    if (!accountVendorSignsInOncePerRunner(vendor)) return null;
+    if (slot.detected !== undefined) return null;
+    if (
+      normalized !== undefined &&
+      capabilities?.runtimes?.some(
+        (entry) => entry.runtime === normalized && entry.authState === 'logged_in',
+      )
+    ) {
+      return null;
+    }
+  }
   const expired =
     slot.accounts.find((account) => account.id === slot.activeAccountId) ?? slot.accounts[0];
   return expired === undefined

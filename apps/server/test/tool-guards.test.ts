@@ -5,6 +5,7 @@ import {
   chief as chiefTable,
   chiefThread as chiefThreadTable,
   project as projectTable,
+  todoRun as todoRunTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
@@ -110,5 +111,41 @@ describe('tool-guards service', () => {
     expect(() => requireTeamConversation(s.db, chiefThreadId, s.team.id)).not.toThrow();
     expect(() => requireTeamConversation(s.db, chiefThreadId, 'other-team')).toThrow(HttpError);
     expect(() => requireTeamConversation(s.db, 'chief-missing', s.team.id)).toThrow(HttpError);
+  });
+
+  test('enforces team ownership for OAR todo_run conversations without legacy build rows', () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+
+    const projectId = newRecordId();
+    const todoId = newRecordId();
+    const runId = newRecordId();
+    const now = Date.now();
+
+    s.db
+      .insert(projectTable)
+      .values({ id: projectId, name: 'oar-guard-proj', teamId: s.team.id })
+      .run();
+    s.db
+      .insert(todoTable)
+      .values({
+        id: todoId,
+        teamId: s.team.id,
+        projectId,
+        title: 'OAR guard todo',
+        spec: '',
+        phaseAt: now,
+        seqNum: 1,
+      })
+      .run();
+    s.db.insert(todoRunTable).values({ todoId, runId, createdAt: now }).run();
+
+    expect(requireTeamBuild(s.db, runId, s.team.id)).toEqual({ todoId });
+    expect(() => requireTeamBuild(s.db, runId, 'other-team')).toThrow(HttpError);
+    expect(conversationTeamId(s.db, runId)).toBe(s.team.id);
+    expect(ownsConversation(s.db, runId, s.team.id)).toBe(true);
+    expect(ownsConversation(s.db, runId, 'other-team')).toBe(false);
+    expect(() => requireTeamConversation(s.db, runId, s.team.id)).not.toThrow();
+    expect(() => requireTeamConversation(s.db, runId, 'other-team')).toThrow(HttpError);
   });
 });

@@ -7,7 +7,24 @@ const WILDCARD_HOSTS = new Set(['0.0.0.0', '::', '[::]', '*', '']);
 const IPV4_PATTERN = /^\d{1,3}(\.\d{1,3}){3}$/;
 const PORT_PATTERN = /^\d+$/;
 const LINK_LOCAL_PREFIX = '169.254.';
-const DOCKER_DEFAULT_BRIDGE_PREFIX = '172.17.';
+const VIRTUAL_BRIDGE_PREFIXES = ['172.17.', '10.211.55.', '10.37.129.', '192.168.56.'];
+const VIRTUAL_INTERFACE_PATTERNS = [
+  /^vnic\d*$/i,
+  /^bridge\d*$/i,
+  /^virbr\d*$/i,
+  /^docker\d*$/i,
+  /^br-[0-9a-f]+$/i,
+  /^veth/i,
+  /^vmnet\d*$/i,
+  /^vboxnet\d*$/i,
+  /^podman\d*$/i,
+  /^cni\d*$/i,
+  /^flannel/i,
+  /^anpi\d*$/i,
+  /^awdl\d*$/i,
+  /^llw\d*$/i,
+  /^ap\d*$/i,
+];
 const FAKE_IP_PREFIXES = ['198.18.', '198.19.'];
 const TAILSCALE_CGNAT_MIN = 64;
 const TAILSCALE_CGNAT_MAX = 127;
@@ -31,6 +48,14 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 
 function isFakeIp(address: string): boolean {
   return FAKE_IP_PREFIXES.some((prefix) => address.startsWith(prefix));
+}
+
+function isVirtualBridgeAddress(address: string): boolean {
+  return VIRTUAL_BRIDGE_PREFIXES.some((prefix) => address.startsWith(prefix));
+}
+
+function isVirtualInterfaceName(name: string): boolean {
+  return VIRTUAL_INTERFACE_PATTERNS.some((pattern) => pattern.test(name));
 }
 
 function isTailscaleCgnat(address: string): boolean {
@@ -223,11 +248,12 @@ function candidateAddresses(host: string, interfaces: InterfaceTable): string[] 
   if (isLoopbackHost(host)) return [];
   if (!WILDCARD_HOSTS.has(host)) return IPV4_PATTERN.test(host) ? [host] : [];
   const found = new Set<string>();
-  for (const entries of Object.values(interfaces)) {
+  for (const [ifaceName, entries] of Object.entries(interfaces)) {
+    if (isVirtualInterfaceName(ifaceName)) continue;
     for (const entry of entries ?? []) {
       if (entry.family !== 'IPv4' || entry.internal) continue;
       if (entry.address.startsWith(LINK_LOCAL_PREFIX)) continue;
-      if (entry.address.startsWith(DOCKER_DEFAULT_BRIDGE_PREFIX)) continue;
+      if (isVirtualBridgeAddress(entry.address)) continue;
       if (isFakeIp(entry.address)) continue;
       found.add(entry.address);
     }
@@ -382,6 +408,6 @@ export function buildRemoteRoutes(
   }
   return {
     environmentId,
-    routes: [...httpsTailnet, ...lan, ...tailnet],
+    routes: [...httpsTailnet, ...tailnet, ...lan],
   };
 }

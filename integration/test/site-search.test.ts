@@ -191,7 +191,7 @@ test.each([
         library,
       );
       await browserExpect(page.locator('[data-library]')).toContainText(
-        locale === 'zh-CN' ? '评测体系正在从零重建' : 'Evals are being rebuilt from scratch',
+        locale === 'zh-CN' ? 'Golden 真实旅程' : 'Golden journeys',
       );
     } finally {
       await context.close();
@@ -235,7 +235,7 @@ test.each([
         library,
       );
       await browserExpect(page.locator('[data-library]')).toContainText(
-        locale === 'zh-CN' ? '评测体系正在从零重建' : 'Evals are being rebuilt from scratch',
+        locale === 'zh-CN' ? 'Golden 真实旅程' : 'Golden journeys',
       );
     } finally {
       await context.close();

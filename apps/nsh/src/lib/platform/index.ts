@@ -1,4 +1,5 @@
 import { platform } from "nsh";
+import { normalizeOsVersion } from "../../../../../packages/shared/src/tools/os-version";
 import {
   type DesktopPlatformOs,
   getPlatformCapabilityState,
@@ -129,7 +130,7 @@ export function platformSystemSummary(
   os: string = platform.os,
   version: string = platform.version,
 ): string {
-  return [platformDisplayName(os), version === "0.0" ? "" : version, arch]
+  return [platformDisplayName(os), normalizeOsVersion(os, version), arch]
     .filter(Boolean)
     .join(" ");
 }

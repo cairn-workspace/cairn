@@ -12,7 +12,11 @@ const IGNORED_PATH_RE =
   /(?:\.(?:test|spec)\.[^/]+|\.d\.ts|(?:^|\/)types?\.ts|\/types\/[^/]+\.ts)$/i;
 const CLI_VERIFIED_MARKER_RE = /\[backend-cli-verified\]/i;
 const NO_RUNTIME_CHANGE_RE = /\[no-runtime-behavior-change:\s*([^\]]+?)\s*\]/i;
-const CAIRN_CLI_CMD_RE = /(?:^|[\s`$>])cairn\s+[a-z][a-z0-9-]*/im;
+const CAIRN_CLI_FLAG_VALUE_SRC = `(?:"[^"\\r\\n]+"|'[^'\\r\\n]+'|[^\\s"'\`-][^\\s"'\`]*)`;
+const CAIRN_CLI_CMD_RE = new RegExp(
+  `(?:^|[\\s\`$>])cairn(?:[ \\t]+--(?:home|host)(?:[ \\t]+|=)${CAIRN_CLI_FLAG_VALUE_SRC})*[ \\t]+[a-z][a-z0-9-]*`,
+  'im',
+);
 const FORBIDDEN_RAW_API_RE =
   /\bcurl\s+[^\n]*\/api\/|\bcurl\s+-[a-zA-Z]|\bfetch\s*\(\s*['"`][^'"`]*\/api\//i;
 const NUL = String.fromCharCode(0);

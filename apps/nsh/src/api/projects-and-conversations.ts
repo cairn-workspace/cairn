@@ -314,6 +314,23 @@ function touchAttachmentSourceCache(key: string, entry: { attachmentId: string; 
   }
 }
 
+export function seedAttachmentSourceCache(
+  host: HostConfig,
+  attachmentId: string,
+  fallbackMime: string,
+  uri: string,
+): void {
+  if (!attachmentId || !uri) return;
+  touchAttachmentSourceCache(attachmentSourceCacheKey(host, attachmentId, fallbackMime), {
+    attachmentId,
+    uri,
+  });
+  touchAttachmentSourceCache(attachmentSourceCacheKey(host, attachmentId, ""), {
+    attachmentId,
+    uri,
+  });
+}
+
 export function getCachedAttachmentSource(
   attachmentId: string,
   host?: HostConfig | null,

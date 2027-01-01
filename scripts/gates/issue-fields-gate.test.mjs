@@ -59,28 +59,38 @@ test('an issue needs native type and Priority, and labels do not count', () => {
   );
 });
 
-test('open issue missing fields is commented and auto-closed, and auto-reopens once fields are set', () => {
+test('open issue missing fields stays open with reminder comment and clears it once fields are set', () => {
   const { comments, actions, check } = issueHarness();
   const bare = { state: 'open', type: null, issue_field_values: [], user: { login: 'xiechimon' } };
-  assert.equal(check(bare), 'closed');
-  assert.deepEqual(actions, ['close']);
+  assert.equal(check(bare), 'created');
+  assert.deepEqual(actions, []);
   assert.equal(comments.length, 2);
   assert.ok(comments[1].body.startsWith(ISSUE_FIELDS_MARKER));
+  assert.doesNotMatch(comments[1].body, /automatically closed/i);
+  assert.equal(check(bare), 'unchanged');
 
-  assert.equal(
-    check({ ...bare, state: 'closed', state_reason: 'not_planned', type: { name: 'Task' } }),
-    'updated',
-  );
-  assert.doesNotMatch(comments[1].body, /no type/);
-  assert.deepEqual(actions, ['close']);
+  assert.equal(check({ ...bare, type: { name: 'Task' } }), 'updated');
+  assert.doesNotMatch(comments[1].body, /type \(Bug, Feature or Task\)/);
+  assert.deepEqual(actions, []);
 
-  assert.equal(check({ ...complete, state: 'closed', state_reason: 'not_planned' }), 'reopened');
-  assert.deepEqual(actions, ['close', 'reopen']);
+  assert.equal(check(complete), 'deleted');
+  assert.deepEqual(actions, []);
   assert.deepEqual(
     comments.map((comment) => comment.id),
     [1],
   );
   assert.equal(check(complete), 'complete');
+});
+
+test('previously auto-closed issue with gate marker reopens once fields are set', () => {
+  const { comments, actions, check } = issueHarness();
+  comments.push({ id: 2, body: `${ISSUE_FIELDS_MARKER}\nlegacy note` });
+  assert.equal(check({ ...complete, state: 'closed', state_reason: 'not_planned' }), 'reopened');
+  assert.deepEqual(actions, ['reopen']);
+  assert.deepEqual(
+    comments.map((comment) => comment.id),
+    [1],
+  );
 });
 
 test('normally closed issue without a gate marker is never reopened', () => {
@@ -113,8 +123,8 @@ test('only relay bot user-feedback issues without ready-for-agent are exempt', (
   };
   assert.equal(missingIssueFields(humanSpoof).length, 2);
   const { comments, actions, check } = issueHarness();
-  assert.equal(check(humanSpoof), 'closed');
-  assert.deepEqual(actions, ['close']);
+  assert.equal(check(humanSpoof), 'created');
+  assert.deepEqual(actions, []);
   assert.equal(comments.length, 2);
 });
 

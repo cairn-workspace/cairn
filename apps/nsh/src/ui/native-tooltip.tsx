@@ -8,6 +8,7 @@ import {
   cornerOf,
   FloatingSurface,
   FloatingWindow,
+  type FloatingAlign,
   type FloatingPlacement,
   type FloatingRect,
   shouldMovePopup,
@@ -24,6 +25,7 @@ export type TooltipBoundsInput = {
   tooltipSize: { width: number; height: number };
   zoom: number;
   placement: TooltipPlacement;
+  align?: FloatingAlign;
   offset: number;
   margin: number;
 };
@@ -73,7 +75,7 @@ export function computeTooltipBounds(input: TooltipBoundsInput): TooltipBoundsRe
     size: input.tooltipSize,
     zoom: input.zoom,
     placement: input.placement,
-    align: "center",
+    align: input.align ?? "center",
     offset: input.offset,
     margin: input.margin,
   });
@@ -84,9 +86,11 @@ export function NativeTooltip(props: {
   keys?: readonly string[];
   content?: JSX.Element;
   placement?: TooltipPlacement;
+  align?: FloatingAlign;
   offset?: number;
   delay?: number;
   disabled?: boolean;
+  maxWidth?: number;
   zoom?: number;
   class?: string;
   style?: StyleProp<ViewStyle>;
@@ -181,6 +185,7 @@ export function NativeTooltip(props: {
       tooltipSize: { width: w, height: h },
       zoom: z(),
       placement: props.placement ?? "top",
+      align: props.align,
       offset: props.offset ?? DEFAULT_OFFSET,
       margin: DEFAULT_MARGIN,
     });
@@ -239,6 +244,7 @@ export function NativeTooltip(props: {
           if (e.pressedButton) hideNow(false);
         }}
         onMouseUp={() => hideNow(false)}
+        onContextMenu={() => hideNow(false)}
         class={props.class}
         style={props.style}
       >
@@ -265,7 +271,7 @@ export function NativeTooltip(props: {
         <FloatingSurface
             preset="tooltip"
             testID={props.testID}
-            maxWidth={300}
+            maxWidth={props.maxWidth ?? 300}
             zoom={z()}
             onLayout={(e) => {
               const nextW = Math.ceil(e.bounds.size.width);

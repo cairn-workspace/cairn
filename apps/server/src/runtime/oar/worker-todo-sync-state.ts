@@ -9,9 +9,9 @@ import {
   type TaskShip,
   type TodoRecord,
 } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { and, eq, gte, like } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { chief, todo } from '../../db/schema.js';
+import { chief, coordinatorInput, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { advanceMergeQueueOfSession, endMerge } from '../../runtime/tasks/task-ship.js';
 import { getTodo } from '../../runtime/tasks/todo-read.js';
@@ -198,6 +198,22 @@ export function todoPhaseForWorkerSessionStatus(
 
 export function linkedTodo(db: Db, sessionId: string) {
   return db.select().from(todo).where(eq(todo.latestBuildId, sessionId)).get();
+}
+
+/** The Coordinator has this completion; the task stays open until it is done with it. */
+export function completionWasAnnounced(db: Db, todoId: string, completedAt: number): boolean {
+  return (
+    db
+      .select({ id: coordinatorInput.id })
+      .from(coordinatorInput)
+      .where(
+        and(
+          like(coordinatorInput.content, `%provenance=watch:${todoId}%`),
+          gte(coordinatorInput.createdAt, completedAt),
+        ),
+      )
+      .get() !== undefined
+  );
 }
 
 export function joinAssistantText(records: readonly StreamRecord[]): string {

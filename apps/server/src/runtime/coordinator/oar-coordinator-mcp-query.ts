@@ -41,7 +41,10 @@ import {
 } from '../../memory/memory-tools-vnext.js';
 import { proposalCardId } from '../../runtime/actions/action-proposals.js';
 import { executeAction } from '../../runtime/actions/action-registry.js';
-import { resolveQuestionAttachments } from '../../runtime/conversations/question-attachments.js';
+import {
+  resolveQuestionAttachments,
+  resolveWorkerDeliverablesSince,
+} from '../../runtime/conversations/question-attachments.js';
 import { oarQuestionAnswerText } from '../../runtime/oar/oar-control-plane-hooks.js';
 import type { OarWorkerDispatchDeps } from '../../runtime/oar/oar-worker-dispatch.js';
 import { stopActiveStepsForArchive } from '../../runtime/tasks/build-stop.js';
@@ -822,6 +825,15 @@ export async function handleAskUser(
   if (mergeSessionId !== undefined && (asked === undefined || questions.length !== 1)) {
     throw new HttpError(400, 'a merge confirmation asks exactly one question');
   }
+  const targetDeliverablesSince =
+    targetSessionId !== undefined && mergeSessionId === undefined
+      ? resolveWorkerDeliverablesSince(deps.db, {
+          teamId: deps.teamId,
+          sessionId: targetSessionId,
+          todoId: targetTodoId ?? null,
+          threadId,
+        })
+      : undefined;
   const card =
     mergeSessionId === undefined || asked === undefined
       ? {
@@ -830,6 +842,15 @@ export async function handleAskUser(
             teamId: deps.teamId,
             questions,
             ...(attachmentIds !== undefined ? { explicitAttachmentIds: attachmentIds } : {}),
+            ...(targetSessionId !== undefined
+              ? {
+                  sessionId: targetSessionId,
+                  todoId: targetTodoId ?? null,
+                  ...(targetDeliverablesSince !== undefined
+                    ? { deliverablesSince: targetDeliverablesSince }
+                    : { includeSessionDeliverables: true }),
+                }
+              : {}),
           }),
           skipSanitize: true,
         }

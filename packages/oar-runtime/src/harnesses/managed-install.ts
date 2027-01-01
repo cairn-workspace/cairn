@@ -33,7 +33,7 @@ import {
 } from '@cairn/shared';
 import { readEnvValue } from '@cairn/shared/shell-env';
 import { probeEnvScopeKeyFromEnv } from './account-directory-env.js';
-import { augmentPathEnv } from './acp/platform.js';
+import { augmentPathEnv, managedRuntimeBinDirs } from './acp/platform.js';
 import { doubaoRuntime } from './doubao-runtime.js';
 import { resolveOarHarnessRuntime } from './harness-registry.js';
 import { mapServiceTierDetails, mapThinkingDetails } from './model-option-details.js';
@@ -210,6 +210,7 @@ export async function stripMacOsQuarantine(
 export interface EnsureStandardCliPathsOptions {
   readonly platform?: NodeJS.Platform;
   readonly homeDir?: string;
+  readonly cairnHome?: string;
 }
 
 export function ensureStandardCliPathsInEnv(
@@ -222,8 +223,10 @@ export function ensureStandardCliPathsInEnv(
     (platform === 'win32'
       ? readEnvValue(env, 'USERPROFILE', 'win32')?.trim() || homedir()
       : homedir());
+  const extraDirs = opts?.cairnHome ? managedRuntimeBinDirs(opts.cairnHome) : undefined;
   const { pathValue } = augmentPathEnv(env, platform, homeDir, {
     includeLegacyUnixDirs: true,
+    ...(extraDirs !== undefined && extraDirs.length > 0 ? { extraDirs } : {}),
   });
   if (platform === 'win32') {
     for (const key of Object.keys(env)) {
@@ -267,6 +270,7 @@ export interface ProbeManagedRuntimeOptions extends ManagedRuntimeRegistryOverri
   readonly forceRefresh?: boolean;
   readonly platform?: NodeJS.Platform;
   readonly env?: NodeJS.ProcessEnv;
+  readonly cairnHome?: string;
   readonly envForRuntime?: (runtime: ManagedInstallRuntime) => Record<string, string> | undefined;
   readonly onInstallation?: (
     runtime: ManagedInstallRuntime,
@@ -281,6 +285,7 @@ export interface InstallManagedRuntimeOptions extends ManagedRuntimeRegistryOver
   readonly now?: () => number;
   readonly platform?: NodeJS.Platform;
   readonly env?: NodeJS.ProcessEnv;
+  readonly cairnHome?: string;
   readonly runXattr?: (target: string) => Promise<void> | void;
 }
 
@@ -404,7 +409,10 @@ export async function probeManagedRuntime(
 ): Promise<OarRuntimeInventoryEntry> {
   const env = opts?.env ?? process.env;
   const platform = opts?.platform ?? process.platform;
-  ensureStandardCliPathsInEnv(env, { platform });
+  ensureStandardCliPathsInEnv(env, {
+    platform,
+    ...(opts?.cairnHome !== undefined ? { cairnHome: opts.cairnHome } : {}),
+  });
   const rt = getManagedOarRuntime(runtime, opts);
   const timeoutMs = opts?.timeoutMs ?? defaultRuntimeProbeTimeoutMs(platform);
   const now = opts?.now ?? (() => Date.now());
@@ -628,7 +636,10 @@ async function installManagedRuntimeNow(
 ): Promise<ManagedRuntimeInstallOutcome> {
   const env = opts?.env ?? process.env;
   const platform = opts?.platform ?? process.platform;
-  ensureStandardCliPathsInEnv(env, { platform });
+  ensureStandardCliPathsInEnv(env, {
+    platform,
+    ...(opts?.cairnHome !== undefined ? { cairnHome: opts.cairnHome } : {}),
+  });
   ensureMacOsNoQuarantineEnv(env, platform);
   const rt = getManagedOarRuntime(runtime, opts);
   const timeoutMs = opts?.timeoutMs ?? defaultRuntimeProbeTimeoutMs(platform);

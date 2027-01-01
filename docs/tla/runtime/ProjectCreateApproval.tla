@@ -7,6 +7,7 @@
 \*
 \* Mut selects the implementation ("none") or a negative control:
 \*   "createWithoutApproval"  inserts a project row directly during RequestCreate before approval
+\*   "approveWhileCreating"      a card whose project is being created can be answered again
 \*   "doubleCreateOnRetry"       inserts a second project row when an already-created card is retried
 \*   "markCreatedWithoutProject" marks card created on OwnerApprove without inserting a project row
 
@@ -14,9 +15,10 @@ EXTENDS Naturals
 
 CONSTANT Mut, MaxCards
 
-VARIABLES cardStatus, cardProjects, totalProjects, wakeCount
+VARIABLES cardStatus, cardProjects, totalProjects, wakeCount,
+  creating  \* approvals of a card whose project is being created; the card still reads waiting
 
-vars == <<cardStatus, cardProjects, totalProjects, wakeCount>>
+vars == <<cardStatus, cardProjects, totalProjects, wakeCount, creating>>
 
 Cards == 1..MaxCards
 Statuses == {"absent", "waiting", "created", "declined"}
@@ -26,6 +28,7 @@ Init ==
   /\ cardProjects = [c \in Cards |-> 0]
   /\ totalProjects = 0
   /\ wakeCount = 0
+  /\ creating = [c \in Cards |-> 0]
 
 RequestCreate(c) ==
   /\ cardStatus[c] = "absent"
@@ -34,34 +37,49 @@ RequestCreate(c) ==
        THEN /\ cardProjects' = [cardProjects EXCEPT ![c] = @ + 1]
             /\ totalProjects' = totalProjects + 1
        ELSE UNCHANGED <<cardProjects, totalProjects>>
-  /\ UNCHANGED wakeCount
+  /\ UNCHANGED <<wakeCount, creating>>
 
+\* Creating the project (GitHub, a disk) takes a while. A second tap, another device or a client
+\* retry can approve or decline the same card meanwhile.
 OwnerApprove(c) ==
   /\ cardStatus[c] = "waiting"
-  /\ cardStatus' = [cardStatus EXCEPT ![c] = "created"]
+  /\ creating[c] < 2
+  /\ (creating[c] = 0 \/ Mut = "approveWhileCreating")
+  /\ creating' = [creating EXCEPT ![c] = @ + 1]
+  /\ UNCHANGED <<cardStatus, cardProjects, totalProjects, wakeCount>>
+
+ProjectCreated(c) ==
+  /\ creating[c] > 0
+  /\ creating' = [creating EXCEPT ![c] = @ - 1]
   /\ IF Mut = "markCreatedWithoutProject"
        THEN UNCHANGED <<cardProjects, totalProjects>>
        ELSE /\ cardProjects' = [cardProjects EXCEPT ![c] = @ + 1]
             /\ totalProjects' = totalProjects + 1
-  /\ wakeCount' = wakeCount + 1
+  /\ IF cardStatus[c] = "waiting"
+       THEN /\ cardStatus' = [cardStatus EXCEPT ![c] = "created"]
+            /\ wakeCount' = wakeCount + 1
+       ELSE UNCHANGED <<cardStatus, wakeCount>>
 
 OwnerDecline(c) ==
   /\ cardStatus[c] = "waiting"
+  /\ (creating[c] = 0 \/ Mut = "approveWhileCreating")
   /\ cardStatus' = [cardStatus EXCEPT ![c] = "declined"]
-  /\ UNCHANGED <<cardProjects, totalProjects>>
+  /\ UNCHANGED <<cardProjects, totalProjects, creating>>
   /\ wakeCount' = wakeCount + 1
 
 RetryApprove(c) ==
   /\ cardStatus[c] \in {"created", "declined"}
   /\ IF Mut = "doubleCreateOnRetry" /\ cardStatus[c] = "created"
-       THEN /\ cardProjects' = [cardProjects EXCEPT ![c] = @ + 1]
+       THEN /\ cardProjects[c] < 2
+            /\ cardProjects' = [cardProjects EXCEPT ![c] = @ + 1]
             /\ totalProjects' = totalProjects + 1
        ELSE UNCHANGED <<cardProjects, totalProjects>>
-  /\ UNCHANGED <<cardStatus, wakeCount>>
+  /\ UNCHANGED <<cardStatus, wakeCount, creating>>
 
 Next ==
   \/ \E c \in Cards: RequestCreate(c)
   \/ \E c \in Cards: OwnerApprove(c)
+  \/ \E c \in Cards: ProjectCreated(c)
   \/ \E c \in Cards: OwnerDecline(c)
   \/ \E c \in Cards: RetryApprove(c)
 
@@ -72,6 +90,7 @@ TypeOK ==
   /\ cardProjects \in [Cards -> 0..2]
   /\ totalProjects \in Nat
   /\ wakeCount \in Nat
+  /\ creating \in [Cards -> 0..2]
 
 NoUnapprovedProject ==
   \A c \in Cards: cardStatus[c] \in {"absent", "waiting", "declined"} => cardProjects[c] = 0

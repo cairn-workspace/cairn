@@ -61,7 +61,7 @@ HandshakeTimeout(s) ==
   /\ pageLoaded[s]
   /\ status[s] = "pending"
   /\ status' = [status EXCEPT ![s] = "degraded"]
-  /\ readySurfaces' = readySurfaces \ {s}
+  /\ readySurfaces' = IF Mut = "keepReadyOnDegraded" THEN readySurfaces \cup {s} ELSE readySurfaces \ {s}
   /\ annotating' = IF annotating = s THEN "none" ELSE annotating
   /\ UNCHANGED <<gen, pageLoaded, inflight>>
 
@@ -71,7 +71,7 @@ SourceChange(s) ==
   /\ pageLoaded' = [pageLoaded EXCEPT ![s] = FALSE]
   /\ status' = [status EXCEPT ![s] = "pending"]
   /\ readySurfaces' = readySurfaces \ {s}
-  /\ annotating' = IF annotating = s THEN "none" ELSE annotating
+  /\ annotating' = IF Mut = "keepAnnotatingOnSourceChange" THEN annotating ELSE IF annotating = s THEN "none" ELSE annotating
   /\ UNCHANGED inflight
 
 StartAnnotating(s) ==

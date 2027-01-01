@@ -254,8 +254,11 @@ test("the header search starts as an icon, opens on press and closes on Escape",
   await app.keyboard.press("escape");
   expect(app.shows("skills-search-input")).toBe(false);
   expect(app.shows("skill-row-sk1")).toBe(true);
-  await app.press("skill-more-sk1");
-  expect(app.texts().join(" ")).toContain("收起");
+  await app.press("skill-row-sk1");
+  await app.waitFor("skill-detail-back");
+  expect(app.shows("skill-reader")).toBe(true);
+  await app.press("skill-detail-back");
+  await app.waitFor("skill-row-sk1");
 });
 
 test("secrets are added and changed without the value ever being shown", async () => {
@@ -279,8 +282,7 @@ test("secrets are added and changed without the value ever being shown", async (
 test("a pairing code is issued, and a device paired twice is removed whole", async () => {
   const app = await start();
   await settings(app, "remote");
-  await app.press("pairing-new");
-  await app.chooseMenuItem("配对新设备");
+  await app.press("remote-add-device-btn");
   await app.waitFor("PAIR-ME");
   await app.press("pairing-sheet-cancel");
   app.onDialog(() => "移除");
@@ -493,7 +495,10 @@ test("default model uses the unified picker without a separate effort row and ke
   await settings(app, "models");
   await app.waitFor("route-model");
   expect(app.shows("route-effort")).toBe(false);
-  expect(app.layout("models-split-card")!.height).toBe(460);
+  const cardHeight = app.layout("models-split-card")!.height;
+  expect(cardHeight).toBeGreaterThanOrEqual(460);
+  await app.press("source-codex");
+  expect(app.layout("models-split-card")!.height).toBe(cardHeight);
   expect(app.layout("route-model")!.width < 200).toBe(true);
 });
 

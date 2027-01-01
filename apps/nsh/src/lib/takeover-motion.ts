@@ -24,25 +24,34 @@ export interface Stage {
   corner?: number;
 }
 
-export function computeComputerStage(width: number, height: number, ratio: number): Stage {
+export function computeComputerStage(
+  width: number,
+  height: number,
+  ratio: number,
+  opts?: { bottomReserve?: number; seatWidth?: number; seatHeight?: number },
+): Stage {
   const isWide = width >= COMPUTER_WIDE_FROM;
   const side = isWide ? 32 : 18;
+  const seatW = opts?.seatWidth ?? SEAT.width;
+  const seatH = opts?.seatHeight ?? SEAT.height;
+  const foot = COMPUTER_FOOT + Math.max(0, opts?.bottomReserve ?? 0);
   const w = Math.min(
-    Math.max(SEAT.width, width - side * 2),
-    Math.round(Math.max(150, height - COMPUTER_FOOT - 40) * ratio),
-    920,
+    Math.max(seatW, width - side * 2),
+    Math.round(Math.max(150, height - foot - 40) * ratio),
+    1440,
   );
   const h = Math.round(w / ratio);
   const x = Math.round((width - w) / 2);
-  const y = Math.max(12, Math.round((height - h - COMPUTER_FOOT) / 2));
+  const y = Math.max(12, Math.round((height - h - foot) / 2));
   return {
     screen: { x, y, w, h },
-    seat: { x: Math.round((width - SEAT.width) / 2), y: y + h + COMPUTER_SEAT_GAP, w: SEAT.width, h: SEAT.height },
+    seat: { x: Math.round((width - seatW) / 2), y: y + h + COMPUTER_SEAT_GAP, w: seatW, h: seatH },
     narrow: !isWide,
   };
 }
 type Rgb = readonly [number, number, number];
 export interface TakeoverPalette {
+  frame?: Rgb;
   ink: Rgb;
   paper: Rgb;
   pill: Rgb;
@@ -71,7 +80,7 @@ export function seatInk(t: number, seat: "cairn" | "owner", palette: TakeoverPal
   return css(shade(idle, shade(palette.paper, palette.ink, g), clamp(chosen * 1.6 - 0.3)));
 }
 
-function base({ screen, seat, narrow, corner: customCorner }: Stage, m: number) {
+function base({ screen, seat, narrow, corner: customCorner }: Stage, m: number, single = false) {
   const corner = customCorner ?? CORNER;
   const left = screen.x - STROKE;
   const right = screen.x + screen.w + STROKE;
@@ -79,11 +88,13 @@ function base({ screen, seat, narrow, corner: customCorner }: Stage, m: number) 
   const x0 = mix(seat.x, narrow ? left : seat.x - 6, m);
   const x1 = mix(seat.x + seat.w, narrow ? right : seat.x + seat.w + 6, m);
   const y0 = mix(seat.y, narrow ? bottom - Math.max(14, corner) : bottom, m);
-  const y1 = mix(seat.y + seat.h, seat.y + seat.h + 2, m);
-  const top = HALF * (1 - span(m, 0, 0.55));
+  const y1 = mix(seat.y + seat.h, seat.y + seat.h + (single ? 6 : 2), m);
+  const half = Math.round(seat.h / 2);
+  const top = half * (1 - span(m, 0, 0.55));
   const ear = narrow ? 0 : 20 * span(m, 0.5, 1);
   const narrowLow = customCorner ? Math.max(14, Math.min(24, Math.round(corner * 0.62))) : 14;
-  const low = mix(HALF, narrow ? narrowLow : 20, m);
+  const wideLow = single ? Math.min(24, half + 6) : 20;
+  const low = mix(half, narrow ? narrowLow : wideLow, m);
   const path = new Path2D();
   if (ear > 0) {
     path.moveTo(x0 - ear, y0);
@@ -139,23 +150,60 @@ function halfFrame({ screen, corner: customCorner }: Stage, side: -1 | 1) {
   return { path, length: straight + Math.PI * corner };
 }
 
-export function paintTakeover(cx: CanvasRenderingContext2D, stage: Stage, t: number, palette: TakeoverPalette) {
+export type TakeoverCanvasContext = Pick<
+  CanvasRenderingContext2D,
+  | "fillStyle"
+  | "strokeStyle"
+  | "lineWidth"
+  | "save"
+  | "restore"
+  | "clip"
+  | "fill"
+  | "stroke"
+  | "setLineDash"
+  | "beginPath"
+  | "closePath"
+  | "arc"
+>;
+
+export function paintTakeover(
+  cx: TakeoverCanvasContext,
+  stage: Stage,
+  t: number,
+  palette: TakeoverPalette,
+  opts?: { singleCapsule?: boolean },
+) {
   const { seat } = stage;
-  if (t <= 70) {
+  const single = Boolean(opts?.singleCapsule);
+  if (!single && t <= 70) {
     cx.fillStyle = css(palette.pill);
     const pill = base(stage, 0).path;
     cx.fill(pill);
   }
   if (t > 0) {
-    const chin = base(stage, gentle(span(t, 40, 150)));
+    const frameColor = palette.frame ?? palette.ink;
+    const chin = base(stage, gentle(span(t, 40, 150)), single);
     cx.save();
     cx.clip(poured(chin, t));
-    cx.fillStyle = css(palette.ink);
+    cx.fillStyle = css(frameColor);
     cx.fill(chin.path);
+    if (single) {
+      const inset = 0.5;
+      const x = seat.x + inset;
+      const y = seat.y + inset;
+      const w = Math.max(seat.h, seat.w - inset * 2);
+      const r = seat.h / 2 - inset;
+      cx.fillStyle = css(palette.paper);
+      cx.beginPath();
+      cx.arc(x + r, y + r, r, Math.PI / 2, Math.PI * 1.5);
+      cx.arc(x + w - r, y + r, r, -Math.PI / 2, Math.PI / 2);
+      cx.closePath();
+      cx.fill();
+    }
     cx.restore();
     const drawn = even(span(t, 50, TAKEOVER_MS));
     if (drawn > 0) {
-      cx.strokeStyle = css(palette.ink);
+      cx.strokeStyle = css(frameColor);
       cx.lineWidth = STROKE;
       for (const side of [-1, 1] as const) {
         const { path, length } = halfFrame(stage, side);
@@ -165,15 +213,17 @@ export function paintTakeover(cx: CanvasRenderingContext2D, stage: Stage, t: num
       cx.setLineDash([]);
     }
   }
-  const slid = thumbAt(t);
-  const squeeze = SEAT.thumb * (1 - 0.06 * Math.sin(Math.PI * slid));
-  const x = seat.x + SEAT.inset + SEAT.thumb * slid + (SEAT.thumb - squeeze) / 2;
-  const r = HALF - SEAT.inset;
-  const y = seat.y + SEAT.inset;
-  cx.fillStyle = css(shade(palette.ink, palette.paper, inverted(t)));
-  cx.beginPath();
-  cx.arc(x + r, y + r, r, Math.PI / 2, Math.PI * 1.5);
-  cx.arc(x + squeeze - r, y + r, r, -Math.PI / 2, Math.PI / 2);
-  cx.closePath();
-  cx.fill();
+  if (!single) {
+    const slid = thumbAt(t);
+    const squeeze = SEAT.thumb * (1 - 0.06 * Math.sin(Math.PI * slid));
+    const x = seat.x + SEAT.inset + SEAT.thumb * slid + (SEAT.thumb - squeeze) / 2;
+    const r = HALF - SEAT.inset;
+    const y = seat.y + SEAT.inset;
+    cx.fillStyle = css(shade(palette.ink, palette.paper, inverted(t)));
+    cx.beginPath();
+    cx.arc(x + r, y + r, r, Math.PI / 2, Math.PI * 1.5);
+    cx.arc(x + squeeze - r, y + r, r, -Math.PI / 2, Math.PI / 2);
+    cx.closePath();
+    cx.fill();
+  }
 }

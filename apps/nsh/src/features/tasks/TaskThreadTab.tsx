@@ -1,4 +1,3 @@
-import { MenuButton } from "../../ui/menu-button";
 import {
   cleanup,
   computed,
@@ -24,11 +23,12 @@ import {
   withOptionalQuote,
 } from "../../lib/composer-shared-behavior";
 import { lastSentConversationText, lastSentOarText } from "../../lib/composer-recall";
+import { evalReadOnly } from "../../lib/eval-readonly";
 import { defaultEffortFor, extractMessageText, isPureSystemNoise, phaseTone } from "../../lib/format";
 import { mentionsAsText } from "../../lib/mentions";
 import { resolveRunningArrival } from "../../lib/running-arrival";
 import { markActiveShortcutTarget, registerShortcutTarget } from "../../lib/window-shortcuts";
-import { answerFor, pendingQuestionsForTask, sameQuestionCard } from "../../lib/pending-question";
+import { answerFor, askAttachmentScope, pendingQuestionsForTask, sameQuestionCard } from "../../lib/pending-question";
 import { approvalCard } from "../../lib/approval";
 import { drawnPagesOf } from "../../lib/message-attachments";
 import { t as tr } from "../../i18n";
@@ -48,7 +48,7 @@ import { TranscriptQuoteContext } from "../../lib/transcript-quote";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { createScopedComposer } from "../../lib/use-scoped-composer";
-import { readyAttachmentTokensFor, takeQuestionAttachmentsForScope } from "../../lib/question-answer-attachments";
+import { readyAttachmentTokensFor } from "../../lib/question-answer-attachments";
 import { createVoiceInput } from "../../lib/voice-input";
 import {
   createVoiceConversation,
@@ -60,6 +60,7 @@ import {
 import { createVoiceSounds } from "../../lib/voice-sounds";
 import {
   projectConversationTimeline,
+  type TraceItem,
   taskCheckoutBranch,
   visibleReply,
 } from "../../lib/work-trace";
@@ -82,10 +83,12 @@ import {
   selectionQuote,
   settingsOpen,
   loadEarlierTaskThreadRecords,
+  hasEarlierTaskThreadRecords,
   openSideChatTab,
   reloadTaskThread,
   rightWidth,
   runTodoAction,
+  selectView,
   sendQueuedTaskThreadInput,
   sendTaskThreadMessage,
   serverAccountHost,
@@ -95,20 +98,19 @@ import {
   taskContextOf,
   taskModelChoiceOf,
   outboxForWorker,
+  pendingAttachmentsFor,
   retryOfflineMessage,
   withdrawOfflineMessage,
   withdrawQueuedTaskThreadInput,
   taskAttachmentScope,
   taskThreadOf,
+  uploadPastedFiles,
 } from "../../store/app-store";
 import { createComposerEditor } from "../../ui/composer-editor";
 import { GlassFill } from "../../ui/glass-fill";
-import { Icon } from "../../ui/icons";
 import { ContextRing, MacButton } from "../../ui/primitives";
-import { NativeTooltip } from "../../ui/native-tooltip";
 import { EmptyState } from "../../ui/search-field";
 import { Reveal } from "../../ui/reveal";
-import { taskMenuItems } from "../../ui/task-menu";
 import { TopBarScroll } from "../../ui/top-bar";
 import { TEXT_SELECTION_CLASS } from "../../ui/surface-tokens";
 import {
@@ -117,10 +119,18 @@ import {
   SelectionCommentOverlay,
   TaskModelPicker,
 } from "../conversation/ConversationComposer";
+import { LatestButton } from "../conversation/ConversationFind";
 import { ConversationSurface } from "../conversation/ConversationSurface";
 import { SubDialogComposerDock } from "../conversation/TranscriptOverlays";
 import { createQuestionSession, QuestionPanel, type QuestionSession } from "../conversation/QuestionPanel";
+import {
+  createQuestionComposerBridge,
+  QuestionComposerAttachments,
+  QuestionComposerControls,
+  QuestionComposerLeading,
+} from "../conversation/QuestionComposerBridge";
 import { ComposerSuggestionPanel, createComposerSuggestions } from "../conversation/ComposerSuggestions";
+import { ComposerPlusMenu } from "../conversation/ConversationMenus";
 import { FileDropOverlay } from "../conversation/FileDropOverlay";
 import { PendingAttachments } from "../conversation/MessageAttachments";
 import { SharedComposerShell } from "../conversation/SharedComposerShell";
@@ -149,7 +159,16 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const helper = () => thread().helperView;
   const isOar = () => Boolean(todo()?.oarSessionId);
   const running = () => Boolean(todo()?.oarSessionId) && phaseTone(todo()?.phase) === "running";
-  const groupedOar = computed(() => projectConversationTimeline({ mode: "worker", records: thread().records, active: running() }).items);
+  let prevGroupedOar: TraceItem[] | undefined;
+  const groupedOar = computed(() => {
+    prevGroupedOar = projectConversationTimeline({
+      mode: "worker",
+      records: thread().records,
+      active: running(),
+      previous: prevGroupedOar,
+    }).items;
+    return prevGroupedOar;
+  });
   const checkoutBranch = computed(() => taskCheckoutBranch(thread().records));
   const taskOrigin = computed(() => taskOriginConversation(todo(), bootstrapData(), traceLocale()));
   const unechoedInputs = computed(() =>
@@ -161,13 +180,19 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     const session = thread().session;
     return sid && session?.id === sid ? (session.queuedInputs ?? []) : [];
   });
-  const hasEarlier = computed(() => (thread().records[0]?.globalSeq ?? 1) > 1);
+  const hasEarlier = computed(() => hasEarlierTaskThreadRecords(props.todoId));
   const visibleMessages = computed(() => thread().messages.filter((m) => !isPureSystemNoise(m)));
   const firstUserIdx = computed(() => visibleMessages().findIndex((m) => m.role === "user"));
   const taskReplies = computed(() =>
     isOar()
-      ? groupedOar().flatMap((item) => (item.kind === "assistant" ? [item.text] : []))
-      : visibleMessages().flatMap((m) => (m.role === "assistant" ? [extractMessageText(visibleReply(m.content))] : [])),
+      ? groupedOar().flatMap((item) => (item.kind === "assistant" || item.kind === "user" ? [item.text] : []))
+      : visibleMessages().flatMap((m) =>
+          m.role === "user"
+            ? [extractMessageText(m.content)]
+            : m.role === "assistant"
+              ? [extractMessageText(visibleReply(m.content))]
+              : [],
+        ),
   );
   const taskDrawnPages = computed(() => drawnPagesOf(taskReplies()));
   const taskRequest = () => (todo()?.spec ?? "").trim();
@@ -212,6 +237,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   });
   let initialSettleTimer: ReturnType<typeof setTimeout> | undefined;
   let prevHasItems = false;
+  let composerBarRef: ViewRef | undefined;
   let scrollRef: ScrollRef | undefined;
   let prevHelperId: string | undefined;
   const assistantViews = new Map<string, ViewRef>();
@@ -300,7 +326,6 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       readCard,
       (answers) => answerQuestion(pending.card.requestId, answers, pending.threadId),
       () => dismissQuestion(pending.card.requestId, pending.threadId),
-      { onStartRevise: () => composer.editor.focus(), readDraft: () => untracked(composer.text), takeAttachments: () => takeQuestionAttachmentsForScope(attachmentScope()) },
     );
   });
   const activeTaskQuestion = () => {
@@ -321,6 +346,24 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const answerTaskQuestion = (session: QuestionSession) => {
     session.submit();
   };
+  const questionBridge = createQuestionComposerBridge({
+    question: () => (props.active !== false && !archived() ? taskQuestion() : null),
+    chatEditor: () => composer,
+    chatHasDraft: () =>
+      composer.text().trim().length > 0 || scopedComposer.attachmentsCount() > 0 || Boolean(quoted()),
+    composerWidth,
+    composerRef: () => composerBarRef,
+    canBindTab: () =>
+      props.active !== false &&
+      !archived() &&
+      !helper() &&
+      !settingsOpen() &&
+      !searchOpen() &&
+      !mediaViewer() &&
+      !onboardingOpen() &&
+      suggestions.activeKey() === null,
+    shortcutTargetKind: "task-thread",
+  });
 
   const dispatchThreadMessage = async (
     body: string,
@@ -542,6 +585,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     farFromLatest,
     getScrollRef: () => scrollRef,
     getReplyView: (key) => assistantViews.get(key),
+    getViewportHeight: () => paneHeight(),
     scrollMeta: () => ({
       hasEarlier: isOar() && !helper() && hasEarlier(),
       earlierLoading: thread().earlierLoading,
@@ -549,6 +593,9 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       running: running(),
     }),
     onAutoLoad: () => triggerEarlierLoad(false),
+    onCancelFollow: () => {
+      if (!untracked(initialBottomSettled)) initialBottomSettled.set(true);
+    },
   });
 
   effect(() => {
@@ -667,18 +714,41 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       clearTextSelection: () => {
         if (selectionQuote()?.source === selectionSource) selectionQuote.set(null);
       },
-      isComposerFocused: () => composer.editor.isFocused,
-      focusComposer: focusTaskComposer,
-      appendText: appendTaskComposer,
+      isComposerFocused: () =>
+        questionBridge.editingQuestion()
+          ? Boolean(questionBridge.editor.editor.isFocused)
+          : Boolean(composer.editor.isFocused),
+      focusComposer: () => {
+        if (questionBridge.editingQuestion()) questionBridge.editor.editor.focus();
+        else focusTaskComposer();
+      },
+      appendText: (text) => {
+        if (questionBridge.editingQuestion()) {
+          const existing = questionBridge.editor.text();
+          questionBridge.editor.setText(`${existing}${text}`);
+          questionBridge.editor.editor.focus();
+        } else {
+          appendTaskComposer(text);
+        }
+      },
+      pasteFiles: (paste) =>
+        questionBridge.editingQuestion()
+          ? questionBridge.onPasteFiles(paste)
+          : uploadPastedFiles(paste, attachmentScope()),
       activeQuestion: () => {
         if (props.active === false) return null;
-        const session = activeTaskQuestion();
+        const session = questionBridge.editingQuestion() ? activeTaskQuestion() : null;
         if (!session) return null;
         const prompt = session.card.questions[session.step()]!;
         const typed = session.draft();
         const canSubmit = Boolean(
           session.reviseLabel() !== null ||
-            answerFor(prompt, { typed, checked: session.checked(), highlighted: session.highlighted(), attachments: readyAttachmentTokensFor(scopedComposer.attachments()) }),
+            answerFor(prompt, {
+              typed,
+              checked: session.checked(),
+              highlighted: session.highlighted(),
+              attachments: readyAttachmentTokensFor(pendingAttachmentsFor(askAttachmentScope(session.card.requestId, session.step()))),
+            }),
         );
         return {
           busy: session.busy(),
@@ -689,11 +759,11 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
           answer: () => answerTaskQuestion(session),
           dismiss: () => session.dismiss(),
           move: (by) => {
-            composer.editor.blur();
+            questionBridge.blurEditor();
             session.move(by);
           },
           pick: (idx) => {
-            composer.editor.blur();
+            questionBridge.blurEditor();
             session.pick(idx);
           },
         };
@@ -710,9 +780,17 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
         }}
         focusable
         onFocus={() => markActiveShortcutTarget(shortcutTargetId)}
+        onTouchStartCapture={() => markActiveShortcutTarget(shortcutTargetId)}
         onFileDragEnter={scopedComposer.onFileDragEnter}
         onFileDragLeave={scopedComposer.onFileDragLeave}
-        onFileDrop={scopedComposer.onFileDrop}
+        onFileDrop={(e) => {
+          if (questionBridge.editingQuestion()) {
+            scopedComposer.onFileDragLeave();
+            questionBridge.onDropUris(e.uris);
+            return;
+          }
+          scopedComposer.onFileDrop(e);
+        }}
         onLayout={(e) => {
           const w = Math.round(e.bounds.size.width);
           const h = Math.round(e.bounds.size.height);
@@ -761,6 +839,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     taskRequest,
                     recordsLoading: () => !helper() && isOar() && thread().recordsLoading,
                     recordsError: () => (!helper() && isOar() ? thread().recordsError : null),
+                    rawRecords: () => thread().records,
                     onReload: () => void reloadTaskThread(props.todoId),
                     hasEarlier: () => !helper() && isOar() && hasEarlier(),
                     earlierLoading: () => !helper() && isOar() && thread().earlierLoading,
@@ -815,7 +894,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
               </TranscriptList>
 
               <If when={!helper()}>
-                <If when={!archived()}>
+                <If when={!archived() && !evalReadOnly()}>
                 <SelectionCommentOverlay
                   testID="task-thread-selection-comment"
                   source={selectionSource}
@@ -831,7 +910,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                 />
                 </If>
                 <SubDialogComposerDock
-                  farFromLatest={() => (initialBottomSettled() || scrollCtrl.snapshot().held) && farFromLatest()}
+                  farFromLatest={() => initialBottomSettled() && farFromLatest()}
                   composerHeight={composerHeight}
                   composerWidth={composerWidth}
                   onJumpToLatest={scroller.jumpToLatest}
@@ -841,13 +920,19 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                   <If when={archived() ? null : taskQuestion()}>
                     {(session) => (
                       <Reveal open>
-                        <View class="pb-2">
+                        <View class="pb-2" style={evalReadOnly() ? { pointerEvents: "none" } : undefined}>
                           <QuestionPanel
                             session={session()}
-                            live={props.active !== false && activeTaskQuestion() !== null}
+                            live={props.active !== false && activeTaskQuestion() !== null && questionBridge.editingQuestion()}
+                            composerFocused={questionBridge.editorFocused()}
+                            chatHasDraft={questionBridge.chatHasDraft()}
+                            hasQuestionDraft={questionBridge.hasQuestionDraft()}
                             inTaskView
                             shortcutTargetKind="task-thread"
                             queuedCount={taskQueuedCount()}
+                            onReturnToOptions={questionBridge.blurEditor}
+                            onActivateQuestionMode={questionBridge.activateQuestionMode}
+                            onToggleCollapse={questionBridge.toggleMode}
                           />
                         </View>
                       </Reveal>
@@ -864,88 +949,119 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       sendAction.clearError();
                     }}
                   />
+                  <If when={!evalReadOnly()}>
                   <View class="relative">
                     <View style={archived() ? { opacity: 0.42, pointerEvents: "none" } : undefined}>
-                      <SharedComposerShell
-                        testID="task-thread-composer-bar"
-                    inputTestID="task-thread-composer-input"
-                    sendTestID="task-thread-send-btn"
-                    stopTestID="task-thread-stop-btn"
-                    micTestID="task-thread-mic-btn"
-                    talkTestID="task-thread-talk-btn"
-                    session={composer}
-                    placeholder={taskPlaceholder()}
-                    onPasteFiles={scopedComposer.onPasteFiles}
-                    voice={voice}
-                    talk={talk}
-                    canTalk={canTalk()}
-                    canSend={canSend()}
-                    busy={thread().sending || sendAction.pending()}
-                    running={running()}
-                    singleRow={composerSingleRow()}
-                    hideSend={false}
-                    stopLabel={tr("taskThread.stopLabel")}
-                    onSend={() => void sendDraft()}
-                    onQueueSend={() => void sendDraft("queue")}
-                    onStop={() => void stopTaskThreadRun(props.todoId)}
-                    header={
-                      <>
-                        <ComposerQuoteChip quote={quoted} onClear={() => quoted.set(null)} />
-                        <If when={scopedComposer.attachmentsCount() > 0}>
-                          <PendingAttachments
-                            files={scopedComposer.attachments()}
-                            scope={attachmentScope()}
-                            testID={`task-pending-attachments-${props.todoId}`}
-                          />
-                        </If>
-                      </>
-                    }
-                    controls={
-                      <>
-                        <TaskModelPicker
-                          todoId={props.todoId}
-                          notice={() => limitSignIn(taskAccount())}
-                        />
-                        <If when={taskContext()}>
-                          {(context) => (
-                            <ContextRing
-                              context={context()}
-                              zoom={appZoom()}
-                              cacheKey={todo()?.oarSessionId ?? props.todoId}
-                              loadBreakdown={() => {
-                                const host = hostConfig();
-                                const sid = todo()?.oarSessionId;
-                                if (!host || !sid) return Promise.resolve(null);
-                                return fetchOarContextBreakdown(host, sid);
+                      <Each of={[questionBridge.editingQuestion() ? "question" : "chat"]} key={(slot) => slot}>
+                        {(slot) =>
+                          slot() === "question" && activeTaskQuestion() ? (
+                            <SharedComposerShell
+                              testID="task-thread-composer-bar"
+                              sendTestID="task-thread-send-btn"
+                              surfaceRef={(r) => {
+                                composerBarRef = r;
                               }}
+                              {...questionBridge.shellProps}
+                              placeholder={questionBridge.placeholder()}
+                              busy={questionBridge.busy()}
+                              singleRow={questionBridge.singleRow()}
+                              header={<QuestionComposerAttachments bridge={questionBridge} />}
+                              leading={<QuestionComposerLeading bridge={questionBridge} />}
+                              controls={<QuestionComposerControls bridge={questionBridge} />}
                             />
-                          )}
-                        </If>
-                      </>
-                    }
-                    leading={
-                      <NativeTooltip
-                        text={tr("taskThread.actionsLabel")}
-                        testID="tooltip-task-thread-menu"
-                        class="shrink-0"
-                      >
-                        <MenuButton
-                          testID="task-thread-menu-btn"
-                          above
-                          accessibilityLabel={tr("taskThread.actionsLabel")}
-                          items={() => [
-                            { label: tr("convMenu.files"), symbol: "doc", onSelect: scopedComposer.pickFiles },
-                            { label: tr("convMenu.images"), symbol: "photo", onSelect: scopedComposer.pickImages },
-                            { type: "separator" as const },
-                            ...taskMenuItems(t(), { inTaskTab: true }),
-                          ]}
-                          class="h-7 w-7 rounded-full items-center justify-center shrink-0"
-                        >
-                          <Icon name="plus-20" size={18} tone="fg" />
-                        </MenuButton>
-                      </NativeTooltip>
-                    }
-                  />
+                          ) : (
+                            <SharedComposerShell
+                              testID="task-thread-composer-bar"
+                              inputTestID="task-thread-composer-input"
+                              sendTestID="task-thread-send-btn"
+                              stopTestID="task-thread-stop-btn"
+                              micTestID="task-thread-mic-btn"
+                              talkTestID="task-thread-talk-btn"
+                              surfaceRef={(r) => {
+                                composerBarRef = r;
+                              }}
+                              session={composer}
+                              placeholder={taskPlaceholder()}
+                              onPasteFiles={scopedComposer.onPasteFiles}
+                              voice={voice}
+                              talk={talk}
+                              canTalk={canTalk()}
+                              canSend={canSend()}
+                              busy={thread().sending || sendAction.pending()}
+                              running={running()}
+                              singleRow={composerSingleRow()}
+                              hideSend={false}
+                              stopLabel={tr("taskThread.stopLabel")}
+                              onSend={() => void sendDraft()}
+                              onQueueSend={() => void sendDraft("queue")}
+                              onStop={() => void stopTaskThreadRun(props.todoId)}
+                              header={
+                                <>
+                                  <ComposerQuoteChip quote={quoted} onClear={() => quoted.set(null)} />
+                                  <If when={scopedComposer.attachmentsCount() > 0}>
+                                    <PendingAttachments
+                                      files={scopedComposer.attachments()}
+                                      scope={attachmentScope()}
+                                      testID={`task-pending-attachments-${props.todoId}`}
+                                    />
+                                  </If>
+                                </>
+                              }
+                              controls={
+                                <>
+                                  <TaskModelPicker
+                                    todoId={props.todoId}
+                                    notice={() => limitSignIn(taskAccount())}
+                                  />
+                                  <If when={taskContext()}>
+                                    {(context) => (
+                                      <ContextRing
+                                        context={context()}
+                                        zoom={appZoom()}
+                                        cacheKey={todo()?.oarSessionId ?? props.todoId}
+                                        loadBreakdown={() => {
+                                          const host = hostConfig();
+                                          const sid = todo()?.oarSessionId;
+                                          if (!host || !sid) return Promise.resolve(null);
+                                          return fetchOarContextBreakdown(host, sid);
+                                        }}
+                                      />
+                                    )}
+                                  </If>
+                                </>
+                              }
+                              leading={
+                                <ComposerPlusMenu
+                                  quiet={false}
+                                  popupWidth={composerWidth()}
+                                  composer={() => composerBarRef}
+                                  popoverTestID="task-thread-plus-popover"
+                                  triggerTestID="task-thread-menu-btn"
+                                  onPickFiles={scopedComposer.pickFiles}
+                                  onPickImages={scopedComposer.pickImages}
+                                  extraActions={() => {
+                                    const current = todo();
+                                    if (!current) return [];
+                                    return [
+                                      {
+                                        id: "open-details",
+                                        label: tr("ui.taskMenu.openDetails"),
+                                        icon: "external-link",
+                                        run: () =>
+                                          selectView({
+                                            kind: "worker",
+                                            todoId: current.id,
+                                            projectId: current.projectId ?? null,
+                                          }),
+                                      },
+                                    ];
+                                  }}
+                                />
+                              }
+                            />
+                          )
+                        }
+                      </Each>
                     </View>
                     <If when={archived()}>
                       <View
@@ -975,7 +1091,11 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                       </View>
                     </If>
                   </View>
+                  </If>
                 </SubDialogComposerDock>
+              </If>
+              <If when={Boolean(helper())}>
+                <LatestButton shown={farFromLatest()} bottom={20} onPress={scroller.jumpToLatest} />
               </If>
             </>
           )}

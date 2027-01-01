@@ -56,6 +56,51 @@ describe('OarWorkerInputQueue', () => {
     expect(await queue.next()).toBeNull();
     queue.close();
   });
+
+  it('deduplicates repeated pushes with the same clientMessageId while keeping distinct or unkeyed inputs', async () => {
+    const queue = new OarWorkerInputQueue();
+    queue.push({ text: 'first steer', clientMessageId: 'steer-dup-1' });
+    queue.push({ text: 'first steer duplicate', clientMessageId: 'steer-dup-1' });
+    queue.push({ text: 'second steer', clientMessageId: 'steer-distinct-2' });
+    queue.push({ text: 'unkeyed 1' });
+    queue.push({ text: 'unkeyed 2' });
+    expect(await queue.next()).toEqual({ text: 'first steer', clientMessageId: 'steer-dup-1' });
+    expect(await queue.next()).toEqual({
+      text: 'second steer',
+      clientMessageId: 'steer-distinct-2',
+    });
+    expect(await queue.next()).toEqual({ text: 'unkeyed 1' });
+    expect(await queue.next()).toEqual({ text: 'unkeyed 2' });
+  });
+
+  it('tracks queued -> delivering -> delivered states and allows retry after releaseRejected', async () => {
+    const queue = new OarWorkerInputQueue();
+    queue.push({ text: 'steer attempt 1', clientMessageId: 'steer-retry-1' });
+    // Still queued: duplicate ignored.
+    queue.push({ text: 'steer dup while queued', clientMessageId: 'steer-retry-1' });
+    expect(await queue.next()).toEqual({
+      text: 'steer attempt 1',
+      clientMessageId: 'steer-retry-1',
+    });
+    // Delivering: duplicate still ignored.
+    queue.push({ text: 'steer dup while delivering', clientMessageId: 'steer-retry-1' });
+    // Rejected: release lock so legitimate retry enters the queue again.
+    queue.releaseRejected('steer-retry-1');
+    queue.push({ text: 'steer attempt 2', clientMessageId: 'steer-retry-1' });
+    expect(await queue.next()).toEqual({
+      text: 'steer attempt 2',
+      clientMessageId: 'steer-retry-1',
+    });
+    // Delivered: duplicate permanently ignored for this epoch.
+    queue.markDelivered('steer-retry-1');
+    queue.push({ text: 'steer dup after delivered', clientMessageId: 'steer-retry-1' });
+    queue.push({ text: 'sentinel', clientMessageId: 'steer-sentinel' });
+    expect(await queue.next()).toEqual({
+      text: 'sentinel',
+      clientMessageId: 'steer-sentinel',
+    });
+    queue.close();
+  });
 });
 
 describe('OarWorkerSessionDispatcher', () => {
@@ -101,6 +146,50 @@ describe('OarWorkerSessionDispatcher', () => {
       { text: 'use the other branch', clientMessageId: 'cm-2', interrupt: true },
     ]);
     expect(statuses.some((s) => s.status === 'completed')).toBe(true);
+  });
+
+  it('deduplicates repeated dispatcher.input calls sharing the same clientMessageId within an epoch', async () => {
+    const seenInputs: unknown[] = [];
+    const dispatcher = new OarWorkerSessionDispatcher({
+      append: async (req) => okAppend(req.sessionId, req.runEpoch),
+      reportStatus: async () => {},
+      runSession: async (_input, options) => {
+        seenInputs.push(await options.inputs?.next(), await options.inputs?.next());
+        await options.reportStatus({
+          sessionId: 'sess-dup',
+          runEpoch: 1,
+          status: 'completed',
+        });
+        return { status: 'completed' } as never;
+      },
+    });
+    dispatcher.enqueue(makeWorkerEvent({ sessionId: 'sess-dup', runEpoch: 1 }));
+    dispatcher.input({
+      type: 'oar.worker.input',
+      sessionId: 'sess-dup',
+      runEpoch: 1,
+      text: 'same steer',
+      clientMessageId: 'steer-dup-2',
+    });
+    dispatcher.input({
+      type: 'oar.worker.input',
+      sessionId: 'sess-dup',
+      runEpoch: 1,
+      text: 'same steer again',
+      clientMessageId: 'steer-dup-2',
+    });
+    dispatcher.input({
+      type: 'oar.worker.input',
+      sessionId: 'sess-dup',
+      runEpoch: 1,
+      text: 'next steer',
+      clientMessageId: 'steer-next-3',
+    });
+    await dispatcher.dispose();
+    expect(seenInputs).toEqual([
+      { text: 'same steer', clientMessageId: 'steer-dup-2' },
+      { text: 'next steer', clientMessageId: 'steer-next-3' },
+    ]);
   });
 
   it('holds new work when holdNewWork is active and releases on releaseHeldWork', async () => {

@@ -1,6 +1,7 @@
 import { t } from "../../i18n";
 import { animateLayout } from "../../lib/animate-layout";
 import { sortArchivedTodosDesc, sortTodosByRecencyDesc, sortTodosForQueue } from "../../lib/recency-order";
+import { evaluateRunnerSwitchWarning, resolveActiveRunnerModel, runnerSwitchToast } from "../../lib/runner-precheck";
 import { showToast } from "../../lib/toast";
 import { applySidebarProjectOrder, SIDEBAR_PROJECT_ORDER_KEY } from "../../../../../packages/shared/src/ui-tokens/sidebar-project-order";
 import {
@@ -13,14 +14,15 @@ import {
 import { batch, signal, Storage } from "nsh";
 import { createProject, fetchGithubRepos, fetchProjectBranches, patchProject, pickLocalFolder } from "../../api/cairn-client";
 import type { CairnProject, CairnTodo, CreateProjectInput, GithubReposResponse, PatchProjectInput, ProjectBranchesResponse } from "../../api/types";
-import { isArchivedSidebarTodo, isCompletedSidebarTodo } from "../../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
-import { hostConfig, bootstrapData, settingsProjectId, activeProjects, activeTodos, allTodos, errorText, sessionBridge, foldedGroups } from "./state";
+import { isArchivedSidebarTodo, isCompletedSidebarTodo, isStoppedSidebarTodo } from "../../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
+import { hostConfig, bootstrapData, selectedModelChoice, settingsProjectId, activeProjects, activeTodos, allTodos, errorText, sessionBridge, foldedGroups } from "./state";
 import type { HostActionResult } from "./state";
 import { enqueueOptimisticMutation } from "./mutation-outbox";
 import { openSettings } from "./settings";
 
 export function todoSection(t: CairnTodo): string {
   if (isArchivedSidebarTodo(t)) return "archived";
+  if (isStoppedSidebarTodo(t)) return "stopped";
   if (isCompletedSidebarTodo(t)) return "resolved";
   const raw = (t.section ?? "").trim();
   if (raw) return raw;
@@ -31,11 +33,15 @@ export function todoSection(t: CairnTodo): string {
   return "up_next";
 }
 
-export function tasksUnderWay(todos: readonly CairnTodo[]): { working: number; waiting: number } {
+export function tasksUnderWay(
+  todos: readonly CairnTodo[],
+): { working: number; waiting: number; failed: number; upNext: number } {
   const sections = todos.map(todoSection);
   return {
     working: sections.filter((one) => one === "working").length,
     waiting: sections.filter((one) => one === "needs_input").length,
+    failed: sections.filter((one) => one === "failed").length,
+    upNext: sections.filter((one) => one === "up_next").length,
   };
 }
 
@@ -51,6 +57,7 @@ export function tasksBySection(): {
     { id: "working", label: t("storeProjects.sec.working"), tone: "running" },
     { id: "up_next", label: t("storeProjects.sec.upNext"), tone: "done" },
     { id: "resolved", label: t("storeProjects.sec.resolved"), tone: "done" },
+    { id: "stopped", label: t("storeProjects.sec.stopped"), tone: "done" },
     { id: "archived", label: t("storeProjects.sec.archived"), tone: "done" },
   ];
   const buckets = new Map<string, CairnTodo[]>();
@@ -310,7 +317,26 @@ export async function updateProjectGitSettingsResult(
           : data,
       );
     }
-    showToast(t("storeProjects.gitSaved"));
+    const targetMachineId = patch.preferredMachineId ?? patch.localMachineId ?? null;
+    const curData = bootstrapData();
+    const updatedProject = curData?.projects.find((p) => p.id === projectId) ?? previous ?? null;
+    const warning = targetMachineId
+      ? evaluateRunnerSwitchWarning({
+          machine: curData?.machines.find((m) => m.id === targetMachineId) ?? null,
+          activeModel: resolveActiveRunnerModel({
+            project: updatedProject,
+            selectedModel: selectedModelChoice(),
+            bootstrap: curData,
+          }),
+          configuredProviders: curData?.providers?.providers,
+        })
+      : null;
+    if (warning) {
+      const toast = runnerSwitchToast(warning, "project", openSettings);
+      showToast(toast.message, toast.options);
+    } else {
+      showToast(t("storeProjects.gitSaved"));
+    }
     return { ok: true };
   } catch (err) {
     if (previous) {

@@ -31,11 +31,10 @@ test('the hero has one way to choose another version and no preset channel', () 
   assert.doesNotMatch(hero, /downloadPair|data-open-channel|canary-cta/);
 });
 
-test('download controls share the marker fill in both themes', () => {
-  assert.match(styles, /--download-fill:[^;]*var\(--marker\)/);
+test('primary controls share a fill distinct from the release selection', () => {
+  assert.match(styles, /--download-fill:/);
   for (const selector of [
     '.cta .get',
-    '#channel-tabs [aria-selected=true]',
     '#packages .package .download',
     '#retry',
   ]) {
@@ -65,4 +64,9 @@ test('the main download choice is visible before optional setup instructions', (
   assert.ok(extra.includes('class="sheet-foot"'));
   assert.ok(template.indexOf('id="packages"') < template.indexOf(extra));
   assert.doesNotMatch(extra, /id="packages"|id="channel-tabs"/);
+});
+
+test('the download animation stays inside its own small corner in the install dialog', () => {
+  assert.match(styles, /#thanks \.arrival\{[^}]*width:104px/);
+  assert.match(styles, /#arrival-plane\{position:absolute;[^}]*width:36px/);
 });

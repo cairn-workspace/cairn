@@ -36,7 +36,7 @@ export async function setupAdapterHostBridge(params: {
   readonly getRunEpoch: () => number;
 }): Promise<AdapterHostBridgeSetup> {
   const { runtime, input, options, getRunEpoch } = params;
-  const mcpServers = buildCredentialFreeMcpServers(options.mcpServers ?? []);
+  const mcpServers: McpServer[] = buildCredentialFreeMcpServers(options.mcpServers ?? []);
   let hostToolsBridge: HostToolsBridge | HttpHostToolsBridge | undefined;
   const stdioMcpServers: LazyStdioMcp[] = [];
   const hostToolsCleanups: Array<() => Promise<void> | void> = [];

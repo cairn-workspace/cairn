@@ -52,7 +52,7 @@ test('the glass, corner and shadow of the composer are the approved ones', () =>
     '  ? { glassEffect: "regular interactive", backdropFilter: BEHIND_GLASS, borderCurve: "continuous" }',
     'const BEHIND_GLASS = "blur(24px) saturate(1.8)";',
     'const COMPOSER_SHADOW = "0 1px 8px -8px #0000001a, 0 4px 12px #0000000d, 0 -8px 64px 8px #0000000d";',
-    'const PAGE_GLASS_TINT = { light: "#ffffff66", dark: "#1c1c1ed1" } as const;',
+    '  hasGlass ? { glassEffect: "clear interactive", borderCurve: "continuous" } : {};',
   ]) {
     assert.ok(tokens.includes(`${line}\n`), line);
   }

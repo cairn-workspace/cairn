@@ -7,7 +7,7 @@ export function TimeDivider(props: { testID?: string; at: TimestampInput; now?: 
     <If when={label()}>
       {(text) => (
         <View testID={props.testID ?? "time-divider"} class="w-full items-center justify-center py-2">
-          <Text class="text-[12px] text-muted-foreground tabular-nums">{text()}</Text>
+          <Text class="text-[12px] text-muted-foreground tabular-nums" style={{ userSelect: "none" }}>{text()}</Text>
         </View>
       )}
     </If>

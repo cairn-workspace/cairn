@@ -1,7 +1,7 @@
 import { type ChildProcess, execFile } from 'node:child_process';
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { posix, win32 } from 'node:path';
+import { join, posix, win32 } from 'node:path';
 
 const WIN_SHIM_RE = /\.(?:cmd|bat)$/iu;
 const WIN_SCRIPT_RE = /\.(?:c|m)?js$/iu;
@@ -9,7 +9,10 @@ const WIN_NATIVE_RE = /\.(?:exe|com)$/iu;
 const WIN_NODE_BIN_RE = /(?:^|[\\/])node\.exe$/iu;
 const DEFAULT_PATHEXT = ['.EXE', '.CMD', '.BAT', '.COM'];
 
-function readEnvInsensitive(env: NodeJS.ProcessEnv, name: string): string | undefined {
+export function readEnvInsensitive(
+  env: Readonly<Record<string, string | undefined>>,
+  name: string,
+): string | undefined {
   const direct = env[name];
   if (typeof direct === 'string' && direct.trim() !== '') return direct.trim();
   const target = name.toUpperCase();
@@ -45,6 +48,34 @@ function listNvmBinDirs(homeDir: string): string[] {
   }
 }
 
+function listFnmBinDirs(homeDir: string): string[] {
+  const versionsDir = posix.join(homeDir, '.local', 'share', 'fnm', 'node-versions');
+  try {
+    if (!existsSync(versionsDir)) return [];
+    const entries = readdirSync(versionsDir)
+      .filter((name) => /^v?\d+/u.test(name))
+      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    return entries
+      .map((entry) => posix.join(versionsDir, entry, 'installation', 'bin'))
+      .filter((dir) => existsSync(dir));
+  } catch {
+    return [];
+  }
+}
+
+export function managedRuntimeBinDirs(cairnHome: string): string[] {
+  const runtimesDir = join(cairnHome, 'runtimes');
+  try {
+    if (!existsSync(runtimesDir)) return [];
+    return readdirSync(runtimesDir)
+      .sort()
+      .map((entry) => join(runtimesDir, entry, 'current', 'bin'))
+      .filter((dir) => existsSync(dir));
+  } catch {
+    return [];
+  }
+}
+
 export function standardCliBinDirs(
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
@@ -72,8 +103,13 @@ export function standardCliBinDirs(
     if (voltaHome) push(win32.join(voltaHome, 'bin'));
     push(win32.join(homeDir, '.local', 'bin'));
     push(win32.join(homeDir, '.local'));
+    push(win32.join(homeDir, '.cargo', 'bin'));
+    push(win32.join(homeDir, '.antigravity', 'antigravity', 'bin'));
+    push(win32.join(homeDir, '.antigravity-ide', 'antigravity-ide', 'bin'));
     push(win32.join(homeDir, '.grok', 'bin'));
     push(win32.join(homeDir, '.minimax', 'bin'));
+    push(win32.join(homeDir, '.minimax-code', 'bin'));
+    push(win32.join(homeDir, '.qoder', 'bin'));
     push(win32.join(homeDir, 'scoop', 'shims'));
     push(win32.join(homeDir, '.bun', 'bin'));
     push(readEnvInsensitive(env, 'NVM_SYMLINK'));
@@ -86,8 +122,14 @@ export function standardCliBinDirs(
     push('/opt/homebrew/bin');
     push('/usr/local/bin');
     push(posix.join(homeDir, '.local', 'bin'));
+    push(posix.join(homeDir, '.cargo', 'bin'));
+    push(posix.join(homeDir, '.antigravity', 'antigravity', 'bin'));
+    push(posix.join(homeDir, '.antigravity-ide', 'antigravity-ide', 'bin'));
     push(posix.join(homeDir, '.grok', 'bin'));
     push(posix.join(homeDir, '.minimax', 'bin'));
+    push(posix.join(homeDir, '.minimax-code', 'bin'));
+    push(posix.join(homeDir, '.qoder', 'bin'));
+    push(posix.join(homeDir, '.qoder-cn', 'entry'));
     push(posix.join(homeDir, '.npm-global', 'bin'));
     push(posix.join(homeDir, '.volta', 'bin'));
     push(posix.join(homeDir, '.bun', 'bin'));
@@ -101,13 +143,21 @@ export function standardCliBinDirs(
   push('/home/linuxbrew/.linuxbrew/bin');
   push('/usr/local/bin');
   push(posix.join(homeDir, '.local', 'bin'));
+  push(posix.join(homeDir, '.cargo', 'bin'));
+  push(posix.join(homeDir, '.antigravity', 'antigravity', 'bin'));
+  push(posix.join(homeDir, '.antigravity-ide', 'antigravity-ide', 'bin'));
   push(posix.join(homeDir, '.grok', 'bin'));
   push(posix.join(homeDir, '.minimax', 'bin'));
+  push(posix.join(homeDir, '.minimax-code', 'bin'));
+  push(posix.join(homeDir, '.qoder', 'bin'));
+  push(posix.join(homeDir, '.qoder-cn', 'entry'));
   push(posix.join(homeDir, '.npm-global', 'bin'));
   push(posix.join(homeDir, '.volta', 'bin'));
   push(posix.join(homeDir, '.bun', 'bin'));
   push(readEnvInsensitive(env, 'PNPM_HOME'));
   push(posix.join(homeDir, '.local', 'share', 'pnpm'));
+  push(posix.join(homeDir, '.local', 'share', 'fnm', 'aliases', 'default', 'bin'));
+  for (const fnmBin of listFnmBinDirs(homeDir)) push(fnmBin);
   push(readEnvInsensitive(env, 'NVM_BIN'));
   for (const nvmBin of listNvmBinDirs(homeDir)) push(nvmBin);
   return dirs;
@@ -117,7 +167,7 @@ export function augmentPathEnv(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
   homeDir: string = homedir(),
-  opts?: { readonly includeLegacyUnixDirs?: boolean },
+  opts?: { readonly includeLegacyUnixDirs?: boolean; readonly extraDirs?: readonly string[] },
 ): { readonly env: NodeJS.ProcessEnv; readonly pathKey: string; readonly pathValue: string } {
   const delimiter = platform === 'win32' ? ';' : ':';
   const key = pathEnvKey(env, platform);
@@ -126,7 +176,7 @@ export function augmentPathEnv(
     .map((entry) => entry.trim())
     .filter((entry) => entry !== '');
   const seen = new Set(platform === 'win32' ? current.map((d) => d.toLowerCase()) : current);
-  const extras = [...standardCliBinDirs(platform, env, homeDir)];
+  const extras = [...(opts?.extraDirs ?? []), ...standardCliBinDirs(platform, env, homeDir)];
   if (platform !== 'win32' && opts?.includeLegacyUnixDirs === true) {
     extras.push(
       '/home/linuxbrew/.linuxbrew/bin',

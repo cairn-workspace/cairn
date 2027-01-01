@@ -814,6 +814,9 @@
     "src/ui/literal-text.ts": [
       "LITERAL_TEXT"
     ],
+    "src/ui/loaded-image.tsx": [
+      "LoadedImage"
+    ],
     "src/ui/loading.tsx": [
       "LoadingLine",
       "ShimmerText",
@@ -919,7 +922,8 @@
     "src/ui/reveal.tsx": [
       "Arriving",
       "REVEAL_MS",
-      "Reveal"
+      "Reveal",
+      "SmoothDockSwitch"
     ],
     "src/ui/round-button.tsx": [
       "RoundButton"

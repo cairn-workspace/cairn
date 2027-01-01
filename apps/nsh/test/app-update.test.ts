@@ -6,6 +6,8 @@ import {
   compareUpdateVersions,
   createAppUpdateController,
   checkUpdateWithFallback,
+  createSingleFlightUpdateCheck,
+  isUpdateOperationInProgressError,
   createUpdateCheckScheduler,
   DEFAULT_FALLBACK_UPDATE_CHECK_TIMEOUT_MS,
   DEFAULT_UPDATE_CHECK_INTERVAL_MS,
@@ -1424,4 +1426,123 @@ test("createAppUpdateController schedules quit handoff when ready, but skips it 
   await controller.relaunch();
   expect(launchedVersion).toBe("0.1.3");
   expect(quitCalls).toBe(1);
+});
+
+test("isTransientUpdateCheckError and shouldReportAppUpdateFailure treat native update-in-progress contention as transient", () => {
+  expect(isTransientUpdateCheckError(new Error("an update operation is already in progress"))).toBe(true);
+  expect(isTransientUpdateCheckError("another download of this update is in progress")).toBe(true);
+  expect(
+    shouldReportAppUpdateFailure({
+      phase: "failed",
+      prevPhase: "checking",
+      version: null,
+      error: "an update operation is already in progress",
+      manual: false,
+    }),
+  ).toBe(false);
+  expect(
+    shouldReportAppUpdateFailure({
+      phase: "failed",
+      prevPhase: "checking",
+      version: null,
+      error: "an update operation is already in progress",
+      manual: true,
+    }),
+  ).toBe(true);
+});
+
+test("checkUpdateWithFallback handles native single-flight lock contention after a slow mirror timeout", async () => {
+  const sources = [
+    { id: "mirror", channel: "mirror", label: "mirror.example.com", url: "https://mirror.example.com/latest.json" },
+    { id: "github", label: "GitHub Releases", url: "https://github.com/cairn-workspace/cairn/releases/download/nsh-canary/latest.json" },
+  ];
+  let active = false;
+  const calls: string[] = [];
+  const res = await checkUpdateWithFallback(
+    async (opts) => {
+      if (active) throw new Error("an update operation is already in progress");
+      active = true;
+      calls.push(opts?.channel ?? "github");
+      try {
+        if (opts?.channel === "mirror") {
+          await new Promise((r) => setTimeout(r, 35));
+          throw new Error("network error");
+        }
+        return { version: "0.2.1", canInstall: true };
+      } finally {
+        active = false;
+      }
+    },
+    { sources, timeoutMs: 20 },
+  );
+  expect(res.source.id).toBe("github");
+  expect(res.update?.version).toBe("0.2.1");
+  expect(calls).toEqual(["mirror", "github"]);
+
+  let hungActive = false;
+  let caught: unknown;
+  try {
+    await checkUpdateWithFallback(
+      async () => {
+        if (hungActive) throw new Error("an update operation is already in progress");
+        hungActive = true;
+        try {
+          await new Promise((r) => setTimeout(r, 120));
+          return null;
+        } finally {
+          hungActive = false;
+        }
+      },
+      { sources, timeoutMs: 15 },
+    );
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof Error ? caught.message : String(caught)).toContain("Update check timed out");
+});
+
+test("createSingleFlightUpdateCheck serializes cross-channel calls, deduplicates same-channel calls, and aborts queued waiters without ghost calls", async () => {
+  let active = false;
+  let maxConcurrent = 0;
+  let currentConcurrent = 0;
+  const nativeCalls: string[] = [];
+  let releaseMirror!: () => void;
+  const singleFlight = createSingleFlightUpdateCheck(async (opts) => {
+    if (active) throw new Error("an update operation is already in progress");
+    active = true;
+    currentConcurrent += 1;
+    maxConcurrent = Math.max(maxConcurrent, currentConcurrent);
+    nativeCalls.push(opts?.channel ?? "github");
+    try {
+      if (opts?.channel === "mirror") {
+        await new Promise<void>((resolve) => {
+          releaseMirror = resolve;
+        });
+        return { version: "0.3.0", canInstall: true };
+      }
+      return { version: "0.3.1", canInstall: true };
+    } finally {
+      currentConcurrent -= 1;
+      active = false;
+    }
+  });
+
+  const mirror1 = singleFlight({ channel: "mirror" });
+  const mirror2 = singleFlight({ channel: "mirror" });
+  const abortedController = new AbortController();
+  const abortedFallback = singleFlight({ signal: abortedController.signal });
+  abortedController.abort();
+  await expect(abortedFallback).rejects.toThrow("Update check aborted");
+
+  const githubAfterMirror = singleFlight({});
+  releaseMirror();
+
+  const [r1, r2, r3] = await Promise.all([mirror1, mirror2, githubAfterMirror]);
+  expect(r1?.version).toBe("0.3.0");
+  expect(r2?.version).toBe("0.3.0");
+  expect(r3?.version).toBe("0.3.1");
+  expect(maxConcurrent).toBe(1);
+  expect(nativeCalls).toEqual(["mirror", "github"]);
+  expect(isUpdateOperationInProgressError(new Error("an update operation is already in progress"))).toBe(true);
+  expect(isUpdateOperationInProgressError(new Error("network error"))).toBe(false);
 });

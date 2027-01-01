@@ -21,7 +21,7 @@ import {
   runnerAlreadyServingMessage,
 } from '@cairn/shared/runner-lock';
 import { runTokenCommand } from '@cairn/shared/token-command';
-import { Command } from 'commander';
+import { Command, InvalidArgumentError } from 'commander';
 import {
   buildOarWorkerRuntime,
   createOarHostTools,
@@ -469,7 +469,7 @@ export function createDesktopHostShutdown(options: {
 }
 
 export function buildProgram(): Command {
-  const program = new Command();
+  const program = new Command().enablePositionalOptions();
   program
     .name(BRAND.runnerCommandName)
     .description(`${BRAND.runnerCommandName} executor daemon (02 §5.1 command face)`)
@@ -773,6 +773,7 @@ export function buildProgram(): Command {
   program
     .command('local-api')
     .description('Call the loopback Local scripts API using the local state files')
+    .passThroughOptions()
     .allowUnknownOption(true)
     .allowExcessArguments(true)
     .helpOption(false)
@@ -852,12 +853,26 @@ export function buildProgram(): Command {
   program
     .command('discover')
     .description('Discover Cairn hosts on the local network via mDNS (_cairn._tcp.local.)')
-    .option('--timeout <ms>', 'Discovery timeout in milliseconds', '1500')
+    .option(
+      '--timeout <ms>',
+      'Discovery timeout in milliseconds',
+      (raw: string): number => {
+        const trimmed = raw.trim();
+        if (!/^\d+$/.test(trimmed)) {
+          throw new InvalidArgumentError('--timeout must be a positive integer.');
+        }
+        const parsed = Number.parseInt(trimmed, 10);
+        if (!Number.isSafeInteger(parsed) || parsed < 1) {
+          throw new InvalidArgumentError('--timeout must be a positive integer.');
+        }
+        return parsed;
+      },
+      1500,
+    )
     .option('--json', 'Print discovered hosts as JSON')
-    .action(async (opts: { timeout?: string; json?: boolean }) => {
-      const timeoutMs = Number.parseInt(opts.timeout ?? '1500', 10);
+    .action(async (opts: { timeout?: number; json?: boolean }) => {
       const hosts = await browseLanCairnHosts({
-        timeoutMs: Number.isFinite(timeoutMs) ? timeoutMs : 1500,
+        timeoutMs: opts.timeout ?? 1500,
       });
       if (opts.json) {
         process.stdout.write(`${JSON.stringify({ hosts }, null, 2)}\n`);

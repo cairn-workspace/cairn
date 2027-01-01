@@ -7,6 +7,11 @@ export interface AnchoredTaskArtifacts {
   readonly unanchored: readonly MessageFile[];
 }
 
+export interface AnchorTaskArtifactsOptions {
+  readonly hasEarlier?: boolean;
+  readonly recordsLoading?: boolean;
+}
+
 interface TurnBucket {
   anchorKey: string;
   hasAssistant: boolean;
@@ -84,10 +89,34 @@ function pickTurnIndex(
   return Math.min(Math.max(0, artifact.seq - 1), turns.length - 1);
 }
 
+function isBeforeLoadedWindow(
+  turns: readonly TurnBucket[],
+  artifact: CairnArtifact,
+  hasTurnAt: boolean,
+  hasTurnSeq: boolean,
+): boolean {
+  if (typeof artifact.createdAt === "number" && Number.isFinite(artifact.createdAt) && hasTurnAt) {
+    let earliestAt: number | null = null;
+    for (const turn of turns) {
+      if (turn.startAt !== null && (earliestAt === null || turn.startAt < earliestAt)) earliestAt = turn.startAt;
+    }
+    return earliestAt !== null && artifact.createdAt < earliestAt;
+  }
+  if (hasTurnSeq) {
+    let earliestSeq: number | null = null;
+    for (const turn of turns) {
+      if (turn.minSeq !== null && (earliestSeq === null || turn.minSeq < earliestSeq)) earliestSeq = turn.minSeq;
+    }
+    return earliestSeq !== null && artifact.seq < earliestSeq;
+  }
+  return false;
+}
+
 export function anchorTaskArtifacts(
   items: readonly TraceItem[],
   artifacts: readonly CairnArtifact[],
   replies: readonly string[],
+  options?: AnchorTaskArtifactsOptions,
 ): AnchoredTaskArtifacts {
   const unembedded = pagesNotIn(artifacts, replies);
   if (unembedded.length === 0) return { byItemKey: new Map(), unanchored: [] };
@@ -103,7 +132,9 @@ export function anchorTaskArtifacts(
         a.file.attachmentId.localeCompare(b.file.attachmentId),
     );
 
+  const hasEarlier = Boolean(options?.hasEarlier);
   if (items.length === 0) {
+    if (options?.recordsLoading || hasEarlier) return { byItemKey: new Map(), unanchored: [] };
     return { byItemKey: new Map(), unanchored: paired.map((entry) => entry.file) };
   }
 
@@ -113,6 +144,7 @@ export function anchorTaskArtifacts(
   const byItemKey = new Map<string, MessageFile[]>();
 
   for (const { file, artifact } of paired) {
+    if (hasEarlier && isBeforeLoadedWindow(turns, artifact, hasTurnAt, hasTurnSeq)) continue;
     const turnIdx = pickTurnIndex(turns, artifact, hasTurnAt, hasTurnSeq);
     const key = turns[turnIdx]!.anchorKey;
     const list = byItemKey.get(key);

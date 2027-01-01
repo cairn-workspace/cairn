@@ -5,10 +5,11 @@ import {
   CHIEF_MODEL_RESTORED_KIND,
   CHIEF_TURN_MACHINE_KIND,
   liveQuickReplies,
+  OAR_QUESTION_SESSION_PREFIX,
 } from '@cairn/shared';
 import { asc, eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
-import { chiefMessage } from '../src/db/schema.js';
+import { chiefMessage, todo } from '../src/db/schema.js';
 import { SUGGESTED_REPLIES_PROMPT } from '../src/prompts/coordinator.js';
 import { storeQuickReplies } from '../src/runtime/coordinator/coordinator-quick-replies.js';
 import { repliesInOwnerLanguage } from '../src/runtime/coordinator/coordinator-steps.js';
@@ -318,6 +319,69 @@ describe('suggested replies at the end of a Coordinator answer', () => {
       }),
       'coordinator suggested replies omitted by model',
     );
+  });
+
+  test('relaysNeedsInputDecision suppresses quick replies only when referenced needs_input task has an open ask_user card in this thread', async () => {
+    const now = Date.now();
+    H.s.db
+      .insert(todo)
+      .values([
+        {
+          id: 'todo-ni-no-card',
+          seqNum: 901,
+          teamId: H.s.team.id,
+          title: 'Needs input without card',
+          spec: 'Needs input without card',
+          phase: 'needs_input',
+          phaseAt: now,
+          latestBuildId: 'sess-ni-no-card',
+        },
+        {
+          id: 'todo-ni-open-card',
+          seqNum: 902,
+          teamId: H.s.team.id,
+          title: 'Needs input with open card',
+          spec: 'Needs input with open card',
+          phase: 'needs_input',
+          phaseAt: now,
+          latestBuildId: 'sess-ni-open-card',
+        },
+      ])
+      .run();
+
+    const withoutCard = await runTurn([
+      ...say(
+        '任务 [Needs input without card](todo:todo-ni-no-card) 需要你补充说明。\n\n<replies>["查看任务详情","先跳过这个"]</replies>',
+      ),
+      ended(),
+    ]);
+    expect(withoutCard.replies).toEqual(['查看任务详情', '先跳过这个']);
+
+    H.s.db
+      .insert(chiefMessage)
+      .values({
+        id: 'card-ni-open-1',
+        threadId: H.threadId,
+        role: 'assistant',
+        content: JSON.stringify({
+          kind: ASK_USER_QUESTION_KIND,
+          requestId: 'req-ni-open-1',
+          status: 'pending',
+          askedFor: [`${OAR_QUESTION_SESSION_PREFIX}sess-ni-open-card`],
+          questions: [{ header: '决策', question: '选哪一个？', options: [] }],
+          answers: null,
+        }),
+        createdAt: now + 50,
+      })
+      .run();
+
+    const withOpenCard = await runTurn([
+      ...say(
+        '请在上方卡片中确认 [Needs input with open card](todo:todo-ni-open-card)。\n\n<replies>["查看任务详情"]</replies>',
+      ),
+      ended(),
+    ]);
+    expect(withOpenCard.replies).toEqual([]);
   });
 
   test('logs a structured warning when all suggested replies are dropped by filtering', async () => {

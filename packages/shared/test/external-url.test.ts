@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
   accountLoginEventSchema,
   antigravityMachineLoginStartResponseSchema,
@@ -7,6 +8,12 @@ import {
   machineAccountLoginEventBodySchema,
   parseHttpsUrl,
 } from '../src/index.js';
+import {
+  addVendorLoginUrlIssue,
+  EXTERNAL_URL_MAX_CHARS,
+  httpsUrlSchema,
+  vendorLoginUrlSchema,
+} from '../src/tools/external-url.js';
 
 const UNSAFE = [
   'javascript:alert(document.cookie)',
@@ -102,5 +109,77 @@ describe('other vendor-supplied links the web opens', () => {
         verificationUri: 'https://github.com/login/device',
       }).success,
     ).toBe(true);
+  });
+});
+
+describe('external-url boundary and schema contracts', () => {
+  it('enforces EXTERNAL_URL_MAX_CHARS boundary, credential-free https URLs, and httpsUrlSchema messages', () => {
+    expect(EXTERNAL_URL_MAX_CHARS).toBe(4096);
+
+    const exactBoundary = `https://example.com/${'a'.repeat(EXTERNAL_URL_MAX_CHARS - 'https://example.com/'.length)}`;
+    expect(exactBoundary.length).toBe(EXTERNAL_URL_MAX_CHARS);
+    expect(parseHttpsUrl(exactBoundary)?.hostname).toBe('example.com');
+    expect(parseHttpsUrl(`${exactBoundary}b`)).toBeNull();
+
+    for (const invalid of [
+      null,
+      undefined,
+      123,
+      {},
+      'https://user@example.com',
+      'https://:pass@example.com',
+    ]) {
+      expect(parseHttpsUrl(invalid)).toBeNull();
+    }
+
+    expect(httpsUrlSchema.safeParse(exactBoundary).success).toBe(true);
+    expect(httpsUrlSchema.safeParse(`${exactBoundary}b`).success).toBe(false);
+    const bad = httpsUrlSchema.safeParse('http://example.com');
+    expect(bad.success).toBe(false);
+    if (!bad.success) {
+      expect(bad.error.issues[0]?.message).toBe('must be an https URL');
+    }
+  });
+
+  it('enforces grok, chatgpt, antigravity.google domains and vendorLoginUrlSchema/addVendorLoginUrlIssue errors', () => {
+    expect(isVendorLoginUrl('codex', 'https://chatgpt.com/auth')).toBe(true);
+    expect(isVendorLoginUrl('grok', 'https://grok.com/sign-in')).toBe(true);
+    expect(isVendorLoginUrl('grok', 'https://accounts.x.ai/sign-in')).toBe(true);
+    expect(isVendorLoginUrl('grok', 'https://evilgrok.com/sign-in')).toBe(false);
+    expect(isVendorLoginUrl('antigravity', 'https://antigravity.google/auth')).toBe(true);
+    expect(isVendorLoginUrl('copilot', 'https://evilgithub.com/login')).toBe(false);
+
+    const claudeSchema = vendorLoginUrlSchema('claude');
+    expect(claudeSchema.safeParse('https://claude.ai/oauth').success).toBe(true);
+    const badClaude = claudeSchema.safeParse('https://evil.example/oauth');
+    expect(badClaude.success).toBe(false);
+    if (!badClaude.success) {
+      expect(badClaude.error.issues[0]?.message).toBe('must be an https claude sign-in URL');
+    }
+
+    const eventSchema = z
+      .object({
+        vendor: z.enum(['claude', 'copilot', 'doubao']),
+        url: z.string().optional(),
+      })
+      .superRefine((event, ctx) => {
+        addVendorLoginUrlIssue(event, ctx);
+      });
+
+    expect(eventSchema.safeParse({ vendor: 'claude' }).success).toBe(true);
+    const badEvent = eventSchema.safeParse({
+      vendor: 'copilot',
+      url: 'https://evilgithub.com/login',
+    });
+    expect(badEvent.success).toBe(false);
+    if (!badEvent.success) {
+      expect(badEvent.error.issues).toEqual([
+        expect.objectContaining({
+          code: 'custom',
+          path: ['url'],
+          message: 'must be an https copilot sign-in URL',
+        }),
+      ]);
+    }
   });
 });

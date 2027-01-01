@@ -14,9 +14,15 @@ import type {
   MachineVendorAccounts,
 } from "../../api/types";
 import { t } from "../../i18n";
+import { evalReadOnly } from "../../lib/eval-readonly";
 import { deviceName, machineActivity, providerName } from "../../lib/format";
 import { accountQuotaBodyHeightPx, accountQuotaSlotCount, accountQuotaStatusTagKey } from "../../lib/accounts";
 import { partitionMachineVendors } from "../../lib/machine-popover";
+import {
+  collectActiveRuntimeUpdates,
+  collectPendingRuntimeUpdates,
+  runtimeUpdateSummaryProgress,
+} from "../../lib/runtime-updates";
 import {
   appZoom,
   activeView,
@@ -40,6 +46,7 @@ import {
   selectedMachineId,
   setDefaultMachine,
   settingDefaultMachineId,
+  settingsMachineId,
   selectView,
   refreshBootstrapQuiet,
   switchMachineAccount,
@@ -208,7 +215,7 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
             unmanagedOpen.set(false);
           }
         }}
-        width={344}
+        width={372}
         estimatedHeight={280}
         placement="bottom"
         align="start"
@@ -324,14 +331,6 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
           {(m) => {
             const parts = () => partitionMachineVendors(m());
             const isDefault = () => active()?.id === m().id;
-            const osLine = () => {
-              const os = m().capabilities?.osPlatform;
-              const arch = m().capabilities?.arch;
-              if (os === "darwin") return arch ? `macOS ${arch}` : "macOS";
-              if (os === "linux") return arch ? `Linux ${arch}` : "Linux";
-              return os ?? "";
-            };
-            const runningCount = () => m().running?.length ?? 0;
             return (
               <View testID="place-popover-accounts" class="gap-2">
                 <View class="gap-1 pb-1.5 border-b-[0.5px] border-foreground/[0.08]">
@@ -368,16 +367,9 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                       />
                     </If>
                   </View>
-                  <Text class="px-2 text-[12px] text-muted-foreground">
-                    <If when={osLine()}>
-                      <Text class="font-mono text-[11px]">{osLine()}</Text>
-                      {" · "}
-                    </If>
-                    {!m().online ? t("sidebar.offlineShort") : runningCount() > 0 ? <>{t("sidebar.runningToken")} <Text class="font-mono" style={{ fontVariant: ["tabular-nums"] }}>{runningCount()}</Text></> : t("sidebar.idle")}
-                  </Text>
                 </View>
 
-                <AppScroll fadeEdges class="max-h-[380px]" contentClass="gap-2 py-0.5">
+                <AppScroll fadeEdges={20} class="max-h-[380px]" contentClass="gap-2 py-0.5">
                   <If when={parts().managed.length === 0}>
                     <EmptyLine testID="sidebar-empty-machine-accounts" text={t("sidebar.emptyAccounts")} align="center" class="py-4" />
                   </If>
@@ -388,7 +380,7 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                       return (
                         <View
                           style={{ borderCurve: "continuous" }}
-                          class="gap-1.5 rounded-[11px] bg-background/75 border-[0.5px] border-foreground/[0.08] p-2.5"
+                          class="gap-1.5 rounded-[12px] bg-foreground/[0.03] border-[0.5px] border-foreground/[0.07] p-2.5"
                         >
                           <View class="flex-row items-center gap-1.5 px-0.5">
                             <EngineMark runtime={vendor()} size={14} />
@@ -542,7 +534,6 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                 </AppScroll>
                 <InlineErrorSlot
                   compact
-                  slotHeight={36}
                   slotTestID="sidebar-account-switch-error-slot"
                   testID="sidebar-account-switch-error"
                   message={accountSwitchAction.error()}
@@ -754,7 +745,7 @@ export function Sidebar() {
       macos={{
         backdrop: { material: "sidebar", blending: "behindWindow", state: "followsWindowActiveState" },
       }}
-      class={`flex-1 border-r-[0.5px] border-sidebar-border ${SIDEBAR_GROUND}`}
+      class={`flex-1 border-r-[0.5px] border-border ${SIDEBAR_GROUND}`}
     >
       <TopBar />
 
@@ -832,12 +823,64 @@ export function Sidebar() {
         <SidebarProjectsSection />
       </TopBarScroll>
 
-      <DiskCard />
-      <View class={`px-2.5 py-2.5 flex-row items-center gap-1 ${dimmedBehind()}`}>
+      <If when={!evalReadOnly()}>
+        <DiskCard />
+      </If>
+      <View style={evalReadOnly() ? { pointerEvents: "none" } : undefined} class={`px-2.5 py-2.5 flex-row items-center gap-1 ${dimmedBehind()}`}>
         <View class="flex-1 min-w-0 flex-row">
           <AccountMenu />
         </View>
         <UpdateButton />
+        <If when={collectPendingRuntimeUpdates(bootstrapData()).length > 0 || collectActiveRuntimeUpdates(bootstrapData()?.machines).length > 0}>
+          <NativeTooltip
+            text={
+              collectActiveRuntimeUpdates(bootstrapData()?.machines).length > 0
+                ? t("sidebar.runtimeUpdatesRunning", {
+                    count: collectActiveRuntimeUpdates(bootstrapData()?.machines).length,
+                  })
+                : t("sidebar.runtimeUpdatesReady", {
+                    count: collectPendingRuntimeUpdates(bootstrapData()).length,
+                  })
+            }
+            placement="top"
+            testID="tooltip-runtime-update"
+          >
+            <NativePressButton
+              testID="sidebar-runtime-update-btn"
+              accessibilityLabel={
+                collectActiveRuntimeUpdates(bootstrapData()?.machines).length > 0
+                  ? t("sidebar.runtimeUpdatesRunning", {
+                      count: collectActiveRuntimeUpdates(bootstrapData()?.machines).length,
+                    })
+                  : t("sidebar.runtimeUpdatesReady", {
+                      count: collectPendingRuntimeUpdates(bootstrapData()).length,
+                    })
+              }
+              onPress={() => {
+                const pending = collectPendingRuntimeUpdates(bootstrapData());
+                const active = collectActiveRuntimeUpdates(bootstrapData()?.machines);
+                const ids = new Set([...pending, ...active].map((item) => item.machineId));
+                if (ids.size === 1) settingsMachineId.set([...ids][0]!);
+                openSettings("machines");
+              }}
+              class="h-8 w-8 shrink-0 rounded-full items-center justify-center"
+            >
+              <If
+                when={collectActiveRuntimeUpdates(bootstrapData()?.machines).length > 0}
+                else={
+                  <View class="h-[16px] w-[16px] items-center justify-center rounded-full bg-update-accent">
+                    <Icon name="arrow-up" size={12} tone="viewer" />
+                  </View>
+                }
+              >
+                <UpdateProgressRing
+                  progress={runtimeUpdateSummaryProgress(collectActiveRuntimeUpdates(bootstrapData()?.machines)) ?? 0}
+                  size={16}
+                />
+              </If>
+            </NativePressButton>
+          </NativeTooltip>
+        </If>
         <UsageButton />
       </View>
     </View>

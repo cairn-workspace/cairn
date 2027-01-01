@@ -20,6 +20,7 @@ export interface PreparedShadowSession<TLive> {
   readonly live: TLive;
   readonly credentialFingerprint: string;
   readonly accountId?: string;
+  readonly accountMachineId?: string;
   readonly accountEnv?: Readonly<Record<string, string>>;
   readonly env?: Readonly<Record<string, string>>;
   readonly flush: 'done' | 'failed';

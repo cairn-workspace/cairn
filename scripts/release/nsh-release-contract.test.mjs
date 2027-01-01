@@ -131,13 +131,27 @@ test('nsh release workflows capture and upload separate macOS arm64 and Windows 
     return next === -1 ? rest : rest.slice(0, next + 1);
   };
 
+  const canaryWorkflow = read('.github/workflows/nsh-canary.yml');
+  assert.doesNotMatch(canaryWorkflow, /^ {2}screenshots-macos:/m);
+  assert.doesNotMatch(canaryWorkflow, /^ {2}screenshots-windows:/m);
+  assert.doesNotMatch(jobBlock(canaryWorkflow, 'build-macos'), /_release-screenshots\.test\.tsx/);
+  assert.doesNotMatch(jobBlock(canaryWorkflow, 'build-windows'), /_release-screenshots\.test\.tsx/);
+  assert.match(
+    jobBlock(canaryWorkflow, 'release'),
+    /needs:\s*\[decide, build-macos, build-windows, build-linux, verify-macos-upgrade, verify-windows-upgrade\]/,
+  );
+  const canaryShots = read('.github/workflows/nsh-canary-screenshots.yml');
+  assert.match(canaryShots, /group:\s*nsh-canary-screenshots/);
+  assert.match(canaryShots, /cancel-in-progress:\s*true/);
+  assert.match(canaryShots, /workflow_run:[\s\S]*workflows:\s*\n\s*-\s*nsh-canary/);
+
   for (const [path, macArtifact, winArtifact, winBlocking, releaseNeeds] of [
     [
-      '.github/workflows/nsh-canary.yml',
+      '.github/workflows/nsh-canary-screenshots.yml',
       /name:\s*cairn-screenshots-canary-darwin-arm64/,
       /name:\s*cairn-screenshots-canary-windows-x86_64/,
       false,
-      /needs:\s*\[decide, build-macos, build-windows, build-linux, verify-macos-upgrade, verify-windows-upgrade\]/,
+      null,
     ],
     [
       '.github/workflows/nsh-build.yml',
@@ -148,14 +162,14 @@ test('nsh release workflows capture and upload separate macOS arm64 and Windows 
     ],
   ]) {
     const workflow = read(path);
-    const buildMac = jobBlock(workflow, 'build-macos');
-    const buildWin = jobBlock(workflow, 'build-windows');
     const shotMac = jobBlock(workflow, 'screenshots-macos');
     const shotWin = jobBlock(workflow, 'screenshots-windows');
-    const release = jobBlock(workflow, 'release');
-
-    assert.doesNotMatch(buildMac, /_release-screenshots\.test\.tsx/, path);
-    assert.doesNotMatch(buildWin, /_release-screenshots\.test\.tsx/, path);
+    if (releaseNeeds !== null) {
+      const buildMac = jobBlock(workflow, 'build-macos');
+      const buildWin = jobBlock(workflow, 'build-windows');
+      assert.doesNotMatch(buildMac, /_release-screenshots\.test\.tsx/, path);
+      assert.doesNotMatch(buildWin, /_release-screenshots\.test\.tsx/, path);
+    }
 
     for (const block of [shotMac, shotWin]) {
       assert.match(block, /needs:\s*\[decide\]/, path);
@@ -177,17 +191,27 @@ test('nsh release workflows capture and upload separate macOS arm64 and Windows 
     );
     assert.match(shotWin, winArtifact, path);
 
-    assert.match(release, releaseNeeds, path);
+    if (releaseNeeds !== null) {
+      assert.match(jobBlock(workflow, 'release'), releaseNeeds, path);
+    }
     assert.doesNotMatch(workflow, /name:\s*cairn-nsh-.*screenshots-/, path);
   }
 });
 
 test('nsh release workflows cache apps/nsh/target and cargo build-dir for release and screenshot jobs', () => {
-  for (const path of ['.github/workflows/nsh-canary.yml', '.github/workflows/nsh-build.yml']) {
+  for (const [path, expectedCount, writesCache] of [
+    ['.github/workflows/nsh-canary.yml', 3, true],
+    ['.github/workflows/nsh-canary-screenshots.yml', 2, false],
+    ['.github/workflows/nsh-build.yml', 5, true],
+  ]) {
     const workflow = read(path);
-    assert.match(workflow, /actions\/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9/, path);
-    assert.equal(workflow.split('apps/nsh/target').length - 1, 5, path);
-    assert.equal(workflow.split('~/.cargo/cairn-nsh-build').length - 1, 5, path);
+    if (writesCache) {
+      assert.match(workflow, /actions\/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9/, path);
+    } else {
+      assert.match(workflow, /actions\/cache\/restore@/, path);
+    }
+    assert.equal(workflow.split('apps/nsh/target').length - 1, expectedCount, path);
+    assert.equal(workflow.split('~/.cargo/cairn-nsh-build').length - 1, expectedCount, path);
     assert.doesNotMatch(workflow, /apps\/nsh\/\.nsh\/rust\n/, path);
   }
 });

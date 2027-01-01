@@ -594,6 +594,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
         sessionId: targetRow.id,
         runtime: targetRow.runtime,
         targetAccountId: nextAccount.id,
+        reason: 'rate_limited',
       },
     );
     const continuationPrompt = handoff.brief;
@@ -680,12 +681,11 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     });
     committed.workerEventPlan.recordMetadata();
 
-    // Preserve the original task goal prompt in session metadata while updating accountId.
-    if (priorMeta?.prompt !== undefined) {
-      const latestMeta = input.store.readSessionMetadata(targetRow.id) ?? {};
+    // Update active accountId; initial task goal prompt is preserved by recordDispatchMetadata.
+    const latestMeta = input.store.readSessionMetadata(targetRow.id);
+    if (latestMeta !== null && latestMeta.accountId !== nextAccount.id) {
       input.store.writeSessionMetadata(targetRow.id, {
         ...latestMeta,
-        prompt: priorMeta.prompt,
         accountId: nextAccount.id,
       });
     }

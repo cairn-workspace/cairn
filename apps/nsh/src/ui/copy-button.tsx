@@ -113,7 +113,7 @@ export function MessageActions(props: {
     </Button>
   );
   return (
-    <View class={`h-6 flex-row items-center gap-1.5 ${props.class ?? ""}`}>
+    <View class={`h-6 flex-row items-center gap-1.5 ${props.class ?? ""}`} style={{ userSelect: "none" }}>
       <CopyButton testID={props.testID} text={props.text} label={props.label} copiedLabel={props.copiedLabel} revealOnHover />
       <NativeTooltip
         text={timeTooltip()}
