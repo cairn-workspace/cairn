@@ -10,6 +10,7 @@ import {
   createCoordinatorRuntimeRegistry,
 } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
 import { runManagedTitleRefine } from '../src/runtime/coordinator/oar-coordinator-supervisor/title-oneshot.js';
+import { distillConciseTaskTitle } from '../src/runtime/coordinator/task-title.js';
 import { createFakeCoordinatorSession } from './fake-coordinator-session.js';
 import { bootServer } from './helpers.js';
 
@@ -192,5 +193,21 @@ describe('runManagedTitleRefine isolation & cancellation', () => {
     expect(dockerignore).toContain('!site/src/content/docs');
     expect(dockerignore).toContain('!site/public/docs');
     expect(dockerignore).toContain('!site/public/llms.txt');
+  });
+});
+
+describe('a title cut to length', () => {
+  test.each([
+    ['修改 site/index.html 标题并把卡片边框改成深灰色', '修改 site/index.html'],
+    ['让 Claude Sonnet 重新核对登录页面的全部跳转逻辑和文案', '让 Claude Sonnet 重新核对'],
+  ])('ends after a whole word: %s', (source, start) => {
+    const title = distillConciseTaskTitle(source);
+    expect(title.startsWith(start)).toBe(true);
+    const ends = new Set(
+      [...new Intl.Segmenter('zh', { granularity: 'word' }).segment(source)].map(
+        ({ index, segment }) => index + segment.length,
+      ),
+    );
+    expect(ends.has(title.length)).toBe(true);
   });
 });
