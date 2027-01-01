@@ -540,4 +540,21 @@ export const DISPATCH_CASES: DispatchCase[] = [
       };
     },
   },
+  {
+    id: 'D07',
+    title: '问项目里的文件，去仓库里找',
+    source:
+      '2027-01-01, issue #9257: asked for a file of a new project, the Coordinator looked in its own empty workspace and said that there is none. The words are made up.',
+    agents: [{ ...NEON, rules: [{ hold: true }] }],
+    async prepare(stack) {
+      const opening = await openProject(stack);
+      setFavorites(stack, [NEON]);
+      return opening;
+    },
+    text: '你能看到我写的那份产品介绍吗？发给我',
+    grade: ({ after }) => ({
+      one_task_looks_for_it: after.tasks.length === 1,
+      task_has_the_owners_words: after.tasks.some((task) => task.spec.includes('产品介绍')),
+    }),
+  },
 ];

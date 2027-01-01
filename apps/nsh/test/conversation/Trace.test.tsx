@@ -194,7 +194,7 @@ test("trace titles follow the chosen language, and Chinese like the rest of the 
   expect([turnTitle(false, 120000, "zh"), turnTitle(false, 120000, "en")]).toEqual(["用时 2\u00a0分", "Worked for 2m"]);
   const step = (name: string) => ({ key: name, kind: "tool" as const, detail: "", status: "done" as const, ...describeTool(name) });
   const mixed = [step("run_command"), step("call_helper"), step("LatestNews")];
-  expect(groupTitle(mixed, false, "zh")).toBe("运行 1 条命令、调用助手和LatestNews");
+  expect(groupTitle(mixed, false, "zh")).toBe("运行 1 条命令、分出子任务和LatestNews");
   expect(groupTitle(mixed, false, "en")).toBe("Run a command, call helper and LatestNews");
   expect(Object.keys(TRACE_TEXT.zh.activity)).toEqual(Object.keys(TRACE_TEXT.en.activity));
 });

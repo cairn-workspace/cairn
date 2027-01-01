@@ -731,6 +731,19 @@ test('RightTabPill activates synchronously on press down without FILL.idle fade 
   );
 });
 
+test('the words a user reads call a part of a task a sub-task', () => {
+  const dir = join(APP, 'src/i18n');
+  const hits = readdirSync(dir, { recursive: true })
+    .filter((name) => String(name).endsWith('.ts'))
+    .flatMap((name) =>
+      readFileSync(join(dir, String(name)), 'utf8')
+        .split('\n')
+        .filter((line) => /助手|: "[^"]*(?<!desktop )\bhelpers?\b/i.test(line))
+        .map((line) => `${name}: ${line.trim()}`),
+    );
+  assert.deepEqual(hits, []);
+});
+
 test('SegmentButton uses instant hover styling without FILL.idle fade lag', () => {
   const text = readFileSync(join(APP, 'src/ui/option-row.tsx'), 'utf8');
   const start = text.indexOf('export function SegmentButton(');

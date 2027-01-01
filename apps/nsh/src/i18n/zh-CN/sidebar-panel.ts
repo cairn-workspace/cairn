@@ -148,7 +148,7 @@ export const zhCNSidebarPanel = {
   "taskBeforeLog.offlineSuffix": "{name}（离线）",
 
   "taskThread.builtinPrefix": "内置 · {path}",
-  "taskThread.assistantCount": "助手 {count}",
+  "taskThread.assistantCount": "子任务 {count}",
   "taskThread.builtinCount": "内置 {count}",
   "taskThread.offlineTitle": "原执行机「{name}」已离线",
   "taskThread.switchingTo": "正在换到 {name}…",
