@@ -729,3 +729,87 @@ test('exempts pure relative import-path relocations on non-prompt protected file
   assert.equal(blockedPrompt.code, 1, blockedPrompt.output);
   assert.ok(base.length > 0);
 });
+
+const LOCKS = 'scripts/gates/regression-locks.json';
+
+function lockedRepo(t, change) {
+  const dir = mkdtempSync(join(tmpdir(), 'cairn-regression-locks-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  git(dir, ['init', '-b', 'main']);
+  write(
+    dir,
+    LOCKS,
+    JSON.stringify([
+      { issue: '#1', keeps: 'a', tests: ['test/whole.test.ts'] },
+      { issue: '#2', keeps: 'b', tests: ['test/shared.test.ts'], cases: ['stays fixed'] },
+    ]),
+  );
+  write(dir, 'test/whole.test.ts', "test('one', () => {\n  expect(1).toBe(1);\n});\n");
+  write(dir, 'test/shared.test.ts', "test('stays fixed', () => {});\ntest('other', () => {});\n");
+  git(dir, ['add', '.']);
+  git(dir, ['commit', '-m', 'base']);
+  const base = git(dir, ['rev-parse', 'HEAD']);
+  change(dir);
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '-m', 'change']);
+  const run = (labels) =>
+    quietRun({
+      rootDir: dir,
+      baseRef: base,
+      eventName: 'pull_request',
+      repo: 'o/r',
+      prNumber: '1',
+      fetchLabels: () => labels,
+    });
+  return run;
+}
+
+for (const [name, change, file] of [
+  ['deletes', (dir) => rmSync(join(dir, 'test/whole.test.ts')), 'whole'],
+  ['weakens', (dir) => write(dir, 'test/whole.test.ts', "test('one', () => {});\n"), 'whole'],
+  [
+    'drops a named case of',
+    (dir) => write(dir, 'test/shared.test.ts', "test('other', () => {});\n"),
+    'shared',
+  ],
+  [
+    'takes the lock off and deletes',
+    (dir) => {
+      write(dir, LOCKS, '[]');
+      rmSync(join(dir, 'test/whole.test.ts'));
+    },
+    'whole',
+  ],
+]) {
+  test(`a pull request that ${name} the test of a fixed bug needs the owner`, (t) => {
+    const run = lockedRepo(t, change);
+    const refused = run([]);
+    assert.equal(refused.code, 1);
+    assert.match(refused.output, new RegExp(`test/${file}\\.test\\.ts`));
+    assert.equal(run([APPROVAL_LABEL]).code, 0);
+  });
+}
+
+test('the tests of fixed bugs can grow, and the rest of a shared file is free', (t) => {
+  const run = lockedRepo(t, (dir) => {
+    write(
+      dir,
+      'test/whole.test.ts',
+      "test('one', () => {\n  expect(1).toBe(1);\n});\ntest('two', () => {});\n",
+    );
+    write(dir, 'test/shared.test.ts', "test('stays fixed', () => {});\n");
+  });
+  assert.equal(run([]).code, 0);
+});
+
+test('every locked test exists', () => {
+  const locks = JSON.parse(readFileSync(join(REPO_ROOT, LOCKS), 'utf8'));
+  assert.ok(locks.length > 0);
+  for (const { issue, tests, cases = [] } of locks) {
+    for (const file of tests) {
+      const text = readFileSync(join(REPO_ROOT, file), 'utf8');
+      for (const name of cases)
+        assert.ok(text.includes(name), `${issue}: ${file} has no "${name}"`);
+    }
+  }
+});

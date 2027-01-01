@@ -16,6 +16,7 @@ const PROTECTED_PREFIXES = [
 ];
 const PROTECTED_FILES = [
   'scripts/gates/prompt-approval-gate.mjs',
+  'scripts/gates/regression-locks.json',
   'scripts/gates/prompt-injection-boundary-gate.mjs',
   'scripts/gates/prompt-injection-boundary-gate.test.mjs',
   'scripts/gates/nsh-composer-lock.test.mjs',
@@ -148,15 +149,56 @@ function formatNewUiComponentSummary(newUiComponents) {
   return newUiComponents.map((item) => `${item.name} (${item.file})`).join(', ');
 }
 
+const REGRESSION_LOCKS = 'scripts/gates/regression-locks.json';
+
+function gitText(rootDir, args) {
+  return execFileSync('git', args, {
+    cwd: rootDir,
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
+/** Tests of fixed bugs that lose lines or a named case in this range. The list is the one of the base. */
+export function weakenedRegressionTests({ rootDir, baseRef, changedFiles }) {
+  const base = gitText(rootDir, ['merge-base', baseRef ?? 'origin/main', 'HEAD']).trim();
+  if (gitText(rootDir, ['ls-tree', '--name-only', base, '--', REGRESSION_LOCKS]) === '') return [];
+  const locks = JSON.parse(gitText(rootDir, ['show', `${base}:${REGRESSION_LOCKS}`]));
+  const weakened = new Set();
+  for (const { tests, cases } of locks) {
+    for (const file of tests.filter((name) => changedFiles.includes(name))) {
+      if (cases === undefined) {
+        const [, removed] = gitText(rootDir, [
+          'diff',
+          '--numstat',
+          '--no-renames',
+          `${base}..HEAD`,
+          '--',
+          file,
+        ]).split('\t');
+        if (removed !== '0') weakened.add(file);
+      } else {
+        const present = gitText(rootDir, ['ls-tree', '--name-only', 'HEAD', '--', file]) !== '';
+        const text = present ? gitText(rootDir, ['show', `HEAD:${file}`]) : '';
+        if (cases.some((name) => !text.includes(name))) weakened.add(file);
+      }
+    }
+  }
+  return [...weakened];
+}
+
 export function evaluatePromptApproval({
   changedFiles = [],
   labels = [],
   newUiComponents = [],
+  regressionTests = [],
 } = {}) {
   const protectedFiles = [
     ...new Set([
       ...changedFiles.filter(isPromptApprovalPath),
       ...newUiComponents.map((c) => c.file),
+      ...regressionTests,
     ]),
   ];
   if (protectedFiles.length === 0) {
@@ -344,9 +386,16 @@ export function runPromptApprovalGate({
     error(`[prompt-approval-gate] FAIL: unable to inspect new UI components: ${err.message}`);
     return { code: 2, ok: false };
   }
+  let regressionTests;
+  try {
+    regressionTests = weakenedRegressionTests({ rootDir, baseRef, changedFiles });
+  } catch (err) {
+    error(`[prompt-approval-gate] FAIL: unable to inspect regression tests: ${err.message}`);
+    return { code: 2, ok: false };
+  }
   const newUiFileSet = new Set(newUiComponents.map((c) => c.file));
   const rawProtected = [
-    ...new Set([...changedFiles.filter(isPromptApprovalPath), ...newUiFileSet]),
+    ...new Set([...changedFiles.filter(isPromptApprovalPath), ...newUiFileSet, ...regressionTests]),
   ];
   const exemptedImports = [];
   const protectedChanged = [];
@@ -442,6 +491,7 @@ export function runPromptApprovalGate({
         changedFiles: effectiveChangedFiles,
         labels,
         newUiComponents,
+        regressionTests,
       });
       if (!res.ok) unapproved.push(num);
     }
@@ -481,6 +531,7 @@ export function runPromptApprovalGate({
     changedFiles: effectiveChangedFiles,
     labels,
     newUiComponents,
+    regressionTests,
   });
   if (result.ok) {
     log(`[prompt-approval-gate] PASS (${result.reason}; files=${result.protectedFiles.length})`);

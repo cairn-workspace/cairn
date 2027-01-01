@@ -1,0 +1,84 @@
+[
+  {
+    "issue": "#8870",
+    "keeps": "Expanding and restoring the right panel with the keyboard does not stutter",
+    "tests": ["apps/nsh/test/outputs/RightPanelExpandPerf.test.tsx"]
+  },
+  {
+    "issue": "#8959",
+    "keeps": "A finished read-only task is never marked stopped when its idle session closes",
+    "tests": ["apps/server/test/worker-todo-sync-lifecycle.test.ts"],
+    "cases": [
+      "a finished lookup keeps its result for the user until they settle it, and idle disposal never flips it to stopped (#8959, #9237)",
+      "transitions a woken stopped todo out of stopped on completion and preserves building across warm_idle disposal (#9014)"
+    ]
+  },
+  {
+    "issue": "#9034",
+    "keeps": "Finishing a turn never closes the work record somebody reads",
+    "tests": ["apps/nsh/test/conversation/work-trace-preserve-open-and-settle.test.ts"]
+  },
+  {
+    "issue": "#9056",
+    "keeps": "A resumed Antigravity Worker is not refused for its MCP servers",
+    "tests": ["packages/oar-runtime/test/antigravity-session-mcp-credentials.test.ts"]
+  },
+  {
+    "issue": "#9228",
+    "keeps": "One store holds the records of an open task",
+    "tests": ["apps/nsh/test/tasks/OneTaskStore.test.tsx"]
+  },
+  {
+    "issue": "#9229",
+    "keeps": "The question card keeps one answer while it is written",
+    "tests": [
+      "apps/nsh/test/question-answering.test.ts",
+      "apps/nsh/test/question-session-state.test.ts"
+    ]
+  },
+  {
+    "issue": "#9230",
+    "keeps": "One decision says what stands at the bottom of a conversation",
+    "tests": [
+      "apps/nsh/test/conversation-foot.test.ts",
+      "apps/nsh/test/conversation/OneConversationFoot.test.tsx"
+    ]
+  },
+  {
+    "issue": "#9244",
+    "keeps": "A repository can be cloned after the app was updated",
+    "tests": ["apps/daemon/test/git-clone-missing-cwd.test.ts"]
+  },
+  {
+    "issue": "#9252",
+    "keeps": "The conversation stands still while the right panel opens and closes",
+    "tests": ["apps/nsh/test/panel-open-close.test.ts", "apps/nsh/test/reveal-placing.test.ts"]
+  },
+  {
+    "issue": "#9255",
+    "keeps": "Choosing a model or an effort leaves the composer as it was",
+    "tests": ["apps/nsh/test/models-accounts/ModelThenEffort.test.tsx"]
+  },
+  {
+    "issue": "#9266",
+    "keeps": "The reply box for selected text closes with a press outside and takes the keyboard",
+    "tests": ["apps/nsh/test/conversation/SelectionPressOutside.test.tsx"]
+  },
+  {
+    "issue": "#9270",
+    "keeps": "A long Worker record stays in memory beside the short ones",
+    "tests": ["apps/server/test/oar-stream-store.test.ts"],
+    "cases": [
+      "enforces bounded LRU session and record caps and keeps one stream longer than the budget"
+    ]
+  },
+  {
+    "issue": "#9281",
+    "keeps": "A Mac stays on the version it updated to",
+    "tests": ["apps/nsh/native/src/version_updater.rs"],
+    "cases": [
+      "fn macos_update_from_a_version_that_keeps_its_state_in_the_bundle_stays()",
+      "fn macos_update_from_a_version_that_keeps_its_state_in_the_data_folder_stays()"
+    ]
+  }
+]
