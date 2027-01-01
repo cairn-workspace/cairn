@@ -87,27 +87,56 @@ export function passthroughContent(value: unknown): HostToolContentBlock[] | nul
   return out;
 }
 
+function formatAcceptedArguments(
+  properties: Readonly<Record<string, unknown>>,
+  required: readonly string[],
+): string {
+  const requiredSet = new Set(required);
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (const key of Object.keys(properties)) {
+    seen.add(key);
+    names.push(requiredSet.has(key) ? `${key} (required)` : key);
+  }
+  for (const key of required) {
+    if (!seen.has(key)) {
+      names.push(`${key} (required)`);
+    }
+  }
+  return names.length === 0 ? 'takes no arguments' : `accepted arguments: ${names.join(', ')}`;
+}
+
 export function validateToolArguments(
   toolName: string,
   schema: Readonly<Record<string, unknown>>,
   raw: unknown,
 ): ValidationResult {
-  if (!isRecord(raw)) {
-    return { ok: false, message: `tool ${toolName} requires an object arguments payload` };
-  }
   const properties = isRecord(schema.properties) ? schema.properties : {};
   const required = Array.isArray(schema.required)
     ? schema.required.filter((key): key is string => typeof key === 'string')
     : [];
+  const acceptedHint = formatAcceptedArguments(properties, required);
+  if (!isRecord(raw)) {
+    return {
+      ok: false,
+      message: `tool ${toolName} requires an object arguments payload; ${acceptedHint}`,
+    };
+  }
   for (const key of required) {
     if (!(key in raw) || raw[key] === undefined) {
-      return { ok: false, message: `tool ${toolName} is missing required argument ${key}` };
+      return {
+        ok: false,
+        message: `tool ${toolName} is missing required argument ${key}; ${acceptedHint}`,
+      };
     }
   }
   if (schema.additionalProperties === false) {
     for (const key of Object.keys(raw)) {
       if (!(key in properties)) {
-        return { ok: false, message: `tool ${toolName} received undeclared argument ${key}` };
+        return {
+          ok: false,
+          message: `tool ${toolName} received undeclared argument ${key}; ${acceptedHint}`,
+        };
       }
     }
   }
