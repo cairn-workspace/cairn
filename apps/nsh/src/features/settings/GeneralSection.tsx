@@ -1,23 +1,8 @@
-import { LITERAL_TEXT } from "../../ui/literal-text";
-import { supportsLocalHostUnlock } from "../../lib/platform/index";
 import { isPhone } from "../../lib/phone";
 import { signal, Text, View } from "nsh";
-import { AlertDialog, Button, Input } from "nsh/base";
+import { AlertDialog, Button } from "nsh/base";
 import { t } from "../../i18n";
-import { canUseThisComputer, type LocalAwakeMode } from "../../api/this-computer";
-import { openCairnDocs } from "../../lib/docs-links";
-import { keepAwakeActive, keepAwakeError, keepAwakeMode, setKeepAwakeMode } from "../../lib/keep-awake";
-import { closeBehavior, setCloseBehavior, type CloseBehavior } from "../../lib/close-behavior";
-import {
-  errorAutoReportEnabled,
-  errorReportStatus,
-  retryClientErrorReportNow,
-  setClientErrorAutoReportEnabled,
-} from "../../lib/client-error-report";
-import { COLOR_SCHEMES } from "../../lib/color-schemes";
-import { shortcutText } from "../../ui/key-cap";
 import { THEME_PREVIEW_LOOKS, THEME_PREVIEW_SHADOW, TRAFFIC_LIGHT_DOTS } from "../../ui/surface-tokens";
-import { TABULAR_STYLE } from "../../ui/typography-tokens";
 import {
   appUpdateOutcomeStatusText,
   appUpdateSettingsSummary,
@@ -30,51 +15,28 @@ import {
   appUpdateProgress,
   appUpdateSnapshot,
   appZoom,
-  awakeModeLabel,
   backgroundNotifications,
   appearanceMode,
   applyAppearance,
-  applyColorScheme,
   bootstrapData,
   cancelAppUpdate,
   checkAppUpdate,
   relaunchIntoUpdate,
   refreshAppUpdateLastOutcome,
-  clearUnlockCredentials,
-  colorSchemeId,
   getAppVersionInfo,
-  hostConfig,
-  localRunnerState,
-  loadUnlockStatus,
-  localHostBridgeActive,
-  localRunnerError,
-  localRunnerManaged,
-  runnerStateLabel,
-  saveUnlockCredentials,
-  selfMachineId,
-  setRunsTasksHere,
-  toggleLocalRunner,
-  togglingLocalRunner,
-  unlockBusy,
-  unlockStatus,
   notificationPermission,
   openNotificationSettings,
   setBackgroundNotifications,
   openOnboarding,
   isDevelopmentBuild,
-  shortcutsOpen,
-  traceLocale,
   signOutHost,
-  stepZoom,
 } from "../../store/app-store";
 import { Icon, UpdateProgressRing } from "../../ui/icons";
-import { AccountFace } from "../../ui/account-face";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { Spinner } from "../../ui/loading";
 import { NativePressButton } from "../../ui/floating-primitives";
 import {
-  LocalBadge,
   MacButton,
   NativePopover,
   PopUpButton,
@@ -83,10 +45,7 @@ import {
   StatusDot,
 } from "../../ui/primitives";
 import { chooseLanguage, LANGUAGE_CHOICES, type LanguageChoice, languageChoice } from "../../store/app-store/language";
-import { SHEET_INPUT } from "../../ui/fields";
 import {
-  FormSheet,
-  SheetRow,
   ToggleSwitch,
   SheetButton,
   SheetCard,

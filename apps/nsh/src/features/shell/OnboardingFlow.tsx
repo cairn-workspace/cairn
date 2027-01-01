@@ -30,7 +30,6 @@ import {
   onboardingMandatoryUpdate,
   onboardingStep,
   openSettings,
-  pickableModelGroups,
   refreshNotificationPermission,
   relaunchIntoUpdate,
   setBackgroundNotifications,

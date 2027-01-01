@@ -1,7 +1,5 @@
-import { currentPlatformOs } from "./platform/index";
 import { OWN_BROWSER_EXTENSION_URL } from "../../../../packages/shared/src/protocol/own-browser";
 import type { CairnMachine, ComputerRecord } from "../api/types";
-import { t } from "../i18n";
 import { appBrowsers, isSelfMachine, orderMachines } from "./machine-surfaces";
 import { isMobileDevice } from "./mobile-device";
 

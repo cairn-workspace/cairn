@@ -1,13 +1,8 @@
-import { batch, computed, signal } from "nsh";
 import {
-  fetchTopModelsOrganizeStatus,
-  organizeTopModels,
-  patchTopModelsSettings,
   putTopModels,
-  type TopModelsOrganizeJobResponse,
 } from "../../api/cairn-client";
-import type { CairnBootstrap, HostConfig } from "../../api/types";
-import { getLocale, t } from "../../i18n";
+import type { CairnBootstrap } from "../../api/types";
+import { t } from "../../i18n";
 import {
   reorderFavoriteModelList,
   toggleFavoriteModelList,
@@ -15,9 +10,9 @@ import {
   updateFavoriteModelMeta,
 } from "../../lib/model-settings";
 import { isConflict } from "../../lib/request-error";
-import { showToast, type ToastTone } from "../../lib/toast";
+import { showToast } from "../../lib/toast";
 import type { DropEdge } from "../../ui/drag-reorder";
-import { bootstrapData, errorText, type HostActionResult, hostConfig, sessionBridge } from "./state";
+import { bootstrapData, type HostActionResult, hostConfig, sessionBridge } from "./state";
 
 function mergeTopModelsEnvelope(
   prev: CairnBootstrap["topModels"] | undefined,

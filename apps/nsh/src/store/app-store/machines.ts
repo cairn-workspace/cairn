@@ -16,7 +16,7 @@ import { accountVendorReportsQuota, idOfAccountIdIdentity, isAccountVendor } fro
 import { batch, computed, openUrl, signal } from "nsh";
 import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, putTeamHarnessVersions, redeemLimitReset, refreshAccountLogins, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
 import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
-import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, settingDefaultMachineId, selectedMachineId, selectedModelChoice, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, onboardingOpen, type HostActionResult, withHost, withHostResult, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, settingDefaultMachineId, selectedMachineId, selectedModelChoice, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, type HostActionResult, withHost, withHostResult, sessionBridge } from "./state";
 import { refreshHostBootState, refreshHostTrayState } from "./local-host";
 import { requestQuotaEnsureFresh } from "./quota-ensure";
 import { openSettings } from "./settings";

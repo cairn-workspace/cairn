@@ -21,13 +21,7 @@ import { deviceName, machineActivity, providerName, versionNumber } from "../../
 import { machineOfflineCheckHint } from "../../lib/machine-offline";
 import { machineSubtitleLine } from "../../lib/machine-subtitle";
 import {
-  buildStdioConnectorBody,
   describeBrowserCapability,
-  findConnectedPreset,
-  formatStdioArgs,
-  localMcpPresetsForOs,
-  type LocalMcpPreset,
-  parseConnectedLocalMcps,
 } from "../../lib/local-capabilities";
 import { MANAGED_UPDATE_RUNTIMES } from "../../../../../packages/shared/src/models/model-source";
 import {
@@ -35,7 +29,6 @@ import {
   bootstrapData,
   checkMachineRuntimeUpdates,
   computers,
-  connectLocalMcp,
   refreshBootstrapQuiet,
   requestQuotaEnsureFresh,
   dropMachineAccount,
@@ -55,11 +48,8 @@ import {
   updateMachineRuntime,
   updatePendingRuntimeUpdates,
 } from "../../store/app-store";
-import { removeAppResult } from "../../store/app-store/settings";
 import { ClippedText } from "../../ui/clipped-text";
-import { CopyButton } from "../../ui/copy-button";
 import { CuaDriverPermissionsCard } from "../../ui/cua-permissions-card";
-import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon, MachineMark, Mark, SourceMark, UpdateProgressRing } from "../../ui/icons";
 import { Spinner } from "../../ui/loading";
 import { NativePressButton } from "../../ui/floating-primitives";
@@ -68,7 +58,7 @@ import { ToggleSwitch } from "../../ui/settings-parts";
 import { BackButton } from "../../ui/top-bar";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { SHEET_INPUT } from "../../ui/fields";
-import { FormSheet, GithubLinkButton, RowMenuButton, SheetCard, SheetRow } from "../../ui/settings-parts";
+import { FormSheet, RowMenuButton, SheetCard, SheetRow } from "../../ui/settings-parts";
 import { TABULAR_STYLE } from "../../ui/typography-tokens";
 
 

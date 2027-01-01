@@ -26,10 +26,7 @@ import {
 import {
   deviceEntryIconName,
   eligibleBrowserMachines,
-  findConnectedPreset,
   isMobileOrSimulatorMachine,
-  localMcpPresetsForOs,
-  parseConnectedLocalMcps,
 } from "../../lib/local-capabilities";
 import { isMobileDevice } from "../../lib/mobile-device";
 import { deviceName, machineActivity } from "../../lib/format";
@@ -41,15 +38,13 @@ import { rowDetail, taskTone, withLatinSpaces } from "../../lib/task-standing";
 import { toggleTaskSelection } from "../../lib/task-selection";
 import { TaskSelectionBar } from "../tasks/TaskSelectionBar";
 import {
-  rightTabTitle, annotating, readySurfaces, activeTodos, allTodos, activeView, activeTaskTodo,
-  activateRightTab, activeRightTabId, activeRightTabObj, addRightTab, appZoom, artifactStatus, outputs,
-  bootstrapData, closeRightTab, computers, computersFailed, computersLoading, hostConfig,
-  browserLaunchingMachineIds, launchComputerScreen, openMachineBrowser, loadArtifactsForActiveView,
-  loadComputers, mediaViewer, moveRightTab, openNativeMenu, openSettings,
-  rightExpanded, rightOpen, rightTabs, rightWidth, selectView, selectedBrowserMachineId, selfMachineId,
-  settingsCache, runTodoAction, setRightTab, sidebarOpen, tasksBySection, toggleRightExpanded,
-  toggleRightPanel,
-  visitedRightTabIds,
+  rightTabTitle, annotating, readySurfaces, allTodos, activeView, activeTaskTodo, activateRightTab,
+  activeRightTabId, activeRightTabObj, addRightTab, appZoom, artifactStatus, outputs, bootstrapData,
+  closeRightTab, computers, computersFailed, computersLoading, hostConfig, browserLaunchingMachineIds,
+  launchComputerScreen, openMachineBrowser, loadArtifactsForActiveView, loadComputers, mediaViewer,
+  moveRightTab, openNativeMenu, rightExpanded, rightOpen, rightTabs, rightWidth,
+  selectedBrowserMachineId, selfMachineId, runTodoAction, setRightTab, sidebarOpen, tasksBySection,
+  toggleRightExpanded, toggleRightPanel, visitedRightTabIds,
 } from "../../store/app-store";
 import { ComputerLive } from "../preview/ComputerLive";
 import { OutputCard, OutputFile, quantizeThumbnailWidth } from "../conversation/MessageAttachments";
@@ -65,7 +60,7 @@ import { InlineErrorSlot } from "../../ui/feedback";
 import { FloatingSurface } from "../../ui/floating-primitives";
 import { FoldChevron } from "../../ui/fold-chevron";
 import { executionEngineKey } from "../../lib/brand-identity";
-import { EngineMark, hasEngineMark, Icon, MachineMark, Mark } from "../../ui/icons";
+import { EngineMark, hasEngineMark, Icon, MachineMark } from "../../ui/icons";
 import { SkeletonRows, Spinner } from "../../ui/loading";
 import { OptionRow } from "../../ui/option-row";
 import { KeyCaps } from "../../ui/key-cap";

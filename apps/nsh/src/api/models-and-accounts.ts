@@ -15,7 +15,6 @@ import {
   teamProviderTestPath,
   teamSubscriptionModelTestPath,
   teamTopModelsPath,
-  teamTopModelsSettingsPath,
 } from "../../../../packages/shared/src/protocol/client-api/index";
 import type { AccountRoutingMode } from "../../../../packages/shared/src/models/account-weight";
 import type { CompactionSummaryResponse } from "../../../../packages/shared/src/protocol/message";

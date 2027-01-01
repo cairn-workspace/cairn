@@ -16,7 +16,7 @@ import { type DropEdge, ReorderableRow } from "../../ui/drag-reorder";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { SHEET_INPUT } from "../../ui/fields";
 import { NativePressButton } from "../../ui/floating-primitives";
-import { Icon, ModelMark } from "../../ui/icons";
+import { ModelMark } from "../../ui/icons";
 import { MacButton, Tag } from "../../ui/primitives";
 import { ELEVATION } from "../../ui/surface-tokens";
 import { FavoriteStar } from "./FavoriteStar";

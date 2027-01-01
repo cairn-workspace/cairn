@@ -1,8 +1,0 @@
-{
-  "compilerOptions": {
-    "jsx": "preserve", "target": "esnext", "module": "esnext", "moduleResolution": "bundler",
-    "noEmit": true, "allowImportingTsExtensions": true, "resolveJsonModule": true, "skipLibCheck": true,
-    "noUnusedLocals": true, "noUnusedParameters": false, "strict": false, "types": [], "allowJs": false
-  },
-  "include": ["/Users/xmon/Library/Application Support/com.xiechimon.cairn/workspaces/2ouXj2ITiIRiqZqR4GPyb/apps/nsh/App.tsx","/Users/xmon/Library/Application Support/com.xiechimon.cairn/workspaces/2ouXj2ITiIRiqZqR4GPyb/apps/nsh/src/**/*.ts","/Users/xmon/Library/Application Support/com.xiechimon.cairn/workspaces/2ouXj2ITiIRiqZqR4GPyb/apps/nsh/src/**/*.tsx"]
-}
