@@ -658,15 +658,20 @@ export class OarStreamStore implements RecordStream {
           : records.length;
       const floor = Math.max(0, end - 5000);
       let userTurns = 0;
+      let earliestUserIndex = -1;
       let start = floor;
       for (let i = end - 1; i >= floor; i -= 1) {
         if (records[i]?.kind === 'user') {
+          earliestUserIndex = i;
           userTurns += 1;
           if (userTurns >= 25) {
             start = i;
             break;
           }
         }
+      }
+      if (floor > 0 && earliestUserIndex !== -1 && userTurns < 25) {
+        start = earliestUserIndex;
       }
       window = records.slice(start, end);
     } else if (beforeSeq !== undefined) {

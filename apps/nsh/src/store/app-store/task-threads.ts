@@ -30,7 +30,15 @@ import type {
 import { formatHandoffError, normalizeHandoffTargets } from "../../lib/machine-handoff";
 import { phrase } from "../../lib/phrase";
 import {
+  clearCachedOarSessions,
+  deleteCachedOarSession,
+  fetchIncrementalOarRecords,
+  getCachedOarSession,
+  saveCachedOarSession,
+} from "../../lib/oar-session-cache";
+import {
   capLiveRecords,
+  MAX_LIVE_OAR_RECORDS,
   changesSessionStatus,
   createOarRecordBatcher,
   hasMoreEarlierRecords,
@@ -161,6 +169,22 @@ const threadHelperRequests = new Map<string, symbol>();
 const threadChildrenTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const threadHandoffRequests = new Map<string, number>();
 const threadHandoffSessions = new Map<string, string | null>();
+const threadLiveCaps = new Map<string, number>();
+const threadLatestSeqs = new Map<string, number>();
+function saveThreadSnapshot(hostUrl: string, todoId: string, cur: TaskThreadState | undefined): void {
+  if (!cur?.sessionId || cur.records.length === 0) return;
+  saveCachedOarSession({
+    hostUrl,
+    sessionId: cur.sessionId,
+    records: cur.records,
+    latestGlobalSeq: Math.max(threadLatestSeqs.get(todoId) ?? 0, cur.records.at(-1)?.globalSeq ?? 0),
+    nativeAgents: cur.nativeAgents,
+    session: cur.session,
+    earlierNextBeforeSeq: cur.earlierNextBeforeSeq,
+    earlierExhausted: cur.earlierExhausted,
+    loadedEarlier: threadLoadedEarlier.has(todoId),
+  });
+}
 
 export function emptyTaskThread(todoId: string): TaskThreadState {
   return {
@@ -298,7 +322,7 @@ function receiveThreadRecords(host: HostConfig, todoId: string, sessionId: strin
     return {
       ...prev,
       session: nextSession,
-      records: threadLoadedEarlier.has(todoId) ? merged : capLiveRecords(merged),
+      records: threadLoadedEarlier.has(todoId) ? merged : capLiveRecords(merged, Math.max(MAX_LIVE_OAR_RECORDS, threadLiveCaps.get(todoId) ?? MAX_LIVE_OAR_RECORDS)),
       nativeAgents: agents.size !== prev.nativeAgents.length ? [...agents.values()] : prev.nativeAgents,
       pendingInputs: nextPending,
     };
@@ -340,55 +364,119 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
       closeThreadStream(todoId);
     }
     const switchedSession = current?.sessionId !== sid;
+    if (switchedSession && current?.sessionId) {
+      saveThreadSnapshot(host.url, todoId, current);
+    }
+    const cached = !opts?.force && switchedSession ? getCachedOarSession(host.url, sid) : null;
     if (switchedSession) {
-      threadLoadedEarlier.delete(todoId);
+      if (cached?.loadedEarlier) threadLoadedEarlier.add(todoId);
+      else threadLoadedEarlier.delete(todoId);
+      threadLiveCaps.set(todoId, Math.max(MAX_LIVE_OAR_RECORDS, cached?.records.length ?? MAX_LIVE_OAR_RECORDS));
+      if (cached) threadLatestSeqs.set(todoId, cached.latestGlobalSeq);
+      else threadLatestSeqs.delete(todoId);
       closeTaskThreadHelper(todoId);
     }
     patchThread(todoId, (prev) => ({
       ...prev,
       sessionId: sid,
       buildId: null,
-      records: switchedSession ? [] : prev.records,
-      session: switchedSession ? null : prev.session,
+      records: cached ? cached.records : switchedSession ? [] : prev.records,
+      session: cached ? cached.session : switchedSession ? null : prev.session,
       helperSessions: switchedSession ? [] : prev.helperSessions,
-      nativeAgents: switchedSession ? [] : prev.nativeAgents,
-      recordsLoading: switchedSession ? true : prev.records.length === 0,
+      nativeAgents: cached ? cached.nativeAgents : switchedSession ? [] : prev.nativeAgents,
+      recordsLoading: cached ? false : switchedSession ? true : prev.records.length === 0,
       recordsError: null,
       earlierError: switchedSession ? null : prev.earlierError,
-      earlierNextBeforeSeq: switchedSession ? null : prev.earlierNextBeforeSeq,
-      earlierExhausted: switchedSession ? false : prev.earlierExhausted,
+      earlierNextBeforeSeq: cached ? cached.earlierNextBeforeSeq : switchedSession ? null : prev.earlierNextBeforeSeq,
+      earlierExhausted: cached ? cached.earlierExhausted : switchedSession ? false : prev.earlierExhausted,
       reconnecting: switchedSession ? false : prev.reconnecting,
       messagesLoading: false,
     }));
     void loadThreadChildren(host, todoId, sid, request);
     try {
-      const [res, sessionMeta, pages] = await Promise.all([
-        fetchOarRecords(host, sid, 200),
-        fetchOarSession(host, sid).catch(() => null),
-        fetchDesignPages(host, "todos", todoId).catch(() => []),
-      ]);
-      if (threadRequests.get(todoId) !== request) return;
-      if (allTodos().find((t) => t.id === todoId)?.oarSessionId !== sid) return;
-      if (sessionMeta) pruneSwitchState(sessionMeta);
-      const echoed = new Set(res.records.map((r) => r.payload?.clientMessageId));
-      const cursor = resolveInitialEarlierCursor(res.records, res.nextBeforeSeq);
-      patchThread(todoId, (prev) => ({
-        ...prev,
-        session: sessionMeta ?? prev.session,
-        artifacts: pages,
-        nativeAgents: res.nativeAgents,
-        records: joinNewestPage(prev.records, res.records),
-        earlierNextBeforeSeq: cursor.nextBeforeSeq,
-        earlierExhausted: cursor.exhausted,
-        pendingInputs: prev.pendingInputs.some((p) => echoed.has(p.id))
-          ? prev.pendingInputs.filter((p) => !echoed.has(p.id))
-          : prev.pendingInputs,
-        recordsLoading: false,
-        recordsError: null,
-      }));
+      let streamAfterSeq = 0;
+      const applyFull = (
+        res: Awaited<ReturnType<typeof fetchOarRecords>>,
+        sessionMeta: CairnOarSession | null,
+        pages: Awaited<ReturnType<typeof fetchDesignPages>>,
+        replace: boolean,
+      ) => {
+        const echoed = new Set(res.records.map((r) => r.payload?.clientMessageId));
+        const cursor = resolveInitialEarlierCursor(res.records, res.nextBeforeSeq);
+        streamAfterSeq = newestSeq(res);
+        threadLatestSeqs.set(todoId, streamAfterSeq);
+        patchThread(todoId, (prev) => {
+          const nextRecords = replace ? res.records : joinNewestPage(prev.records, res.records);
+          threadLiveCaps.set(todoId, Math.max(MAX_LIVE_OAR_RECORDS, nextRecords.length));
+          return {
+            ...prev,
+            session: sessionMeta ?? prev.session,
+            artifacts: pages,
+            nativeAgents: res.nativeAgents,
+            records: nextRecords,
+            earlierNextBeforeSeq: cursor.nextBeforeSeq,
+            earlierExhausted: cursor.exhausted,
+            pendingInputs: prev.pendingInputs.some((p) => echoed.has(p.id))
+              ? prev.pendingInputs.filter((p) => !echoed.has(p.id))
+              : prev.pendingInputs,
+            recordsLoading: false,
+            recordsError: null,
+          };
+        });
+        saveThreadSnapshot(host.url, todoId, currentThreadState(todoId));
+      };
+      if (cached) {
+        const [delta, sessionMeta, pages] = await Promise.all([
+          fetchIncrementalOarRecords(host, sid, cached.latestGlobalSeq),
+          fetchOarSession(host, sid).catch(() => null),
+          fetchDesignPages(host, "todos", todoId).catch(() => []),
+        ]);
+        if (threadRequests.get(todoId) !== request) return;
+        if (allTodos().find((t) => t.id === todoId)?.oarSessionId !== sid) return;
+        if (sessionMeta) pruneSwitchState(sessionMeta);
+        if (delta.mode === "delta") {
+          const echoed = new Set(delta.records.map((r) => r.payload?.clientMessageId));
+          streamAfterSeq = Math.max(cached.latestGlobalSeq, delta.latestGlobalSeq);
+          threadLatestSeqs.set(todoId, streamAfterSeq);
+          patchThread(todoId, (prev) => {
+            const nextRecords = delta.records.length > 0 ? mergeRecords(prev.records, delta.records) : prev.records;
+            threadLiveCaps.set(todoId, Math.max(MAX_LIVE_OAR_RECORDS, nextRecords.length));
+            return {
+              ...prev,
+              session: sessionMeta ?? prev.session,
+              artifacts: pages,
+              nativeAgents: delta.nativeAgents.length > 0 ? delta.nativeAgents : prev.nativeAgents,
+              records: nextRecords,
+              pendingInputs: prev.pendingInputs.some((p) => echoed.has(p.id))
+                ? prev.pendingInputs.filter((p) => !echoed.has(p.id))
+                : prev.pendingInputs,
+              recordsLoading: false,
+              recordsError: null,
+            };
+          });
+          saveThreadSnapshot(host.url, todoId, currentThreadState(todoId));
+        } else {
+          deleteCachedOarSession(host.url, sid);
+          threadLoadedEarlier.delete(todoId);
+          const res = await fetchOarRecords(host, sid);
+          if (threadRequests.get(todoId) !== request) return;
+          if (allTodos().find((t) => t.id === todoId)?.oarSessionId !== sid) return;
+          applyFull(res, sessionMeta, pages, true);
+        }
+      } else {
+        const [res, sessionMeta, pages] = await Promise.all([
+          fetchOarRecords(host, sid),
+          fetchOarSession(host, sid).catch(() => null),
+          fetchDesignPages(host, "todos", todoId).catch(() => []),
+        ]);
+        if (threadRequests.get(todoId) !== request) return;
+        if (allTodos().find((t) => t.id === todoId)?.oarSessionId !== sid) return;
+        if (sessionMeta) pruneSwitchState(sessionMeta);
+        applyFull(res, sessionMeta, pages, false);
+      }
       if (threadStreams.has(todoId)) return;
       const batcher = createOarRecordBatcher((records) => receiveThreadRecords(host, todoId, sid, records));
-      const stream = openRecordStream(host, sid, newestSeq(res), {
+      const stream = openRecordStream(host, sid, streamAfterSeq, {
         onRecords: (records) => batcher.push(records),
         onReconnecting: (reconnecting) => {
           if (currentThreadState(todoId)?.sessionId === sid) {
@@ -399,6 +487,7 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
           batcher.close();
           closeThreadStream(todoId);
           threadLoadedEarlier.delete(todoId);
+          deleteCachedOarSession(host.url, sid);
           if (currentThreadState(todoId)) {
             patchThread(todoId, (prev) => ({ ...prev, records: [] }));
             void ensureTaskThreadLoaded(todoId, { force: true });
@@ -492,7 +581,7 @@ export async function loadEarlierTaskThreadRecords(todoId: string): Promise<bool
   try {
     let addedAny = false;
     for (let attempt = 0; attempt < MAX_COMPACT_SKIP_PAGES; attempt += 1) {
-      const page = await fetchOarRecords(host, sid, 200, cursor);
+      const page = await fetchOarRecords(host, sid, undefined, cursor);
       const latest = currentThreadState(todoId);
       if (!latest || latest.sessionId !== sid) return false;
       const next = resolveNextEarlierCursor({
@@ -547,7 +636,7 @@ export async function inspectTaskThreadHelper(todoId: string, session: ChildSess
     }
   };
   try {
-    const data = await fetchOarRecords(host, session.id, 200);
+    const data = await fetchOarRecords(host, session.id);
     if (!threadStore.get(todoId)?.helperView || threadHelperRequests.get(todoId) !== request) return;
     update({ loading: false, records: data.records });
     const stream = openRecordStream(host, session.id, newestSeq(data), {
@@ -863,6 +952,10 @@ export function refreshOpenTaskThreadChildren(host: HostConfig, todoIds: readonl
 }
 
 export function disposeTaskThread(todoId: string): void {
+  const host = hostConfig();
+  if (host) saveThreadSnapshot(host.url, todoId, threadStore.get(todoId));
+  threadLiveCaps.delete(todoId);
+  threadLatestSeqs.delete(todoId);
   threadRequests.set(todoId, (threadRequests.get(todoId) ?? 0) + 1);
   closeThreadStream(todoId);
   clearThreadChildrenTimer(todoId);
@@ -899,6 +992,9 @@ export function disposeAllTaskThreads(): void {
   threadChildrenTimers.clear();
   threadHandoffSessions.clear();
   threadLoadedEarlier.clear();
+  threadLiveCaps.clear();
+  threadLatestSeqs.clear();
+  clearCachedOarSessions();
   batch(() => {
     for (const [id, sig] of threadSignals) sig.set(emptyTaskThread(id));
     threadSignals.clear();

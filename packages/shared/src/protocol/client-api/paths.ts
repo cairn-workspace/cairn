@@ -90,12 +90,13 @@ export const oarSessionPath = (sessionId: string) =>
   `/api/oar/sessions/${enc(sessionId, 'sessionId')}`;
 export const oarSessionRecordsPath = (
   sessionId: string,
-  query?: { viewKind?: string; limit?: number; beforeSeq?: number },
+  query?: { viewKind?: string; limit?: number; beforeSeq?: number; afterSeq?: number },
 ) =>
   appendQuery(`/api/oar/sessions/${enc(sessionId, 'sessionId')}/records`, [
     ['viewKind', query?.viewKind],
     ['limit', query?.limit],
     ['beforeSeq', query?.beforeSeq],
+    ['afterSeq', query?.afterSeq],
   ]);
 export const oarSessionInputPath = (sessionId: string, clientMessageId?: string) =>
   clientMessageId

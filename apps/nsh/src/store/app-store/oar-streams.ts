@@ -12,7 +12,15 @@ import { batch, computed, signal } from "nsh";
 import type { CairnTodo, HostConfig, OarHandoffTarget, OarQueuedInput, OarStreamRecord } from "../../api/types";
 import { phaseTone } from "../../lib/format";
 import {
+  clearCachedOarSessions,
+  deleteCachedOarSession,
+  fetchIncrementalOarRecords,
+  getCachedOarSession,
+  saveCachedOarSession,
+} from "../../lib/oar-session-cache";
+import {
   capLiveRecords,
+  MAX_LIVE_OAR_RECORDS,
   changesSessionStatus,
   createOarRecordBatcher,
   hasMoreEarlierRecords,
@@ -34,6 +42,23 @@ let recordRequest = 0;
 
 let workerSessionId: string | null = null;
 let workerLoadedEarlier = false;
+let workerLiveCap = MAX_LIVE_OAR_RECORDS;
+let workerLatestSeq = 0;
+function saveWorkerSnapshot(hostUrl: string): void {
+  const recs = oarRecords();
+  if (!workerSessionId || recs.length === 0) return;
+  saveCachedOarSession({
+    hostUrl,
+    sessionId: workerSessionId,
+    records: recs,
+    latestGlobalSeq: Math.max(workerLatestSeq, recs.at(-1)?.globalSeq ?? 0),
+    nativeAgents: nativeAgents(),
+    session: currentOarSession(),
+    earlierNextBeforeSeq: workerEarlierNextBeforeSeq(),
+    earlierExhausted: workerEarlierExhausted(),
+    loadedEarlier: workerLoadedEarlier,
+  });
+}
 const workerEarlierNextBeforeSeq = signal<number | null>(null);
 const workerEarlierExhausted = signal(false);
 
@@ -86,7 +111,7 @@ export async function inspectHelper(session: ChildSession) {
     if (view && helperRequest === request) helperView.set({ ...view, ...patch });
   };
   try {
-    const data = await fetchOarRecords(host, session.id, 200);
+    const data = await fetchOarRecords(host, session.id);
     if (!helperView() || helperRequest !== request) return;
     update({ loading: false, records: data.records });
     const stream = openRecordStream(host, session.id, newestSeq(data), {
@@ -155,7 +180,7 @@ function receiveWorkerRecords(host: HostConfig, records: OarStreamRecord[]) {
   batch(() => {
     oarRecords.update((prev) => {
       const merged = mergeRecords(prev, records);
-      return workerLoadedEarlier ? merged : capLiveRecords(merged);
+      return workerLoadedEarlier ? merged : capLiveRecords(merged, workerLiveCap);
     });
     if (agents.size !== nativeAgents().length) nativeAgents.set([...agents.values()]);
     dropEchoedInputs(records);
@@ -178,39 +203,88 @@ export async function loadWorkerRecords(host: HostConfig, id: string) {
   const request = ++recordRequest;
   if (workerStream && (workerStream.sessionId !== id || workerStream.hostUrl !== host.url))
     closeWorkerStream();
-  if (workerSessionId !== id) {
-    workerLoadedEarlier = false;
-    oarRecords.set([]);
-    currentOarSession.set(null);
+  const switched = workerSessionId !== id;
+  if (switched && workerSessionId) {
+    saveWorkerSnapshot(host.url);
+  }
+  const cached = switched ? getCachedOarSession(host.url, id) : null;
+  if (switched) {
+    workerLoadedEarlier = cached?.loadedEarlier ?? false;
+    workerLiveCap = Math.max(MAX_LIVE_OAR_RECORDS, cached?.records.length ?? MAX_LIVE_OAR_RECORDS);
+    workerLatestSeq = cached?.latestGlobalSeq ?? 0;
+    oarRecords.set(cached ? cached.records : []);
+    currentOarSession.set(cached ? cached.session : null);
+    if (cached) nativeAgents.set(cached.nativeAgents);
     earlierError.set(null);
-    workerEarlierNextBeforeSeq.set(null);
-    workerEarlierExhausted.set(false);
+    workerEarlierNextBeforeSeq.set(cached ? cached.earlierNextBeforeSeq : null);
+    workerEarlierExhausted.set(cached ? cached.earlierExhausted : false);
   }
   workerSessionId = id;
   void loadChildren(host, id, request);
   oarLoading.set(oarRecords().length === 0);
   oarError.set(null);
   try {
-    const [res, sessionMeta] = await Promise.all([
-      fetchOarRecords(host, id, 200),
-      fetchOarSession(host, id).catch(() => null),
-    ]);
-    if (request !== recordRequest || currentTodo()?.oarSessionId !== id) return;
-    if (sessionMeta) {
-      pruneSwitchState(sessionMeta);
-      currentOarSession.set(sessionMeta);
+    let streamAfterSeq = 0;
+    const applyFull = (res: Awaited<ReturnType<typeof fetchOarRecords>>, replace: boolean) => {
+      const cursor = resolveInitialEarlierCursor(res.records, res.nextBeforeSeq);
+      streamAfterSeq = newestSeq(res);
+      workerLatestSeq = streamAfterSeq;
+      batch(() => {
+        nativeAgents.set(res.nativeAgents);
+        const nextRecords = replace ? res.records : joinNewestPage(oarRecords(), res.records);
+        workerLiveCap = Math.max(MAX_LIVE_OAR_RECORDS, nextRecords.length);
+        oarRecords.set(nextRecords);
+        workerEarlierNextBeforeSeq.set(cursor.nextBeforeSeq);
+        workerEarlierExhausted.set(cursor.exhausted);
+        dropEchoedInputs(res.records);
+      });
+      saveWorkerSnapshot(host.url);
+    };
+    if (cached) {
+      const [delta, sessionMeta] = await Promise.all([
+        fetchIncrementalOarRecords(host, id, cached.latestGlobalSeq),
+        fetchOarSession(host, id).catch(() => null),
+      ]);
+      if (request !== recordRequest || currentTodo()?.oarSessionId !== id) return;
+      if (sessionMeta) {
+        pruneSwitchState(sessionMeta);
+        currentOarSession.set(sessionMeta);
+      }
+      if (delta.mode === "delta") {
+        streamAfterSeq = Math.max(cached.latestGlobalSeq, delta.latestGlobalSeq);
+        workerLatestSeq = streamAfterSeq;
+        batch(() => {
+          if (delta.nativeAgents.length > 0) nativeAgents.set(delta.nativeAgents);
+          if (delta.records.length > 0) {
+            const merged = mergeRecords(oarRecords(), delta.records);
+            workerLiveCap = Math.max(MAX_LIVE_OAR_RECORDS, merged.length);
+            oarRecords.set(merged);
+            dropEchoedInputs(delta.records);
+          }
+        });
+        saveWorkerSnapshot(host.url);
+      } else {
+        deleteCachedOarSession(host.url, id);
+        workerLoadedEarlier = false;
+        const res = await fetchOarRecords(host, id);
+        if (request !== recordRequest || currentTodo()?.oarSessionId !== id) return;
+        applyFull(res, true);
+      }
+    } else {
+      const [res, sessionMeta] = await Promise.all([
+        fetchOarRecords(host, id),
+        fetchOarSession(host, id).catch(() => null),
+      ]);
+      if (request !== recordRequest || currentTodo()?.oarSessionId !== id) return;
+      if (sessionMeta) {
+        pruneSwitchState(sessionMeta);
+        currentOarSession.set(sessionMeta);
+      }
+      applyFull(res, false);
     }
-    const cursor = resolveInitialEarlierCursor(res.records, res.nextBeforeSeq);
-    batch(() => {
-      nativeAgents.set(res.nativeAgents);
-      oarRecords.set(joinNewestPage(oarRecords(), res.records));
-      workerEarlierNextBeforeSeq.set(cursor.nextBeforeSeq);
-      workerEarlierExhausted.set(cursor.exhausted);
-      dropEchoedInputs(res.records);
-    });
     if (workerStream) return;
     const batcher = createOarRecordBatcher((records) => receiveWorkerRecords(host, records));
-    const stream = openRecordStream(host, id, newestSeq(res), {
+    const stream = openRecordStream(host, id, streamAfterSeq, {
       onRecords: (records) => batcher.push(records),
       onReconnecting: (reconnecting) => oarReconnecting.set(reconnecting),
       onExpired: () => {
@@ -218,6 +292,7 @@ export async function loadWorkerRecords(host: HostConfig, id: string) {
         workerStream?.close();
         workerStream = null;
         workerLoadedEarlier = false;
+        deleteCachedOarSession(host.url, id);
         oarRecords.set([]);
         void loadWorkerRecords(host, id);
       },
@@ -437,7 +512,7 @@ export async function loadEarlierRecords(): Promise<boolean> {
   try {
     let addedAny = false;
     for (let attempt = 0; attempt < MAX_COMPACT_SKIP_PAGES; attempt += 1) {
-      const page = await fetchOarRecords(host, id, 200, cursor);
+      const page = await fetchOarRecords(host, id, undefined, cursor);
       if (workerSessionId !== id) return false;
       const currentRecords = oarRecords();
       const next = resolveNextEarlierCursor({
@@ -478,6 +553,9 @@ export function getWorkerSessionId(): string | null {
 }
 
 export function resetWorkerRecordState() {
+  workerLiveCap = MAX_LIVE_OAR_RECORDS;
+  workerLatestSeq = 0;
+  clearCachedOarSessions();
   recordRequest++;
   workerSessionId = null;
   workerLoadedEarlier = false;
