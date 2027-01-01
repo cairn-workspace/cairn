@@ -110,6 +110,7 @@ export const enUSLibSearchVoice: Record<keyof typeof zhCNLibSearchVoice, string>
   "standing.rateLimitWaitAutoResumeAt": "Rate limited · auto-resumes {time}",
   "standing.rateLimitWaitResumeAt": "Rate limited · resets {time}",
   "standing.needsAnswer": "Needs reply",
+  "standing.resultReady": "Result ready",
   "standing.waitingPrereq": "Waiting on prerequisite",
   "standing.readyToStart": "Ready to start",
   "standing.withChanges": "{phase} · Changes",

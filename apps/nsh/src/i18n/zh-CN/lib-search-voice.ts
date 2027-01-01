@@ -108,6 +108,7 @@ export const zhCNLibSearchVoice = {
   "standing.rateLimitWaitAutoResumeAt": "已限流 · {time} 自动继续",
   "standing.rateLimitWaitResumeAt": "已限流 · {time} 恢复",
   "standing.needsAnswer": "待回答",
+  "standing.resultReady": "结论待看",
   "standing.waitingPrereq": "等前置任务完成",
   "standing.readyToStart": "准备开工",
   "standing.withChanges": "{phase} · 有改动",

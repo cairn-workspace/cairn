@@ -58,6 +58,11 @@ function asksWhileRunning(todo: CairnTodo): boolean {
   return todo.section === "needs_input" && phaseTone(todo.phase) === "running";
 }
 
+/** A finished research task whose result waits to be read: nothing is asked. */
+export function resultReady(todo: CairnTodo): boolean {
+  return todo.mode === "lookup" && todo.phase === "needs_input";
+}
+
 export function taskTone(todo: CairnTodo | null | undefined): ReturnType<typeof phaseTone> {
   if (todo && isArchivedSidebarTodo(todo)) return "done";
   if (todo?.waitingOn?.on === "machine" || todo?.waitingOn?.on === "watch" || todo?.quotaWait) return "done";
@@ -135,6 +140,7 @@ export function taskStanding(todo: CairnTodo): string {
   if (merge) return merge;
   if (todo.waitingOn?.on === "watch") return watchStanding(todo);
   if (asksWhileRunning(todo)) return t("standing.needsAnswer");
+  if (resultReady(todo)) return t("standing.resultReady");
   if (phaseTone(todo.phase) === "running" || todo.phase === "queued") {
     const preparing = preparingLabel(todo.execution?.preparing);
     if (preparing) return preparing;

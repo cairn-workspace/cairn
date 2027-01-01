@@ -2,7 +2,7 @@ import { Canvas, type CanvasRenderingContext2D, cleanup, effect, Path2D, reduceM
 import { isCompletedSidebarTodo } from "../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import type { CairnTodo } from "../api/types";
 import type { ThreadReportPhase } from "../lib/reported-tasks";
-import { mergeState, taskTone } from "../lib/task-standing";
+import { mergeState, resultReady, taskTone } from "../lib/task-standing";
 import { motionActive } from "./app-focus";
 import { Icon, type BrandToneKey, resolveToneColor } from "./icons";
 
@@ -130,6 +130,7 @@ export function signOf(todo: CairnTodo): { state: SignState; tone: BrandToneKey 
   if (todo.waitingOn || todo.quotaWait) return { state: "still", tone: "muted" };
   if (todo.mergeConflict?.state === "stuck") return { state: "x-circle", tone: "error" };
   if (tone === "running" || mergeState(todo) === "shipping") return { state: "turning", tone: "muted" };
+  if (resultReady(todo)) return { state: "check-circle", tone: "waiting" };
   if (tone === "waiting") {
     return { state: todo.phase === "waiting_merge" ? "git-merge" : "help", tone };
   }
