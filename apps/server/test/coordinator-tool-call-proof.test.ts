@@ -4,9 +4,10 @@ import { join } from 'node:path';
 import type { OarRuntimeSession } from '@cairn/oar-runtime';
 import { type MachineAccountEntry, RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { team as teamTable } from '../src/db/schema.js';
 import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import { TOOL_CALL_VOUCHES_MS } from '../src/runtime/coordinator/oar-coordinator-supervisor/turn-execution.js';
 import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { bootServer, insertMachine } from './helpers.js';
@@ -254,5 +255,60 @@ describe('Coordinator tool-call proof and standalone allowance detection (#9208)
     });
     expect(res.status).toBe('completed');
     expect(res.assistantText).toBe('Recovered on acct-b.');
+  });
+
+  const onlyTalks = ({ emit }: { emit: (events: unknown[]) => void }) =>
+    emit([
+      { kind: 'text_delta', text: '已派发任务' },
+      { kind: 'turn_ended', outcome: { kind: 'completed' } },
+    ]);
+  const turn = (s: ReturnType<typeof setup>['s'], threadId: string) => ({
+    teamId: s.team.id,
+    threadId,
+    kind: 'user' as const,
+    prompt: 'Dispatch a task',
+    runtime: 'antigravity' as const,
+    model: 'gemini-4-hydrogen',
+  });
+
+  it('checks again once the last tool call is old: an allowance can run out in the middle of a session', async () => {
+    let calls = true;
+    const { s, supervisor } = setup([acct('acct-a')], (ctx) => {
+      if (!calls) return onlyTalks(ctx);
+      ctx.emit([
+        { kind: 'tool_call_started', callId: 'tc', tool: 'dispatch_task', input: {} },
+        { kind: 'tool_call_ended', callId: 'tc', result: { ok: true }, isError: false },
+        { kind: 'text_delta', text: 'Dispatched.' },
+        { kind: 'turn_ended', outcome: { kind: 'completed' } },
+      ]);
+    });
+    expect((await supervisor.runTurn(turn(s, 'thread-proof-old'))).status).toBe('completed');
+    calls = false;
+    expect((await supervisor.runTurn(turn(s, 'thread-proof-old'))).status).toBe('completed');
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now + TOOL_CALL_VOUCHES_MS + 1);
+    try {
+      const late = await supervisor.runTurn(turn(s, 'thread-proof-old'));
+      expect(late.status).toBe('failed');
+      expect(late.assistantText).toBe('');
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('checks a CLI that has no account in Cairn', async () => {
+    const { s, supervisor } = setup([], onlyTalks);
+    const res = await supervisor.runTurn(turn(s, 'thread-proof-no-account'));
+    expect(res.status).toBe('failed');
+    expect(res.assistantText).toBe('');
+    expect(res.error).toContain('without any tools');
+  });
+
+  it('checks the account it moved to as well', async () => {
+    const { s, supervisor, sessionPrompts } = setup([acct('acct-a'), acct('acct-b')], onlyTalks);
+    const res = await supervisor.runTurn(turn(s, 'thread-proof-both'));
+    expect(res.status).toBe('failed');
+    expect(res.assistantText).toBe('');
+    expect(sessionPrompts[1]).toHaveLength(2);
   });
 });

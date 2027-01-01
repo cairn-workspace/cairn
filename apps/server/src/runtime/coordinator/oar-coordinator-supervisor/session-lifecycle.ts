@@ -678,7 +678,7 @@ export async function openManagedSession(
       pendingHandoff: owedHandoff(state.deps.store, sessionId),
       pendingToolsChangedNotice,
       currentToolSnapshot,
-      toolCallProven: false,
+      toolCallAt: null,
       compactDue: false,
       shadowCompactDue: false,
       shadowCompaction: null,
@@ -871,7 +871,7 @@ export async function reopenFreshSession(
     appendSystemPrompt,
     managed.mcpMount.tools,
   );
-  managed.toolCallProven = false;
+  managed.toolCallAt = null;
   managed.compactDue = false;
   oweHandoff(state, managed);
 }

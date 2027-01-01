@@ -80,6 +80,16 @@ import type {
   SupervisorState,
 } from './types.js';
 
+/** How long one tool call vouches for a session. */
+export const TOOL_CALL_VOUCHES_MS = 15 * 60_000;
+
+const NO_TOOLS_ERROR =
+  'quota: this model answered without any tools, which happens when its usage limit is reached. Nothing was done. Choose another model, or try again later.';
+
+function calledToolLately(managed: ManagedThreadSession): boolean {
+  return managed.toolCallAt !== null && nowMs() - managed.toolCallAt < TOOL_CALL_VOUCHES_MS;
+}
+
 async function probeCoordinatorToolAccess(
   managed: ManagedThreadSession,
   signal: AbortSignal,
@@ -426,7 +436,7 @@ export async function executeTurn(
             state.deps.convHub?.publishTextDelta(managed.threadId, delta);
           }
         } else if (event.kind === 'tool_call_started') {
-          managed.toolCallProven = true;
+          managed.toolCallAt = nowMs();
           if (interruptReplacementRef.current !== null) {
             interruptReplacementRef.current.madeProgress = true;
           }
@@ -1029,18 +1039,14 @@ export async function executeTurn(
         input.messageId !== undefined &&
         readTurnOutcome(state.deps.db, input.messageId) !== undefined;
       if (
-        attempt === 0 &&
         (terminalStatus ?? 'completed') === 'completed' &&
-        !managed.toolCallProven &&
+        !calledToolLately(managed) &&
         !sawToolCall &&
         toolOrder.length === 0 &&
         !hasPersistedOutcome &&
         !turnAbortController.signal.aborted &&
         (assistantText.trim() !== '' || sealedSegments.length > 0) &&
-        input.prompt !== COORDINATOR_MEMORY_FLUSH_PROMPT &&
-        managed.accountId !== undefined &&
-        state.deps.hub !== undefined &&
-        state.deps.user !== undefined
+        input.prompt !== COORDINATOR_MEMORY_FLUSH_PROMPT
       ) {
         let proven = false;
         probingToolAccess = true;
@@ -1050,10 +1056,15 @@ export async function executeTurn(
           probingToolAccess = false;
         }
         if (proven) {
-          managed.toolCallProven = true;
+          managed.toolCallAt = nowMs();
         } else if (!turnAbortController.signal.aborted) {
           assistantText = '';
           sealedSegments.length = 0;
+          if (managed.accountId === undefined || state.deps.hub === undefined) {
+            terminalStatus = 'failed';
+            terminalError = NO_TOOLS_ERROR;
+            break;
+          }
           const settled = settleCoordinatorQuotaFailure(
             {
               db: state.deps.db,
@@ -1086,6 +1097,11 @@ export async function executeTurn(
               },
             );
             await reopenFreshSession(state, managed);
+            if (attempt > 0) {
+              terminalStatus = 'failed';
+              terminalError = NO_TOOLS_ERROR;
+              break;
+            }
             resetTurn();
             quotaFailure = undefined;
             nextPrompt = composeTurnPrompt(state, managed, combinedPromptText, {
