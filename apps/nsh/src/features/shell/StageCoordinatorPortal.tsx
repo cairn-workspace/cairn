@@ -120,9 +120,7 @@ import { PendingAttachments, UserBubble } from "../conversation/MessageAttachmen
 import { createQuestionSession, QuestionPanel } from "../conversation/QuestionPanel";
 import {
   createQuestionComposerBridge,
-  QuestionComposerAttachments,
-  QuestionComposerControls,
-  QuestionComposerLeading,
+  QuestionComposerShell,
 } from "../conversation/QuestionComposerBridge";
 import { SharedComposerShell } from "../conversation/SharedComposerShell";
 
@@ -1163,19 +1161,13 @@ export function StageCoordinatorPortal() {
               <Each of={[questionBridge.editingQuestion() ? "question" : "chat"]} key={(slot) => slot}>
                 {(slot) =>
                   slot() === "question" && activeQuestion() ? (
-                    <SharedComposerShell
+                    <QuestionComposerShell
+                      bridge={questionBridge}
                       testID="stage-portal-composer"
                       sendTestID="stage-portal-send-btn"
                       surfaceRef={(r) => {
                         composerBarRef = r;
                       }}
-                      {...questionBridge.shellProps}
-                      placeholder={questionBridge.placeholder()}
-                      busy={questionBridge.busy()}
-                      singleRow={questionBridge.singleRow()}
-                      header={<QuestionComposerAttachments bridge={questionBridge} />}
-                      leading={<QuestionComposerLeading bridge={questionBridge} />}
-                      controls={<QuestionComposerControls bridge={questionBridge} />}
                     />
                   ) : (
                     <SharedComposerShell

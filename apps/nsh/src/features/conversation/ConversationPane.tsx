@@ -173,6 +173,7 @@ import {
   QuestionComposerAttachments,
   QuestionComposerControls,
   QuestionComposerLeading,
+  QuestionComposerShell,
 } from "./QuestionComposerBridge";
 import { handKeyToCard } from "../settings/SecretCard";
 import { StartPage, startLift } from "../shell/StartPage";
@@ -1322,17 +1323,11 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
                   <Each of={[questionBridge.editingQuestion() ? "question" : "chat"]} key={(slot) => slot}>
                     {(slot) =>
                       slot() === "question" && activeQuestion() ? (
-                        <SharedComposerShell
+                        <QuestionComposerShell
+                          bridge={questionBridge}
                           testID="composer-bar"
                           sendTestID="composer-send-btn"
                           surfaceRef={(r) => { composerBarRef = r; }}
-                          {...questionBridge.shellProps}
-                          placeholder={questionBridge.placeholder()}
-                          busy={questionBridge.busy()}
-                          singleRow={questionBridge.singleRow()}
-                          header={<QuestionComposerAttachments bridge={questionBridge} />}
-                          leading={<QuestionComposerLeading bridge={questionBridge} />}
-                          controls={<QuestionComposerControls bridge={questionBridge} />}
                         />
                       ) : (
                         <SharedComposerShell
