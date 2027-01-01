@@ -1,5 +1,4 @@
 import {
-  isChiefSideThreadId,
   isSafeAutomationRegex,
   type MachineScriptWatchEventBody,
   type MachineScriptWatchStartEvent,
@@ -21,14 +20,15 @@ import {
   type ScriptProbeSpec,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
+import { z } from 'zod';
 import type { Db } from '../../db/client.js';
-import { automationRun, chiefThread, machine, project, schedule, todo } from '../../db/schema.js';
+import { automationRun, machine, schedule } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 import { formatCrossBoundaryIngress } from '../../runtime/security/ingress-trust.js';
-import { projectOfTodo } from '../../state/projects/git.js';
 import { automationTriggerKey } from './automation-pipeline.js';
+import { isScheduleTargetActive } from './event-triggers.js';
 import {
   clearScheduleDueEvent,
   createSchedule,
@@ -142,43 +142,32 @@ export function normalizeScriptProbeSpec(input: {
   };
 }
 
-function isRowTargetActive(db: Db, row: typeof schedule.$inferSelect): boolean {
-  if (row.chiefThreadId !== null) {
-    const threadRow = db
-      .select()
-      .from(chiefThread)
-      .where(eq(chiefThread.id, row.chiefThreadId))
-      .get();
-    if (
-      threadRow === undefined ||
-      isChiefSideThreadId(threadRow.id) ||
-      threadRow.teamId !== row.teamId ||
-      threadRow.archivedAt !== null
-    ) {
-      return false;
-    }
-    if (threadRow.projectId === null) return true;
-    const projectRow = db
-      .select({ teamId: project.teamId, archivedAt: project.archivedAt })
-      .from(project)
-      .where(eq(project.id, threadRow.projectId))
-      .get();
-    return (
-      projectRow !== undefined && projectRow.teamId === row.teamId && projectRow.archivedAt === null
-    );
-  }
-  if (row.todoId !== null) {
-    const todoRow = db.select().from(todo).where(eq(todo.id, row.todoId)).get();
-    if (todoRow === undefined || todoRow.teamId !== row.teamId || todoRow.archivedAt !== null) {
-      return false;
-    }
-    const projectRow = projectOfTodo(db, todoRow);
-    return (
-      projectRow !== undefined && projectRow.teamId === row.teamId && projectRow.archivedAt === null
-    );
-  }
-  return false;
-}
+export const scriptWatchCreateSchemaFields = {
+  action: z.literal('create'),
+  kind: z.literal('script'),
+  command: z.string().trim().min(1).max(4_000),
+  intervalSeconds: z
+    .number()
+    .int()
+    .min(SCRIPT_PROBE_MIN_INTERVAL_SECONDS)
+    .max(SCRIPT_PROBE_MAX_INTERVAL_SECONDS)
+    .optional(),
+  probeTimeoutSeconds: z
+    .number()
+    .int()
+    .min(SCRIPT_PROBE_MIN_PROBE_TIMEOUT_SECONDS)
+    .max(SCRIPT_PROBE_MAX_PROBE_TIMEOUT_SECONDS)
+    .optional(),
+  timeoutSeconds: z
+    .number()
+    .int()
+    .min(SCRIPT_PROBE_MIN_TIMEOUT_SECONDS)
+    .max(SCRIPT_PROBE_MAX_TIMEOUT_SECONDS)
+    .optional(),
+  expectStdoutRegex: z.string().min(1).max(200).optional(),
+  maxConsecutiveErrors: z.number().int().min(1).max(SCRIPT_PROBE_MAX_CONSECUTIVE_ERRORS).optional(),
+  note: z.string().trim().min(1).max(16_000).optional(),
+};
 
 export function buildScriptWatchStartEvent(
   row: Pick<typeof schedule.$inferSelect, 'id' | 'triggerSpec' | 'nextRunAt' | 'createdAt'>,
@@ -325,7 +314,7 @@ export function syncActiveScriptWatchesForMachine(
   let pushed = 0;
   for (const row of rows) {
     if (row.pausedReason !== null || row.triggerSpec?.scriptProbe === undefined) continue;
-    if (!isRowTargetActive(db, row)) continue;
+    if (!isScheduleTargetActive(db, row)) continue;
     if (row.nextRunAt !== null && row.nextRunAt <= now) continue;
     if (pushScriptWatchStart(machineHub, row, now)) pushed += 1;
   }
@@ -345,7 +334,7 @@ export function ingestScriptWatchEvent(
     row.pausedReason !== null ||
     row.machineId !== machineId ||
     row.triggerSpec?.scriptProbe === undefined ||
-    !isRowTargetActive(deps.db, row)
+    !isScheduleTargetActive(deps.db, row)
   ) {
     return { result: 'ignored' };
   }

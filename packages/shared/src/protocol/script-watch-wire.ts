@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { epochMs, recordId } from './common.js';
+import { epochMs, nonBlankText, recordId } from './common.js';
 import {
   SCRIPT_PROBE_MAX_CONSECUTIVE_ERRORS,
   SCRIPT_PROBE_MAX_INTERVAL_SECONDS,
@@ -51,7 +51,7 @@ export const machineScriptWatchEventBodySchema = z.strictObject({
   probeCount: z.number().int().min(0),
   elapsedMs: z.number().int().min(0),
   exitCode: z.number().int().nullable(),
-  summary: z.string().max(SCRIPT_PROBE_SUMMARY_MAX_CHARS).nullable(),
-  reason: z.string().max(500).nullable(),
+  summary: nonBlankText.max(SCRIPT_PROBE_SUMMARY_MAX_CHARS).nullable(),
+  reason: nonBlankText.max(500).nullable(),
 });
 export type MachineScriptWatchEventBody = z.infer<typeof machineScriptWatchEventBodySchema>;

@@ -107,7 +107,7 @@ function resolveProjectForEvent(
   return null;
 }
 
-function isScheduleTargetActive(db: Db, row: typeof schedule.$inferSelect): boolean {
+export function isScheduleTargetActive(db: Db, row: typeof schedule.$inferSelect): boolean {
   if (row.chiefThreadId !== null) {
     const threadRow = db
       .select()

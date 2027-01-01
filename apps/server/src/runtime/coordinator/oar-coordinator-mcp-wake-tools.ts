@@ -6,20 +6,16 @@ import {
   PR_SUBSCRIPTION_MAX_DEBOUNCE_MS,
   PR_SUBSCRIPTION_MAX_WAKES,
   prSubscriptionEventSchema,
-  SCRIPT_PROBE_MAX_CONSECUTIVE_ERRORS,
-  SCRIPT_PROBE_MAX_INTERVAL_SECONDS,
-  SCRIPT_PROBE_MAX_PROBE_TIMEOUT_SECONDS,
-  SCRIPT_PROBE_MAX_TIMEOUT_SECONDS,
-  SCRIPT_PROBE_MIN_INTERVAL_SECONDS,
-  SCRIPT_PROBE_MIN_PROBE_TIMEOUT_SECONDS,
-  SCRIPT_PROBE_MIN_TIMEOUT_SECONDS,
   TOOL_NAMES,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { machine, project, session, todo } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
-import { createScriptWatch } from '../../state/schedules/script-watch.js';
+import {
+  createScriptWatch,
+  scriptWatchCreateSchemaFields,
+} from '../../state/schedules/script-watch.js';
 import {
   COORDINATOR_SEND_LATER_PREFIX,
   cancelWatch,
@@ -63,35 +59,7 @@ const watchArgsSchema = z.union([
     requestId: z.string().trim().min(1).optional(),
   }),
   z.object({
-    action: z.literal('create'),
-    kind: z.literal('script'),
-    command: z.string().trim().min(1).max(4_000),
-    intervalSeconds: z
-      .number()
-      .int()
-      .min(SCRIPT_PROBE_MIN_INTERVAL_SECONDS)
-      .max(SCRIPT_PROBE_MAX_INTERVAL_SECONDS)
-      .optional(),
-    probeTimeoutSeconds: z
-      .number()
-      .int()
-      .min(SCRIPT_PROBE_MIN_PROBE_TIMEOUT_SECONDS)
-      .max(SCRIPT_PROBE_MAX_PROBE_TIMEOUT_SECONDS)
-      .optional(),
-    timeoutSeconds: z
-      .number()
-      .int()
-      .min(SCRIPT_PROBE_MIN_TIMEOUT_SECONDS)
-      .max(SCRIPT_PROBE_MAX_TIMEOUT_SECONDS)
-      .optional(),
-    expectStdoutRegex: z.string().min(1).max(200).optional(),
-    maxConsecutiveErrors: z
-      .number()
-      .int()
-      .min(1)
-      .max(SCRIPT_PROBE_MAX_CONSECUTIVE_ERRORS)
-      .optional(),
-    note: z.string().trim().min(1).max(16_000).optional(),
+    ...scriptWatchCreateSchemaFields,
     targetThreadId: z.string().trim().min(1).optional(),
     taskId: z.string().trim().min(1).optional(),
     requestId: z.string().trim().min(1).optional(),

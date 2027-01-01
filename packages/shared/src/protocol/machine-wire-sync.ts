@@ -294,6 +294,12 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/watch/script/event',
+    reason:
+      '[design] #9148 Runner-reported script watch match/timeout/error lifecycle event scoped to the authenticated machine',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/worktrees/remove/{requestId}',
     reason: '[design] #6370 correlated runner reply after removing a requested worktree',
   },

@@ -5,13 +5,6 @@ import {
   PR_SUBSCRIPTION_MAX_DEBOUNCE_MS,
   PR_SUBSCRIPTION_MAX_WAKES,
   prSubscriptionEventSchema,
-  SCRIPT_PROBE_MAX_CONSECUTIVE_ERRORS,
-  SCRIPT_PROBE_MAX_INTERVAL_SECONDS,
-  SCRIPT_PROBE_MAX_PROBE_TIMEOUT_SECONDS,
-  SCRIPT_PROBE_MAX_TIMEOUT_SECONDS,
-  SCRIPT_PROBE_MIN_INTERVAL_SECONDS,
-  SCRIPT_PROBE_MIN_PROBE_TIMEOUT_SECONDS,
-  SCRIPT_PROBE_MIN_TIMEOUT_SECONDS,
   taskAppOfferSchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
@@ -21,7 +14,10 @@ import { todo } from '../../db/schema.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { oarStreamStoreOf } from '../../runtime/oar/oar-worker-dispatch-context.js';
 import { offerTaskApp } from '../../runtime/tasks/task-apps.js';
-import { createScriptWatch } from '../../state/schedules/script-watch.js';
+import {
+  createScriptWatch,
+  scriptWatchCreateSchemaFields,
+} from '../../state/schedules/script-watch.js';
 import {
   cancelWatch,
   createWatchUrl,
@@ -69,36 +65,8 @@ const oarHostToolWatchBodySchema = z.union([
   z.object({
     ...oarHostToolSessionBindingShape,
     requestId: z.string().min(1).max(256).optional(),
-    action: z.literal('create'),
-    kind: z.literal('script'),
-    command: z.string().trim().min(1).max(4_000),
+    ...scriptWatchCreateSchemaFields,
     cwd: z.string().trim().min(1).max(4_096).optional(),
-    intervalSeconds: z
-      .number()
-      .int()
-      .min(SCRIPT_PROBE_MIN_INTERVAL_SECONDS)
-      .max(SCRIPT_PROBE_MAX_INTERVAL_SECONDS)
-      .optional(),
-    probeTimeoutSeconds: z
-      .number()
-      .int()
-      .min(SCRIPT_PROBE_MIN_PROBE_TIMEOUT_SECONDS)
-      .max(SCRIPT_PROBE_MAX_PROBE_TIMEOUT_SECONDS)
-      .optional(),
-    timeoutSeconds: z
-      .number()
-      .int()
-      .min(SCRIPT_PROBE_MIN_TIMEOUT_SECONDS)
-      .max(SCRIPT_PROBE_MAX_TIMEOUT_SECONDS)
-      .optional(),
-    expectStdoutRegex: z.string().min(1).max(200).optional(),
-    maxConsecutiveErrors: z
-      .number()
-      .int()
-      .min(1)
-      .max(SCRIPT_PROBE_MAX_CONSECUTIVE_ERRORS)
-      .optional(),
-    note: z.string().trim().min(1).max(16_000).optional(),
   }),
   z.object({
     ...oarHostToolSessionBindingShape,

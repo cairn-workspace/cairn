@@ -1,11 +1,7 @@
-import {
-  isChiefSideThreadId,
-  type PrSubscriptionSpec,
-  type ScheduleTriggerSpec,
-} from '@cairn/shared';
+import type { PrSubscriptionSpec, ScheduleTriggerSpec } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { automationDeliveryLog, chiefThread, project, schedule, todo } from '../../db/schema.js';
+import { automationDeliveryLog, project, schedule } from '../../db/schema.js';
 import {
   type FetchLike,
   type GithubCheckRun,
@@ -24,9 +20,9 @@ import {
   checkTallyOf,
   latestCheckRunsByName,
 } from '../../runtime/tasks/thread-pr.js';
-import { githubRepoOfProject, projectOfTodo } from '../../state/projects/git.js';
+import { githubRepoOfProject } from '../../state/projects/git.js';
 import type { TeamStreamHub } from '../../system/events.js';
-import { ingestExternalEventTrigger } from './event-triggers.js';
+import { ingestExternalEventTrigger, isScheduleTargetActive } from './event-triggers.js';
 
 const FAILED_CHECK_CONCLUSIONS: ReadonlySet<string> = new Set([
   'failure',
@@ -67,44 +63,6 @@ function splitFullRepo(fullName: string): { owner: string; repo: string } | null
   const slash = fullName.indexOf('/');
   if (slash <= 0 || slash === fullName.length - 1) return null;
   return { owner: fullName.slice(0, slash), repo: fullName.slice(slash + 1) };
-}
-
-function isTargetActive(db: Db, row: typeof schedule.$inferSelect): boolean {
-  if (row.chiefThreadId !== null) {
-    const threadRow = db
-      .select()
-      .from(chiefThread)
-      .where(eq(chiefThread.id, row.chiefThreadId))
-      .get();
-    if (
-      threadRow === undefined ||
-      isChiefSideThreadId(threadRow.id) ||
-      threadRow.teamId !== row.teamId ||
-      threadRow.archivedAt !== null
-    ) {
-      return false;
-    }
-    if (threadRow.projectId === null) return true;
-    const projectRow = db
-      .select({ teamId: project.teamId, archivedAt: project.archivedAt })
-      .from(project)
-      .where(eq(project.id, threadRow.projectId))
-      .get();
-    return (
-      projectRow !== undefined && projectRow.teamId === row.teamId && projectRow.archivedAt === null
-    );
-  }
-  if (row.todoId !== null) {
-    const todoRow = db.select().from(todo).where(eq(todo.id, row.todoId)).get();
-    if (todoRow === undefined || todoRow.teamId !== row.teamId || todoRow.archivedAt !== null) {
-      return false;
-    }
-    const projectRow = projectOfTodo(db, todoRow);
-    return (
-      projectRow !== undefined && projectRow.teamId === row.teamId && projectRow.archivedAt === null
-    );
-  }
-  return false;
 }
 
 function extractMergeOnlyPrTarget(
@@ -189,7 +147,7 @@ export function listActivePrSubscriptionTargets(
 
   const targets: PrSubscriptionPollTarget[] = [];
   for (const row of rows) {
-    if (!isTargetActive(db, row)) continue;
+    if (!isScheduleTargetActive(db, row)) continue;
     const prSub = row.triggerSpec?.prSubscription;
     if (prSub !== undefined) {
       const repoRef = resolveRepoForSchedule(db, row, prSub.repo);
