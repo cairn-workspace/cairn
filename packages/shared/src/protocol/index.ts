@@ -31,6 +31,7 @@ export * from './project-create-request.js';
 export { NEEDS_OWNER_LABEL, RUNNER_OFFLINE_NOTICE_PREFIX } from './prompt-protocol-markers.js';
 export * from './replies-tail.js';
 export * from './rest.js';
+export * from './script-watch-wire.js';
 export * from './search.js';
 export * from './secret-request.js';
 export * from './sse.js';

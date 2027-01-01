@@ -42,6 +42,7 @@ import {
   toConnectorRecord,
   updateMcpConnector,
 } from '../../integrations/mcp-servers.js';
+import { githubAppOfDeps } from '../../integrations/mcp-servers-store.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import { settleInteractionCard } from '../../runtime/coordinator/interaction-card-settlement.js';
@@ -228,7 +229,14 @@ export function createMcpConnectorResourceRoutes(ctx: AppContext) {
       const body = c.req.valid('json');
       c.header('Cache-Control', 'no-store');
       const settled = await settleInteractionCard(
-        { ...svcOf(ctx), reposDir: ctx.reposDir },
+        {
+          ...svcOf(ctx),
+          reposDir: ctx.reposDir,
+          ...(ctx.githubBaseFetch !== undefined ? { githubBaseFetch: ctx.githubBaseFetch } : {}),
+          githubApp: githubAppOfDeps(
+            ctx.mcpGithubApp === undefined ? {} : { githubApp: ctx.mcpGithubApp },
+          ),
+        },
         { kind: 'connector', teamId, answer: body },
       );
       return c.json(settled.kind === 'connector' ? settled.card : null);

@@ -3,7 +3,7 @@ import { t } from "../../i18n";
 import { showToast } from "../../lib/toast";
 import { batch, openUrl, signal, Storage } from "nsh";
 import { Window } from "nsh/desktop";
-import { connectApp, createSchedule, createStdioMcpConnector, type CreateStdioMcpInput, deleteConnector, deleteSchedule, deleteSkill, fetchArchivedSkills, fetchSchedules, fetchSkillText, importSkill, restoreArchivedSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateConnector, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
+import { connectApp, createSchedule, createStdioMcpConnector, type CreateStdioMcpInput, deleteConnector, deleteSchedule, deleteSkill, fetchArchivedSkills, fetchGithubConnectionStatus, fetchSchedules, fetchSkillText, importSkill, restoreArchivedSkill, connectSlack, createSecret, decideImRequest, deleteImConnection, deleteSecret, fetchGlobalInstructions, issuePairingCode, pollGithubDevice, pollWechatLogin, reconnectIm, revokeDevice, saveGlobalInstructions, type SecretInput, startWechatLogin, updateConnector, updateSecretValue, runSchedule, saveComposioKey, setScheduleEnabled, setSkillEnabled, updateSchedule, deleteMemory, ensureProjectChannel, fetchComposioToolkits, fetchConversationUsage, fetchDailyUsage, fetchMemories, fetchSettingsSectionData, fetchDesignPages, patchMemory, reconnectApp } from "../../api/cairn-client";
 import type { ConnectAppInput, HostConfig, SettingsSectionId } from "../../api/types";
 import type { RawComposioToolkit } from "../../lib/mcp-directory";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
@@ -438,6 +438,107 @@ export function clearPendingAppOAuth(connectorId?: string | null) {
   for (const timer of pendingOAuthTimers.values()) clearTimeout(timer);
   pendingOAuthTimers.clear();
   if (pendingOAuthApps().size > 0) pendingOAuthApps.set(new Map());
+}
+
+const GITHUB_PERMISSIONS_POLL_INTERVAL_MS = 3_000;
+const GITHUB_PERMISSIONS_TIMEOUT_MS = 5 * 60_000;
+
+export const pendingGithubPermissions = signal<PendingOAuthApp | null>(null);
+let githubPermissionsTimer: ReturnType<typeof setTimeout> | null = null;
+let githubPermissionsGen = 0;
+let githubPermissionsChecking = false;
+
+function stopGithubPermissionsPolling() {
+  if (githubPermissionsTimer !== null) {
+    clearTimeout(githubPermissionsTimer);
+    githubPermissionsTimer = null;
+  }
+}
+
+export function cancelPendingGithubPermissions() {
+  githubPermissionsGen += 1;
+  stopGithubPermissionsPolling();
+  githubPermissionsChecking = false;
+  pendingGithubPermissions.set(null);
+}
+
+function scheduleNextGithubPermissionsPoll(gen: number) {
+  stopGithubPermissionsPolling();
+  githubPermissionsTimer = setTimeout(() => {
+    githubPermissionsTimer = null;
+    void pollGithubPermissionsOnce(gen);
+  }, GITHUB_PERMISSIONS_POLL_INTERVAL_MS);
+}
+
+async function pollGithubPermissionsOnce(gen: number): Promise<void> {
+  if (gen !== githubPermissionsGen) return;
+  const active = pendingGithubPermissions();
+  if (!active) return;
+  if (Date.now() - active.startedAt >= GITHUB_PERMISSIONS_TIMEOUT_MS) {
+    cancelPendingGithubPermissions();
+    showToast(t("apps.githubPermissionsTimeout"), { tone: "warn" });
+    return;
+  }
+  const host = hostConfig();
+  const teamId = bootstrapData()?.teamId;
+  if (!host || !teamId) {
+    scheduleNextGithubPermissionsPoll(gen);
+    return;
+  }
+  if (githubPermissionsChecking) {
+    scheduleNextGithubPermissionsPoll(gen);
+    return;
+  }
+  githubPermissionsChecking = true;
+  try {
+    const status = await fetchGithubConnectionStatus(host, teamId, { refresh: true });
+    if (gen !== githubPermissionsGen) return;
+    settingsCache.update((prev) => {
+      const currentAppsEntry = prev.apps;
+      const currentData = currentAppsEntry?.data;
+      const nextData =
+        currentData && typeof currentData === "object" && !Array.isArray(currentData)
+          ? { ...(currentData as Record<string, unknown>), githubConnection: status }
+          : { githubConnection: status };
+      return {
+        ...prev,
+        apps: {
+          ...(currentAppsEntry ?? { loading: false }),
+          loading: false,
+          data: nextData,
+        },
+      };
+    });
+    const missing = Array.isArray(status.missingPermissions) ? status.missingPermissions : [];
+    if (status.connected && missing.length === 0) {
+      cancelPendingGithubPermissions();
+      showToast(t("apps.githubPermissionsUpdated"), { tone: "ok" });
+      return;
+    }
+  } catch {
+    // Keep polling until permissions are confirmed or timeout elapses.
+  } finally {
+    githubPermissionsChecking = false;
+  }
+  if (gen === githubPermissionsGen && pendingGithubPermissions() !== null) {
+    scheduleNextGithubPermissionsPoll(gen);
+  }
+}
+
+export function startGithubPermissionsUpdate(url: string) {
+  const trimmed = url.trim();
+  if (!trimmed) return;
+  githubPermissionsGen += 1;
+  const gen = githubPermissionsGen;
+  stopGithubPermissionsPolling();
+  pendingGithubPermissions.set({ startedAt: Date.now(), url: trimmed });
+  void openUrl(trimmed);
+  scheduleNextGithubPermissionsPoll(gen);
+}
+
+export function checkPendingGithubPermissionsNow() {
+  if (pendingGithubPermissions() === null) return;
+  void pollGithubPermissionsOnce(githubPermissionsGen);
 }
 
 let githubAuthController: AbortController | null = null;

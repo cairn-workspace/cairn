@@ -1,5 +1,7 @@
 import { t } from "../../i18n";
 import { choosesMergeOption, questionCardOf, questionTaskOf, type QuestionAnswer, type SettledQuestion } from "../../lib/pending-question";
+import { githubPermissionsText } from "../../lib/github-permissions";
+import { RequestError } from "../../lib/request-error";
 import { showToast } from "../../lib/toast";
 import { enqueueOptimisticMutation } from "./mutation-outbox";
 import type { CodeRequestAnswer } from "../../../../../packages/shared/src/protocol/code-request";
@@ -265,6 +267,12 @@ export async function confirmConnectorRequest(requestId: string, connectorId?: s
       ...(connectorId ? { connectorId } : {}),
     });
   } catch (err) {
+    if (err instanceof RequestError && err.missingPermissions.length > 0) {
+      return t("connectorCard.permissionsStillMissing", { permissions: githubPermissionsText(err.missingPermissions) });
+    }
+    if (err instanceof RequestError && err.code === "github_permission_check_failed") {
+      return t("connectorCard.permissionsCheckFailed");
+    }
     return errorText(err);
   }
   await Promise.all([loadCurrentMessages(), refreshBootstrapQuiet()]);

@@ -4,9 +4,9 @@ import {
   isNonEndedOarSessionStatus,
   type TaskApp,
 } from '@cairn/shared';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { machine, project, session, todo } from '../db/schema.js';
+import { machine, project, schedule, session, todo } from '../db/schema.js';
 import { notFound } from '../lib/errors.js';
 
 export const DEFAULT_ARCHIVED_PROJECT_REPO_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -100,6 +100,23 @@ export function listReclaimableMachineWorkspaces(
     if (linked !== undefined) activeTodoIds.add(linked.id);
   }
 
+  const activeScriptWatchTodoIds = new Set<string>(
+    db
+      .select({ todoId: schedule.todoId, triggerSpec: schedule.triggerSpec })
+      .from(schedule)
+      .where(
+        and(
+          eq(schedule.teamId, input.teamId),
+          eq(schedule.enabled, true),
+          isNull(schedule.pausedReason),
+          isNotNull(schedule.todoId),
+        ),
+      )
+      .all()
+      .filter((row) => row.todoId !== null && row.triggerSpec?.scriptProbe !== undefined)
+      .map((row) => row.todoId as string),
+  );
+
   const filterSet =
     input.conversationIds === undefined ? null : new Set<string>(input.conversationIds);
 
@@ -142,6 +159,7 @@ export function listReclaimableMachineWorkspaces(
 
     const linkedTodo = todoByBuildId.get(worker.id);
     if (linkedTodo !== undefined && activeTodoIds.has(linkedTodo.id)) continue;
+    if (linkedTodo !== undefined && activeScriptWatchTodoIds.has(linkedTodo.id)) continue;
 
     if (linkedTodo === undefined) {
       if (isEndedOarSessionStatus(worker.status)) reclaimable.push(worker.id);

@@ -6,7 +6,11 @@ import {
   listCoordinatorTasks,
   taskMatchesQuery,
 } from '../src/runtime/coordinator/coordinator-task-list.js';
-import { handleListTasks } from '../src/runtime/coordinator/oar-coordinator-mcp-query.js';
+import {
+  handleInspectTask,
+  handleListTasks,
+} from '../src/runtime/coordinator/oar-coordinator-mcp-query.js';
+import { oarStreamPath } from '../src/runtime/oar/oar-stream-store.js';
 import { bootServer, seedResearchProject } from './helpers.js';
 
 describe('taskMatchesQuery', () => {
@@ -337,5 +341,100 @@ describe('listCoordinatorTasks and handleListTasks visibility scope', () => {
     expect(res.tasks.map((t) => t.todoId)).toContain('todo-web-1');
     expect(res.tasks[0]?.status).toBe('running');
     expect(JSON.stringify(res)).not.toMatch(/\bbuilding\b/);
+  });
+
+  test('exposes runtimeSessionId, streamPath, workspacePath, and branch on dispatched tasks and null on undispatched tasks', async () => {
+    const s = bootServer({ authToken: null });
+    onTestFinished(() => s.dispose());
+    const store = oarStreamStoreOf(s.ctx);
+    const now = Date.now();
+    s.db.insert(project).values({ id: 'proj-loc', teamId: s.team.id, name: 'loc-app' }).run();
+    s.db
+      .insert(session)
+      .values({
+        id: 'sess-loc-1',
+        teamId: s.team.id,
+        projectId: 'proj-loc',
+        kind: 'worker',
+        runtime: 'codebuddy',
+        runtimeSessionId: 'cb-rt-999',
+        status: 'active',
+        runEpoch: 1,
+        nextGlobalSeq: 1,
+        epochCursors: {},
+        checkpointEveryRecords: 1000,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    store.writeSessionMetadata('sess-loc-1', {
+      projectId: 'proj-loc',
+      model: 'hy4.1-flash',
+      workspace: {
+        repoKind: 'local',
+        projectId: 'proj-loc',
+        localPath: '/tmp/worktrees/loc-1',
+        branch: 'cairn/task-loc-1',
+        baseBranch: 'main',
+      },
+    });
+    s.db
+      .insert(todo)
+      .values([
+        {
+          id: 'todo-loc-dispatched',
+          teamId: s.team.id,
+          projectId: 'proj-loc',
+          title: 'Dispatched with location',
+          phase: 'building',
+          phaseAt: now,
+          latestBuildId: 'sess-loc-1',
+          seqNum: 101,
+          ownerId: s.user.id,
+        },
+        {
+          id: 'todo-loc-unstarted',
+          teamId: s.team.id,
+          projectId: 'proj-loc',
+          title: 'Unstarted without session',
+          phase: 'todo',
+          phaseAt: now,
+          latestBuildId: null,
+          seqNum: 102,
+          ownerId: s.user.id,
+        },
+      ])
+      .run();
+
+    const listRes = await listCoordinatorTasks(
+      { db: s.db, store },
+      { teamId: s.team.id, projectId: 'proj-loc', limit: 15 },
+    );
+    const byId = new Map(listRes.tasks.map((t) => [t.todoId, t]));
+    expect(byId.get('todo-loc-dispatched')).toMatchObject({
+      sessionId: 'sess-loc-1',
+      runtimeSessionId: 'cb-rt-999',
+      streamPath: oarStreamPath(store.streamsDir(), 'sess-loc-1'),
+      workspacePath: '/tmp/worktrees/loc-1',
+      branch: 'cairn/task-loc-1',
+    });
+    expect(byId.get('todo-loc-unstarted')).toMatchObject({
+      sessionId: null,
+      runtimeSessionId: null,
+      streamPath: null,
+      workspacePath: null,
+      branch: null,
+    });
+
+    const inspectRes = await handleInspectTask(
+      { db: s.db, store, teamId: s.team.id } as never,
+      { machineNameOf: () => null } as never,
+      { sessionId: 'sess-loc-1' },
+    );
+    expect('session' in inspectRes && inspectRes.session).toMatchObject({
+      id: 'sess-loc-1',
+      runtimeSessionId: 'cb-rt-999',
+      streamPath: oarStreamPath(store.streamsDir(), 'sess-loc-1'),
+    });
   });
 });

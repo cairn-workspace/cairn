@@ -4,6 +4,7 @@ import {
   accountVendorOfHarnessRuntime,
   type HarnessRuntime,
   type InputOrigin,
+  isRunnerVendorAccountQuotaBlocked,
   type OarHandoffTargetsResponse,
   oarSessionStatusSchema,
   parseStoredCapabilities,
@@ -471,7 +472,13 @@ export async function buildWorkerHandoffContinuationBrief(
 
 export async function handoffOarSession(
   deps: OarSessionHandoffDeps,
-  input: { sessionId: string; machineId?: string; accountId?: string; model?: TopModel | null },
+  input: {
+    sessionId: string;
+    machineId?: string;
+    accountId?: string;
+    model?: TopModel | null;
+    automatic?: boolean;
+  },
 ): Promise<OarHandoffResponse> {
   const row = teamSession(deps, input.sessionId);
   if (!isWorkspaceTaskRole(row.kind))
@@ -561,31 +568,80 @@ export async function handoffOarSession(
 
   const nextEpoch = row.runEpoch + 1;
   const vendor = accountVendorOfHarnessRuntime(route.runtime);
+  const now = nowMs();
+  const originMachineRow =
+    row.machineId === runner.id
+      ? runner
+      : row.machineId !== null
+        ? deps.db
+            .select()
+            .from(machine)
+            .where(and(eq(machine.id, row.machineId), eq(machine.teamId, deps.teamId)))
+            .get()
+        : undefined;
+  const resolveFromAccountId = (): string | undefined => {
+    const fromMeta = metadata?.accountId?.trim();
+    if (fromMeta) return fromMeta;
+    const records = deps.store.readAll(input.sessionId);
+    for (let i = records.length - 1; i >= 0; i -= 1) {
+      const rec = records[i];
+      if (rec?.kind !== 'lifecycle' || !rec.payload || typeof rec.payload !== 'object') continue;
+      const p = rec.payload as Record<string, unknown>;
+      if (p.event !== ACCOUNT_SWITCH_EVENT) continue;
+      if (p.state === 'switched' && typeof p.toAccountId === 'string' && p.toAccountId.trim()) {
+        return p.toAccountId.trim();
+      }
+      if (typeof p.fromAccountId === 'string' && p.fromAccountId.trim()) {
+        return p.fromAccountId.trim();
+      }
+    }
+    if (vendor !== null) {
+      const originPool = originMachineRow?.capabilities?.accounts?.[vendor];
+      if (originPool !== undefined) {
+        const scope = { vendor, model: route.wireModel };
+        const heldOther = originPool.accounts.find(
+          (entry) =>
+            entry.id !== targetAccountId &&
+            (entry.state === 'limited' ||
+              (typeof entry.limitedUntil === 'number' && entry.limitedUntil > now) ||
+              (typeof entry.cooldownUntil === 'number' && entry.cooldownUntil > now) ||
+              isRunnerVendorAccountQuotaBlocked(entry, now, scope)),
+        );
+        if (heldOther !== undefined) return heldOther.id;
+        const active = originPool.activeAccountId?.trim();
+        if (active) return active;
+      }
+    }
+    return undefined;
+  };
+  const fromAccountId = resolveFromAccountId();
   const summaryText = brief.trim().slice(0, 8000);
   try {
     if (
       vendor !== null &&
       targetAccountId !== undefined &&
-      metadata?.accountId !== undefined &&
-      targetAccountId !== metadata.accountId
+      fromAccountId !== undefined &&
+      targetAccountId !== fromAccountId
     ) {
-      const fromRow = runner.capabilities?.accounts?.[vendor]?.accounts?.find(
-        (entry) => entry.id === metadata.accountId,
-      );
-      const toRow = runner.capabilities?.accounts?.[vendor]?.accounts?.find(
-        (entry) => entry.id === targetAccountId,
-      );
+      const originAccounts = originMachineRow?.capabilities?.accounts?.[vendor]?.accounts ?? [];
+      const targetAccounts = runner.capabilities?.accounts?.[vendor]?.accounts ?? [];
+      const fromRow =
+        originAccounts.find((entry) => entry.id === fromAccountId) ??
+        targetAccounts.find((entry) => entry.id === fromAccountId);
+      const toRow =
+        targetAccounts.find((entry) => entry.id === targetAccountId) ??
+        originAccounts.find((entry) => entry.id === targetAccountId);
       await appendAccountSwitchStreamRecord(deps.store, input.sessionId, row.runEpoch, {
         event: ACCOUNT_SWITCH_EVENT,
         state: 'switched',
         vendor,
-        fromAccountId: metadata.accountId,
+        fromAccountId,
         toAccountId: targetAccountId,
         ...(fromRow?.label ? { fromLabel: fromRow.label } : {}),
         ...(toRow?.label ? { toLabel: toRow.label } : {}),
         machineName: machineRowDisplayName(runner),
         ...(summaryText ? { summary: summaryText } : {}),
-        automatic: false,
+        automatic: input.automatic === true,
       });
     } else {
       await appendWorkerCompactionStreamRecord(deps.store, input.sessionId, row.runEpoch, {

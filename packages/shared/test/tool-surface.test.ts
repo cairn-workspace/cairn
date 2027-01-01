@@ -143,7 +143,7 @@ describe('tool-surface classification and allowlists', () => {
 
   it('keeps strict closed-object input schemas and coordinator-only watch fields', () => {
     expect(WATCH_ACTIONS).toEqual(['create', 'cancel']);
-    expect(WATCH_KINDS).toEqual(['timer', 'pr', 'webhook']);
+    expect(WATCH_KINDS).toEqual(['timer', 'pr', 'webhook', 'script']);
 
     for (const schema of [
       READ_ATTACHMENT_TOOL_INPUT_SCHEMA,

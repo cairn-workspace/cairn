@@ -1,16 +1,15 @@
 import {
+  type AccountQuotaScope,
   type AccountRoutingMode,
   type AccountVendor,
-  activeQuotaHoldUntil,
   DEFAULT_ACCOUNT_ROUTING_MODE,
+  isRunnerVendorAccountQuotaBlocked as isSharedAccountQuotaBlocked,
+  isRunnerVendorAccountSwitchDestination as isSharedAccountSwitchDestination,
+  isRunnerVendorAccountUsable as isSharedAccountUsable,
   type MachineAccountEntry,
   type MachineCapabilities,
   type MachineVendorAccounts,
-  MODEL_FAMILY_QUOTA_GROUPS,
   normalizeAccountRoutingMode,
-  quotaGroupOfModel,
-  quotaRenewedSinceHold,
-  quotaWindowMetersModel,
 } from '@cairn/shared';
 import { isAccountModelIneligible } from './account-model-ineligibility.js';
 import {
@@ -19,9 +18,31 @@ import {
   selectBalancedAccount,
 } from './account-pool-routing.js';
 
-export interface AccountQuotaScope {
-  readonly vendor: AccountVendor;
-  readonly model?: string | undefined;
+export type { AccountQuotaScope };
+
+export function isRunnerVendorAccountQuotaBlocked(
+  entry: MachineAccountEntry,
+  now: number,
+  scope?: AccountQuotaScope,
+): boolean {
+  return isSharedAccountQuotaBlocked(entry, now, scope);
+}
+
+export function isRunnerVendorAccountUsable(
+  entry: MachineAccountEntry,
+  now: number,
+  scope?: AccountQuotaScope,
+): boolean {
+  return isSharedAccountUsable(entry, now, scope);
+}
+
+export function isRunnerVendorAccountSwitchDestination(
+  entry: MachineAccountEntry,
+  now: number,
+  scope?: AccountQuotaScope,
+  fromAccountId?: string,
+): boolean {
+  return isSharedAccountSwitchDestination(entry, now, scope, fromAccountId);
 }
 
 export interface AccountSelectionOptions {
@@ -48,73 +69,6 @@ export interface NextAccountSelectionOptions {
   readonly excludeAccountIds?: ReadonlySet<string> | undefined;
 }
 
-function hasExhaustedQuotaWindowFor(
-  entry: MachineAccountEntry,
-  scope: AccountQuotaScope | undefined,
-  now: number,
-): boolean {
-  for (const w of entry.usage?.windows ?? []) {
-    if (w.usedPercent < 100) continue;
-    if (scope !== undefined && !quotaWindowMetersModel(scope.vendor, w, scope.model)) continue;
-    if (w.resetsAt === undefined) return true;
-    const resetMs = Date.parse(w.resetsAt);
-    if (!Number.isFinite(resetMs) || resetMs > now) return true;
-  }
-  return false;
-}
-
-function hasElapsedQuotaWindowFor(
-  entry: MachineAccountEntry,
-  scope: AccountQuotaScope | undefined,
-  now: number,
-): boolean {
-  return (entry.usage?.windows ?? []).some((w) => {
-    if (w.usedPercent < 100 || w.resetsAt === undefined) return false;
-    if (scope !== undefined && !quotaWindowMetersModel(scope.vendor, w, scope.model)) return false;
-    const resetMs = Date.parse(w.resetsAt);
-    return Number.isFinite(resetMs) && resetMs <= now;
-  });
-}
-
-function isElapsedHoldTimestamp(value: number | undefined, now: number): boolean {
-  return typeof value === 'number' && Number.isFinite(value) && value <= now;
-}
-
-function hasElapsedQuotaHoldFor(
-  entry: MachineAccountEntry,
-  scope: AccountQuotaScope | undefined,
-  now: number,
-): boolean {
-  if (
-    isElapsedHoldTimestamp(entry.limitedUntil, now) ||
-    isElapsedHoldTimestamp(entry.cooldownUntil, now)
-  ) {
-    return true;
-  }
-  const group = scope !== undefined ? quotaGroupOfModel(scope.vendor, scope.model) : null;
-  const keys = group === null ? MODEL_FAMILY_QUOTA_GROUPS : [group];
-  return keys.some((key) => {
-    const hold = entry.groupHolds?.[key];
-    return (
-      hold !== undefined &&
-      (isElapsedHoldTimestamp(hold.limitedUntil, now) ||
-        isElapsedHoldTimestamp(hold.cooldownUntil, now))
-    );
-  });
-}
-
-function limitedStateElapsed(
-  entry: MachineAccountEntry,
-  scope: AccountQuotaScope | undefined,
-  now: number,
-): boolean {
-  return (
-    entry.state === 'limited' &&
-    !hasExhaustedQuotaWindowFor(entry, scope, now) &&
-    (hasElapsedQuotaWindowFor(entry, scope, now) || hasElapsedQuotaHoldFor(entry, scope, now))
-  );
-}
-
 function hasQuotaToSpare(
   entry: MachineAccountEntry,
   now: number,
@@ -122,102 +76,6 @@ function hasQuotaToSpare(
   role: AccountRoutingRole = 'worker',
 ): boolean {
   return hasHeadroomForRole(entry, now, scope, role);
-}
-
-function effectiveQuotaHoldUntil(
-  entry: MachineAccountEntry,
-  kind: 'cooldownUntil' | 'limitedUntil',
-  group: ReturnType<typeof quotaGroupOfModel>,
-  now: number,
-): number | undefined {
-  const raw = activeQuotaHoldUntil(entry, kind, group, now);
-  if (raw === undefined) return undefined;
-  if (group !== null) {
-    const hold = entry.groupHolds?.[group];
-    const wide = entry[kind];
-    const wideActive = typeof wide === 'number' && wide > now;
-    if (!wideActive && hold !== undefined && quotaRenewedSinceHold(hold, entry.usage, group, now)) {
-      return undefined;
-    }
-  }
-  return raw;
-}
-
-function limitedByAnotherQuotaGroup(
-  entry: MachineAccountEntry,
-  scope: AccountQuotaScope | undefined,
-  group: ReturnType<typeof quotaGroupOfModel>,
-  now: number,
-): boolean {
-  if (entry.state !== 'limited' || scope === undefined || group === null) return false;
-  if (hasExhaustedQuotaWindowFor(entry, scope, now)) return false;
-  if (effectiveQuotaHoldUntil(entry, 'cooldownUntil', group, now) !== undefined) return false;
-  if (effectiveQuotaHoldUntil(entry, 'limitedUntil', group, now) !== undefined) return false;
-  const windows = entry.usage?.windows ?? [];
-  const otherWindowExhausted = windows.some((w) => {
-    if (w.usedPercent < 100) return false;
-    if (quotaWindowMetersModel(scope.vendor, w, scope.model)) return false;
-    if (w.resetsAt === undefined) return true;
-    const resetMs = Date.parse(w.resetsAt);
-    return !Number.isFinite(resetMs) || resetMs > now;
-  });
-  if (otherWindowExhausted) return true;
-  const otherGroupHeld = Object.entries(entry.groupHolds ?? {}).some(([otherGroup, hold]) => {
-    if (otherGroup === group || hold === undefined) return false;
-    return (
-      (typeof hold.limitedUntil === 'number' && hold.limitedUntil > now) ||
-      (typeof hold.cooldownUntil === 'number' && hold.cooldownUntil > now)
-    );
-  });
-  if (otherGroupHeld) return true;
-  return windows.some((w) => {
-    if (!quotaWindowMetersModel(scope.vendor, w, scope.model)) return false;
-    if (w.resetsAt === undefined) return true;
-    const resetMs = Date.parse(w.resetsAt);
-    return !Number.isFinite(resetMs) || resetMs > now;
-  });
-}
-
-export function isRunnerVendorAccountQuotaBlocked(
-  entry: MachineAccountEntry,
-  now: number,
-  scope?: AccountQuotaScope,
-): boolean {
-  const group = scope !== undefined ? quotaGroupOfModel(scope.vendor, scope.model) : null;
-  const hasExhausted = hasExhaustedQuotaWindowFor(entry, scope, now);
-  const elapsed = limitedStateElapsed(entry, scope, now);
-  const isolatedFromOtherGroup = limitedByAnotherQuotaGroup(entry, scope, group, now);
-  return (
-    effectiveQuotaHoldUntil(entry, 'cooldownUntil', group, now) !== undefined ||
-    effectiveQuotaHoldUntil(entry, 'limitedUntil', group, now) !== undefined ||
-    hasExhausted ||
-    (entry.state === 'limited' && !elapsed && !isolatedFromOtherGroup)
-  );
-}
-
-export function isRunnerVendorAccountUsable(
-  entry: MachineAccountEntry,
-  now: number,
-  scope?: AccountQuotaScope,
-): boolean {
-  if (isRunnerVendorAccountQuotaBlocked(entry, now, scope)) return false;
-  const group = scope !== undefined ? quotaGroupOfModel(scope.vendor, scope.model) : null;
-  return (
-    entry.state === 'signed-in' ||
-    limitedStateElapsed(entry, scope, now) ||
-    (scope !== undefined && limitedByAnotherQuotaGroup(entry, scope, group, now))
-  );
-}
-
-export function isRunnerVendorAccountSwitchDestination(
-  entry: MachineAccountEntry,
-  now: number,
-  scope?: AccountQuotaScope,
-  fromAccountId?: string,
-): boolean {
-  if (fromAccountId !== undefined && entry.id === fromAccountId) return false;
-  if (entry.paused) return false;
-  return isRunnerVendorAccountUsable(entry, now, scope);
 }
 
 function hasKnownQuota(entry: MachineAccountEntry): boolean {

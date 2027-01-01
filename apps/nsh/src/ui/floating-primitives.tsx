@@ -7,6 +7,8 @@ import {
   FILL,
   GLASS_PANE,
   isGlassPreset,
+  mediaOverlayGlassStyle,
+  popoverGlassStyle,
   SURFACE_PRESETS,
   type SurfacePreset,
   surfaceShellClass,
@@ -14,6 +16,7 @@ import {
 import { GlassFill, glassRefused, InPopupWindow } from "./glass-fill";
 
 export const OnGlass = context(false);
+export const OnDarkBackdrop = context(false);
 
 export type FloatingPlacement = "top" | "bottom" | "left" | "right";
 export type FloatingAlign = "start" | "center" | "end";
@@ -129,6 +132,8 @@ export function FloatingSurface(props: {
 }) {
   const z = () => props.zoom ?? 1;
   const onGlass = OnGlass() || isGlassPreset(props.preset);
+  const darkSurfaceStyle = () =>
+    isGlassPreset(props.preset) && OnDarkBackdrop() ? mediaOverlayGlassStyle() : undefined;
   const presetStyle = SURFACE_PRESETS[props.preset];
   const hasShadow = Boolean(presetStyle.boxShadow);
   const innerStyle: ViewStyle = { ...presetStyle };
@@ -154,7 +159,7 @@ export function FloatingSurface(props: {
         ref={(el) => props.surfaceRef?.(el)}
         onLayout={props.onLayout}
         class={`${surfaceShellClass(props.preset)} ${props.class ?? ""}`}
-        style={[presetStyle, widthStyle(), maxWidthStyle(), heightStyle(), zoomStyle(), props.style]}
+        style={[presetStyle, darkSurfaceStyle(), widthStyle(), maxWidthStyle(), heightStyle(), zoomStyle(), props.style]}
       >
         <If when={isGlassPreset(props.preset)}>
           <GlassFill corner={Number(overrideRadius() ?? 0)} />
@@ -187,7 +192,7 @@ export function FloatingSurface(props: {
         ref={(el) => props.surfaceRef?.(el)}
         onLayout={props.onLayout}
         class={`${surfaceShellClass(props.preset)} ${props.class ?? ""}`}
-        style={[innerStyle, props.style]}
+        style={[innerStyle, darkSurfaceStyle(), props.style]}
       >
         <If when={!clips && isGlassPreset(props.preset)}>
           <GlassFill corner={Number(overrideRadius() ?? 0)} />
@@ -543,6 +548,7 @@ export function PopoverWindow(props: PopoverProps) {
             width={props.width}
             fixedHeight={props.fixedHeight}
             zoom={props.zoom}
+            style={popoverGlassStyle()}
             onLayout={(e) => {
               if (props.fixedHeight) return;
               const nextH = e.bounds.size.height;

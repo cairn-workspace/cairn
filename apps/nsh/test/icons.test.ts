@@ -60,12 +60,17 @@ test("resolveIconRender renders unified @raycast/icons SVGs across macOS, iOS, W
 
   expect(ALL_SF_SYMBOLS.length).toBeLessThanOrEqual(8);
 
-  const miniChevrons = Object.entries(ICON_SPECS).filter(([, spec]) => /^Chevron.*Small$/.test(spec.icon));
-  expect(miniChevrons).toEqual([]);
-  expect(ICON_SPECS["chevron-down"]?.icon).toBe("ChevronDown");
-  expect(ICON_SPECS["chevron-right"]?.icon).toBe("ChevronRight");
-  expect(ICON_SPECS["chevron-up"]?.icon).toBe("ChevronUp");
-  expect(ICON_SPECS["chevron-left"]?.icon).toBe("ChevronLeft");
+  const miniChevrons = Object.entries(ICON_SPECS)
+    .filter(([, spec]) => /^Chevron.*Small$/.test(spec.icon))
+    .map(([key]) => key)
+    .sort();
+  expect(miniChevrons).toEqual(["chevron-down", "chevron-left", "chevron-right", "chevron-up"]);
+  expect(ICON_SPECS["chevron-down"]?.icon).toBe("ChevronDownSmall");
+  expect(ICON_SPECS["chevron-right"]?.icon).toBe("ChevronRightSmall");
+  expect(ICON_SPECS["chevron-up"]?.icon).toBe("ChevronUpSmall");
+  expect(ICON_SPECS["chevron-left"]?.icon).toBe("ChevronLeftSmall");
+  expect(ICON_SPECS.back?.icon).toBe("ChevronLeft");
+  expect(ICON_SPECS.forward?.icon).toBe("ChevronRight");
 });
 
 test("hardware fallback SVGs cover Mac Studio and MacBook Air for cross-platform consistency", () => {

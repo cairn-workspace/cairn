@@ -1,15 +1,15 @@
 # Eval playbook
 
-The eval is `eval/golden/run-golden-cli.mts`: ten journeys (`G01` to `G10`), each on its own real server, runner and SQLite database, driven through the `cairn local-api` commands with a real model.
+The eval is `eval/golden/run-golden-cli.mts`: eleven journeys (`G01` to `G11`), each on its own real server, runner and SQLite database, driven through the `cairn local-api` commands with a real model.
 
 ## When
 
-Run the journeys a change can affect before landing it, and all ten before a stable release.
+Run the journeys a change can affect before landing it, and all of them before a stable release.
 
 | Change | Journeys |
 |---|---|
-| Coordinator prompt or tools | all ten |
-| Dispatch, runners, accounts | G01 G02 G08 G10 |
+| Coordinator prompt or tools | all |
+| Dispatch, runners, accounts | G01 G02 G08 G10 G11 |
 | Merge and landing | G03 G07 |
 | Schedules | G04 |
 | Memory | G05 |

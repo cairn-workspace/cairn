@@ -426,7 +426,7 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
     onTeamEvent: (event) => {
       const seqStatus = seqTracker.observe(event.teamSeq);
       if (seqStatus === "stale") return;
-      if (event.type === SSE_EVENT_TYPES.sessionUpdated) {
+      if (event.type === SSE_EVENT_TYPES.sessionUpdated || event.type === "account_switch") {
         scheduleChildrenRefresh(host);
         refreshCurrentOarSession(host);
         refreshOpenTaskThreadChildren(host, openTaskTabIds());

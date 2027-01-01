@@ -1,7 +1,11 @@
-import { type AskUserQuestionContent, askUserAnswersText } from '@cairn/shared';
-import { and, desc, eq } from 'drizzle-orm';
+import {
+  type AskUserQuestionContent,
+  askUserAnswersText,
+  formatAskUserAnswerText,
+} from '@cairn/shared';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { chiefMessage } from '../../db/schema.js';
+import { chiefMessage, coordinatorInput } from '../../db/schema.js';
 import { oarCardSessionIdOf } from '../../runtime/oar/oar-card-markers.js';
 import { askQuestionContentOf } from './coordinator-question-store.js';
 
@@ -12,12 +16,88 @@ function todoIdOf(content: AskUserQuestionContent): string | undefined {
   return content.todoId ?? (content.origin?.kind === 'worker' ? content.origin.todoId : undefined);
 }
 
-function isWorkerBoundCard(content: AskUserQuestionContent): boolean {
+export function isWorkerBoundCard(content: AskUserQuestionContent): boolean {
   return (
     todoIdOf(content) !== undefined ||
     content.merge !== undefined ||
     oarCardSessionIdOf(content) !== null
   );
+}
+
+export function formatResumedAskUserPrompt(
+  answered: AskUserQuestionContent | readonly AskUserQuestionContent[],
+): string {
+  const cards: readonly AskUserQuestionContent[] = Array.isArray(answered) ? answered : [answered];
+  const lines = cards.flatMap((card) =>
+    card.questions.map((question, i) => {
+      const reply = card.answers?.[i];
+      const text = formatAskUserAnswerText(reply, ', ').replace(/\n/g, '\n  ');
+      return `- ${question.header}: ${question.question}\n  Answer: ${text}`;
+    }),
+  );
+  return `The user has answered your earlier questions:\n${lines.join('\n')}\nContinue from here.`;
+}
+
+export function formatSettledCoordinatorDecision(content: AskUserQuestionContent): string | null {
+  if (isWorkerBoundCard(content)) return null;
+  if (content.status !== 'answered' || content.answers === null || content.answers.length === 0) {
+    return null;
+  }
+  const pairs = content.questions
+    .map((q, i) => {
+      const text = formatAskUserAnswerText(content.answers?.[i], ', ').replace(/\s+/g, ' ').trim();
+      return text === '' ? null : `${q.header}: ${q.question} -> ${text}`;
+    })
+    .filter((entry): entry is string => entry !== null);
+  if (pairs.length === 0) return null;
+  return `[owner answered Coordinator question: ${pairs.join('; ').slice(0, 800)}]`;
+}
+
+export function hotHoldAnsweredCoordinatorCardsForStep(
+  db: Db,
+  threadId: string,
+  stepId: string,
+): AskUserQuestionContent[] {
+  const input = db
+    .select({
+      ownerMessageIds: coordinatorInput.ownerMessageIds,
+      createdAt: coordinatorInput.createdAt,
+    })
+    .from(coordinatorInput)
+    .where(
+      and(
+        eq(coordinatorInput.threadId, threadId),
+        eq(coordinatorInput.stepId, stepId),
+        eq(coordinatorInput.kind, 'initial'),
+      ),
+    )
+    .get();
+  if (input === undefined || input.ownerMessageIds.length === 0) return [];
+  const rows = db
+    .select({
+      id: chiefMessage.id,
+      content: chiefMessage.content,
+      createdAt: chiefMessage.createdAt,
+    })
+    .from(chiefMessage)
+    .where(
+      and(eq(chiefMessage.threadId, threadId), inArray(chiefMessage.id, input.ownerMessageIds)),
+    )
+    .all();
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const cards: AskUserQuestionContent[] = [];
+  for (const id of input.ownerMessageIds) {
+    const row = byId.get(id);
+    if (row === undefined) continue;
+    const card = askQuestionContentOf(row.content);
+    if (card === null || isWorkerBoundCard(card)) continue;
+    if (card.parkedAt !== undefined) continue;
+    if (card.status !== 'answered' || card.answers === null || card.answers.length === 0) continue;
+    const settledAt = card.answeredAt ?? row.createdAt;
+    if (settledAt < input.createdAt) continue;
+    cards.push(card);
+  }
+  return cards;
 }
 
 export function formatSettledWorkerDecision(content: AskUserQuestionContent): string | null {

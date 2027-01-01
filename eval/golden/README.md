@@ -5,7 +5,7 @@ Archive of Cairn's real-chain Golden 10 journeys, the 10 dogfooding follow-up ch
 ## Contents
 
 - `catalog.md` — full catalog covering the 10 Golden journeys (`G01`–`G10`), the 10 approved dogfooding chains, the 4 UI regressions, and legacy suite mapping.
-- `run-golden-cli.mts` — runs `G01`–`G10` on an isolated real server and runner through the `cairn local-api` commands. `docs/ops/eval-playbook.md` says when and how.
+- `run-golden-cli.mts` — runs `G01`–`G11` on an isolated real server and runner through the `cairn local-api` commands. `docs/ops/eval-playbook.md` says when and how.
 
 ## Compacting Snapshots for the Site
 

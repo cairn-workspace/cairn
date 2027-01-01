@@ -28,6 +28,7 @@ import {
 } from '../../machine/desktop/desktop-stream.js';
 import type { DaemonLogger } from '../../machine/log.js';
 import { PtySessionManager } from '../../machine/pty/pty-session-manager.js';
+import type { ScriptWatches } from '../../machine/script-watches.js';
 import type { StatePaths } from '../../machine/state.js';
 import type { TaskApps } from '../../machine/task-apps.js';
 import type { MachineToolService } from '../../machine/tools/service.js';
@@ -127,6 +128,8 @@ export interface RunnerStreamHandlers {
     | 'onAppStop'
     | 'onAppKeep'
     | 'onAppOutput'
+    | 'onScriptWatchStart'
+    | 'onScriptWatchStop'
     | 'onAccountsRefresh'
     | 'onAccountOrder'
     | 'onAccountSync'
@@ -148,6 +151,7 @@ export function createRunnerStreamHandlers(options: {
   readonly client: MachineClient;
   readonly desktop: DesktopController;
   readonly taskApps: TaskApps;
+  readonly scriptWatches?: ScriptWatches;
   readonly machineTools: MachineToolService;
   readonly accounts: RunnerAccountsManager;
   readonly accountProber: CachedAccountProber;
@@ -674,6 +678,7 @@ export function createRunnerStreamHandlers(options: {
           ...(event.limitedUntil !== undefined ? { limitedUntil: event.limitedUntil } : {}),
           ...(event.cooldownUntil !== undefined ? { cooldownUntil: event.cooldownUntil } : {}),
           ...(event.quotaGroup !== undefined ? { quotaGroup: event.quotaGroup } : {}),
+          ...(event.model !== undefined ? { model: event.model } : {}),
           ...(event.suspended !== undefined ? { suspended: event.suspended } : {}),
         });
       }),
@@ -796,6 +801,8 @@ export function createRunnerStreamHandlers(options: {
           options.logger.machine(`web app output reply failed: ${messageOf(error)}`);
         });
     },
+    onScriptWatchStart: (event) => options.scriptWatches?.start(event),
+    onScriptWatchStop: (event) => options.scriptWatches?.stop(event.watchId),
     onAccountsRefresh: presentFreshAccounts,
     onAccountEnsureQuotaFresh: (event) => {
       options.accounts.ensureFreshQuota({

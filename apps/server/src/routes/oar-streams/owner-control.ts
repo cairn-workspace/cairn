@@ -18,7 +18,10 @@ import {
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { withOarSessionAccount } from '../../accounts/providers/automatic-account-switch.js';
+import {
+  isSessionSwitchingAccount,
+  withOarSessionAccount,
+} from '../../accounts/providers/automatic-account-switch.js';
 import { todo } from '../../db/schema.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import { switchOarSessionAccount } from '../../machines/machine-accounts.js';
@@ -78,17 +81,28 @@ import {
 } from './schemas.js';
 import { dispatchOarWorkerControlWithResult, oarControlPlaneDepsOf, sessionRow } from './shared.js';
 
-function withOarSessionMetadata<T extends { id: string; runtime: HarnessRuntime }>(
-  store: ReturnType<typeof oarStreamStoreOf>,
-  row: T,
-) {
+function withOarSessionMetadata<
+  T extends { id: string; runtime: HarnessRuntime; runEpoch?: number },
+>(store: ReturnType<typeof oarStreamStoreOf>, row: T) {
   const meta = store.readSessionMetadata(row.id);
   const withAccount = withOarSessionAccount(store, row, meta);
-  if (meta?.serviceTier === undefined) return withAccount;
+  const model =
+    typeof meta?.model === 'string' && meta.model.trim() !== '' ? meta.model.trim() : undefined;
+  const switchingAccount =
+    typeof row.runEpoch === 'number' && isSessionSwitchingAccount(row.id, row.runEpoch);
+  if (meta?.serviceTier === undefined && model === undefined && !switchingAccount) {
+    return withAccount;
+  }
   return {
     ...withAccount,
-    serviceTier: meta.serviceTier,
-    fastMode: meta.fastMode ?? isFastModeServiceTier(meta.serviceTier),
+    ...(model !== undefined ? { model } : {}),
+    ...(switchingAccount ? { switchingAccount: true } : {}),
+    ...(meta?.serviceTier !== undefined
+      ? {
+          serviceTier: meta.serviceTier,
+          fastMode: meta.fastMode ?? isFastModeServiceTier(meta.serviceTier),
+        }
+      : {}),
   };
 }
 

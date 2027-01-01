@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import {
   cleanupRemovedAccountRoutingState,
   MAX_ACCOUNT_SWITCHES_PER_TURN,
+  normalizeRateLimitSignature,
   recordTurnAccountFailure,
   recordTurnAccountSwitchCommit,
   recordVendorRateLimitFailure,
@@ -271,6 +272,92 @@ describe('anti-ping-pong, 30s vendor circuit breaker, CAS validation, and remova
         now: NOW + 10_000 + VENDOR_CIRCUIT_BREAKER_WINDOW_MS + 1,
       }),
     ).toBeNull();
+  });
+
+  test('does not trip 30s vendor circuit breaker on per-account personal quota exhaustion across distinct accounts', () => {
+    const first = recordVendorRateLimitFailure({
+      teamId: 't-quota',
+      vendor: 'antigravity',
+      model: 'gemini-pro-orchestrator-neon',
+      accountId: 'a1',
+      errorPayload: {
+        failure: 'quota',
+        reason:
+          '⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h46m49s.',
+      },
+      now: NOW,
+    });
+    expect(first.tripped).toBe(false);
+    expect(first.openUntil).toBeNull();
+
+    const second = recordVendorRateLimitFailure({
+      teamId: 't-quota',
+      vendor: 'antigravity',
+      model: 'gemini-pro-orchestrator-neon',
+      accountId: 'a2',
+      errorPayload: {
+        failure: 'rate_limited',
+        reason:
+          '⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h46m49s.',
+      },
+      now: NOW + 5_000,
+    });
+    expect(second.tripped).toBe(false);
+    expect(second.openUntil).toBeNull();
+    expect(
+      vendorCircuitBreakerOpenUntil({
+        teamId: 't-quota',
+        vendor: 'antigravity',
+        model: 'gemini-pro-orchestrator-neon',
+        now: NOW + 6_000,
+      }),
+    ).toBeNull();
+  });
+
+  test('reads OAR failure and reason fields into rate-limit signature instead of collapsing distinct non-quota errors', () => {
+    const errA = { failure: 'rate_limited', reason: 'RPM burst limit on tier A' };
+    const errB = { failure: 'rate_limited', reason: 'Concurrent stream cap reached' };
+    expect(normalizeRateLimitSignature(errA)).not.toBe(normalizeRateLimitSignature(errB));
+
+    const first = recordVendorRateLimitFailure({
+      teamId: 't-sig',
+      vendor: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      accountId: 'a1',
+      errorPayload: errA,
+      now: NOW,
+    });
+    const second = recordVendorRateLimitFailure({
+      teamId: 't-sig',
+      vendor: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      accountId: 'a2',
+      errorPayload: errB,
+      now: NOW + 2_000,
+    });
+    expect(first.tripped).toBe(false);
+    expect(second.tripped).toBe(false);
+
+    const overloaded = { failure: 'rate_limited', reason: '529 Overloaded' };
+    const ov1 = recordVendorRateLimitFailure({
+      teamId: 't-sig',
+      vendor: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      accountId: 'a1',
+      errorPayload: overloaded,
+      now: NOW + 3_000,
+    });
+    const ov2 = recordVendorRateLimitFailure({
+      teamId: 't-sig',
+      vendor: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      accountId: 'a2',
+      errorPayload: overloaded,
+      now: NOW + 4_000,
+    });
+    expect(ov1.tripped).toBe(false);
+    expect(ov2.tripped).toBe(true);
+    expect(ov2.openUntil).toBe(NOW + 4_000 + VENDOR_CIRCUIT_BREAKER_WINDOW_MS);
   });
 
   test('CAS re-validation rejects paused, removed, suspended, expired, and seq races and cleans up removed accounts', () => {

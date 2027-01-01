@@ -164,6 +164,29 @@ describe('s119 RunnerAccountsManager', () => {
     }
   });
 
+  it('patchAccount with model stores per-model holds without marking account-level limitedUntil', () => {
+    const home = makeTempHome();
+    const mgr = new RunnerAccountsManager({ home });
+    mgr.ensureAccount('codebuddy', 'cb-1', 'CodeBuddy');
+    const future = Date.now() + 3_600_000;
+    const patched = mgr.patchAccount('codebuddy', 'cb-1', {
+      model: 'codebuddy/Hy4.1-Flash',
+      limitedUntil: future,
+      cooldownUntil: future,
+    });
+    expect(patched.limitedUntil).toBeUndefined();
+    expect(patched.cooldownUntil).toBeUndefined();
+    expect(patched.modelHolds?.['hy4.1-flash']?.limitedUntil).toBe(future);
+    expect(patched.modelHolds?.hy4).toBeUndefined();
+
+    const cleared = mgr.patchAccount('codebuddy', 'cb-1', {
+      model: 'hy4.1-flash',
+      limitedUntil: null,
+      cooldownUntil: null,
+    });
+    expect(cleared.modelHolds).toBeUndefined();
+  });
+
   it('lets antigravity hold a second account on one runner: a fresh login starts in its own store', async () => {
     const home = makeTempHome();
     const mgr = new RunnerAccountsManager({

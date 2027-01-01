@@ -136,8 +136,10 @@ export const schedulesActivityPath = (opts?: {
   ]);
 export const projectTriggersSyncPath = (projectId: string) =>
   `/api/projects/${enc(projectId, 'projectId')}/triggers/sync`;
-export const teamGithubConnectionPath = (teamId: string) =>
-  `/api/teams/${enc(teamId, 'teamId')}/github/connection`;
+export const teamGithubConnectionPath = (teamId: string, opts?: { refresh?: boolean }) =>
+  appendQuery(`/api/teams/${enc(teamId, 'teamId')}/github/connection`, [
+    ['refresh', opts?.refresh ? '1' : undefined],
+  ]);
 export const teamMcpConnectorsPath = (teamId: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/mcp-connectors`;
 export const teamMcpConnectorPath = (teamId: string, connectorId: string) =>

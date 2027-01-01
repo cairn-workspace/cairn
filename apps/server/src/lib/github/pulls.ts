@@ -260,3 +260,144 @@ export async function githubCommitCheckRuns(
   }
   return { notModified: false, etag: got.etag, checkRuns };
 }
+
+export interface GithubPrCommentItem {
+  id: number;
+  body: string;
+  author: string | null;
+  authorAssociation: string | null;
+  createdAt: number | null;
+}
+
+export interface GithubPrReviewItem {
+  id: number;
+  body: string;
+  state: string;
+  author: string | null;
+  authorAssociation: string | null;
+  submittedAt: number | null;
+}
+
+export interface GithubListPage<T> {
+  notModified: boolean;
+  etag: string | null;
+  items: T[];
+}
+
+function parseEpoch(value: unknown): number | null {
+  if (typeof value !== 'string') return null;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function parseCommentItems(raw: unknown): GithubPrCommentItem[] {
+  if (!Array.isArray(raw)) return [];
+  const items: GithubPrCommentItem[] = [];
+  for (const entry of raw as Array<Record<string, unknown>>) {
+    if (typeof entry?.id !== 'number' || !Number.isInteger(entry.id) || entry.id <= 0) continue;
+    const user = (entry.user ?? null) as Record<string, unknown> | null;
+    items.push({
+      id: entry.id,
+      body: typeof entry.body === 'string' ? entry.body : '',
+      author: optString(user?.login),
+      authorAssociation: optString(entry.author_association),
+      createdAt: parseEpoch(entry.created_at),
+    });
+  }
+  return items;
+}
+
+export async function githubPullIssueComments(
+  fetchImpl: FetchLike,
+  token: string | null,
+  owner: string,
+  repo: string,
+  prNumber: number,
+  opts: { etag?: string | null } = {},
+): Promise<GithubListPage<GithubPrCommentItem> | null> {
+  const got = await conditionalGet(
+    fetchImpl,
+    token,
+    opts.etag,
+    FETCH_TIMEOUT_MS,
+    (octokit, headers) =>
+      octokit.rest.issues.listComments({
+        owner,
+        repo,
+        issue_number: prNumber,
+        per_page: CHECK_RUNS_PER_PAGE,
+        headers,
+      }),
+  );
+  if (got === null) return null;
+  if (got.notModified) return { notModified: true, etag: opts.etag ?? null, items: [] };
+  return { notModified: false, etag: got.etag, items: parseCommentItems(got.data) };
+}
+
+export async function githubPullReviewComments(
+  fetchImpl: FetchLike,
+  token: string | null,
+  owner: string,
+  repo: string,
+  prNumber: number,
+  opts: { etag?: string | null } = {},
+): Promise<GithubListPage<GithubPrCommentItem> | null> {
+  const got = await conditionalGet(
+    fetchImpl,
+    token,
+    opts.etag,
+    FETCH_TIMEOUT_MS,
+    (octokit, headers) =>
+      octokit.rest.pulls.listReviewComments({
+        owner,
+        repo,
+        pull_number: prNumber,
+        per_page: CHECK_RUNS_PER_PAGE,
+        headers,
+      }),
+  );
+  if (got === null) return null;
+  if (got.notModified) return { notModified: true, etag: opts.etag ?? null, items: [] };
+  return { notModified: false, etag: got.etag, items: parseCommentItems(got.data) };
+}
+
+export async function githubPullReviews(
+  fetchImpl: FetchLike,
+  token: string | null,
+  owner: string,
+  repo: string,
+  prNumber: number,
+  opts: { etag?: string | null } = {},
+): Promise<GithubListPage<GithubPrReviewItem> | null> {
+  const got = await conditionalGet(
+    fetchImpl,
+    token,
+    opts.etag,
+    FETCH_TIMEOUT_MS,
+    (octokit, headers) =>
+      octokit.rest.pulls.listReviews({
+        owner,
+        repo,
+        pull_number: prNumber,
+        per_page: CHECK_RUNS_PER_PAGE,
+        headers,
+      }),
+  );
+  if (got === null) return null;
+  if (got.notModified) return { notModified: true, etag: opts.etag ?? null, items: [] };
+  if (!Array.isArray(got.data)) return null;
+  const items: GithubPrReviewItem[] = [];
+  for (const entry of got.data as Array<Record<string, unknown>>) {
+    if (typeof entry?.id !== 'number' || !Number.isInteger(entry.id) || entry.id <= 0) continue;
+    const user = (entry.user ?? null) as Record<string, unknown> | null;
+    items.push({
+      id: entry.id,
+      body: typeof entry.body === 'string' ? entry.body : '',
+      state: typeof entry.state === 'string' ? entry.state : '',
+      author: optString(user?.login),
+      authorAssociation: optString(entry.author_association),
+      submittedAt: parseEpoch(entry.submitted_at),
+    });
+  }
+  return { notModified: false, etag: got.etag, items };
+}

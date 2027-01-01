@@ -39,15 +39,31 @@ import type {
 import { t } from "../i18n";
 import { cairnFetch, nshApiClient } from "./http";
 
+export interface GithubConnectionPayload {
+  connected: boolean;
+  login?: string | null;
+  missingPermissions?: string[];
+  updatePermissionsUrl?: string;
+}
+
+export function fetchGithubConnectionStatus(
+  host: HostConfig,
+  teamId: string,
+  opts?: { refresh?: boolean },
+): Promise<GithubConnectionPayload> {
+  return cairnFetch<GithubConnectionPayload>(host, teamGithubConnectionPath(teamId, opts));
+}
+
 export async function fetchSettingsSectionData(
   host: HostConfig,
   teamId: string,
   section: "apps" | "secrets" | "remote" | "im",
+  opts?: { refreshGithubPermissions?: boolean },
 ): Promise<unknown> {
   if (section === "apps") {
     const [connectorsData, githubConnection] = await Promise.all([
       cairnFetch(host, teamMcpConnectorsPath(teamId)),
-      cairnFetch(host, teamGithubConnectionPath(teamId)).catch(() => null),
+      fetchGithubConnectionStatus(host, teamId, { refresh: opts?.refreshGithubPermissions }).catch(() => null),
     ]);
     if (githubConnection === null) return connectorsData;
     if (Array.isArray(connectorsData)) {

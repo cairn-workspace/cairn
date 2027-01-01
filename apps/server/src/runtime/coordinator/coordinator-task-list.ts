@@ -13,7 +13,7 @@ import {
   coordinatorMachineNames,
   selectActiveTeamMachines,
 } from '../../machines/machine-display.js';
-import type { OarStreamStore } from '../../runtime/oar/oar-stream-store.js';
+import { type OarStreamStore, oarStreamPath } from '../../runtime/oar/oar-stream-store.js';
 import { safeTaskLink } from './helpers.js';
 
 export const TASK_LIST_SECTIONS = [
@@ -82,6 +82,10 @@ export interface TaskListItem {
   readonly taskId: string;
   readonly todoId: string;
   readonly sessionId: string | null;
+  readonly runtimeSessionId: string | null;
+  readonly streamPath: string | null;
+  readonly workspacePath: string | null;
+  readonly branch: string | null;
   readonly title: string;
   readonly link: string;
   readonly project: string | null;
@@ -419,6 +423,7 @@ export async function listCoordinatorTasks(
       projectName: project.name,
       session: {
         id: session.id,
+        runtimeSessionId: session.runtimeSessionId,
         status: session.status,
         runtime: session.runtime,
         machineId: session.machineId,
@@ -543,6 +548,10 @@ export async function listCoordinatorTasks(
       taskId: row.todo.id,
       todoId: row.todo.id,
       sessionId,
+      runtimeSessionId: row.session?.runtimeSessionId ?? null,
+      streamPath: sessionId !== null ? oarStreamPath(deps.store.streamsDir(), sessionId) : null,
+      workspacePath: meta?.workspace?.repoKind === 'local' ? meta.workspace.localPath : null,
+      branch: meta?.workspace?.branch ?? null,
       title: row.todo.title,
       link: safeTaskLink(row.todo),
       project: row.projectName ?? null,

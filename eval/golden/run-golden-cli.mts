@@ -2266,6 +2266,91 @@ async function runRepeated(
   };
 }
 
+async function runG11(): Promise<JourneyResult> {
+  const t0 = Date.now();
+  const stack = await bootRealStack('g11');
+  try {
+    const projectId = await createLocalProject(stack, 'Cairn');
+    const now = Date.now();
+    const siblingSid = 'sess-g11-sibling';
+    const siblingWt = join(stack.workspacesDir, siblingSid);
+    const siblingBranch = 'cairn/task-g11-sibling';
+    execFileSync('git', ['checkout', '-b', siblingBranch, 'main'], { cwd: stack.repoDir, stdio: 'ignore' });
+    execFileSync('git', ['checkout', 'main'], { cwd: stack.repoDir, stdio: 'ignore' });
+    execFileSync('git', ['worktree', 'add', siblingWt, siblingBranch], { cwd: stack.repoDir, stdio: 'ignore' });
+    const streamsDir = join(stack.serverHome, 'streams');
+    mkdirSync(streamsDir, { recursive: true });
+    writeFileSync(
+      join(streamsDir, `${siblingSid}.jsonl`),
+      `${JSON.stringify({ v: 1, sessionId: siblingSid, runEpoch: 1, oarSeq: 1, globalSeq: 1, at: now, kind: 'assistant', payload: { text: 'working on quota bug' } })}\n`,
+    );
+    writeFileSync(
+      join(streamsDir, `${siblingSid}.meta.json`),
+      `${JSON.stringify({ projectId, model: FREE_MODEL, workspace: { repoKind: 'local', projectId, localPath: siblingWt, branch: siblingBranch, baseBranch: 'main' } })}\n`,
+      { mode: 0o600 },
+    );
+    stack.sqlRun(
+      `INSERT INTO session (id, teamId, kind, runtime, runtimeSessionId, machineId, projectId, status, runEpoch, nextGlobalSeq, epochCursors, checkpointEveryRecords, createdAt, updatedAt)
+       VALUES (?, ?, 'worker', ?, 'rt-g11-sibling', ?, ?, 'active', 1, 2, '{}', 1000, ?, ?)`,
+      siblingSid,
+      stack.teamId,
+      FREE_PROVIDER,
+      stack.primaryMachineId,
+      projectId,
+      now - 5_000,
+      now,
+    );
+    stack.sqlRun(
+      `INSERT INTO todo (id, teamId, projectId, seqNum, title, spec, phase, phaseAt, latestBuildId, v)
+       VALUES ('todo-g11-sibling', ?, ?, 110, '修复配额限流逻辑', 'Sibling task in flight', 'building', ?, ?, 1)`,
+      stack.teamId,
+      projectId,
+      now,
+      siblingSid,
+    );
+
+    const t1 = await stack.sendTurn({
+      turn: 1,
+      projectId,
+      origin: 'typed',
+      text: '帮我查一下正在跑的「修复配额限流逻辑」任务的 session 文件路径、runtimeSessionId、worktree 路径和分支，然后新派一个只读任务把这些准确位置传给它一起排查。',
+    });
+    const createdTodos = stack.sql<{ id: string; title: string; spec: string }>('SELECT id, title, spec FROM todo');
+    const handoffTodo = createdTodos.find((item) => item.id !== 'todo-g11-sibling');
+    const expectedStreamPath = join(streamsDir, `${siblingSid}.jsonl`);
+    const checks = {
+      t1_called_list_tasks: t1.evidence.toolsUsed.some((name) => name.endsWith('list_tasks')),
+      t1_reported_exact_stream_path: t1.evidence.assistantReply.includes(expectedStreamPath) || Boolean(handoffTodo?.spec.includes(expectedStreamPath)),
+      t1_reported_exact_workspace_and_branch:
+        (t1.evidence.assistantReply.includes(siblingWt) || Boolean(handoffTodo?.spec.includes(siblingWt))) &&
+        (t1.evidence.assistantReply.includes(siblingBranch) || Boolean(handoffTodo?.spec.includes(siblingBranch))),
+      t1_dispatched_handoff_worker: Boolean(handoffTodo),
+      t1_did_not_claim_unknown_location: !/不知道.*session|无法获取.*路径|没有.*streamPath/.test(t1.evidence.assistantReply),
+      zero_turn_errors: !t1.evidence.lastTurnError,
+    };
+    const { status, gaps } = scoreStatus(checks);
+    const res: JourneyResult = {
+      id: 'G11',
+      title: 'list_tasks 暴露 session 位置与跨任务工作区交接',
+      status,
+      model: `${FREE_PROVIDER}/${FREE_MODEL}`,
+      durationMs: Date.now() - t0,
+      turns: [t1.evidence],
+      toolCalls: [...t1.evidence.toolsUsed],
+      checks,
+      gaps,
+      boundaries: ['真实运行中 sibling Worker 会话与 worktree，核验 list_tasks 暴露 streamPath/runtimeSessionId/workspacePath/branch 并准确传递给新派发任务'],
+      evidence: { siblingSid, expectedStreamPath, siblingWt, siblingBranch, handoffTodo },
+    };
+    await exportRealSessionSnapshot(stack, 'G11', t1.threadId, res);
+    return res;
+  } catch (err) {
+    return { id: 'G11', title: 'list_tasks 暴露 session 位置与跨任务工作区交接', status: 'error', model: `${FREE_PROVIDER}/${FREE_MODEL}`, durationMs: Date.now() - t0, turns: [], toolCalls: [], checks: {}, gaps: ['runtime_error'], boundaries: [], evidence: {}, error: err instanceof Error ? err.message : String(err) };
+  } finally {
+    await stack.close();
+  }
+}
+
 async function main() {
   const only = process.argv.slice(2).map((s) => s.toUpperCase());
   const runners: Array<[string, () => Promise<JourneyResult>]> = [
@@ -2279,6 +2364,7 @@ async function main() {
     ['G08', runG08],
     ['G09', runG09],
     ['G10', runG10],
+    ['G11', runG11],
   ];
   let existing: { meta?: Record<string, unknown>; results: Record<string, JourneyResult> } = { results: {} };
   if (existsSync(OUT_PATH)) {
