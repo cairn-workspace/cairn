@@ -1,4 +1,5 @@
 import type { OarPreparing } from "../../../../packages/shared/src/protocol/stream";
+import { withoutMarks } from "../../../../packages/shared/src/protocol/reply-mark";
 import { isArchivedSidebarTodo } from "../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import type { CairnTodo } from "../api/types";
 import { t } from "../i18n";
@@ -34,6 +35,8 @@ const LATIN_FONT_FIRST = "\u200e";
 export function withLatinSpaces(text: string): string {
   return /^[\u3000-\u9fff\uff00-\uffef].*? [!-~]/.test(text) ? `${LATIN_FONT_FIRST}${text}` : text;
 }
+
+export const questionWords = (question: string): string => withLatinSpaces(withoutMarks(question));
 
 const LATIN = /[A-Za-z0-9]/;
 const CJK = /[\u3400-\u9fff]/;
