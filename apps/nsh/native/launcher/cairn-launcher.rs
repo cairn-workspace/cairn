@@ -672,6 +672,28 @@ fn rollback_pointer(root: &Path, watch: &BootWatch, reason: &str) -> io::Result<
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
+fn rollback_pointer_if_active_with<R>(
+    root: &Path,
+    watch: &BootWatch,
+    reason: &str,
+    read_fn: R,
+) -> io::Result<bool>
+where
+    R: FnMut(&Path) -> io::Result<String>,
+{
+    if !boot_watch_still_active_with(root, &watch.candidate, read_fn) {
+        return Ok(false);
+    }
+    rollback_pointer(root, watch, reason)?;
+    Ok(true)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn rollback_pointer_if_active(root: &Path, watch: &BootWatch, reason: &str) -> io::Result<bool> {
+    rollback_pointer_if_active_with(root, watch, reason, read_text_with_retry)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
 fn resolve_launch_generation_or_rollback_with<R>(
     install_root: &Path,
     mut read_fn: R,
@@ -989,12 +1011,18 @@ mod win {
                             }
                         }
                         if let Some(w) = &watch {
-                            rollback_pointer(&root, w, "candidate-exited-before-healthy")?;
-                            if !job.is_null() {
-                                unsafe { CloseHandle(job) };
+                            if rollback_pointer_if_active(
+                                &root,
+                                w,
+                                "candidate-exited-before-healthy",
+                            )? {
+                                if !job.is_null() {
+                                    unsafe { CloseHandle(job) };
+                                }
+                                current_gen = w.rollback_to.clone();
+                                continue 'supervise;
                             }
-                            current_gen = w.rollback_to.clone();
-                            continue 'supervise;
+                            trigger_post_commit_gc_async(&root, &current_gen);
                         }
                         if !job.is_null() {
                             unsafe { CloseHandle(job) };
@@ -1004,14 +1032,24 @@ mod win {
                     None => {
                         if let Some(w) = &watch {
                             if boot_watch_timed_out(w.started_at_unix_ms, now_unix_ms(), w.timeout_ms) {
-                                let _ = child.kill();
-                                let _ = child.wait();
-                                rollback_pointer(&root, w, "boot-health-timeout")?;
-                                if !job.is_null() {
-                                    unsafe { CloseHandle(job) };
+                                if !boot_watch_still_active(&root, &w.candidate) {
+                                    watch = None;
+                                    trigger_post_commit_gc_async(&root, &current_gen);
+                                } else {
+                                    let _ = child.kill();
+                                    let _ = child.wait();
+                                    if rollback_pointer_if_active(&root, w, "boot-health-timeout")? {
+                                        if !job.is_null() {
+                                            unsafe { CloseHandle(job) };
+                                        }
+                                        current_gen = w.rollback_to.clone();
+                                        continue 'supervise;
+                                    }
+                                    if !job.is_null() {
+                                        unsafe { CloseHandle(job) };
+                                    }
+                                    return Ok(1);
                                 }
-                                current_gen = w.rollback_to.clone();
-                                continue 'supervise;
                             }
                         }
                         thread::sleep(Duration::from_millis(50));
@@ -1692,5 +1730,81 @@ mod tests {
         let ex_style = outer_window_ex_style();
         assert_ne!(ex_style & WS_EX_TOOLWINDOW, 0);
         assert_eq!(ex_style & WS_EX_APPWINDOW, 0);
+    }
+
+    #[test]
+    fn rollback_pointer_if_active_skips_after_healthy_commit_or_restage() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-launcher-rb-guard-{}-{}",
+            std::process::id(),
+            next_tmp_seq()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("state")).unwrap();
+        let watch = BootWatch {
+            candidate: "0.1.2-bbbb2222".to_string(),
+            rollback_to: "0.1.1-aaaa1111".to_string(),
+            timeout_ms: 20_000,
+            archive_path: "C:\\updates\\0.1.2.zip".to_string(),
+            started_at_unix_ms: 1_000,
+        };
+        let committed_ptr = format_pointer_json("0.1.2-bbbb2222", Some("0.1.1-aaaa1111"), 2_000);
+        let committed_res = r#"{"outcome":"ok","generation":"0.1.2-bbbb2222"}"#;
+        fs::write(root.join("state/current.json"), &committed_ptr).unwrap();
+        fs::write(root.join("state/update-result.json"), committed_res).unwrap();
+        assert!(!rollback_pointer_if_active(&root, &watch, "boot-health-timeout").unwrap());
+        assert_eq!(fs::read_to_string(root.join("state/current.json")).unwrap(), committed_ptr);
+        assert_eq!(fs::read_to_string(root.join("state/update-result.json")).unwrap(), committed_res);
+
+        let restaged_ptr = format_pointer_json("0.1.3-cccc3333", Some("0.1.1-aaaa1111"), 3_000);
+        let restaged_pending = r#"{"candidate":"0.1.3-cccc3333","rollbackTo":"0.1.1-aaaa1111","timeoutMs":20000}"#;
+        fs::write(root.join("state/current.json"), &restaged_ptr).unwrap();
+        fs::write(root.join("state/pending-boot.json"), restaged_pending).unwrap();
+        assert!(!rollback_pointer_if_active(&root, &watch, "boot-health-timeout").unwrap());
+        assert_eq!(fs::read_to_string(root.join("state/current.json")).unwrap(), restaged_ptr);
+        assert_eq!(fs::read_to_string(root.join("state/pending-boot.json")).unwrap(), restaged_pending);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rollback_pointer_if_active_executes_when_pending_boot_matches_candidate() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-launcher-rb-exec-{}-{}",
+            std::process::id(),
+            next_tmp_seq()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("state")).unwrap();
+        let watch = BootWatch {
+            candidate: "0.1.2-bbbb2222".to_string(),
+            rollback_to: "0.1.1-aaaa1111".to_string(),
+            timeout_ms: 20_000,
+            archive_path: "C:\\updates\\0.1.2.zip".to_string(),
+            started_at_unix_ms: 1_000,
+        };
+        fs::write(
+            root.join("state/current.json"),
+            format_pointer_json("0.1.2-bbbb2222", Some("0.1.1-aaaa1111"), 2_000),
+        ).unwrap();
+        fs::write(
+            root.join("state/pending-boot.json"),
+            r#"{"candidate":"0.1.2-bbbb2222","rollbackTo":"0.1.1-aaaa1111","timeoutMs":20000}"#,
+        ).unwrap();
+        let mut reads = 0usize;
+        let rolled = rollback_pointer_if_active_with(&root, &watch, "boot-health-timeout", |p| {
+            reads += 1;
+            fs::read_to_string(p)
+        }).unwrap();
+        assert!(rolled);
+        assert_eq!(reads, 1);
+        assert_eq!(
+            read_generation_from_pointer_json(&fs::read_to_string(root.join("state/current.json")).unwrap()).unwrap(),
+            "0.1.1-aaaa1111"
+        );
+        assert!(!root.join("state/pending-boot.json").exists());
+        let res = fs::read_to_string(root.join("state/update-result.json")).unwrap();
+        assert_eq!(extract_json_string(&res, "outcome").as_deref(), Some("rolled-back"));
+        assert_eq!(extract_json_string(&res, "reason").as_deref(), Some("boot-health-timeout"));
+        let _ = fs::remove_dir_all(&root);
     }
 }
