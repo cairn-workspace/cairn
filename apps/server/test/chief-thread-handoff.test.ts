@@ -334,4 +334,61 @@ describe('explicit /handoff command and clean continuation thread (#5989)', () =
       ).status,
     ).toBe(404);
   });
+
+  test('extracts CJK decisions, numbered items, bold labels, and CJK verification status in /handoff memo', async () => {
+    const now = nowMs();
+    H.s.db
+      .insert(chiefMessage)
+      .values([
+        {
+          id: newUuidv7(),
+          threadId: H.threadId,
+          role: 'user',
+          content: '请更新 apps/server/src/routes/auth.ts 并确认超时策略。',
+          projectId: H.projectId,
+          createdAt: now - 5000,
+        },
+        {
+          id: newUuidv7(),
+          threadId: H.threadId,
+          role: 'assistant',
+          content: [
+            '本会话限定的决定是 DEC-771：超时保持 45 秒。',
+            '**结论：**保留 HttpOnly Cookie 并启用双索引校验。',
+            '1. 已更新 apps/server/src/routes/auth.ts，移除冗余回退分支。',
+            '决定采用方案B',
+            '验证：pnpm typecheck 与单测全部通过。',
+          ].join('\n'),
+          projectId: H.projectId,
+          createdAt: now - 3000,
+        },
+      ])
+      .run();
+
+    const res = await req(
+      H.s.app,
+      'POST',
+      `/api/teams/${H.teamId}/chief/threads/${H.threadId}/handoff`,
+      {
+        focus: '继续完成发布前核验',
+        clientMessageId: `handoff-cjk-${newUuidv7()}`,
+      },
+    );
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as {
+      memo: {
+        decisions: string[];
+        keyFiles: string[];
+        verificationStatus: string;
+      };
+    };
+
+    expect(body.memo.decisions.some((d) => d.includes('DEC-771'))).toBe(true);
+    expect(body.memo.decisions.some((d) => d.includes('HttpOnly'))).toBe(true);
+    expect(body.memo.decisions.some((d) => d.includes('移除冗余回退分支'))).toBe(true);
+    expect(body.memo.decisions.some((d) => d.includes('方案B'))).toBe(true);
+    expect(body.memo.keyFiles).toContain('apps/server/src/routes/auth.ts');
+    expect(body.memo.verificationStatus).toContain('单测全部通过');
+    expect(body.memo.verificationStatus).not.toBe('Not verified yet');
+  });
 });
