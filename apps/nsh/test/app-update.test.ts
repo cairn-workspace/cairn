@@ -1546,3 +1546,84 @@ test("createSingleFlightUpdateCheck serializes cross-channel calls, deduplicates
   expect(isUpdateOperationInProgressError(new Error("an update operation is already in progress"))).toBe(true);
   expect(isUpdateOperationInProgressError(new Error("network error"))).toBe(false);
 });
+
+test("isTransientUpdateCheckError, shouldReportAppUpdateFailure, and scheduler treat localized Windows Winsock os errors as transient", () => {
+  const winRefusedZh =
+    "https://github.com/cairn-workspace/cairn/releases/download/nsh-stable/latest.json: io: 由于目标计算机积极拒绝，无法连接。 (os error 10061)";
+  expect(isTransientUpdateCheckError(winRefusedZh)).toBe(true);
+  expect(isTransientUpdateCheckError("https://dl.cairne.org/nsh-stable/latest.json: io: 远程主机强迫关闭了一个现有的连接。 (os error 10054)")).toBe(true);
+  expect(isTransientUpdateCheckError("https://dl.cairne.org/nsh-stable/latest.json: io: 由于连接方在一段时间后没有正确答复或连接的主机没有反应，连接尝试失败。 (os error 10060)")).toBe(true);
+  expect(isTransientUpdateCheckError("io: 您的主机中的软件中止了一个已建立的连接。 (os error 10053)")).toBe(true);
+  expect(isTransientUpdateCheckError("io: 套接字操作尝试一个无法连接的主机。 (os error 10065)")).toBe(true);
+  expect(isTransientUpdateCheckError("io: 不知道这样的主机。 (os error 11001)")).toBe(true);
+  expect(isTransientUpdateCheckError("io: (os error 11002)")).toBe(true);
+  expect(isTransientUpdateCheckError("ECONNABORTED")).toBe(true);
+  expect(isTransientUpdateCheckError("TLS handshake failed")).toBe(true);
+  expect(isTransientUpdateCheckError("proxy connection refused")).toBe(true);
+  expect(isTransientUpdateCheckError("unexpected eof while reading response")).toBe(true);
+  expect(isTransientUpdateCheckError("Access is denied. (os error 5)")).toBe(false);
+  expect(isTransientUpdateCheckError("拒绝访问。 (os error 5)")).toBe(false);
+  expect(isTransientUpdateCheckError("The process cannot access the file. (os error 32)")).toBe(false);
+  expect(isTransientUpdateCheckError("There is not enough space on the disk. (os error 112)")).toBe(false);
+
+  expect(
+    shouldReportAppUpdateFailure({
+      phase: "failed",
+      prevPhase: "checking",
+      version: null,
+      error: winRefusedZh,
+      manual: false,
+    }),
+  ).toBe(false);
+
+  expect(
+    shouldReportAppUpdateFailure({
+      phase: "failed",
+      prevPhase: "checking",
+      version: null,
+      error: winRefusedZh,
+      manual: true,
+    }),
+  ).toBe(true);
+
+  expect(
+    shouldReportAppUpdateFailure({
+      phase: "failed",
+      prevPhase: "downloading",
+      version: "0.1.10621",
+      error: winRefusedZh,
+      manual: false,
+    }),
+  ).toBe(true);
+
+  expect(
+    shouldReportAppUpdateFailure({
+      phase: "failed",
+      prevPhase: "checking",
+      version: null,
+      error: "拒绝访问。 (os error 5)",
+      manual: false,
+    }),
+  ).toBe(true);
+
+  const scheduled: number[] = [];
+  const scheduler = createUpdateCheckScheduler({
+    intervalMs: 600_000,
+    firstCheckMs: 5_000,
+    onCheck: () => {},
+    setTimeoutFn: (_fn, ms) => {
+      scheduled.push(ms ?? 0);
+      return setTimeout(() => {}, 60_000);
+    },
+    clearTimeoutFn: (id) => {
+      if (id !== undefined) clearTimeout(id);
+    },
+    setIntervalFn: (_fn, ms) => setInterval(() => {}, ms ?? 60_000),
+    clearIntervalFn: (id) => {
+      if (id !== undefined) clearInterval(id);
+    },
+  });
+  expect(scheduler.noteCheckOutcome({ phase: "failed", version: null, error: winRefusedZh })).toBe(15_000);
+  expect(scheduled).toEqual([15_000]);
+  scheduler.stop();
+});
