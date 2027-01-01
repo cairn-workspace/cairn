@@ -700,6 +700,40 @@ fn rollback_pointer_if_active(root: &Path, watch: &BootWatch, reason: &str) -> i
     rollback_pointer_if_active_with(root, watch, reason, read_text_with_retry)
 }
 
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+const WAIT_OBJECT_0: u32 = 0x0000_0000;
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+const WAIT_TIMEOUT: u32 = 0x0000_0102;
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+const WAIT_INFINITE: u32 = 0xFFFF_FFFF;
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+const HANDOFF_RESTART_WAIT_TIMEOUT_MS: u32 = 60_000;
+
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn handoff_parent_wait_timeout_ms(launch_after: bool) -> u32 {
+    if launch_after {
+        HANDOFF_RESTART_WAIT_TIMEOUT_MS
+    } else {
+        WAIT_INFINITE
+    }
+}
+
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn wait_for_parent_exit_with<F>(parent_pid: u32, launch_after: bool, mut wait_fn: F) -> bool
+where
+    F: FnMut(u32, u32) -> Option<u32>,
+{
+    if parent_pid == 0 {
+        return true;
+    }
+    let timeout_ms = handoff_parent_wait_timeout_ms(launch_after);
+    match wait_fn(parent_pid, timeout_ms) {
+        None => true,
+        Some(WAIT_OBJECT_0) => true,
+        Some(_) => false,
+    }
+}
+
 #[cfg_attr(not(windows), allow(dead_code))]
 fn resolve_launch_generation_or_rollback_with<R>(
     install_root: &Path,
@@ -713,10 +747,22 @@ where
     if install_root.join("versions").join(&generation).join("Cairn.exe").is_file() {
         return Ok(generation);
     }
-    if let Some(watch) = load_boot_watch(install_root, &generation, now_unix_ms()) {
-        rollback_pointer(install_root, &watch, "candidate-binary-missing")?;
-        if install_root.join("versions").join(&watch.rollback_to).join("Cairn.exe").is_file() {
-            return Ok(watch.rollback_to);
+    if let Some(watch) = load_boot_watch_with(install_root, &generation, now_unix_ms(), &mut read_fn) {
+        if rollback_pointer_if_active_with(
+            install_root,
+            &watch,
+            "candidate-binary-missing",
+            &mut read_fn,
+        )? {
+            if install_root.join("versions").join(&watch.rollback_to).join("Cairn.exe").is_file() {
+                return Ok(watch.rollback_to);
+            }
+        } else if let Ok(latest_text) = read_fn(&install_root.join("state").join("current.json")) {
+            if let Ok(latest_gen) = read_generation_from_pointer_json(&latest_text) {
+                if install_root.join("versions").join(&latest_gen).join("Cairn.exe").is_file() {
+                    return Ok(latest_gen);
+                }
+            }
         }
     }
     Err(invalid_data("active generation Cairn.exe is missing"))
@@ -991,9 +1037,10 @@ mod win {
                 Ok(c) => c,
                 Err(err) => {
                     if let Some(w) = &watch {
-                        rollback_pointer(&root, w, "candidate-spawn-failed")?;
-                        current_gen = w.rollback_to.clone();
-                        continue 'supervise;
+                        if rollback_pointer_if_active(&root, w, "candidate-spawn-failed")? {
+                            current_gen = w.rollback_to.clone();
+                            continue 'supervise;
+                        }
                     }
                     eprintln!("cairn-launcher: cannot spawn generation {current_gen}: {err}");
                     return Err(err);
@@ -1090,14 +1137,19 @@ mod win {
             return 0;
         }
 
-        if parent_pid != 0 {
+        let parent_exited = wait_for_parent_exit_with(parent_pid, launch_after, |pid, timeout_ms| {
             unsafe {
-                let h = OpenProcess(SYNCHRONIZE, 0, parent_pid);
-                if !h.is_null() {
-                    let _ = WaitForSingleObject(h, 60_000);
-                    CloseHandle(h);
+                let h = OpenProcess(SYNCHRONIZE, 0, pid);
+                if h.is_null() {
+                    return None;
                 }
+                let res = WaitForSingleObject(h, timeout_ms);
+                CloseHandle(h);
+                Some(res)
             }
+        });
+        if !parent_exited {
+            return 10;
         }
         let cur = match std::env::current_exe() {
             Ok(p) => p,
@@ -1851,5 +1903,85 @@ mod tests {
         assert!(root.join("versions").join("0.1.2-cccc3333").exists());
         assert!(root.join("versions").join("0.1.3-dddd4444").exists());
         let _ = fs::remove_dir_all(&root);
+    }
+    #[test]
+    fn missing_candidate_binary_skips_rollback_and_follows_concurrent_restage() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-launcher-missing-restage-{}-{}",
+            std::process::id(),
+            next_tmp_seq()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("state")).unwrap();
+        fs::create_dir_all(root.join("versions/0.1.1-aaaa1111")).unwrap();
+        fs::write(root.join("versions/0.1.1-aaaa1111/Cairn.exe"), "OLD").unwrap();
+        fs::create_dir_all(root.join("versions/0.1.3-cccc3333")).unwrap();
+        fs::write(root.join("versions/0.1.3-cccc3333/Cairn.exe"), "NEW").unwrap();
+
+        let restaged_ptr = format_pointer_json("0.1.3-cccc3333", Some("0.1.1-aaaa1111"), 3_000);
+        let restaged_pending =
+            r#"{"candidate":"0.1.3-cccc3333","rollbackTo":"0.1.1-aaaa1111","timeoutMs":20000}"#;
+
+        fs::write(
+            root.join("state/current.json"),
+            format_pointer_json("0.1.2-bbbb2222", Some("0.1.1-aaaa1111"), 2_000),
+        )
+        .unwrap();
+        fs::write(
+            root.join("state/pending-boot.json"),
+            r#"{"candidate":"0.1.2-bbbb2222","rollbackTo":"0.1.1-aaaa1111","timeoutMs":20000}"#,
+        )
+        .unwrap();
+
+        let mut pending_reads = 0usize;
+        let gen_id = resolve_launch_generation_or_rollback_with(&root, |path| {
+            let text = fs::read_to_string(path)?;
+            if path.file_name().and_then(|n| n.to_str()) == Some("pending-boot.json") {
+                pending_reads += 1;
+                if pending_reads == 1 {
+                    fs::write(root.join("state/current.json"), &restaged_ptr).unwrap();
+                    fs::write(root.join("state/pending-boot.json"), restaged_pending).unwrap();
+                }
+            }
+            Ok(text)
+        })
+        .unwrap();
+
+        assert_eq!(gen_id, "0.1.3-cccc3333");
+        assert_eq!(
+            fs::read_to_string(root.join("state/current.json")).unwrap(),
+            restaged_ptr
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("state/pending-boot.json")).unwrap(),
+            restaged_pending
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+    #[test]
+    fn handoff_parent_wait_uses_infinite_for_quit_and_refuses_timeout_for_restart() {
+        assert_eq!(handoff_parent_wait_timeout_ms(false), WAIT_INFINITE);
+        assert_eq!(handoff_parent_wait_timeout_ms(true), HANDOFF_RESTART_WAIT_TIMEOUT_MS);
+
+        let mut seen = Vec::new();
+        assert!(wait_for_parent_exit_with(0, false, |pid, tmo| {
+            seen.push((pid, tmo));
+            Some(WAIT_TIMEOUT)
+        }));
+        assert!(seen.is_empty());
+
+        assert!(wait_for_parent_exit_with(4242, false, |pid, tmo| {
+            seen.push((pid, tmo));
+            Some(WAIT_OBJECT_0)
+        }));
+        assert_eq!(seen, vec![(4242, WAIT_INFINITE)]);
+
+        assert!(wait_for_parent_exit_with(4242, true, |_, _| None));
+        assert!(!wait_for_parent_exit_with(4242, true, |pid, tmo| {
+            assert_eq!(pid, 4242);
+            assert_eq!(tmo, HANDOFF_RESTART_WAIT_TIMEOUT_MS);
+            Some(WAIT_TIMEOUT)
+        }));
+        assert!(!wait_for_parent_exit_with(4242, false, |_, _| Some(WAIT_INFINITE)));
     }
 }
