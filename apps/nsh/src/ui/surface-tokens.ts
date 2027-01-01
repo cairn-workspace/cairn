@@ -187,7 +187,8 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
   menu: { ...GLASS, borderRadius: 14 },
   bar: { ...GLASS, borderRadius: 999 },
   composer: { ...GLASS, borderRadius: 18, boxShadow: COMPOSER_SHADOW },
-  question: { ...GLASS, borderRadius: 20 },
+  // Interactive glass keeps or loses its system edge by chance when it arrives in motion, so this one is still and `surfaceShellClass` draws the edge.
+  question: { ...GLASS, ...(hasGlass ? { glassEffect: "regular" as const } : {}), borderRadius: 20 },
   sheet: { ...GLASS, borderRadius: 22 },
   card: { borderRadius: 16, borderCurve: "continuous" },
   control: { borderRadius: 9, borderCurve: "continuous" },
@@ -215,9 +216,10 @@ export function surfaceShellClass(preset: SurfacePreset): string {
     case "notice":
     case "pill":
     case "composer":
-    case "question":
     case "capsule":
       return "";
+    case "question":
+      return hasGlass ? "border-[0.5px] border-foreground/[0.14]" : "";
     case "bar":
       return ELEVATION.floating;
     case "card":

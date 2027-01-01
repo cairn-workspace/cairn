@@ -125,22 +125,14 @@ import {
 import { SharedComposerShell } from "../conversation/SharedComposerShell";
 
 const TAIL_MESSAGE_LIMIT = 14;
-const WHISPER_PREVIEW_CHARS = 52;
 const WARM_PLACEHOLDER_SURFACE: StageSurface = {
   kind: "panel",
   key: "__warm__",
-  initialDock: "full",
   expandOnHover: true,
   canScroll: true,
   attachmentId: null,
   todoId: null,
 };
-
-function truncatePreview(raw: string): string {
-  const flat = raw.replace(/\s+/g, " ").trim();
-  if (flat.length <= WHISPER_PREVIEW_CHARS) return flat;
-  return `${flat.slice(0, WHISPER_PREVIEW_CHARS)}...`;
-}
 
 export function StageCoordinatorPortal() {
   const composerWidth = signal(708);
@@ -247,14 +239,14 @@ export function StageCoordinatorPortal() {
 
   const pendingCard = computed(
     () => {
-      if (!showsTargetMessages() || targetView().kind === "worker" || surface()?.kind === "media") return null;
+      if (!showsTargetMessages() || targetView().kind === "worker") return null;
       return firstPendingQuestion(messages(), settledQuestions());
     },
     { equals: (a, b) => a?.requestId === b?.requestId },
   );
   const livePendingCard = computed(
     () => {
-      if (!showsTargetMessages() || targetView().kind === "worker" || surface()?.kind === "media") return null;
+      if (!showsTargetMessages() || targetView().kind === "worker") return null;
       return firstPendingQuestion(messages(), settledQuestions());
     },
     { equals: sameQuestionCard },
@@ -351,11 +343,12 @@ export function StageCoordinatorPortal() {
     quiet: () => activeQuestion() !== null,
     pickModel: () => stageModelPickerOpen.set(true),
   });
+  const hasUnsent = () =>
+    draft().trim().length > 0 || pendingAttachments().length > 0 || Boolean(quotedSnippet());
   const questionBridge = createQuestionComposerBridge({
     question: () => (surface() && portalState().dock === "full" ? question() : null),
     chatEditor: () => composer,
-    chatHasDraft: () =>
-      draft().trim().length > 0 || pendingAttachments().length > 0 || Boolean(quotedSnippet()),
+    chatHasDraft: hasUnsent,
     composerWidth,
     composerRef: () => composerBarRef,
     canBindTab: () => Boolean(surface()) && !blockingModalOpen() && suggestions.activeKey() === null,
@@ -371,15 +364,10 @@ export function StageCoordinatorPortal() {
 
   const pinGuards = (): StagePinGuards => ({
     inputFocused: isEditorFocusedInFullDock(),
-    hasDraft: draft().trim().length > 0 || questionBridge.hasQuestionDraft(),
-    hasAttachments: pendingAttachments().length > 0 || questionBridge.attachments().length > 0,
-    hasQuote: Boolean(quotedSnippet()),
     popoverOpen: popoverOpen(),
     hoveringDock: hoveringDock(),
     tailOpen: portalState().tailOpen,
     annotating: isAnnotatingCurrent(),
-    running: targetRunning(),
-    needsYou: Boolean(activeQuestion()),
   });
 
   const tailMounted = signal(false);
@@ -389,8 +377,8 @@ export function StageCoordinatorPortal() {
     if (
       next.dock === prev.dock &&
       next.tailOpen === prev.tailOpen &&
-      next.upAccum === prev.upAccum &&
-      next.unreadReply === prev.unreadReply
+      next.unreadReply === prev.unreadReply &&
+      next.userCollapsed === prev.userCollapsed
     ) {
       return;
     }
@@ -405,12 +393,8 @@ export function StageCoordinatorPortal() {
     inputFocused.set(false);
     hoveringDock.set(false);
     if (composer.editor.isFocused) composer.editor.blur();
-    const s = untracked(surface);
-    if (s && s.initialDock === "compact") {
-      dispatch(
-        { type: "retract-to-default", defaultDock: s.initialDock },
-        { ...untracked(pinGuards), inputFocused: false, hoveringDock: false },
-      );
+    if (untracked(surface)) {
+      dispatch({ type: "retract" }, { ...untracked(pinGuards), inputFocused: false, hoveringDock: false });
     }
   };
 
@@ -539,9 +523,12 @@ export function StageCoordinatorPortal() {
     return name ? t("stagePortal.placeholderProject", { name }) : t("stagePortal.placeholderDefault");
   };
 
+  const needsYou = () => asked() !== null;
   const compactLabel = () => {
-    if (question()) return t("stagePortal.compactNeedsYou");
+    if (needsYou()) return t("stagePortal.compactNeedsYou");
     if (targetRunning()) return t("stagePortal.compactRunning");
+    if (portalState().unreadReply) return t("stagePortal.compactNewReply");
+    if (hasUnsent()) return t("stagePortal.compactDraft");
     const v = targetView();
     if (v.kind === "worker") return t("stagePortal.compactPlaceholderWorker");
     const name = targetProjectName();
@@ -561,45 +548,11 @@ export function StageCoordinatorPortal() {
     return last ? { id: last.id, text: extractMessageText(visibleReply(last.content)) } : null;
   });
 
-  const whisperInfo = () => {
-    if (portalState().tailOpen || isAnnotatingCurrent()) return null;
-    if (question()) {
-      return portalState().dock === "compact"
-        ? { tone: "waiting" as const, text: t("stagePortal.whisperNeedsYou") }
-        : null;
-    }
-    if (targetRunning()) return { tone: "running" as const, text: t("stagePortal.whisperWorking") };
-    if (portalState().unreadReply) {
-      const preview = truncatePreview(lastAssistantText()?.text ?? "");
-      if (preview) return { tone: "reply" as const, text: t("stagePortal.whisperReply", { preview }) };
-    }
-    return null;
-  };
-
-  const initialSurfaceGuards = (): StagePinGuards => ({
-    inputFocused: false,
-    hasDraft: untracked(draft).trim().length > 0,
-    hasAttachments: untracked(pendingAttachments).length > 0,
-    hasQuote: Boolean(untracked(quotedSnippet)),
-    popoverOpen: false,
-    hoveringDock: false,
-    tailOpen: false,
-    annotating: untracked(isAnnotatingCurrent),
-    running: untracked(targetRunning),
-    needsYou: Boolean(untracked(activeQuestion)),
-  });
-
   const portalState = linkedSignal<StagePortalState>(() => {
     void surfaceKey();
-    const s = untracked(surface);
     prevRunning = untracked(targetRunning);
     prevAssistantKey = untracked(lastAssistantText)?.id ?? "";
-    if (!s) return createInitialStagePortalState("full");
-    return reduceStagePortal(
-      createInitialStagePortalState(s.initialDock),
-      { type: "reset", initialDock: s.initialDock },
-      initialSurfaceGuards(),
-    );
+    return createInitialStagePortalState();
   });
 
   const composerSingleRow = () =>
@@ -625,16 +578,16 @@ export function StageCoordinatorPortal() {
     }),
   );
 
+  const addedByOwner = () => pendingAttachments().length + questionBridge.attachments().length + (quotedSnippet() ? 1 : 0);
+  let addedSeen = { key: untracked(surfaceKey), scope: untracked(targetDraftScope), count: untracked(addedByOwner) };
   effect(() => {
-    if (!surface()) return;
-    if (hasStagePinGuard(pinGuards()) && untracked(portalState).dock !== "full") {
-      queueMicrotask(() => {
-        if (!untracked(surface)) return;
-        if (hasStagePinGuard(untracked(pinGuards)) && untracked(portalState).dock !== "full") {
-          dispatch({ type: "guard-activated" });
-        }
-      });
-    }
+    const now = { key: surfaceKey(), scope: targetDraftScope(), count: addedByOwner() };
+    const grew = now.key !== null && now.key === addedSeen.key && now.scope === addedSeen.scope && now.count > addedSeen.count;
+    addedSeen = now;
+    if (!grew) return;
+    queueMicrotask(() => {
+      if (untracked(surface)) dispatch({ type: "owner-added-content" });
+    });
   });
 
   effect(() => {
@@ -654,7 +607,7 @@ export function StageCoordinatorPortal() {
     if (!surface()) return;
     cleanup(
       subscribeStagePortalEvents({
-        onScroll: (event) => dispatch({ type: "scroll", ...event }),
+        onScroll: (event) => dispatch({ type: "scroll", deltaY: event.deltaY }),
         onCanvasPress: () => {
           const hadPopover = untracked(popoverOpen);
           dispatch({ type: "canvas-press" });
@@ -742,7 +695,7 @@ export function StageCoordinatorPortal() {
   const stageEscapeAction = () =>
     resolveStageEscapeAction({
       popoverOpen: plusOpen() || stageModelPickerOpen(),
-      hasQuestion: Boolean(activeQuestion()?.canDismiss()),
+      hasQuestion: portalState().dock === "full" && Boolean(activeQuestion()?.canDismiss()),
       tailOpen: portalState().tailOpen,
       inputFocused: isEditorFocusedInFullDock(),
       annotating: isAnnotatingCurrent(),
@@ -1011,7 +964,6 @@ export function StageCoordinatorPortal() {
                   session={session()}
                   live={questionBridge.editingQuestion()}
                   composerFocused={questionBridge.editorFocused()}
-                  overPage={activeOrWarmSurface().kind !== "media"}
                   chatHasDraft={questionBridge.chatHasDraft()}
                   hasQuestionDraft={questionBridge.hasQuestionDraft()}
                   onReturnToOptions={questionBridge.blurEditor}
@@ -1048,14 +1000,9 @@ export function StageCoordinatorPortal() {
                 >
                   {(() => {
                     const isDark = () => activeOrWarmSurface().kind === "media";
-                    const whisper = () => whisperInfo();
-                    const primaryTone = () => {
-                      if (question() || whisper()?.tone === "waiting") return "text-status-waiting";
-                      return isDark() ? "text-white" : "text-foreground";
-                    };
+                    const primaryTone = () => (isDark() ? "text-white" : "text-foreground");
                     const mutedTone = () => (isDark() ? "text-white/75" : "text-muted-foreground");
-                    const primaryText = () => whisper()?.text ?? compactLabel();
-                    const isShimmer = () => (targetRunning() && !question()) || whisper()?.tone === "running";
+                    const isShimmer = () => targetRunning() && !needsYou();
                     const showHistory = () => !portalState().tailOpen && targetMessages().length > 0;
                     return (
                       <NativeTooltip
@@ -1069,9 +1016,7 @@ export function StageCoordinatorPortal() {
                           preset="pill"
                           testID="stage-portal-compact-pill"
                           style={glassOverPage()}
-                          class={`h-8 flex-row items-center ${
-                            question() || whisper()?.tone === "waiting" ? "border-[0.5px] border-status-waiting/35" : ""
-                          }`}
+                          class="h-8 flex-row items-center"
                         >
                           <Button
                             testID="stage-portal-compact-btn"
@@ -1080,13 +1025,16 @@ export function StageCoordinatorPortal() {
                             onMouseMove={handleDockSwipeMove}
                             onMouseUp={resetSwipe}
                             onPress={() => {
-                              if (whisper()) openTail();
+                              if (!question() && (needsYou() || targetRunning() || portalState().unreadReply)) openTail();
                               else expandAndFocus();
                             }}
                             class={`h-8 flex-row items-center gap-2 rounded-full pl-3.5 ${
                               showHistory() ? "pr-2.5" : "pr-3.5"
                             } ${isDark() ? "hover:bg-white/[0.2]" : "hover:bg-foreground/[0.055]"} active:bg-foreground/[0.14]`}
                           >
+                            <If when={needsYou()}>
+                              <View testID="stage-portal-needs-you-dot" class="h-1.5 w-1.5 shrink-0 rounded-full bg-status-waiting" />
+                            </If>
                             <If
                               when={isShimmer()}
                               else={
@@ -1094,12 +1042,12 @@ export function StageCoordinatorPortal() {
                                   class={`shrink text-[12px] font-medium ${primaryTone()}`}
                                   style={{ numberOfLines: 1, maxWidth: 320, userSelect: "none" }}
                                 >
-                                  {primaryText()}
+                                  {compactLabel()}
                                 </Text>
                               }
                             >
                               <ShimmerText class={`text-[12px] font-medium ${isDark() ? "text-white" : ""}`}>
-                                {primaryText()}
+                                {compactLabel()}
                               </ShimmerText>
                             </If>
                             <If when={pendingNotesCount() > 0}>

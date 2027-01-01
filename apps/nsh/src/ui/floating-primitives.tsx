@@ -133,7 +133,7 @@ export function FloatingSurface(props: {
   const z = () => props.zoom ?? 1;
   const onGlass = OnGlass() || isGlassPreset(props.preset);
   const darkSurfaceStyle = () =>
-    isGlassPreset(props.preset) && OnDarkBackdrop() ? mediaOverlayGlassStyle() : undefined;
+    isGlassPreset(props.preset) && OnDarkBackdrop() ? { ...mediaOverlayGlassStyle(), glassEffect: presetStyle.glassEffect } : undefined;
   const presetStyle = SURFACE_PRESETS[props.preset];
   const hasShadow = Boolean(presetStyle.boxShadow);
   const innerStyle: ViewStyle = { ...presetStyle };

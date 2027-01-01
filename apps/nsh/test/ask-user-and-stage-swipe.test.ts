@@ -19,15 +19,10 @@ import {
 
 const IDLE_GUARDS: StagePinGuards = {
   inputFocused: false,
-  hasDraft: false,
-  hasAttachments: false,
-  hasQuote: false,
   popoverOpen: false,
   hoveringDock: false,
   tailOpen: false,
   annotating: false,
-  running: false,
-  needsYou: false,
 };
 
 test("parses coordinator and worker origin from question content", () => {
@@ -64,8 +59,8 @@ test("stage portal swipe down collapses to compact pill and swipe up restores fu
   expect(decideStageSwipe(10, 0, "full")).toBeNull();
   expect(decideStageSwipe(-36, 4, "compact")).toBe("expand");
 
-  const start = { ...createInitialStagePortalState("full"), tailOpen: true };
-  const collapsed = reduceStagePortal(start, { type: "swipe-collapse" }, { ...IDLE_GUARDS, needsYou: true });
+  const start = { ...createInitialStagePortalState(), dock: "full" as const, tailOpen: true };
+  const collapsed = reduceStagePortal(start, { type: "swipe-collapse" }, IDLE_GUARDS);
   expect(collapsed.dock).toBe("compact");
   expect(collapsed.tailOpen).toBe(false);
 
