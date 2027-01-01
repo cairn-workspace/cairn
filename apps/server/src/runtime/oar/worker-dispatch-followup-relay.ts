@@ -769,6 +769,15 @@ export function failedEpochRetryOwed(
   deps: OarWorkerDispatchDeps,
   input: { sessionId: string; runEpoch: number },
 ): boolean {
+  if (
+    failedEpochRetryStopped(deps, {
+      id: input.sessionId,
+      status: 'failed',
+      runEpoch: input.runEpoch,
+    })
+  ) {
+    return false;
+  }
   return planTerminalFollowups(deps, { ...input, status: 'failed' }).some((plan) => plan.retry);
 }
 

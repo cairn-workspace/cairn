@@ -1,12 +1,14 @@
 import { ENDED_OAR_SESSION_STATUSES, IN_PROGRESS_PHASES } from '@cairn/shared';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { oarSessionFollowup, session, todo } from '../../db/schema.js';
+import { session, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import {
   type OarWorkerTodoSyncDeps,
   syncOarWorkerTodoStatus,
 } from '../../runtime/oar/oar-worker-todo-sync.js';
+import { failedEpochRetryStopped } from '../../runtime/oar/worker-dispatch-followup-epoch.js';
+import { listPendingFollowupsForSession } from '../../runtime/oar/worker-dispatch-followup-store.js';
 
 export const STRANDED_WAKE_WINDOW_MS = 60 * 60_000;
 
@@ -42,12 +44,17 @@ export async function repairStrandedWorkerTodos(
         inArray(todo.phase, [...IN_PROGRESS_PHASES]),
         eq(session.kind, 'worker'),
         inArray(session.status, [...ENDED_OAR_SESSION_STATUSES]),
-        sql`NOT EXISTS (SELECT 1 FROM ${oarSessionFollowup} WHERE ${oarSessionFollowup.sessionId} = ${session.id} AND ${oarSessionFollowup.state} IN ('queued_offline', 'queued_turn', 'relayed', 'resuming'))`,
       ),
     )
     .all();
   let repaired = 0;
   for (const row of stranded) {
+    if (
+      listPendingFollowupsForSession(deps.db, row.id).length > 0 &&
+      !failedEpochRetryStopped(deps, row)
+    ) {
+      continue;
+    }
     const runKey = `${row.id}:${row.runEpoch}`;
     const repairedRuns = repairedRunsOf(deps.db);
     if (repairedRuns.has(runKey)) continue;

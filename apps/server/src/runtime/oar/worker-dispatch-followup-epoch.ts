@@ -75,7 +75,10 @@ export function epochFailure(
   };
 }
 
-export function failedEpochRetryStopped(deps: OarWorkerDispatchDeps, row: SessionRow): boolean {
+export function failedEpochRetryStopped(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store'>,
+  row: Pick<SessionRow, 'id' | 'status' | 'runEpoch'>,
+): boolean {
   if (row.status !== 'failed') return false;
   return (
     listPendingFollowupsForSession(deps.db, row.id).some(

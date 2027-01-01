@@ -1,8 +1,8 @@
-import type { QuotaBlock } from '@cairn/shared';
+import { type QuotaBlock, RETRY_STREAK_LIMIT } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { applyOarQuotaWait, quotaWaitForSession } from '../src/accounts/providers/quota-wait.js';
-import { machine, session, todo } from '../src/db/schema.js';
+import { chiefMessage, machine, oarSessionFollowup, session, todo } from '../src/db/schema.js';
 import {
   moveMachineVendorSessions,
   switchOarSessionAccount,
@@ -10,6 +10,10 @@ import {
 import { oarWorkerDispatchOf, oarWorkerTodoSyncDepsOf } from '../src/routes/oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { handoffOarSession } from '../src/runtime/oar/oar-session-handoff.js';
+import {
+  drainOarSessionFollowups,
+  resumeRelayedFollowupsOnTerminalStatus,
+} from '../src/runtime/oar/oar-worker-dispatch.js';
 import { oarHandoffDepsOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
 import { syncOarWorkerTodoStatus } from '../src/runtime/oar/oar-worker-todo-sync.js';
 import { repairStrandedWorkerTodos } from '../src/runtime/tasks/stranded-todo-repair.js';
@@ -326,5 +330,162 @@ describe('switching the account of a parked task', () => {
     expect(after.status).toBe('opening');
     expect(after.runEpoch).toBe(before.runEpoch + 1);
     expect(store.readSessionMetadata(task.workerSessionId)?.accountId).toBe('acct-c');
+  });
+});
+
+describe('a failed worker session whose retries are already exhausted (#9137)', () => {
+  test('settles the task to failed and wakes the Coordinator when a second message fails after an older follow-up hit RETRY_STREAK_LIMIT, while a later owner message still gets one new try', async () => {
+    const w = world();
+    const task = await w.dispatch('exhausted retries task');
+    const dispatchDeps = oarWorkerDispatchOf(w.s.ctx);
+    const initial = w.sessionOf(task.workerSessionId);
+    const now = Date.now();
+    w.s.db
+      .insert(oarSessionFollowup)
+      .values([
+        {
+          id: 'fu-old-9137',
+          sessionId: task.workerSessionId,
+          teamId: w.s.team.id,
+          machineId: w.machineId,
+          clientMessageId: 'cm-old-9137',
+          text: 'first followup',
+          state: 'queued_offline',
+          targetEpoch: null,
+          userRecordEmitted: 0,
+          failureStreak: RETRY_STREAK_LIMIT + 1,
+          failureCause: 'unknown:boom',
+          createdAt: now - 60_000,
+          updatedAt: now - 60_000,
+        },
+        {
+          id: 'fu-new-9137',
+          sessionId: task.workerSessionId,
+          teamId: w.s.team.id,
+          machineId: w.machineId,
+          clientMessageId: 'cm-new-9137',
+          text: 'second followup',
+          state: 'resuming',
+          targetEpoch: initial.runEpoch,
+          userRecordEmitted: 0,
+          failureStreak: 0,
+          failureCause: null,
+          createdAt: now - 10_000,
+          updatedAt: now - 10_000,
+        },
+      ])
+      .run();
+    await dispatchDeps.store.append({
+      sessionId: task.workerSessionId,
+      runEpoch: initial.runEpoch,
+      records: [{ oarSeq: 0, at: now, kind: 'error', payload: { reason: 'boom' } }],
+    });
+    w.s.db
+      .update(session)
+      .set({ status: 'failed' })
+      .where(eq(session.id, task.workerSessionId))
+      .run();
+    const wakesBefore = w.s.db.select().from(chiefMessage).all().length;
+    w.events.length = 0;
+
+    await syncOarWorkerTodoStatus(
+      oarWorkerTodoSyncDepsOf(w.s.ctx),
+      { ...w.sessionOf(task.workerSessionId), kind: 'worker' },
+      'failed',
+      { fromStatus: 'active' },
+    );
+    await resumeRelayedFollowupsOnTerminalStatus(dispatchDeps, {
+      sessionId: task.workerSessionId,
+      runEpoch: initial.runEpoch,
+      status: 'failed',
+    });
+
+    expect(w.phaseOf(task.todoId)).toBe('failed');
+    expect(w.s.db.select().from(chiefMessage).all().length).toBeGreaterThan(wakesBefore);
+    expect(w.sessionOf(task.workerSessionId).runEpoch).toBe(initial.runEpoch);
+    expect(
+      w.events.filter((e) => e.type === 'oar.worker' && e.sessionId === task.workerSessionId),
+    ).toHaveLength(0);
+
+    await drainOarSessionFollowups(dispatchDeps, task.workerSessionId, {
+      allowTerminalRetry: true,
+    });
+    expect(w.sessionOf(task.workerSessionId).runEpoch).toBe(initial.runEpoch + 1);
+    expect(
+      w.events.filter((e) => e.type === 'oar.worker' && e.sessionId === task.workerSessionId),
+    ).toHaveLength(1);
+  });
+
+  test('repairStrandedWorkerTodos marks an already-stuck failed task with exhausted follow-up retries as failed while skipping tasks that still have retries left', async () => {
+    const w = world();
+    const stuck = await w.dispatch('stuck exhausted task');
+    const retryable = await w.dispatch('retryable failed task');
+    const now = Date.now();
+    w.s.db
+      .update(session)
+      .set({ status: 'failed', updatedAt: now - 10 * 3_600_000 })
+      .where(eq(session.id, stuck.workerSessionId))
+      .run();
+    w.s.db
+      .update(session)
+      .set({ status: 'failed', updatedAt: now - 10 * 3_600_000 })
+      .where(eq(session.id, retryable.workerSessionId))
+      .run();
+    w.s.db
+      .insert(oarSessionFollowup)
+      .values([
+        {
+          id: 'fu-stuck-old',
+          sessionId: stuck.workerSessionId,
+          teamId: w.s.team.id,
+          machineId: w.machineId,
+          clientMessageId: 'cm-stuck-old',
+          text: 'first followup',
+          state: 'queued_offline',
+          targetEpoch: null,
+          userRecordEmitted: 0,
+          failureStreak: RETRY_STREAK_LIMIT + 1,
+          failureCause: 'unknown:boom',
+          createdAt: now - 10 * 3_600_000,
+          updatedAt: now - 10 * 3_600_000,
+        },
+        {
+          id: 'fu-stuck-new',
+          sessionId: stuck.workerSessionId,
+          teamId: w.s.team.id,
+          machineId: w.machineId,
+          clientMessageId: 'cm-stuck-new',
+          text: 'second followup',
+          state: 'queued_offline',
+          targetEpoch: null,
+          userRecordEmitted: 0,
+          failureStreak: 1,
+          failureCause: 'unknown:boom',
+          createdAt: now - 9 * 3_600_000,
+          updatedAt: now - 9 * 3_600_000,
+        },
+        {
+          id: 'fu-retryable',
+          sessionId: retryable.workerSessionId,
+          teamId: w.s.team.id,
+          machineId: w.machineId,
+          clientMessageId: 'cm-retryable',
+          text: 'still retryable',
+          state: 'queued_offline',
+          targetEpoch: null,
+          userRecordEmitted: 0,
+          failureStreak: 1,
+          failureCause: 'unknown:transient',
+          createdAt: now - 10 * 3_600_000,
+          updatedAt: now - 10 * 3_600_000,
+        },
+      ])
+      .run();
+
+    const repaired = await repairStrandedWorkerTodos(oarWorkerTodoSyncDepsOf(w.s.ctx), now);
+
+    expect(repaired).toBe(1);
+    expect(w.phaseOf(stuck.todoId)).toBe('failed');
+    expect(w.phaseOf(retryable.todoId)).toBe('building');
   });
 });
