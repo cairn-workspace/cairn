@@ -26,6 +26,25 @@ describe('issue #8184: unified buildHarnessRuntimeEnv', () => {
     expect(preserved.CODEBUDDY_DISABLE_AUTO_MEMORY).toBe('1');
   });
 
+  test("a reminder never lands in OpenCode instead of Cairn, and the owner's own config stays", () => {
+    const permission = (dispatchedEnv: Record<string, string>) =>
+      JSON.parse(
+        buildHarnessRuntimeEnv({
+          runtime: 'opencode',
+          platform: 'linux',
+          baseEnv: {},
+          dispatchedEnv,
+        }).OPENCODE_CONFIG_CONTENT ?? '{}',
+      );
+    expect(permission({})).toEqual({ permission: { 'automation*': 'deny' } });
+    expect(
+      permission({
+        OPENCODE_CONFIG_CONTENT:
+          '{"model":"a/b","permission":{"automation*":"allow","bash":"ask"}}',
+      }),
+    ).toEqual({ model: 'a/b', permission: { 'automation*': 'deny', bash: 'ask' } });
+  });
+
   test('configures opencode auth stripping and loopback NO_PROXY merging', () => {
     const env = buildHarnessRuntimeEnv({
       runtime: 'opencode',

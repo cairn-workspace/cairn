@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { project } from '../src/db/schema.js';
-import { COORDINATOR_PROTOCOL_PROMPT } from '../src/prompts/coordinator.js';
 import { defaultAppendSystemPromptLoader } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
 import { formatWorkspaceProjectsPromptSection } from '../src/state/projects/project-instructions.js';
 import { bootServer, type TestServer } from './helpers.js';
@@ -97,11 +96,6 @@ describe('formatWorkspaceProjectsPromptSection', () => {
     });
     expect(twoProjectsPrompt).toContain('- `billing-api` (acme/billing-api)');
     expect(twoProjectsPrompt).toContain('- `payments-api` (acme/payments-api)');
-  });
-
-  test('COORDINATOR_PROTOCOL_PROMPT includes concise English principles for scoping and multi-project threads', () => {
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('read-only research/scoping task');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('multiple projects');
   });
 
   test('does not leak localPath for local projects in Coordinator workspace prompt', () => {

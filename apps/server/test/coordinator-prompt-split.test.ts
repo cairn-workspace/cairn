@@ -61,22 +61,24 @@ describe('coordinator prompt-split & 8-turn re-anchor', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('dispatch_task');
     expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('list_tasks');
     expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('search_history');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('zero preamble');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('好的，我来帮你');
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('no preamble');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('message_task');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('memory_write');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('templates/skills');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('linters');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('(todo:');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('in-flight edits');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('unarchived');
     expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('new goals -> `dispatch_task`');
+  });
+
+  test('the reminder repeats the working rules of the protocol word for word', () => {
+    const [, ...rules] = DEFAULT_COORDINATOR_REANCHOR_NOTE.split('\n');
+    expect(rules.length).toBeGreaterThan(0);
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain(rules.join('\n'));
   });
 
   test('DEFAULT_COORDINATOR_REANCHOR_NOTE keeps universal verification rule without hardcoded tool names', () => {
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).not.toContain('list_tasks');
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).not.toContain('search_history');
-    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toMatch(/verify/i);
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('with a tool, never from memory');
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('(todo:');
   });
 
@@ -84,16 +86,13 @@ describe('coordinator prompt-split & 8-turn re-anchor', () => {
     expect(() => assertCoordinatorStablePrefix(DEFAULT_COORDINATOR_REANCHOR_NOTE)).not.toThrow();
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).not.toContain('list_tasks');
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).not.toContain('search_history');
-    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('plain declarative sentences');
+    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('no closing offer');
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('message_task');
     expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).not.toContain(
       'for all new work, call `dispatch_task` normally',
     );
-    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('`dispatch_task` with `taskId`');
-    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('`dispatch_task` with `sourceTaskId`');
   });
-  test('DEFAULT_COORDINATOR_REANCHOR_NOTE and AGENT_ASK_PARKED_REASON forbid trailing offer questions and duplicate parked ask loops', () => {
-    expect(DEFAULT_COORDINATOR_REANCHOR_NOTE).toContain('error explanations');
+  test('a parked question is not asked twice', () => {
     expect(AGENT_ASK_PARKED_REASON).toContain(
       'a second ask_user would put the same card there twice',
     );

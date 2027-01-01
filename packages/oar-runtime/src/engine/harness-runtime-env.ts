@@ -60,6 +60,11 @@ export function buildHarnessRuntimeEnv(input: BuildHarnessRuntimeEnvInput): Reco
     );
     env.NO_PROXY = noProxy;
     env.no_proxy = noProxy;
+    env.OPENCODE_CONFIG_CONTENT = mergeOpencodeConfigPermissions(
+      readEnvValue(dispatched, 'OPENCODE_CONFIG_CONTENT', platform) ??
+        readEnvValue(baseEnv, 'OPENCODE_CONFIG_CONTENT', platform),
+      OPENCODE_OWNED_DENIED_PERMISSIONS,
+    );
   } else if (input.runtime === 'antigravity') {
     env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE = '1';
   }
@@ -73,8 +78,14 @@ export function buildHarnessRuntimeEnv(input: BuildHarnessRuntimeEnvInput): Reco
   return env;
 }
 
+/** Cairn owns reminders; an automation OpenCode keeps for itself is one the owner cannot see or stop. */
+const OPENCODE_OWNED_DENIED_PERMISSIONS: Readonly<Record<string, 'deny'>> = Object.freeze({
+  'automation*': 'deny',
+});
+
 export const OPENCODE_COORDINATOR_DENIED_PERMISSIONS: Readonly<Record<string, 'deny'>> =
   Object.freeze({
+    ...OPENCODE_OWNED_DENIED_PERMISSIONS,
     bash: 'deny',
     shell: 'deny',
     execute: 'deny',
@@ -89,6 +100,7 @@ export const OPENCODE_COORDINATOR_DENIED_PERMISSIONS: Readonly<Record<string, 'd
 
 export const OPENCODE_READ_ONLY_DENIED_PERMISSIONS: Readonly<Record<string, 'deny'>> =
   Object.freeze({
+    ...OPENCODE_OWNED_DENIED_PERMISSIONS,
     bash: 'deny',
     shell: 'deny',
     execute: 'deny',

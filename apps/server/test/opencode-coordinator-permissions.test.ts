@@ -49,6 +49,7 @@ describe('opencode Coordinator tool permission boundary', () => {
     expect(parsed.model).toBe('opencode/deepseek-v4.1-flash-free');
     expect(parsed.permission?.custom_tool).toBe('allow');
     expect(parsed.permission?.bash).toBe('deny');
+    expect(parsed.permission?.['automation*']).toBe('deny');
     expect(parsed.permission?.shell).toBe('deny');
     expect(parsed.permission?.execute).toBe('deny');
     expect(parsed.permission?.external_directory).toBe('deny');
