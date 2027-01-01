@@ -24,6 +24,7 @@ import {
 } from '../../runtime/oar/oar-worker-dispatch-context.js';
 import { parkOarWorkerTodoForQuestion } from '../../runtime/oar/oar-worker-todo-sync.js';
 import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
+import { appendServerOarRecords } from '../../runtime/oar/worker-dispatch-followup-store.js';
 import { isEndedOarSessionStatus } from '../../runtime/tasks/queued-send.js';
 import type { AppContext } from '../../system/context.js';
 import { localeOfTeam } from '../../system/user-locale.js';
@@ -150,19 +151,10 @@ async function appendSettledApprovalRecord(
       (r.payload as Record<string, unknown>).requestId === requestId,
   );
   if (already) return;
-  const last = epochRecords[epochRecords.length - 1];
-  const oarSeq = (last?.oarSeq ?? -1) + 1;
-  await store.append({
+  await appendServerOarRecords(store, {
     sessionId: row.id,
     runEpoch: row.runEpoch,
-    records: [
-      {
-        oarSeq,
-        at: Date.now(),
-        kind: 'approval',
-        payload: { stage: 'answered', requestId, answerLabel },
-      },
-    ],
+    records: [{ kind: 'approval', payload: { stage: 'answered', requestId, answerLabel } }],
   });
 }
 
