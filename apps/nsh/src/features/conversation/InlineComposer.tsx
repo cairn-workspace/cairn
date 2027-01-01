@@ -31,6 +31,7 @@ export function InlineComposer(props: {
   onSend: () => void;
   onQueueSend?: () => void;
   onClose: () => void;
+  onPressOutside?: () => void;
 }) {
   const placed = () => anchorWithin(props.at, WIDTH, props.area);
   const words = () => props.session.text();
@@ -48,7 +49,7 @@ export function InlineComposer(props: {
     cleanup(keymap.bind({ escape: () => props.onClose() }, { when: "always", overFocused: true }));
   });
   return (
-    <Overlay anchor={placed().anchor} placement={props.placement} offset={8} onCancel={() => props.onClose()}>
+    <Overlay anchor={placed().anchor} placement={props.placement} offset={8} onCancel={() => props.onClose()} onPressOutside={() => props.onPressOutside?.()}>
       <View
         onMouseEnter={() => props.onPointerEnter?.()}
         onMouseLeave={() => props.onPointerLeave?.()}
