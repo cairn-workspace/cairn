@@ -1,9 +1,16 @@
 import { LITERAL_TEXT } from "../../ui/literal-text";
 import { fieldWidth } from "../../lib/phone";
-import { Image, openUrl, signal, Text, View } from "nsh";
+import { cleanup, effect, Image, openUrl, signal, Text, View, WebView } from "nsh";
 import { Button, Input } from "nsh/base";
 import { t, type I18nKey } from "../../i18n";
 import { parseAccountLoginError } from "../../lib/account-login-error";
+import {
+  clearDoubaoWebCookies,
+  DOUBAO_WEBVIEW_ALLOW_NAVIGATION,
+  hasDoubaoSessionCookie,
+  parseDoubaoSessionMessage,
+  readDoubaoWebCookies,
+} from "../../lib/doubao-web-login";
 import { providerName } from "../../lib/format";
 import {
   accountLogin,
@@ -22,6 +29,8 @@ import { SHEET_INPUT } from "../../ui/fields";
 import { MacButton } from "../../ui/primitives";
 import { FormSheet, SheetCard, SheetRow } from "../../ui/settings-parts";
 import { accountVendorReportsQuota, isAccountVendor } from "../../../../../packages/shared/src/models/runner-accounts";
+
+const DOUBAO_COOKIE_POLL_MS = 1_500;
 
 const WAITING: Record<"starting" | "open-url" | "enter-code" | "scan" | "completed" | "failed" | "cancelled", I18nKey | null> = {
   starting: "accountLogin.state.starting",
@@ -42,6 +51,7 @@ const OUTCOME: Record<"added" | "already-there" | "signed-in-again", I18nKey> = 
 export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
   const code = signal("");
   const customLabel = signal("");
+  let submittedWebLoginId: string | null = null;
   const login = () => {
     const current = accountLogin();
     return current?.window === props.window ? current : null;
@@ -54,6 +64,8 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
   const asksCode = () => state() === "enter-code";
   const failed = () => state() === "failed";
   const isWebQuota = () => login()?.mode === "web_quota";
+  const webQuotaUrl = () =>
+    isWebQuota() && state() === "scan" && !outcome() && !failed() ? (status()?.url ?? null) : null;
   const qrScanned = () =>
     state() === "scan" && (status()?.identity === "qr:scanned" || status()?.identity === "scanned");
   const spins = () =>
@@ -64,6 +76,39 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
   };
   const repeated = () => outcome()?.kind === "already-there";
   const parsedError = () => (failed() ? parseAccountLoginError(status()?.error ?? "") : null);
+
+  const submitDoubaoCookie = (loginId: string, cookie: string) => {
+    if (submittedWebLoginId === loginId || login()?.loginId !== loginId) return;
+    submittedWebLoginId = loginId;
+    void sendAccountLoginCode(cookie);
+    void clearDoubaoWebCookies();
+  };
+
+  const checkDoubaoCookies = async (loginId: string) => {
+    if (submittedWebLoginId === loginId || login()?.loginId !== loginId) return;
+    const cookie = await readDoubaoWebCookies();
+    if (hasDoubaoSessionCookie(cookie)) {
+      submitDoubaoCookie(loginId, cookie);
+    }
+  };
+
+  effect(() => {
+    const activeUrl = webQuotaUrl();
+    const activeId = login()?.loginId ?? null;
+    if (!activeUrl || !activeId) {
+      submittedWebLoginId = null;
+      return;
+    }
+    let cancelled = false;
+    void clearDoubaoWebCookies();
+    const timer = setInterval(() => {
+      if (!cancelled) void checkDoubaoCookies(activeId);
+    }, DOUBAO_COOKIE_POLL_MS);
+    cleanup(() => {
+      cancelled = true;
+      clearInterval(timer);
+    });
+  });
   const line = () => {
     const result = outcome();
     if (result) {
@@ -76,12 +121,13 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
       return t("accountLogin.failed", { error: parsed?.summary ?? status()?.error ?? "" });
     }
     if (qrScanned()) return t("accountLogin.state.scanned");
-    if (state() === "scan" && isWebQuota()) return t("accountLogin.state.webQuotaScan");
+    if (state() === "scan" && isWebQuota()) return checking() ? t("accountLogin.state.webQuotaSaving") : t("accountLogin.state.webQuotaScan");
     const key = WAITING[state()];
     return checking() ? t("accountLogin.checking") : key ? t(key) : "";
   };
 
   const close = () => {
+    if (isWebQuota()) void clearDoubaoWebCookies();
     code.set("");
     customLabel.set("");
     void stopAccountLogin();
@@ -105,6 +151,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
     <FormSheet
       testID="account-login-sheet"
       open={login() !== null}
+      width={webQuotaUrl() ? 560 : undefined}
       icon={<EngineMark runtime={vendor()} size={22} />}
       title={isWebQuota()
         ? t("accountLogin.webQuotaTitle", { provider: providerName(vendor()) })
@@ -159,9 +206,44 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
             <View testID="account-login-scan-status" class="flex-row items-center justify-center gap-1.5">
               <Spinner size={11} />
               <Text class="text-[12px] text-muted-foreground">
-                {qrScanned() ? t("accountLogin.state.scanned") : t("accountLogin.state.waitingScan")}
+                {isWebQuota()
+                  ? checking()
+                    ? t("accountLogin.state.webQuotaSaving")
+                    : t("accountLogin.state.webQuotaWaiting")
+                  : qrScanned()
+                    ? t("accountLogin.state.scanned")
+                    : t("accountLogin.state.waitingScan")}
               </Text>
             </View>
+          </If>
+          <If when={webQuotaUrl()}>
+            {(url) => (
+              <View
+                class="w-full overflow-hidden rounded-[10px] border-[0.5px] border-hairline bg-background"
+                style={{ height: 420, borderCurve: "continuous" }}
+              >
+                <WebView
+                  testID="account-login-webview"
+                  src={url()}
+                  allowNavigation={DOUBAO_WEBVIEW_ALLOW_NAVIGATION}
+                  scrollable
+                  class="flex-1"
+                  onLoad={() => {
+                    const activeId = login()?.loginId;
+                    if (activeId) void checkDoubaoCookies(activeId);
+                  }}
+                  onNavigationStateChange={() => {
+                    const activeId = login()?.loginId;
+                    if (activeId) void checkDoubaoCookies(activeId);
+                  }}
+                  onMessage={(e) => {
+                    const activeId = login()?.loginId;
+                    const cookie = parseDoubaoSessionMessage(e.data);
+                    if (activeId && cookie) submitDoubaoCookie(activeId, cookie);
+                  }}
+                />
+              </View>
+            )}
           </If>
           <If when={failed() ? parsedError()?.actionUrl ?? null : null}>
             {(actionUrl) => (
@@ -231,7 +313,7 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
               </View>
             )}
           </If>
-          <If when={status()?.qr}>
+          <If when={status()?.qr && !webQuotaUrl()}>
             {(qr) => (
               <Image
                 accessibilityLabel={t("accountLogin.qrLabel")}

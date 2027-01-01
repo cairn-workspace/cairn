@@ -18,6 +18,7 @@ pub mod macos;
 pub mod other;
 pub mod process;
 pub mod system_voice;
+pub mod web_cookies;
 #[cfg(any(target_os = "windows", test))]
 pub mod windows;
 

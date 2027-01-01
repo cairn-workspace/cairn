@@ -179,7 +179,7 @@ export class RunnerAccountsManager {
   private readonly antigravityModelProbeCache: AntigravityModelProbeCache = new Map();
   private readonly catalogCache: ProviderCatalogCache | undefined;
   private readonly doubaoUsageDeps: DoubaoUsageDeps | undefined;
-  private readonly doubaoWebPollIntervalMs: number | undefined;
+  private readonly doubaoWebLoginTimeoutMs: number | undefined;
   private vendors: Record<RunnerAccountVendor, StoredVendorState>;
 
   constructor(options: RunnerAccountsManagerOptions) {
@@ -194,7 +194,7 @@ export class RunnerAccountsManager {
     this.log = options.log;
     this.catalogCache = options.catalogCache;
     this.doubaoUsageDeps = options.doubaoUsageDeps;
-    this.doubaoWebPollIntervalMs = options.doubaoWebPollIntervalMs;
+    this.doubaoWebLoginTimeoutMs = options.doubaoWebLoginTimeoutMs;
     this.probeOpencodeAuth =
       options.probeOpencodeAuth ??
       ((installation, env) =>
@@ -653,7 +653,7 @@ export class RunnerAccountsManager {
       activeLogins: this.activeLogins,
       pendingSignOuts: this.pendingSignOuts,
       doubaoUsageDeps: this.doubaoUsageDeps,
-      doubaoWebPollIntervalMs: this.doubaoWebPollIntervalMs,
+      doubaoWebLoginTimeoutMs: this.doubaoWebLoginTimeoutMs,
       accountEnvOptions: () => this.accountEnvOptions(),
       accountCliEnv: (v, id) => this.accountCliEnv(v, id),
       ensureAccount: (v, id, label, known) => this.ensureAccount(v, id, label, known),

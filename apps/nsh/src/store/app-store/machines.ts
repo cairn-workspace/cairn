@@ -503,8 +503,8 @@ async function followAccountLogin(host: HostConfig, teamId: string, loginId: str
       else await refreshAccounts(hostId);
       return;
     }
-    accountLogin.set({ ...current, status, checkingCode: current.checkingCode && status.state === "enter-code" });
-    if (status.url && status.url !== opened) {
+    accountLogin.set({ ...current, status, checkingCode: current.checkingCode && (status.state === "enter-code" || (current.mode === "web_quota" && status.state === "scan")) });
+    if (status.url && status.url !== opened && current.mode !== "web_quota") {
       opened = status.url;
       await openUrl(status.url).catch(() => {});
     }

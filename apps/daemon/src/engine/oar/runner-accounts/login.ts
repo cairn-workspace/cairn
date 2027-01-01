@@ -44,7 +44,7 @@ export interface LoginFlowContext {
   readonly activeLogins: Map<string, ActiveLoginEntry>;
   readonly pendingSignOuts: Map<RunnerAccountVendor, Promise<unknown>>;
   readonly doubaoUsageDeps?: DoubaoUsageDeps;
-  readonly doubaoWebPollIntervalMs?: number;
+  readonly doubaoWebLoginTimeoutMs?: number;
   accountEnvOptions(): AccountEnvOptions | undefined;
   accountCliEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string>;
   ensureAccount(
