@@ -103,37 +103,23 @@ describe('a CodeBuddy free-model quota failure that states its reset', () => {
     expect(quotaWaitForSession({ db: s.db }, sessionId)?.probeAt).toBe(RESET_AT);
   });
 
-  test('holds the free model of that account until the reset, so dispatch skips it while the paid model still runs', async () => {
+  test('leaves the account without a limit, so the next turn is sent to CodeBuddy again', async () => {
     const { s, machineId, token } = bootCodebuddyRunner();
     await failOnFreeModelQuota(s, machineId, token);
 
     const deps = { db: s.db, machineHub: s.machineHub, teamId: s.team.id };
-    expect(() =>
-      resolveOarWorkerRunner(deps, undefined, {
-        runtime: 'codebuddy',
-        model: 'hy4flash-free',
-        requiredCapabilities: null,
-      }),
-    ).toThrow(/rate limited/);
-    expect(
-      resolveOarWorkerRunner(deps, undefined, {
-        runtime: 'codebuddy',
-        model: 'hy4flash',
-        requiredCapabilities: null,
-      }).id,
-    ).toBe(machineId);
-
-    vi.setSystemTime(RESET_AT + 1_000);
-    expect(
-      resolveOarWorkerRunner(deps, undefined, {
-        runtime: 'codebuddy',
-        model: 'hy4flash-free',
-        requiredCapabilities: null,
-      }).id,
-    ).toBe(machineId);
+    for (const model of ['hy4flash-free', 'hy4flash']) {
+      expect(
+        resolveOarWorkerRunner(deps, undefined, {
+          runtime: 'codebuddy',
+          model,
+          requiredCapabilities: null,
+        }).id,
+      ).toBe(machineId);
+    }
   });
 
-  test('non-suffixed CodeBuddy model hy4.1-flash quota failure holds only that model and keeps source and sibling models runnable', async () => {
+  test('non-suffixed CodeBuddy model hy4.1-flash quota failure stores no limit and marks no model unavailable', async () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, {
@@ -217,14 +203,11 @@ describe('a CodeBuddy free-model quota failure that states its reset', () => {
     const acct = updatedMachine?.capabilities?.accounts?.codebuddy?.accounts[0];
     expect(acct?.state).toBe('signed-in');
     expect(acct?.limitedUntil).toBeUndefined();
-    expect(acct?.modelHolds?.['hy4.1-flash']?.limitedUntil).toBe(RESET_AT);
+    expect(acct?.cooldownUntil).toBeUndefined();
 
     const sources = getModelSources({ db: s.db }, s.team.id);
     const cb = sources.sources.find((src) => src.runtime === 'codebuddy');
     expect(cb?.runnable).toBe(true);
-    const byId = new Map((cb?.models ?? []).map((m) => [m.id, m.runnable]));
-    expect(byId.get('hy4.1-flash')).toBe(false);
-    expect(byId.get('hy4')).toBe(true);
-    expect(byId.get('deepseek-v4.1-flash')).toBe(true);
+    expect(cb?.models.filter((m) => m.runnable === false)).toEqual([]);
   });
 });

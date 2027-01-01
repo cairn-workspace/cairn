@@ -92,22 +92,20 @@ export function shouldForceCoordinatorCompactionHandoff(input: {
     }
   }
 
-  if (routingMode === 'balanced') {
-    if (lastRerouteAt !== undefined && now - lastRerouteAt < COMPACTION_REROUTE_COOLDOWN_MS) {
-      return { forceHandoff: false };
-    }
-    const currentCapacity = remainingEffectiveCapacity(current, now, scope);
-    let bestSpareCapacity = Number.NEGATIVE_INFINITY;
-    for (const spare of usableSpares) {
-      const cap = remainingEffectiveCapacity(spare, now, scope);
-      if (cap > bestSpareCapacity) bestSpareCapacity = cap;
-    }
-    if (
-      bestSpareCapacity - currentCapacity >=
-      COMPACTION_REROUTE_MIN_CAPACITY_ADVANTAGE - CAPACITY_EPSILON
-    ) {
-      return { forceHandoff: true, reason: 'capacity_advantage' };
-    }
+  if (lastRerouteAt !== undefined && now - lastRerouteAt < COMPACTION_REROUTE_COOLDOWN_MS) {
+    return { forceHandoff: false };
+  }
+  const currentCapacity = remainingEffectiveCapacity(current, now, scope);
+  let bestSpareCapacity = Number.NEGATIVE_INFINITY;
+  for (const spare of usableSpares) {
+    const cap = remainingEffectiveCapacity(spare, now, scope);
+    if (cap > bestSpareCapacity) bestSpareCapacity = cap;
+  }
+  if (
+    bestSpareCapacity - currentCapacity >=
+    COMPACTION_REROUTE_MIN_CAPACITY_ADVANTAGE - CAPACITY_EPSILON
+  ) {
+    return { forceHandoff: true, reason: 'capacity_advantage' };
   }
 
   return { forceHandoff: false };

@@ -11,13 +11,11 @@ import { accountDisplayHosts } from "./AccountParts";
 import { PopUpButton, SettingsGroup, SettingsRow } from "../../ui/primitives";
 
 function policyLabel(mode: AccountRoutingMode): string {
-  if (mode === "order") return t("models.multiAccountPolicyOrder");
   if (mode === "manual") return t("models.multiAccountPolicyManual");
   return t("models.multiAccountPolicyBalanced");
 }
 
 function policySubtitle(mode: AccountRoutingMode): string {
-  if (mode === "order") return t("models.multiAccountPolicyOrderDesc");
   if (mode === "manual") return t("models.multiAccountPolicyManualDesc");
   return t("models.multiAccountPolicyBalancedDesc");
 }

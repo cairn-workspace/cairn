@@ -319,7 +319,6 @@ export class RunnerAccountsManager {
       limitedUntil?: number | null;
       cooldownUntil?: number | null;
       quotaGroup?: QuotaGroup;
-      model?: string;
       suspended?: AccountSuspension;
     },
   ): StoredAccountMeta {

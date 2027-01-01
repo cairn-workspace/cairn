@@ -280,9 +280,7 @@ export function extractProviderFailureFromRawEvent(
             : undefined;
         const quotaGroupRaw = stringField(outcome, 'quotaGroup');
         const quotaGroup =
-          quotaGroupRaw === '3p' || quotaGroupRaw === 'gemini' || quotaGroupRaw === 'free'
-            ? quotaGroupRaw
-            : undefined;
+          quotaGroupRaw === '3p' || quotaGroupRaw === 'gemini' ? quotaGroupRaw : undefined;
         return {
           failure: stringField(outcome, 'failure') ?? 'provider',
           ...(credential !== undefined ? { credential } : {}),

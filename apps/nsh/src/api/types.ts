@@ -212,7 +212,6 @@ export type MachineAccountEntry = Pick<SharedMachineAccountEntry, "id"> & {
     partial?: boolean;
   } | null;
   limitResets?: LimitResets | null;
-  modelHolds?: SharedMachineAccountEntry["modelHolds"];
 };
 
 export type MachineVendorAccounts = Pick<SharedMachineVendorAccounts, "canSignIn"> & {

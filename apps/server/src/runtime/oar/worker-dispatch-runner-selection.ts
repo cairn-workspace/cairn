@@ -273,7 +273,6 @@ function runnerProviderQuotaCooldownUntil(
   const vendor = accountVendorOfHarnessRuntime(runtime);
   const modelGroup = vendor !== null ? quotaGroupOfModel(vendor, model) : null;
   const heldGroup = row.detail?.quotaGroup ?? null;
-  if (heldGroup === 'free' && modelGroup !== 'free') return undefined;
   if (heldGroup !== null && modelGroup !== null && heldGroup !== modelGroup) return undefined;
   const heldAccountId = row.detail?.accountId ?? null;
   if (

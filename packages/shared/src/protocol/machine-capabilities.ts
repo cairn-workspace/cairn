@@ -1,7 +1,5 @@
 import {
-  type ModelHolds,
   machineAccountLimitResetsSchema,
-  modelHoldsSchema,
   type QuotaGroupHold,
   type QuotaGroupHolds,
   quotaGroupHoldsSchema,
@@ -17,6 +15,7 @@ import {
 import {
   accountRoutingModeSchema,
   accountWeightSchema,
+  normalizeAccountRoutingMode,
   recommendedAccountWeightForPlan,
 } from '../models/account-weight.js';
 import { reportedModelSchema, runtimeUpdateStatusSchema } from '../models/model-source.js';
@@ -450,7 +449,7 @@ export const machineAccountQuotaSyncSchema = z.object({
 });
 export type MachineAccountQuotaSync = z.infer<typeof machineAccountQuotaSyncSchema>;
 
-export const QUOTA_GROUPS = ['gemini', '3p', 'free'] as const;
+export const QUOTA_GROUPS = ['gemini', '3p'] as const;
 export type QuotaGroup = (typeof QUOTA_GROUPS)[number];
 export const quotaGroupSchema = z.enum(QUOTA_GROUPS);
 
@@ -472,10 +471,8 @@ export const machineAccountEntrySchema = z.object({
   cooldownUntil: z.number().int().nonnegative().optional(),
   heldAt: z.number().int().nonnegative().optional(),
   groupHolds: quotaGroupHoldsSchema.optional(),
-  modelHolds: modelHoldsSchema.optional(),
 });
 export type MachineAccountEntry = z.infer<typeof machineAccountEntrySchema>;
-export type { ModelHolds };
 
 export const machineDetectedLoginSchema = z.object({
   identity: z.string().min(1).max(200).optional(),
@@ -487,7 +484,10 @@ export const machineVendorAccountsSchema = z.object({
   accounts: z.array(machineAccountEntrySchema).max(32),
   detected: machineDetectedLoginSchema.optional(),
   canSignIn: z.boolean().optional(),
-  routingMode: accountRoutingModeSchema.optional(),
+  routingMode: z.preprocess(
+    (value) => (value === undefined ? undefined : normalizeAccountRoutingMode(value)),
+    accountRoutingModeSchema.optional(),
+  ),
 });
 export type MachineVendorAccounts = z.infer<typeof machineVendorAccountsSchema>;
 

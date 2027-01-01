@@ -1,7 +1,7 @@
 import type { OarEntryGroupState } from "../../lib/message-grouping";
 import { Clipboard, computed, type JSX, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { usesPerModelQuotaHolds } from "../../../../../packages/shared/src/models/account-quota-scope";
+import { quotaGatesDispatch } from "../../../../../packages/shared/src/models/account-quota-scope";
 import { normalizeModelDisplayName } from "../../../../../packages/shared/src/models/model-display";
 import {
   ACCOUNT_SWITCHED_KIND,
@@ -546,7 +546,7 @@ export function OarRecordRow(props: {
     const perModelLabel =
       baseCopy.kind === "quota" &&
       vendor !== null &&
-      usesPerModelQuotaHolds(vendor) &&
+      !quotaGatesDispatch(vendor) &&
       typeof info?.model === "string" &&
       info.model.trim() !== ""
         ? normalizeModelDisplayName(info.model, info.model)

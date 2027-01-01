@@ -10,16 +10,13 @@ export const COMPACTION_REROUTE_COOLDOWN_MS = 10 * 60_000;
 
 export const accountWeightSchema = z.number().int().min(ACCOUNT_WEIGHT_MIN).max(ACCOUNT_WEIGHT_MAX);
 
-export const ACCOUNT_ROUTING_MODES = ['balanced', 'order', 'manual'] as const;
+export const ACCOUNT_ROUTING_MODES = ['balanced', 'manual'] as const;
 export type AccountRoutingMode = (typeof ACCOUNT_ROUTING_MODES)[number];
 export const DEFAULT_ACCOUNT_ROUTING_MODE: AccountRoutingMode = 'balanced';
 export const accountRoutingModeSchema = z.enum(ACCOUNT_ROUTING_MODES);
 
 export function normalizeAccountRoutingMode(value: unknown): AccountRoutingMode {
-  if (value === 'weight' || value === 'balanced') return 'balanced';
-  if (value === 'order') return 'order';
-  if (value === 'manual') return 'manual';
-  return DEFAULT_ACCOUNT_ROUTING_MODE;
+  return value === 'manual' ? 'manual' : DEFAULT_ACCOUNT_ROUTING_MODE;
 }
 
 export function recommendedAccountWeightForPlan(plan: string | undefined): number {

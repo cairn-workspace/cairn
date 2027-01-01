@@ -231,7 +231,7 @@ test("signed-in single-account CodeBuddy with a per-model hold hides sign-in but
           hostname: "Studio Mac",
           machineId: "m1",
           models: [
-            { id: "hy4.1-flash", name: "Hy4.1 flash", free: true, runnable: false },
+            { id: "hy4.1-flash", name: "Hy4.1 flash", free: true },
             { id: "hy4", name: "Hy4", runnable: true },
           ],
         },
@@ -254,9 +254,6 @@ test("signed-in single-account CodeBuddy with a per-model hold hides sign-in but
                   identity: "xmon",
                   state: "signed-in",
                   paused: false,
-                  modelHolds: {
-                    "hy4.1-flash": { limitedUntil: NOW + HOUR, heldAt: NOW },
-                  },
                 },
               ],
             },

@@ -308,7 +308,7 @@ describe('issue #8153 unified single-source shadow compaction and cross-account 
           accounts: {
             claude: {
               activeAccountId: 'acct-a',
-              routingMode: 'order',
+              routingMode: 'balanced',
               accounts: [
                 makeAccount('acct-a', {
                   usage: {
@@ -317,7 +317,7 @@ describe('issue #8153 unified single-source shadow compaction and cross-account 
                       {
                         name: '5h',
                         id: '5h',
-                        usedPercent: 40,
+                        usedPercent: 5,
                         resetsAt: new Date(now + 3_600_000).toISOString(),
                       },
                     ],
@@ -412,7 +412,7 @@ describe('issue #8153 unified single-source shadow compaction and cross-account 
           accounts: {
             claude: {
               activeAccountId: 'acct-a',
-              routingMode: 'order',
+              routingMode: 'balanced',
               accounts: [
                 makeAccount('acct-a', {
                   usage: {
@@ -509,7 +509,7 @@ describe('issue #8153 unified single-source shadow compaction and cross-account 
           accounts: {
             claude: {
               activeAccountId: 'acct-a',
-              routingMode: 'order',
+              routingMode: 'balanced',
               accounts: [
                 makeAccount('acct-a', { limitedUntil: now + 600_000 }),
                 makeAccount('acct-b', {

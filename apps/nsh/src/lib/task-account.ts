@@ -12,7 +12,7 @@ import {
   isAccountVendor,
   isQuotaOrRateLimitError,
 } from "../../../../packages/shared/src/models/runner-accounts";
-import { activeQuotaHoldUntil, usesPerModelQuotaHolds } from "../../../../packages/shared/src/models/account-quota-scope";
+import { quotaGatesDispatch } from "../../../../packages/shared/src/models/account-quota-scope";
 import { normalizeModelDisplayName } from "../../../../packages/shared/src/models/model-display";
 import type {
   CairnMachine,
@@ -257,15 +257,7 @@ export function resolveTaskAccountState(input: {
   const canSignIn = Boolean(host && online && (slot?.detected || slot?.canSignIn !== false));
   const modelId = input.todo?.execution?.modelId ?? null;
   const modelLabel = modelId ? normalizeModelDisplayName(modelId, modelId) : null;
-  const now = Date.now();
-  const singleModelLimited = Boolean(
-    rateLimited &&
-      modelId &&
-      usesPerModelQuotaHolds(vendor as Parameters<typeof usesPerModelQuotaHolds>[0]) &&
-      currentEntry &&
-      currentEntry.state !== "limited" &&
-      activeQuotaHoldUntil(currentEntry, "limitedUntil", null, now, modelId) !== undefined,
-  );
+  const singleModelLimited = Boolean(rateLimited && modelId && !quotaGatesDispatch(vendor as Parameters<typeof quotaGatesDispatch>[0]));
 
   let status: TaskAccountStatus;
   if (!host || !online) {
