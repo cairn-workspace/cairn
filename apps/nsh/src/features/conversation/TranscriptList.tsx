@@ -11,7 +11,7 @@ import { LoadingLine, SkeletonMessages } from "../../ui/loading";
 import { NoticeCard } from "../../ui/notice-card";
 import { TimeDivider } from "../../ui/time-divider";
 import { TopBarScroll } from "../../ui/top-bar";
-import { AssistantReply } from "./ConversationMessageParts";
+import { AssistantReply, SystemInputDivider } from "./ConversationMessageParts";
 import { extractAutomationTrigger } from "../../lib/format";
 import { AutomationTriggerDivider } from "./AutomationTriggerDivider";
 import { UserBubble } from "./MessageAttachments";
@@ -144,8 +144,18 @@ export function LegacyTaskMessagesBody(props: {
           {(msg, idx) => {
             const isUser = () => msg().role === "user";
             const automationTrigger = computed(() => (isUser() ? extractAutomationTrigger(msg().content) : null));
+            const systemOriginKind = () => {
+              if (!isUser() || automationTrigger()) return null;
+              const origin = msg().origin;
+              if (origin === "notification") return "notification" as const;
+              if (origin === "automation" || origin === "system") {
+                if (msg().clientMessageId?.startsWith("schedule-")) return "schedule" as const;
+                return /^Scheduled follow-up you set earlier:/i.test(text().trim()) ? ("schedule" as const) : ("system" as const);
+              }
+              return null;
+            };
             const isCoordMsg = () => {
-              if (!isUser()) return false;
+              if (!isUser() || systemOriginKind() !== null) return false;
               const origin = msg().origin;
               if (origin === "synthetic" || origin === "task-prompt" || origin === "coordinator") return true;
               if (origin === "user") return false;
@@ -175,13 +185,16 @@ export function LegacyTaskMessagesBody(props: {
             return (
               <View
                 ref={(el) => { if (!isUser()) props.onAssistantView(msg().id, el); }}
-                class={`${automationTrigger() ? "w-full" : isUser() ? "items-end" : "items-start gap-2"} ${idx() === 0 ? "" : groupedPrev() ? "mt-1" : "mt-4"}`}
+                class={`${automationTrigger() || systemOriginKind() ? "w-full" : isUser() ? "items-end" : "items-start gap-2"} ${idx() === 0 ? "" : groupedPrev() ? "mt-1" : "mt-4"}`}
               >
                 <If when={showDivider()}><TimeDivider at={msg().createdAt} /></If>
                 <If when={automationTrigger()}>
                   {(trigger) => <AutomationTriggerDivider id={msg().id} trigger={trigger()} />}
                 </If>
-                <If when={isUser() && !automationTrigger()}>
+                <If when={systemOriginKind()}>
+                  {(kind) => <SystemInputDivider itemKey={msg().id} kind={kind()} text={text()} />}
+                </If>
+                <If when={isUser() && !automationTrigger() && !systemOriginKind()}>
                   <UserBubble
                     text={text()}
                     at={msg().createdAt}

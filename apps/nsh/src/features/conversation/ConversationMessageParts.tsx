@@ -51,7 +51,7 @@ import { activeView } from "../../store/app-store";
 import { type TaskOrigin } from "../../lib/task-origin";
 import { readableReply } from "../../lib/reply-ui/readable";
 import { type ChangedFileEntry } from "../../lib/turn-summary";
-import { type PlacedWork, type StepTokenUsage, type TraceItem, usageText } from "../../lib/work-trace";
+import { type PlacedWork, type StepTokenUsage, type SystemInputKind, type TraceItem, usageText } from "../../lib/work-trace";
 import { projectWorkTrace } from "../../lib/work-trace";
 import { approvalCard } from "../../lib/approval";
 import { parseWorkerQuestionAnswer, settledCard } from "../../lib/pending-question";
@@ -440,6 +440,67 @@ function resolveOarSwitchNotice(
   };
 }
 
+export function SystemInputDivider(props: {
+  itemKey: string;
+  kind: SystemInputKind;
+  title?: string;
+  text: string;
+}) {
+  const detailOpen = signal(false);
+  const isCatchUp = () => props.kind === "main-catch-up";
+  const iconName = () => {
+    if (props.kind === "main-catch-up") return "git-branch" as const;
+    if (props.kind === "schedule") return "clock" as const;
+    if (props.kind === "notification") return "bell" as const;
+    return "info" as const;
+  };
+  const label = () => {
+    if (props.kind === "main-catch-up") return t("convParts.mainCatchUpTitle");
+    const custom = props.title?.trim();
+    if (custom) return custom;
+    if (props.kind === "schedule") return t("convParts.systemScheduleTitle");
+    if (props.kind === "notification") return t("convParts.systemNotificationTitle");
+    return t("convParts.systemInputTitle");
+  };
+  const hasDetail = () => props.text.trim().length > 0;
+  const dividerTestID = () => (isCatchUp() ? "oar-main-catch-up-divider" : "oar-system-input-divider");
+  const detailTestID = () =>
+    isCatchUp() ? `oar-main-catch-up-detail-${props.itemKey}` : `oar-system-input-detail-${props.itemKey}`;
+  const cardTestID = () =>
+    isCatchUp() ? `oar-main-catch-up-card-${props.itemKey}` : `oar-system-input-card-${props.itemKey}`;
+
+  return (
+    <View class="w-full gap-2">
+      <EventDivider testID={dividerTestID()}>
+        <Icon name={iconName()} size={15} tone="muted" />
+        <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+          {label()}
+        </Text>
+        <If when={hasDetail()}>
+          <DividerAction
+            testID={detailTestID()}
+            label={detailOpen() ? t("convParts.hideDetails") : t("convParts.details")}
+            onPress={() => detailOpen.update((open) => !open)}
+          />
+        </If>
+      </EventDivider>
+      <If when={detailOpen() && hasDetail()}>
+        <View
+          testID={cardTestID()}
+          class="self-center w-full max-w-[560px] bg-card border-[0.5px] border-hairline rounded-[12px] p-3 gap-1.5"
+        >
+          <Text
+            class="font-mono text-[12px] leading-[18px] text-muted-foreground"
+            style={{ userSelect: "text" }}
+          >
+            {props.text}
+          </Text>
+        </View>
+      </If>
+    </View>
+  );
+}
+
 export function OarRecordRow(props: {
   item: TraceItem;
   dedupImageNames?: ReadonlySet<string>;
@@ -460,13 +521,13 @@ export function OarRecordRow(props: {
 }) {
   const detailOpen = signal(false);
   const it = () => props.item;
-  const isMainCatchUp = () => it().kind === "user" && it().systemKind === "main-catch-up";
-  const isCoord = () => it().kind === "user" && !isMainCatchUp() && Boolean(props.groupState ? props.groupState.isCoordinator : props.isCoordinator);
+  const isSystemInput = () => it().kind === "user" && (it().sender === "system" || it().systemKind !== undefined);
+  const isCoord = () => it().kind === "user" && !isSystemInput() && Boolean(props.groupState ? props.groupState.isCoordinator : props.isCoordinator);
   const isFirstOrigin = () => props.groupState ? props.groupState.isFirstUser && props.coordinatorOrigin !== null && props.coordinatorOrigin !== undefined : Boolean(props.isFirstOrigin);
   const coordOrigin = () =>
     isCoord() ? coordinatorOriginProps(props.coordinatorOrigin, { isFirst: isFirstOrigin() }) : null;
   const workerQa = () => {
-    if (it().kind !== "user" || isMainCatchUp()) return null;
+    if (it().kind !== "user" || isSystemInput()) return null;
     if (it().questionAnswer) return { payload: it().questionAnswer!, parsed: null };
     const parsed = parseWorkerQuestionAnswer(it().text);
     return parsed ? { payload: null, parsed } : null;
@@ -506,8 +567,8 @@ export function OarRecordRow(props: {
   );
 
   return (
-    <View class={it().kind === "user" && !isMainCatchUp() ? "items-end" : "items-start gap-2 w-full"}>
-      <If when={it().kind === "user" && !isMainCatchUp()}>
+    <View class={it().kind === "user" && !isSystemInput() ? "items-end" : "items-start gap-2 w-full"}>
+      <If when={it().kind === "user" && !isSystemInput()}>
         <If
           when={workerQa()}
           else={
@@ -527,33 +588,13 @@ export function OarRecordRow(props: {
         </If>
       </If>
 
-      <If when={isMainCatchUp()}>
-        <View class="w-full gap-2">
-          <EventDivider testID="oar-main-catch-up-divider">
-            <Icon name="git-branch" size={15} tone="muted" />
-            <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {t("convParts.mainCatchUpTitle")}
-            </Text>
-            <DividerAction
-              testID={`oar-main-catch-up-detail-${it().key}`}
-              label={detailOpen() ? t("convParts.hideDetails") : t("convParts.details")}
-              onPress={() => detailOpen.update((open) => !open)}
-            />
-          </EventDivider>
-          <If when={detailOpen()}>
-            <View
-              testID={`oar-main-catch-up-card-${it().key}`}
-              class="self-center w-full max-w-[560px] bg-card border-[0.5px] border-hairline rounded-[12px] p-3 gap-1.5"
-            >
-              <Text
-                class="font-mono text-[12px] leading-[18px] text-muted-foreground"
-                style={{ userSelect: "text" }}
-              >
-                {it().text}
-              </Text>
-            </View>
-          </If>
-        </View>
+      <If when={isSystemInput()}>
+        <SystemInputDivider
+          itemKey={it().key}
+          kind={it().systemKind ?? "system"}
+          title={it().title}
+          text={it().text}
+        />
       </If>
 
       <If when={it().kind === "work"}>
