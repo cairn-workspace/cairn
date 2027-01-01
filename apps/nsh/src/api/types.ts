@@ -115,6 +115,7 @@ export interface CairnProject {
   description?: string | null;
   instructions?: string | null;
   localMachineId?: string | null;
+  preferredMachineId?: string | null;
   teamId?: string;
   modelOverrides?: {
     coordinator?: CairnModelChoice | null;
@@ -135,6 +136,7 @@ export interface PatchProjectInput {
   landingMode?: "branch" | "main";
   githubRepo?: string;
   localMachineId?: string | null;
+  preferredMachineId?: string | null;
   shipInstruction?: string | null;
   modelOverrides?: {
     coordinator?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
