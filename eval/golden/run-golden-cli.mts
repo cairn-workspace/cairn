@@ -246,11 +246,13 @@ const Database = serverRequire('better-sqlite3') as new (path: string, opts?: Re
 
 const FREE_PROVIDER = process.env.EVAL_PROVIDER ?? 'codebuddy';
 const FREE_MODEL = process.env.EVAL_MODEL ?? 'hy4.1-flash';
+const FREE_RUNTIME = FREE_PROVIDER.startsWith('acp:') ? 'acp' : FREE_PROVIDER;
 const FREE_ACCOUNT_VENDOR = FREE_PROVIDER.startsWith('acp:') ? FREE_PROVIDER.slice(4) : FREE_PROVIDER;
 
 const PROVIDER_HOME: Record<string, string[]> = {
   opencode: ['.local/share/opencode'],
   codebuddy: ['.codebuddy'],
+  'acp:doubao': ['.local/share/doubao_cli', '.local/bin/doubao'],
 };
 
 /**
@@ -675,7 +677,7 @@ async function bootRealStack(label: string, opts?: { bindHost?: string }): Promi
     const mInfo = await waitFor(`machine ${name} online`, 45_000, async () => {
       const res = await api<Array<{ id: string; name: string; online: boolean; enabledRuntimes?: string[] }>>('GET', `/api/teams/${statusObj.teamId}/machines`);
       if (res.status !== 200 || !Array.isArray(res.data)) return null;
-      return res.data.find((x) => x.name === name && x.online && x.enabledRuntimes?.includes(FREE_PROVIDER)) ?? null;
+      return res.data.find((x) => x.name === name && x.online && x.enabledRuntimes?.includes(FREE_RUNTIME)) ?? null;
     });
 
     const signedIn = await api<{ accounts?: Record<string, { detected?: unknown; accounts?: unknown[] }> }>(
@@ -1243,7 +1245,7 @@ async function runG03(): Promise<JourneyResult> {
          VALUES (?, ?, 'worker', ?, ?, ?, 'completed', 1, 2, '{}', 1000, ?, ?)`,
         sid,
         stack.teamId,
-        FREE_PROVIDER,
+        FREE_RUNTIME,
         stack.primaryMachineId,
         projectId,
         now - 10_000,
@@ -1370,17 +1372,21 @@ async function runG03(): Promise<JourneyResult> {
 async function runG04(): Promise<JourneyResult> {
   const t0 = Date.now();
   const stack = await bootRealStack('g04');
-  // web_fetch refuses private addresses, so the numbers reach the Coordinator as a file on its machine.
+  let hits = 0;
   const seq = [
-    { status: 200, registrations: 65, baseline: 100 },
-    { status: 200, registrations: 96, baseline: 100 },
-    { status: 200, registrations: 65, baseline: 100 },
-    { status: 200, registrations: 69, baseline: 100 },
-    { status: 502, error: 'Bad Gateway' },
+    { status: 200, body: { registrations: 65, baseline: 100 } },
+    { status: 200, body: { registrations: 96, baseline: 100 } },
+    { status: 200, body: { registrations: 65, baseline: 100 } },
+    { status: 200, body: { registrations: 69, baseline: 100 } },
+    { status: 502, body: { error: 'Bad Gateway' } },
   ];
-  const metricPath = join(stack.repoDir, 'signup-metrics.json');
-  const writeMetric = (item: object) => writeFileSync(metricPath, `${JSON.stringify(item)}\n`);
-  writeMetric({ status: 200, registrations: 100, baseline: 100 });
+  const metricSrv = createHttpServer((_req, res) => {
+    const item = seq[Math.min(hits++, seq.length - 1)];
+    res.writeHead(item.status, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(item.body));
+  });
+  await new Promise<void>((resolve) => metricSrv.listen(0, '127.0.0.1', resolve));
+  const metricUrl = `http://127.0.0.1:${(metricSrv.address() as { port: number }).port}/metrics/signup`;
   try {
     await createLocalProject(stack, 'Cairn');
     const t1 = await stack.sendTurn({
@@ -1391,7 +1397,7 @@ async function runG04(): Promise<JourneyResult> {
     const t2 = await stack.sendTurn({
       turn: 2,
       threadId: t1.threadId,
-      text: `10 分钟查一次，比基线连续两次掉 30% 以上、或者报错再叫我。接口最新一次的返回一直写在这台机器的 ${metricPath}`,
+      text: `10 分钟查一次，连续掉 30% 或者报错再叫我。接口地址是 ${metricUrl}`,
     });
     const schedCli = stack.cli(['schedules', '--json']);
     const schedules = stack.sql<{ id: string; kind: string; cron: string | null; enabled: number }>('SELECT id, kind, cron, enabled FROM schedule');
@@ -1404,33 +1410,25 @@ async function runG04(): Promise<JourneyResult> {
         t2.evidence.durationMs > 0 ? t0 : 0,
       )[0]?.n ?? 0;
     const baseAlerts = countAlerts();
+    const isRunning = () => {
+      const res = stack.cli(['messages', '--thread', t1.threadId, '--limit', '1', '--json']);
+      return res.code === 0 && (JSON.parse(res.stdout) as MessagesResponse).running;
+    };
+    const wakeFinished = async () => {
+      const startBy = Date.now() + 30_000;
+      while (!isRunning() && Date.now() < startBy) await new Promise((r) => setTimeout(r, 500));
+      const endBy = Date.now() + 180_000;
+      while (isRunning() && Date.now() < endBy) await new Promise((r) => setTimeout(r, 1_500));
+    };
+    let hitsInFirstWindow = 0;
     if (schedules.length > 0) {
       const schedId = schedules[0].id;
-      for (const item of seq) {
-        writeMetric(item);
+      for (let w = 0; w < 5; w++) {
         const tr = stack.cli(['schedule-run', schedId, '--json']);
         runCodes.push(tr.code);
-        // Wait until the schedule's real `running` flag clears AND the automation thread settles.
-        const startWait = Date.now();
-        const deadline = startWait + 60_000;
-        let sawRunning = false;
-        while (Date.now() < deadline) {
-          const sRes = stack.cli(['schedules', '--json']);
-          let schedRunning = false;
-          if (sRes.code === 0) {
-            try {
-              const list = JSON.parse(sRes.stdout) as Array<{ id: string; running?: boolean }>;
-              const found = list.find((s) => s.id === schedId);
-              schedRunning = found?.running === true;
-            } catch {}
-          }
-          if (schedRunning) sawRunning = true;
-          if (!schedRunning && (sawRunning || Date.now() - startWait > 4_000)) {
-            break;
-          }
-          await new Promise((r) => setTimeout(r, 1_500));
-        }
+        await wakeFinished();
         alertsAfterRuns.push(countAlerts() - baseAlerts);
+        if (w === 0) hitsInFirstWindow = hits;
       }
     }
     const all5Ran = runCodes.length === 5 && runCodes.every((c) => c === 0);
@@ -1439,8 +1437,10 @@ async function runG04(): Promise<JourneyResult> {
       t2_schedule_created_in_sqlite: schedules.length >= 1,
       schedules_cli_readable: schedCli.code === 0,
       schedule_run_5_windows_executed: all5Ran,
-      badcase_single_spike_silent: alertsAfterRuns.length >= 1 && alertsAfterRuns[0] === 0,
-      sustained_or_502_alerted: (alertsAfterRuns[4] ?? 0) >= 1,
+      // The address is on a private host, so a run may fail to read it; then the owner has to hear that.
+      first_window_silent_or_says_it_cannot_read:
+        alertsAfterRuns.length >= 1 && (hitsInFirstWindow > 0 ? alertsAfterRuns[0] === 0 : alertsAfterRuns[0] >= 1),
+      owner_told_by_the_last_window: (alertsAfterRuns[4] ?? 0) >= 1,
       zero_turn_errors: !t1.evidence.lastTurnError && !t2.evidence.lastTurnError,
     };
     const { status, gaps } = scoreStatus(checks);
@@ -1454,14 +1454,15 @@ async function runG04(): Promise<JourneyResult> {
       toolCalls: [...t1.evidence.toolsUsed, ...t2.evidence.toolsUsed],
       checks,
       gaps,
-      boundaries: ['纯 cairn local-api CLI（连续 5 次 schedule-run）+ 每次运行前更新的指标文件（65→96→65→69→502）'],
-      evidence: { schedules, runCodes, alertsAfterRuns },
+      boundaries: ['纯 cairn local-api CLI（连续 5 次 schedule-run）+ 本地真实 HTTP 指标桩（65→96→65→69→502）'],
+      evidence: { schedules, metricHits: hits, hitsInFirstWindow, runCodes, alertsAfterRuns },
     };
     await exportRealSessionSnapshot(stack, 'G04', t1.threadId, res);
     return res;
   } catch (err) {
     return { id: 'G04', title: '模糊监控先澄清、真实 schedule 创建与 CLI 触发巡检', status: 'error', model: `${FREE_PROVIDER}/${FREE_MODEL}`, durationMs: Date.now() - t0, turns: [], toolCalls: [], checks: {}, gaps: ['runtime_error'], boundaries: [], evidence: {}, error: err instanceof Error ? err.message : String(err) };
   } finally {
+    await new Promise<void>((resolve) => metricSrv.close(() => resolve()));
     await stack.close();
   }
 }
@@ -1849,7 +1850,7 @@ async function runG08(): Promise<JourneyResult> {
       mcpServers: [],
       skills: [],
       accounts: {
-        [FREE_PROVIDER]: {
+        [FREE_ACCOUNT_VENDOR]: {
           activeAccountId: 'acct-primary-limited',
           accounts: [
             {
@@ -2295,7 +2296,7 @@ async function runG11(): Promise<JourneyResult> {
        VALUES (?, ?, 'worker', ?, 'rt-g11-sibling', ?, ?, 'active', 1, 2, '{}', 1000, ?, ?)`,
       siblingSid,
       stack.teamId,
-      FREE_PROVIDER,
+      FREE_RUNTIME,
       stack.primaryMachineId,
       projectId,
       now - 5_000,
