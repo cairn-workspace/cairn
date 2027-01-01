@@ -50,7 +50,6 @@ test("right-panel tab definitions, icons, and drag payload guard stay consistent
   expect(RIGHT_TAB_DEFS.map((d) => d.id)).toContain("tasks");
   expect(tabIconName("tasks")).toBe("layers");
   expect(tabIconName("output-preview")).toBe("globe");
-  expect(tabIconName("mobile-live")).toBe("smartphone");
   expect(tabIconName("new-tab")).toBe("plus");
   expect(tabDragOf({ kind: "right-tab", id: "t1" })).toEqual({ kind: "right-tab", id: "t1" });
   expect(tabDragOf({ kind: "other", id: "t1" })).toBeNull();

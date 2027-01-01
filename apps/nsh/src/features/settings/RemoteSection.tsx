@@ -132,9 +132,6 @@ export function RemoteSection() {
 
   return (
     <View>
-      <Text testID="remote-access-subtitle" class="px-3.5 pb-4 text-[12px] text-muted-foreground">
-        {t("settings.remote.subtitle")}
-      </Text>
       <InlineErrorSlot
         testID="remote-load-error"
         message={entry()?.error ? t("settings.im.loadError") : null}
@@ -242,9 +239,11 @@ export function RemoteSection() {
                 {here() ? t("settings.account.dataLocal") : t("settings.remote.currentServer")}
               </Text>
             </View>
-            <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-              {here() ? t("settings.account.dataLocalDesc") : (hostConfig()?.url ?? t("settings.account.disconnected"))}
-            </Text>
+            <If when={!here()}>
+              <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 1 }}>
+                {hostConfig()?.url ?? t("settings.account.disconnected")}
+              </Text>
+            </If>
           </View>
           <View class="flex-row items-center gap-2 shrink-0">
             <If when={here()}>
@@ -325,7 +324,7 @@ export function RemoteSection() {
           <SkeletonRows inGroup label={t("settings.remote.loadingRoutes")} count={1} icon={false} />
         </If>
         <If when={Boolean(entry()?.data) && routes().length === 0}>
-          <SettingsRow label={t("settings.remote.noRoutes")} description={t("settings.remote.noRoutesDesc")} />
+          <SettingsRow label={t("settings.remote.noRoutes")} />
         </If>
         <Each of={partitionedRoutes().primary} key={(r) => `${r.label}:${r.url}`}>
           {(r) => (
@@ -357,7 +356,7 @@ export function RemoteSection() {
             </Each>
           </If>
         </If>
-        <SettingsRow label={t("settings.remote.guideRow")} description={t("settings.remote.guideRowDesc")}>
+        <SettingsRow label={t("settings.remote.guideRow")}>
           <MacButton
             testID="remote-access-guide-btn"
             label={t("settings.remote.relayMenuLabel")}
@@ -369,7 +368,7 @@ export function RemoteSection() {
       <RemoteAccessGuideSheet open={relayGuideOpen()} onClose={() => relayGuideOpen.set(false)} />
 
       <SettingsGroup title={entry()?.data ? t("settings.remote.pairedGroupCount", { count: presented().devices.length }) : t("settings.remote.pairedGroup")}>
-        <SettingsRow label={t("settings.remote.addDeviceRow")} description={t("settings.remote.addDeviceDesc")}>
+        <SettingsRow label={t("settings.remote.addDeviceRow")}>
           <MacButton
             testID="remote-add-device-btn"
             label={t("settings.remote.pairMenuLabel")}
@@ -385,9 +384,6 @@ export function RemoteSection() {
         </SettingsRow>
         <If when={!entry()?.data && !entry()?.error}>
           <SkeletonRows inGroup label={t("settings.remote.loadingDevices")} count={2} />
-        </If>
-        <If when={Boolean(entry()?.data) && presented().devices.length === 0}>
-          <SettingsRow label={t("settings.remote.noDevices")} description={t("settings.remote.noDevicesDesc")} />
         </If>
         <Each of={presented().devices} key={(d) => d.name}>
           {(d) => (

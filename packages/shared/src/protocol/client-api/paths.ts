@@ -128,10 +128,12 @@ export const schedulePath = (id: string) => `/api/schedules/${enc(id, 'id')}`;
 export const scheduleRunPath = (id: string) => `/api/schedules/${enc(id, 'id')}/run`;
 export const schedulesActivityPath = (opts?: {
   projectId?: string;
+  scheduleId?: string;
   status?: string;
   limit?: number;
 }) =>
   appendQuery('/api/schedules/activity', [
+    ['scheduleId', opts?.scheduleId],
     ['projectId', opts?.projectId],
     ['status', opts?.status],
     ['limit', opts?.limit],

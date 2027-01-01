@@ -7,7 +7,6 @@ import type { HostContent, MoveHostOptions } from "../../api/auth-and-machines";
 import type { MigrationSummary } from "../../features/settings/cloud-migration-form";
 import type { ViewerSocket } from "../../lib/computer-viewer-html";
 import type { ChildSession } from "../../lib/work-trace";
-import type { ColorSchemeId } from "../../lib/color-schemes";
 import { computed, linkedSignal, signal, Storage } from "nsh";
 import { createWidgetHeights } from "../../lib/widget-heights";
 import { type TodoDetail, withTodoDetail } from "../../lib/todo-detail";
@@ -269,7 +268,6 @@ export const providerSaving = signal(false);
 
 export const appearanceMode = signal<"system" | "light" | "dark">("system");
 
-export const colorSchemeId = signal<ColorSchemeId>("graphite");
 
 
 export const openNativeMenu = popupMenu;
@@ -347,7 +345,7 @@ export const shortcutsOpen = signal(false);
 export const runnersPopoverOpen = signal(false);
 export const sidebarAccountsDetailOpen = signal(false);
 
-type ClosedTab = { index: number; number?: number; kind: Exclude<RightPanelTab["kind"], "new-tab">; title: string; machineId?: string; artifact?: CairnArtifact; todoId?: string; projectId?: string | null; mobileDevice?: RightPanelTab["mobileDevice"] };
+type ClosedTab = { index: number; number?: number; kind: Exclude<RightPanelTab["kind"], "new-tab">; title: string; machineId?: string; artifact?: CairnArtifact; todoId?: string; projectId?: string | null };
 
 export const recentlyClosed: ClosedTab[] = [];
 

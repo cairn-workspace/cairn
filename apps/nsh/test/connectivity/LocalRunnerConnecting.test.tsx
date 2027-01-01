@@ -105,12 +105,6 @@ test("cold boot shows Connecting while local runner is starting and transitions 
     trayRunner: null,
   });
 
-  await app.keyboard.press("mod+,");
-  await app.press("settings-nav-general");
-  await app.waitFor("local-host-controls");
-  await app.waitUntil(() => CONNECTING_RE.test(app.texts().join(" ")));
-  expect(app.texts().join(" ")).not.toMatch(DISCONNECTED_RE);
-
   await app.keyboard.press("mod+shift+s");
   await app.waitFor("tray-runner-status");
   expect(app.texts().join(" ")).toMatch(CONNECTING_RE);

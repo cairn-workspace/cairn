@@ -185,9 +185,6 @@ test("after moving, the next launch runs tasks here again", async () => {
   const { app, far, host } = await openHere({ ...DONE, ...moved });
   await app.waitUntil(() => far.runners.length === 1);
   await app.waitFor("project-open-p1");
-  await app.keyboard.press("mod+,");
-  await app.press("settings-nav-general");
-  expect(app.shows("本机执行任务")).toBe(true);
   expect(host.stops).toBe(0);
 });
 
@@ -287,15 +284,11 @@ test("the first message on a new server asks for a model, then opens the Coordin
   expect(app.shows("梳理今日待办")).toBe(true);
 });
 
-test("the account shows the GitHub name, picture and login once GitHub is connected", async () => {
+test("the sidebar shows the GitHub name and picture once GitHub is connected", async () => {
   const { app } = await openHere(SAVED);
   await app.waitFor("project-open-p1");
   expect(app.shows("Ada Lovelace")).toBe(true);
   expect(app.shows("account-picture")).toBe(true);
-  await app.keyboard.press("mod+,");
-  await app.press("settings-nav-general");
-  await app.waitFor("account-name");
-  expect(app.shows("GitHub · octocat")).toBe(true);
   expect(app.texts().join(" ")).not.toContain("Cairn 账号");
 });
 

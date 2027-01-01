@@ -179,7 +179,6 @@ export const zhCNProviders = {
   "skills.browse": "浏览",
   "skills.pickFolder": "选择文件夹",
   "skills.globalInstructions": "全局指令",
-  "skills.globalInstructionsDesc": "AGENTS.md，每个任务都会先读到",
   "skills.edit": "编辑…",
   "skills.emptyMatch": "没有匹配的技能",
   "skills.empty": "还没有安装技能",

@@ -1,5 +1,4 @@
 import {
-  projectTriggersSyncPath,
   remoteDevicesPath,
   remoteRoutesPath,
   schedulePath,
@@ -26,7 +25,7 @@ import {
   teamSkillsImportPath,
   teamSkillStatePath,
 } from "../../../../packages/shared/src/protocol/client-api/index";
-import type { AutomationActivityResponse, TriggerSyncResult } from "../lib/automation-ledger";
+import type { AutomationRun } from "../lib/automation-runs";
 import { run } from "process";
 import type {
   CairnArchivedSkill,
@@ -148,18 +147,8 @@ export function runSchedule(host: HostConfig, id: string): Promise<unknown> {
   return cairnFetch(host, scheduleRunPath(id), { method: "POST", body: {} });
 }
 
-export function fetchAutomationActivity(
-  host: HostConfig,
-  opts?: { projectId?: string; status?: string; limit?: number },
-): Promise<AutomationActivityResponse> {
-  return cairnFetch(host, schedulesActivityPath(opts));
-}
-
-export function syncProjectTriggers(host: HostConfig, projectId: string): Promise<TriggerSyncResult> {
-  return cairnFetch(host, projectTriggersSyncPath(projectId), {
-    method: "POST",
-    body: {},
-  });
+export function fetchAutomationRuns(host: HostConfig, scheduleId: string): Promise<{ runs: AutomationRun[] }> {
+  return cairnFetch(host, schedulesActivityPath({ scheduleId, limit: 20 }));
 }
 
 export async function sendWebhookTest(
@@ -302,32 +291,6 @@ export function fetchGlobalInstructions(host: HostConfig, teamId: string): Promi
 
 export function saveGlobalInstructions(host: HostConfig, teamId: string, content: string): Promise<unknown> {
   return cairnFetch(host, teamGlobalInstructionsPath(teamId), { method: "PUT", body: { content } });
-}
-
-export interface CreateStdioMcpInput {
-  slug: string;
-  label: string;
-  command: string;
-  args: string[];
-  env?: Record<string, string>;
-}
-
-export function createStdioMcpConnector(
-  host: HostConfig,
-  teamId: string,
-  body: CreateStdioMcpInput,
-): Promise<unknown> {
-  return cairnFetch(host, teamMcpConnectorsPath(teamId), {
-    method: "POST",
-    body: {
-      kind: "stdio",
-      slug: body.slug,
-      label: body.label,
-      command: body.command,
-      args: body.args,
-      ...(body.env && Object.keys(body.env).length > 0 ? { env: body.env } : {}),
-    },
-  });
 }
 
 export function updateConnector(

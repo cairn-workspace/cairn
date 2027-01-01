@@ -106,8 +106,6 @@ export const zhCNApiStoreB = {
   "storeSettings.removeFailed": "移除失败",
   "storeSettings.restoreSkillFailed": "恢复技能失败",
   "storeSettings.skillRestored": "已恢复技能",
-  "storeSettings.connectMcpFailed": "接入 {label} 失败",
-  "storeSettings.connectedMcp": "已接入 {label}",
   "storeSettings.saveFailedShort": "保存失败",
   "storeSettings.importFailed": "导入失败",
   "storeSettings.readFailed": "读取失败",

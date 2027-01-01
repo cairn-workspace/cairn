@@ -309,27 +309,6 @@ export function leaveOccupiedServer(): void {
   connectionError.set(null);
 }
 
-export async function setRunsTasksHere(on: boolean) {
-  const host = hostConfig();
-  if (!host || host.source === "this-computer") return;
-  try {
-    if (on) await runTasksHereFor(host);
-    else await stopThisComputer();
-    const next = { ...host, runsTasksHere: on };
-    hostConfig.set(next);
-    await Storage.setItem(STORAGE_KEYS.HOST, JSON.stringify(next));
-    await upsertSavedHost(next);
-    if (on) {
-      startHostEventStream();
-      await refreshBootstrapQuiet();
-    } else {
-      resetLocalHostState();
-    }
-  } catch (err) {
-    showToast(errorText(err), { tone: "error" });
-  }
-}
-
 export async function useThisComputer(): Promise<boolean> {
   return connectWith(startThisComputer);
 }

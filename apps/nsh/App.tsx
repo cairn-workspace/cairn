@@ -51,7 +51,6 @@ import { NoticeCorner, ToastBanner } from "./src/features/shell/ToastBanner";
 import { loadSystemIcons } from "./src/lib/system-icons";
 import { turnOffAutomaticWindowAnimation } from "./src/lib/window-animation";
 import { trayMenuItems, trayWaitingCount } from "./src/lib/tray-menu";
-import { closeBehavior, loadCloseBehavior, resolveApplicationQuitMode, resolveMainWindowCloseAction } from "./src/lib/close-behavior";
 import { loadVoicePrefs } from "./src/lib/voice-prefs";
 import { loadVoiceVocab } from "./src/lib/voice-vocab";
 import {
@@ -133,7 +132,6 @@ import {
   keepOpenTask,
   pickAndUploadFiles,
 } from "./src/store/app-store";
-import { flushClientErrorReportSpool, startClientErrorAutoReport } from "./src/lib/client-error-report";
 
 import { PhoneMenu } from "./src/features/shell/PhoneMenu.mobile";
 import { PhoneShell } from "./src/features/shell/PhoneShell.mobile";
@@ -194,7 +192,6 @@ function Workspace() {
   void loadServerAccounts();
   void noteAppVersion();
   startAppUpdateChecks();
-  cleanup(startClientErrorAutoReport());
   startHostEventStream();
   effect(() => {
     if (connectionState() === "connected") {
@@ -202,11 +199,6 @@ function Workspace() {
       cleanup(stopPresenceHeartbeat);
     } else {
       stopPresenceHeartbeat();
-    }
-  });
-  effect(() => {
-    if (connectionState() === "connected") {
-      untracked(() => void flushClientErrorReportSpool());
     }
   });
   effect(() => {
@@ -765,28 +757,16 @@ function App() {
     );
   }
   cleanup(disposeKeepAwake);
-  void loadCloseBehavior();
   if (isAvailable) {
     effect(syncTray);
-    effect(() => {
-      Application.setQuitMode?.(resolveApplicationQuitMode({ behavior: closeBehavior(), trayAvailable: isAvailable }));
-    });
+    Application.setQuitMode?.("explicit");
   }
   return (
     <>
       <Window
         id="main"
         open={mainWindowOpen()}
-        onOpenChange={(e) => {
-          mainWindowOpen.set(e.open);
-          if (
-            !e.open &&
-            isAvailable &&
-            resolveMainWindowCloseAction({ behavior: closeBehavior(), trayAvailable: isAvailable }) === "quit"
-          ) {
-            Application.quit?.();
-          }
-        }}
+        onOpenChange={(e) => mainWindowOpen.set(e.open)}
         title="Cairn"
         restoreBounds
         defaultSize={{ width: 1280, height: 820 }}

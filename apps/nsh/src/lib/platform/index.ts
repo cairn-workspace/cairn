@@ -108,10 +108,6 @@ export function usesAppleKeyboardSymbols(os: string = platform.os): boolean {
   return os === "macos";
 }
 
-export function supportsLocalHostUnlock(os: string = platform.os): boolean {
-  return os === "macos";
-}
-
 export function defaultDeviceName(os: string = platform.os): string {
   if (os === "macos") return "Cairn macOS";
   if (os === "windows") return "Cairn Windows";

@@ -28,7 +28,6 @@ export function tabIconName(kind: RightPanelTabKind): string {
     case "output-preview": return "globe";
     case "computers":
     case "computer-live": return "monitor";
-    case "mobile-live": return "smartphone";
     case "terminal": return "terminal";
     case "memory": return "sparkles";
     case "side-chat":

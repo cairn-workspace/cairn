@@ -11,6 +11,7 @@ import { integerQuery, optionalNumber, zodQuery } from './helpers.js';
 
 const scheduleLogQuerySchema = z.object({
   projectId: z.string().optional(),
+  scheduleId: z.string().optional(),
   status: eventDeliveryStatusSchema.optional(),
   source: eventTriggerSourceSchema.optional(),
   limit: integerQuery({ min: 1, max: 200 }),
@@ -24,6 +25,7 @@ export function createEventTriggerRoutes(ctx: AppContext) {
         listEventDeliveryLogs(ctx.db, {
           teamId: ctx.team.id,
           projectId: q.projectId,
+          scheduleId: q.scheduleId,
           status: q.status,
           source: q.source,
           limit: optionalNumber(q.limit) ?? 50,
@@ -36,6 +38,7 @@ export function createEventTriggerRoutes(ctx: AppContext) {
         listTeamAutomationActivity(ctx.db, {
           teamId: ctx.team.id,
           projectId: q.projectId,
+          scheduleId: q.scheduleId,
           status: q.status,
           source: q.source,
           limit: optionalNumber(q.limit) ?? 50,

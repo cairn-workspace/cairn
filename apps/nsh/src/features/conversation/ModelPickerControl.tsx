@@ -14,8 +14,6 @@ import {
   modelMetaOf,
   modelPickerGroups,
   openSettings,
-  organizingTopModels,
-  triggerOrganizeFavoriteModels,
 } from "../../store/app-store";
 import { AppScroll } from "../../ui/app-scroll";
 import { EntityHover } from "../../ui/entity-hover";
@@ -505,20 +503,6 @@ export function ModelPickerControl(props: {
                     )}
                   </Each>
                 </AppScroll>
-                <If when={groups().length > 0}>
-                  <View class="border-t-[0.5px] border-foreground/[0.08] p-2">
-                    <MacButton
-                      testID="model-picker-organize"
-                      busy={organizingTopModels()}
-                      disabled={organizingTopModels()}
-                      label={organizingTopModels() ? t("models.organizing") : t("models.organize")}
-                      onPress={() => {
-                        props.onOpenChange(false);
-                        void triggerOrganizeFavoriteModels();
-                      }}
-                    />
-                  </View>
-                </If>
               </View>
               <AppScroll fadeEdges class="flex-1 min-w-0" contentClass="p-2 pt-1">
                 <OptionHeading label={rightTitle()} />
