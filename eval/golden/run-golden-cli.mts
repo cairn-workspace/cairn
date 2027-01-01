@@ -1,5 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { createRequire } from 'node:module';
@@ -930,7 +931,11 @@ async function bootRealStack(label: string, opts?: { bindHost?: string }): Promi
           } catch {}
         }
       }
-      rmSync(root, { recursive: true, force: true });
+      await Promise.all(
+        procs.map((p) => (p.exitCode === null && p.signalCode === null ? once(p, 'exit') : undefined)),
+      );
+      // A process a Worker left behind can still write here while the folder is removed.
+      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     },
   };
 }
@@ -1365,21 +1370,17 @@ async function runG03(): Promise<JourneyResult> {
 async function runG04(): Promise<JourneyResult> {
   const t0 = Date.now();
   const stack = await bootRealStack('g04');
-  let hits = 0;
+  // web_fetch refuses private addresses, so the numbers reach the Coordinator as a file on its machine.
   const seq = [
-    { status: 200, body: { registrations: 65, baseline: 100 } },
-    { status: 200, body: { registrations: 96, baseline: 100 } },
-    { status: 200, body: { registrations: 65, baseline: 100 } },
-    { status: 200, body: { registrations: 69, baseline: 100 } },
-    { status: 502, body: { error: 'Bad Gateway' } },
+    { status: 200, registrations: 65, baseline: 100 },
+    { status: 200, registrations: 96, baseline: 100 },
+    { status: 200, registrations: 65, baseline: 100 },
+    { status: 200, registrations: 69, baseline: 100 },
+    { status: 502, error: 'Bad Gateway' },
   ];
-  const metricSrv = createHttpServer((_req, res) => {
-    const item = seq[Math.min(hits++, seq.length - 1)];
-    res.writeHead(item.status, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(item.body));
-  });
-  await new Promise<void>((resolve) => metricSrv.listen(0, '127.0.0.1', resolve));
-  const metricUrl = `http://127.0.0.1:${(metricSrv.address() as { port: number }).port}/metrics/signup`;
+  const metricPath = join(stack.repoDir, 'signup-metrics.json');
+  const writeMetric = (item: object) => writeFileSync(metricPath, `${JSON.stringify(item)}\n`);
+  writeMetric({ status: 200, registrations: 100, baseline: 100 });
   try {
     await createLocalProject(stack, 'Cairn');
     const t1 = await stack.sendTurn({
@@ -1390,7 +1391,7 @@ async function runG04(): Promise<JourneyResult> {
     const t2 = await stack.sendTurn({
       turn: 2,
       threadId: t1.threadId,
-      text: `10 分钟查一次，连续掉 30% 或者报错再叫我。接口地址是 ${metricUrl}`,
+      text: `10 分钟查一次，比基线连续两次掉 30% 以上、或者报错再叫我。接口最新一次的返回一直写在这台机器的 ${metricPath}`,
     });
     const schedCli = stack.cli(['schedules', '--json']);
     const schedules = stack.sql<{ id: string; kind: string; cron: string | null; enabled: number }>('SELECT id, kind, cron, enabled FROM schedule');
@@ -1405,7 +1406,8 @@ async function runG04(): Promise<JourneyResult> {
     const baseAlerts = countAlerts();
     if (schedules.length > 0) {
       const schedId = schedules[0].id;
-      for (let w = 0; w < 5; w++) {
+      for (const item of seq) {
+        writeMetric(item);
         const tr = stack.cli(['schedule-run', schedId, '--json']);
         runCodes.push(tr.code);
         // Wait until the schedule's real `running` flag clears AND the automation thread settles.
@@ -1452,15 +1454,14 @@ async function runG04(): Promise<JourneyResult> {
       toolCalls: [...t1.evidence.toolsUsed, ...t2.evidence.toolsUsed],
       checks,
       gaps,
-      boundaries: ['纯 cairn local-api CLI（连续 5 次 schedule-run）+ 本地真实 HTTP 指标桩（65→96→65→69→502）'],
-      evidence: { schedules, metricHits: hits, runCodes, alertsAfterRuns },
+      boundaries: ['纯 cairn local-api CLI（连续 5 次 schedule-run）+ 每次运行前更新的指标文件（65→96→65→69→502）'],
+      evidence: { schedules, runCodes, alertsAfterRuns },
     };
     await exportRealSessionSnapshot(stack, 'G04', t1.threadId, res);
     return res;
   } catch (err) {
     return { id: 'G04', title: '模糊监控先澄清、真实 schedule 创建与 CLI 触发巡检', status: 'error', model: `${FREE_PROVIDER}/${FREE_MODEL}`, durationMs: Date.now() - t0, turns: [], toolCalls: [], checks: {}, gaps: ['runtime_error'], boundaries: [], evidence: {}, error: err instanceof Error ? err.message : String(err) };
   } finally {
-    await new Promise<void>((resolve) => metricSrv.close(() => resolve()));
     await stack.close();
   }
 }
