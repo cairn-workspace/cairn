@@ -765,6 +765,7 @@ export function deleteTodo(deps: TodoDeps, id: string): boolean {
     retireTodoPushState(db, existing.teamId, [id]);
     retireEntityNotifications(db, existing.teamId, [id]);
     const cardSessionIds = [...todoSessionIds(db, id, existing.latestBuildId), ...buildIds];
+    cancelQuotaWaitControlsForTodo(db, id, [existing.latestBuildId]);
     cancelPendingOarFollowupsForTodo(db, id, existing.latestBuildId);
     closeSessionCardsForCleanup(deps, cardSessionIds);
     deleteTodosByIds(db, [id]);

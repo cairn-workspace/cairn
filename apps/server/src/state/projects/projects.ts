@@ -2,6 +2,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { type CreateProjectBody, isTaskAppLive, type ProjectRepository } from '@cairn/shared';
 import { eq, inArray, or, sql } from 'drizzle-orm';
+import { cancelQuotaWaitControl } from '../../accounts/providers/quota-classifier.js';
 import { sqliteClientOf } from '../../db/client.js';
 import {
   agentMemory,
@@ -211,6 +212,10 @@ export function deleteProjectInTx(
     ]),
   ];
   if (followupSessionIds.length > 0) {
+    const cancelAt = nowMs();
+    for (const sessionId of followupSessionIds) {
+      cancelQuotaWaitControl(tx, sessionId, cancelAt);
+    }
     cancelPendingOarSessionFollowups(deps.db, followupSessionIds);
     closeSessionCardsForCleanup(
       { db: deps.db, ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}) },
