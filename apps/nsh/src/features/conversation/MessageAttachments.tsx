@@ -380,7 +380,7 @@ export function AttachmentStack(props: {
         />
         <Each of={props.items} key={(item) => item.key}>
           {(item, index) => {
-            const pose = () => cardPose(index());
+            const pose = computed(() => cardPose(index()));
             const interactive = () => spread() || index() < FAN.length;
             return (
               <View
@@ -766,10 +766,14 @@ export function UserBubble(props: {
   onRetry?: () => void;
   onWithdraw?: () => void;
 }) {
-  const split = () => splitMessageAttachments(props.text);
-  const notes = () => splitNotes(split().attachments).notes;
-  const parts = () => ({ text: split().text, attachments: splitNotes(split().attachments).rest });
-  const quoted = () => splitQuote(parts().text);
+  const text = computed(() => props.text);
+  const parts = computed(() => {
+    const split = splitMessageAttachments(text());
+    const { notes, rest } = splitNotes(split.attachments);
+    return { text: split.text, attachments: rest, notes };
+  });
+  const notes = () => parts().notes;
+  const quoted = computed(() => splitQuote(parts().text));
   const quoteHandler = TranscriptQuoteContext();
   const width = signal(520);
   const hasBriefing = () => Boolean(props.briefing && props.briefing.trim().length > 0);

@@ -8,7 +8,7 @@ import type { MigrationSummary } from "../../features/settings/cloud-migration-f
 import type { ViewerSocket } from "../../lib/computer-viewer-html";
 import type { ChildSession } from "../../lib/work-trace";
 import type { ColorSchemeId } from "../../lib/color-schemes";
-import { linkedSignal, signal, Storage } from "nsh";
+import { computed, linkedSignal, signal, Storage } from "nsh";
 import { createWidgetHeights } from "../../lib/widget-heights";
 import { type TodoDetail, withTodoDetail } from "../../lib/todo-detail";
 import { isPhone } from "../../lib/phone";
@@ -317,27 +317,20 @@ export function activeProjects(): CairnProject[] {
   return all.filter((p) => !p.archivedAt);
 }
 
-export function allTodos(): CairnTodo[] {
+export const allTodos = computed<CairnTodo[]>(() => {
   const boot = bootstrapData();
   const details = todoDetails();
   const seen = new Set<string>();
   const merged: CairnTodo[] = [];
-  for (const todo of boot?.todos ?? []) {
-    if (seen.has(todo.id)) continue;
-    seen.add(todo.id);
-    merged.push(withTodoDetail(todo, details[todo.id]));
-  }
-  for (const todo of boot?.archivedTodos ?? []) {
+  for (const todo of [...(boot?.todos ?? []), ...(boot?.archivedTodos ?? [])]) {
     if (seen.has(todo.id)) continue;
     seen.add(todo.id);
     merged.push(withTodoDetail(todo, details[todo.id]));
   }
   return merged;
-}
+});
 
-export function activeTodos(): CairnTodo[] {
-  return allTodos().filter((t) => !t.archivedAt);
-}
+export const activeTodos = computed<CairnTodo[]>(() => allTodos().filter((t) => !t.archivedAt));
 
 export function viewKeyOf(v: ActiveView): string {
   return v.kind === "worker" ? `w:${v.todoId}` : v.kind === "project" ? `p:${v.projectId}` : "coord";
