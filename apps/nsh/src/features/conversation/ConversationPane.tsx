@@ -82,12 +82,14 @@ import { TranscriptQuoteContext } from "../../lib/transcript-quote";
 import { registerTraceScrollHold } from "../../lib/trace-scroll-hold";
 import {
   isStoredCall,
+  type PlacedWork,
   projectConversationTimeline,
   taskCheckoutBranch,
   type TraceItem,
   visibleReply,
   type WorkStep,
 } from "../../lib/work-trace";
+import { createTimelineReuse } from "../../lib/timeline-reuse";
 import {
   activeRun,
   activeTodos,
@@ -442,9 +444,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     },
     { equals: setsEqual },
   );
+  const reuseHelperRows = createTimelineReuse<TraceItem>();
   const groupedHelperOar = computed(() => {
     const view = helperView();
-    return view ? projectConversationTimeline({ mode: "worker", records: view.records, active: view.session.status === "active" }).items : [];
+    return view ? reuseHelperRows(projectConversationTimeline({ mode: "worker", records: view.records, active: view.session.status === "active" }).items) : [];
   });
   const isRunningNow = () =>
     workerRunning() || Boolean(activeRun() && (activeRun() as { phase?: string }).phase !== "holding_updates") || liveStreamText().length > 0 || liveStreamThinking();
@@ -595,14 +598,21 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
 
   const nonNoiseMessages = computed(() => messages().filter((m) => !isPureSystemNoise(m)));
   const coordinatorRunning = () => isRunningNow() || liveActivity().length > 0;
-  const coordinatorWork = computed(() =>
-    projectConversationTimeline({
+  const reuseWork = createTimelineReuse<PlacedWork>();
+  const coordinatorWork = computed(() => {
+    const work = projectConversationTimeline({
       mode: "coordinator",
       messages: nonNoiseMessages(),
       records: coordinatorRecords(),
       running: coordinatorRunning(),
-    }),
-  );
+    });
+    const rows = reuseWork([...work.before.values(), ...(work.trailing ? [work.trailing] : [])]);
+    return {
+      folded: work.folded,
+      before: new Map([...work.before.keys()].map((id, i) => [id, rows[i]!])),
+      trailing: work.trailing ? rows.at(-1) : undefined,
+    };
+  });
   const coordinatorFolded = computed(() => coordinatorWork().folded, { equals: setsEqual });
   const coordinatorWorkBefore = computed(() => coordinatorWork().before, { equals: placedWorkMapEqual });
   const coordinatorWorkTrailing = computed(() => coordinatorWork().trailing, {
@@ -659,7 +669,8 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     if (visibleMessages().at(-1)?.id === id && isRunningNow()) return "active";
     return undefined;
   };
-  const groupedOar = computed(() => projectConversationTimeline({ mode: "worker", records: oarRecords(), active: workerRunning() }).items);
+  const reuseRows = createTimelineReuse<TraceItem>();
+  const groupedOar = computed(() => reuseRows(projectConversationTimeline({ mode: "worker", records: oarRecords(), active: workerRunning() }).items));
   const checkoutBranch = computed(() => taskCheckoutBranch(oarRecords()));
   const taskOrigin = computed(() =>
     activeView().kind === "worker" ? taskOriginConversation(currentTodo(), bootstrapData(), traceLocale()) : null,

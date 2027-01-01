@@ -1,13 +1,14 @@
 import { MenuButton } from "../../ui/menu-button";
 import { isPhone } from "../../lib/phone";
-import { cleanup, Clipboard, createMotion, Easing, effect, keymap, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { cleanup, Clipboard, computed, createMotion, Easing, effect, keymap, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import type { CairnTodo, RightTabId } from "../../api/types";
 import { t } from "../../i18n";
 import { taskOriginConversation } from "../../lib/task-origin";
 import { taskStanding } from "../../lib/task-standing";
 import type { TaskAccountState } from "../../lib/task-account";
-import { childrenOf, projectConversationTimeline } from "../../lib/work-trace";
+import { childrenOf, projectConversationTimeline, type TraceItem } from "../../lib/work-trace";
+import { createTimelineReuse } from "../../lib/timeline-reuse";
 import {
   activeView,
   RIGHT_TAB_LABELS,
@@ -280,6 +281,10 @@ export function HelperTrace(props?: {
   onAssistantView?: (key: string, view: ViewRef | null) => void;
 }) {
   const h = () => (props?.view ? props.view() : helperView());
+  const reuseRows = createTimelineReuse<TraceItem>();
+  const rows = computed(() =>
+    reuseRows(projectConversationTimeline({ mode: "worker", records: h()?.records ?? [], active: h()?.session.status === "active" }).items),
+  );
   return (
     <If when={h()}>
       <View class="gap-3 w-full" testID="helper-inspector">
@@ -303,7 +308,7 @@ export function HelperTrace(props?: {
           <Text class="text-[14px] text-muted-foreground">{t("convMenu.emptySessions")}</Text>
         </If>
         <Each
-          of={projectConversationTimeline({ mode: "worker", records: h()?.records ?? [], active: h()?.session.status === "active" }).items}
+          of={rows()}
           key={(r) => r.key}
         >
           {(item) => (
