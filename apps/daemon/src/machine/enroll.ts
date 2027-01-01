@@ -37,6 +37,7 @@ export interface EnrolledMachine {
   token: string;
   teamId: string;
   serverUrl: string;
+  fallbackServerUrls?: string[];
 }
 
 export class RetryableEnrollmentError extends Error {
@@ -153,12 +154,19 @@ export async function enrollThroughBrowser(
         token: polled.machine.token,
         teamId: polled.machine.teamId,
         serverUrl: polled.machine.serverUrl,
+        ...(polled.machine.fallbackServerUrls !== undefined &&
+        polled.machine.fallbackServerUrls.length > 0
+          ? { fallbackServerUrls: polled.machine.fallbackServerUrls }
+          : {}),
       };
       saveMachineJson(paths, {
         machineId: machine.machineId,
         token: machine.token,
         teamId: machine.teamId,
         serverUrl: machine.serverUrl,
+        ...(machine.fallbackServerUrls !== undefined
+          ? { fallbackServerUrls: machine.fallbackServerUrls }
+          : {}),
         ...(hostKey !== undefined ? { hostKey } : {}),
       });
       rmSync(path, { force: true });

@@ -12,8 +12,10 @@ import {
 } from '../machines/runner-bootstrap.js';
 import {
   buildCloudServerBootstrapScript,
+  buildTargetRunnerBootstrapScript,
   CLOUD_BOOTSTRAP_EVENT_PREFIX,
   RESTORE_DRILL_TIMER_UNIT,
+  TARGET_RUNNER_READY_MARKER,
 } from './cloud-server-bootstrap-script.js';
 import {
   buildLitestreamRecoveryInfo,
@@ -92,6 +94,25 @@ function parseReadyBootstrapEvent(stdout: string): {
   return latest;
 }
 
+function isLoopbackOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host === '0.0.0.0' ||
+      host === '::' ||
+      host === '[::]' ||
+      host === '::1' ||
+      host === '[::1]' ||
+      /^127(?:\.\d{1,3}){3}$/.test(host)
+    );
+  } catch {
+    return true;
+  }
+}
+
 export async function bootstrapCloudServerTarget(
   targetSpec: HostMigrationBootstrapTarget,
   fallbackOrigin: string,
@@ -99,6 +120,7 @@ export async function bootstrapCloudServerTarget(
 ): Promise<CloudBootstrapOutcome> {
   const target = formatBootstrapTarget(targetSpec.target, targetSpec.loginUser);
   const script = buildCloudServerBootstrapScript({
+    targetHost: targetSpec.target.replace(/^[^@]+@/, ''),
     port: targetSpec.port,
     litestream: targetSpec.litestream,
   });
@@ -137,11 +159,62 @@ export async function bootstrapCloudServerTarget(
     config: targetSpec.litestream,
     restoreDrillTimer: ready.restoreDrillTimer ?? RESTORE_DRILL_TIMER_UNIT,
   });
+  const resolvedOrigin =
+    ready.origin && !isLoopbackOrigin(ready.origin) ? ready.origin : fallbackOrigin;
   return {
     bootstrapped: true,
-    origin: ready.origin ?? fallbackOrigin,
+    origin: resolvedOrigin,
     litestream,
   };
+}
+
+export async function bootstrapTargetRunner(
+  targetSpec: HostMigrationBootstrapTarget,
+  input: {
+    machineId: string;
+    token: string;
+    teamId: string;
+    runnerName: string;
+  },
+  deps?: CloudMigrationRuntimeDeps,
+): Promise<void> {
+  const target = formatBootstrapTarget(targetSpec.target, targetSpec.loginUser);
+  const script = buildTargetRunnerBootstrapScript({
+    localPort: targetSpec.port ?? 8787,
+    machineId: input.machineId,
+    token: input.token,
+    teamId: input.teamId,
+    runnerName: input.runnerName,
+  });
+  const controller = new AbortController();
+  const runSsh =
+    deps?.runSsh ??
+    ((sshInput: RunnerSshInput) =>
+      spawnRunnerSsh({
+        bin: sshInput.transport === 'tailscale' ? 'tailscale' : 'ssh',
+        prefixArgs: [],
+        transport: sshInput.transport,
+        target: sshInput.target,
+        script: sshInput.script,
+        signal: sshInput.signal,
+        onOutput: sshInput.onOutput,
+        hostKeys: sshInput.hostKeys,
+      }));
+  const res = await runSsh({
+    transport: targetSpec.transport,
+    target,
+    script,
+    signal: controller.signal,
+    onOutput: () => {},
+    hostKeys: targetSpec.hostKeys,
+  });
+  if (res.code !== 0) {
+    const detail = res.stderr.trim() || res.stdout.trim() || `exit ${res.code ?? 'signal'}`;
+    throw new HttpError(502, `target runner bootstrap failed: ${detail}`);
+  }
+  if (!res.stdout.includes(TARGET_RUNNER_READY_MARKER)) {
+    throw new HttpError(502, 'target runner bootstrap did not emit ready marker');
+  }
 }
 
 export async function runCloudPostMoveVerificationAndCleanup(opts: {

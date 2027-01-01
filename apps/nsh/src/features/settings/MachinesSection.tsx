@@ -6,24 +6,16 @@ import {
   runtimeInstallShare,
   runtimeUpdateSummaryProgress,
 } from "../../lib/runtime-updates";
-import { openCairnDocs } from "../../lib/docs-links";
 import { fieldWidth, isPhone } from "../../lib/phone";
 import { t } from "../../i18n";
 import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Input } from "nsh/base";
+import { AddRunnerSheet } from "./AddRunnerSheet";
 import { confirmRemoveMachine, machineSpecLine, onlineNote } from "./machines-section-helpers";
+import { openServerConnectionSheet } from "./ServerConnectionSheet";
 import browserMcpIcon from "../../../assets/browser-mcp.svg";
 import iphoneUseIcon from "../../../assets/iphone-use.png";
 import mobileMcpIcon from "../../../assets/mobile-mcp.svg";
-import {
-  confirmMachineEnrollment,
-  fetchLanHosts,
-  fetchRunnerInstallRoutes,
-  fetchTailnetPeers,
-  type LanHostInfo,
-  startTailnetBootstrapJob,
-  type TailnetPeerInfo,
-} from "../../api/cairn-client";
 import type { CairnMachine } from "../../api/types";
 import { MachinesEmptyOrLoading, machineCollectionState } from "../shell/AsyncCollection";
 import { accountDisplay } from "../../lib/accounts";
@@ -39,8 +31,6 @@ import {
   type LocalMcpPreset,
   parseConnectedLocalMcps,
 } from "../../lib/local-capabilities";
-import { collectRunnerInstallOrigins, type RunnerInstallCandidate } from "../../lib/remote-url";
-import { PUBLISHED_PACKAGES } from "../../../../../packages/shared/src/ui-tokens/brand";
 import { MANAGED_UPDATE_RUNTIMES } from "../../../../../packages/shared/src/models/model-source";
 import {
   appZoom,
@@ -53,7 +43,6 @@ import {
   dropMachineAccount,
   hostConfig,
   loadSettingsSection,
-  openSettings,
   selfMachineId,
   settingsCache,
   selectedMachineId,
@@ -63,9 +52,7 @@ import {
   toggleMachineAcceptDispatch,
   togglingMachineDispatch,
   renameMachineAccount,
-  showToast,
   syncCrossMachineRuntimes,
-  traceLocale,
   updateAllMachineRuntimes,
   updateMachineRuntime,
   updatePendingRuntimeUpdates,
@@ -78,11 +65,9 @@ import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon, MachineMark, Mark, SourceMark, UpdateProgressRing } from "../../ui/icons";
 import { Spinner } from "../../ui/loading";
 import { NativePressButton } from "../../ui/floating-primitives";
-import { SegmentedControl } from "../../ui/option-row";
-import { GlassIconButton, GlassPillGroup, MacButton, NativePopover, PopoverDetailRow, PopUpButton, SettingsGroup, SettingsPressRow, SettingsRow, StatusBadge, StatusDot } from "../../ui/primitives";
+import { GlassIconButton, GlassPillGroup, MacButton, NativePopover, PopoverDetailRow, SettingsGroup, SettingsPressRow, SettingsRow, StatusBadge, StatusDot } from "../../ui/primitives";
 import { ToggleSwitch } from "../../ui/settings-parts";
 import { BackButton } from "../../ui/top-bar";
-import { RefreshButton } from "../../ui/refresh-button";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { SHEET_INPUT } from "../../ui/fields";
 import { FormSheet, GithubLinkButton, RowMenuButton, SheetCard, SheetRow } from "../../ui/settings-parts";
@@ -150,17 +135,6 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   const syncingUnion = signal(false);
   const listUpdatePopoverOpen = signal(false);
   const detailUpdatePopoverOpen = signal(false);
-  const addTab = signal<"desktop" | "tailnet" | "cli">("desktop");
-  const resolvingRoute = signal(false);
-  const candidates = signal<RunnerInstallCandidate[]>([]);
-  const pickedOrigin = signal("");
-  const lanHosts = signal<LanHostInfo[]>([]);
-  const tailnetState = signal("");
-  const tailnetPeers = signal<TailnetPeerInfo[]>([]);
-  const tailnetLoading = signal(false);
-  const bootstrappingPeerId = signal("");
-  const approveCode = signal("");
-  const approvingCode = signal(false);
   const renameAcc = signal<{ hostId: string; vendor: string; accountId: string; initial: string } | null>(null);
   const renameValue = signal("");
   const renameAccAction = useFallibleAction({ resetOn: () => [renameAcc()?.accountId, renameValue()] });
@@ -239,103 +213,11 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
     }
   };
 
-  const loadTailnet = (showSpinner = true) => {
-    const host = hostConfig();
-    if (!host) return;
-    if (showSpinner) tailnetLoading.set(true);
-    void fetchTailnetPeers(host)
-      .then((res) => {
-        tailnetState.set(res.state);
-        tailnetPeers.set(res.peers);
-      })
-      .catch(() => {
-        tailnetState.set("unavailable");
-        tailnetPeers.set([]);
-      })
-      .finally(() => tailnetLoading.set(false));
-  };
-
-  const prepareAdd = () => {
-    const initial = collectRunnerInstallOrigins({ hostUrl: hostConfig()?.url });
-    candidates.set(initial);
-    pickedOrigin.set(initial[0]?.origin ?? "");
-    addTab.set("desktop");
-    approveCode.set("");
-    lanHosts.set([]);
-    const host = hostConfig();
-    if (!host) return;
-    resolvingRoute.set(true);
-    void fetchRunnerInstallRoutes(host)
-      .then((res) => {
-        const next = collectRunnerInstallOrigins({
-          hostUrl: host.url,
-          tailscale: res.tailscale
-            ? {
-                state: (res.tailscale.state ?? "off") as "ready" | "off",
-                url: res.tailscale.url ?? null,
-              }
-            : null,
-          routes: res.routes,
-        });
-        candidates.set(next);
-        if (!next.some((c) => c.origin === pickedOrigin())) {
-          pickedOrigin.set(next[0]?.origin ?? "");
-        }
-      })
-      .finally(() => resolvingRoute.set(false));
-    void fetchLanHosts(host).then((hosts) => lanHosts.set(hosts));
-    loadTailnet(false);
-  };
-
-  const activeCandidate = () =>
-    candidates().find((c) => c.origin === pickedOrigin()) ?? candidates()[0] ?? null;
-  const activeOrigin = () => activeCandidate()?.origin ?? "";
-  const installCmd = () => {
-    const origin = activeOrigin();
-    return origin ? `curl -fsSL ${origin}/install-runner.sh | sh` : "";
-  };
-  const startCmd = () => {
-    const origin = activeOrigin();
-    return origin ? `${PUBLISHED_PACKAGES.cli.command} start --server ${origin}` : "";
-  };
-  const submitApproveCode = async () => {
-    const host = hostConfig();
-    const cleaned = approveCode().trim().toUpperCase();
-    if (!host || cleaned.replace(/[\s-]/g, "").length !== 8) return;
-    approvingCode.set(true);
-    try {
-      await confirmMachineEnrollment(host, { code: cleaned });
-      approveCode.set("");
-      showToast(t("machinesSec.approvedToast"));
-      void refreshBootstrapQuiet();
-    } catch (err) {
-      showToast(t("machinesSec.approveFailed", { message: err instanceof Error ? err.message : String(err) }));
-    } finally {
-      approvingCode.set(false);
-    }
-  };
-  const bootstrapPeer = async (peer: TailnetPeerInfo) => {
-    const host = hostConfig();
-    if (!host) return;
-    bootstrappingPeerId.set(peer.id);
-    try {
-      await startTailnetBootstrapJob(host, { peerId: peer.id });
-      showToast(t("machinesSec.connectStarted", { name: peer.name }));
-      loadTailnet(false);
-    } catch (err) {
-      showToast(t("machinesSec.connectFailed", { message: err instanceof Error ? err.message : String(err) }));
-    } finally {
-      bootstrappingPeerId.set("");
-    }
-  };
   const canUpdateRuntime = (runtime: string) =>
     (MANAGED_UPDATE_RUNTIMES as readonly string[]).includes(runtime);
 
   const selected = () => list().find((m) => m.id === settingsMachineId()) ?? null;
 
-  effect(() => {
-    if (addOpen()) untracked(prepareAdd);
-  });
   effect(() => {
     if (!selected()) untracked(() => detailUpdatePopoverOpen.set(false));
   });
@@ -1272,6 +1154,30 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                 </SettingsGroup>
               </If>
 
+              <If when={hostConfig()?.source === "this-computer" && machine().online && machine().id !== selfMachineId() && machine().kind !== "local"}>
+                <SettingsGroup title={t("machinesSec.migrateServerGroup")}>
+                  <View class="min-h-[48px] flex-row items-center justify-between gap-3 py-2">
+                    <View class="flex-1 min-w-0 gap-0.5">
+                      <Text class="text-[13px] text-foreground">{t("machinesSec.migrateServerTitle")}</Text>
+                      <Text class="text-[12px] text-muted-foreground">{t("machinesSec.migrateServerDesc")}</Text>
+                    </View>
+                    <MacButton
+                      testID={`machine-migrate-server-${machine().id}`}
+                      label={t("machinesSec.migrateServerBtn")}
+                      onPress={() =>
+                        openServerConnectionSheet("move", {
+                          targetMachine: {
+                            id: machine().id,
+                            name: deviceName(machine()),
+                            hostname: machine().hostname ?? null,
+                          },
+                        })
+                      }
+                    />
+                  </View>
+                </SettingsGroup>
+              </If>
+
               <SettingsGroup title={t("machinesSec.dangerGroup")}>
                 <View class="min-h-[48px] flex-row items-center justify-between gap-3 py-2">
                   <View class="flex-1 min-w-0 gap-0.5">
@@ -1290,273 +1196,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
         }}
       </If>
 
-      <FormSheet
-        testID="add-machine-sheet"
-        open={addOpen()}
-        width={600}
-        icon={<Icon name="monitor" size={18} tone="fg" />}
-        title={t("machinesSec.addTitle")}
-        confirm={t("machinesSec.done")}
-        onConfirm={() => addOpen.set(false)}
-        onClose={() => addOpen.set(false)}
-      >
-        <View class="gap-3">
-          <SegmentedControl
-            value={addTab()}
-            options={[
-              { id: "desktop", label: t("machinesSec.tab.desktop") },
-              { id: "tailnet", label: t("machinesSec.tab.tailnet") },
-              { id: "cli", label: t("machinesSec.tab.cli") },
-            ]}
-            testIDPrefix="add-machine-tab"
-            fullWidth
-            onChange={(id) => addTab.set(id as "desktop" | "tailnet" | "cli")}
-          />
-
-          <If when={addTab() !== "tailnet" && resolvingRoute() && candidates().length === 0}>
-            <SheetCard>
-              <View class="px-3.5 py-4">
-                <Text class="text-[12px] text-muted-foreground">{t("machinesSec.detectingUrl")}</Text>
-              </View>
-            </SheetCard>
-          </If>
-
-          <If when={addTab() !== "tailnet" && !resolvingRoute() && candidates().length === 0}>
-            <SheetCard>
-              <View testID="add-machine-loopback-warning" class="gap-2.5 px-3.5 py-3">
-                <View class="flex-row items-start gap-2">
-                  <Icon name="info" size={16} tone="waiting" />
-                  <View class="flex-1 gap-1">
-                    <Text class="text-[13px] font-medium text-foreground">{t("machinesSec.noRemoteTitle")}</Text>
-                    <Text class="text-[12px] text-muted-foreground">{t("machinesSec.noRemoteDesc")}</Text>
-                  </View>
-                </View>
-                <View class="flex-row justify-end">
-                  <MacButton
-                    testID="add-machine-open-remote"
-                    label={t("machinesSec.goRemote")}
-                    onPress={() => {
-                      addOpen.set(false);
-                      openSettings("remote");
-                    }}
-                  />
-                </View>
-              </View>
-            </SheetCard>
-          </If>
-
-          <If when={addTab() !== "tailnet" && candidates().length > 1}>
-            <View class="flex-row items-center justify-between gap-2 px-0.5">
-              <Text class="text-[12px] text-muted-foreground">{t("machinesSec.connectUrlLabel")}</Text>
-              <PopUpButton
-                testID="add-machine-origin-picker"
-                accessibilityLabel={t("machinesSec.selectConnectUrl")}
-                value={activeCandidate()?.label ?? activeOrigin()}
-                items={() =>
-                  candidates().map((c) => ({
-                    label: `${c.label} · ${c.origin}`,
-                    checked: c.origin === activeOrigin(),
-                    onSelect: () => pickedOrigin.set(c.origin),
-                  }))
-                }
-              />
-            </View>
-          </If>
-
-          <If when={addTab() === "desktop" && Boolean(activeOrigin())}>
-            <View class="gap-2.5">
-              <SheetCard>
-                <View class="flex-row items-center justify-between gap-3 border-b-[0.5px] border-hairline/70 px-3.5 py-2.5">
-                  <View class="flex-1 min-w-0 gap-0.5">
-                    <Text class="text-[13px] font-medium text-foreground">{t("machinesSec.step1DesktopTitle")}</Text>
-                    <Text class="text-[12px] text-muted-foreground">{t("machinesSec.step1DesktopDesc")}</Text>
-                  </View>
-                  <MacButton
-                    testID="add-machine-download-desktop"
-                    label={t("machinesSec.downloadDesktop")}
-                    onPress={() => void openCairnDocs(traceLocale(), "install")}
-                  />
-                </View>
-                <View class="gap-1.5 px-3.5 py-2.5">
-                  <View class="flex-row items-center justify-between">
-                    <Text class="text-[13px] font-medium text-foreground">{t("machinesSec.step2DesktopTitle")}</Text>
-                    <Text class="text-[11px] text-muted-foreground">{activeCandidate()?.label ?? ""}</Text>
-                  </View>
-                  <View class="flex-row items-center gap-2">
-                    <Text
-                      testID="desktop-server-url"
-                      class="flex-1 min-w-0 font-mono text-[12px] text-foreground"
-                      style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", userSelect: "text" }}
-                    >
-                      {activeOrigin()}
-                    </Text>
-                    <CopyButton
-                      testID="copy-desktop-url"
-                      text={activeOrigin}
-                      label={t("machinesSec.copyServerUrl")}
-                      copiedLabel={t("machinesSec.copiedServerUrl")}
-                    />
-                  </View>
-                  <Text class="text-[12px] text-muted-foreground">{t("machinesSec.step2DesktopHint")}</Text>
-                </View>
-              </SheetCard>
-              <If when={lanHosts().length > 0}>
-                <SheetCard>
-                  <View class="px-3.5 py-2 border-b-[0.5px] border-hairline/70">
-                    <Text class="text-[12px] font-medium text-muted-foreground">{t("machinesSec.lanServersHeading")}</Text>
-                  </View>
-                  <Each of={lanHosts()} key={(h) => h.instanceId}>
-                    {(h) => (
-                      <View class="flex-row items-center gap-2.5 px-3.5 py-2 border-b-[0.5px] border-hairline/60 last:border-b-0">
-                        <Icon name="laptop" size={16} tone="muted" />
-                        <View class="flex-1 min-w-0">
-                          <ClippedText class="text-[13px] font-medium text-foreground" text={h().hostName} />
-                          <ClippedText class="text-[11px] font-mono text-muted-foreground" text={h().url} />
-                        </View>
-                        <CopyButton
-                          testID={`copy-lan-${h().instanceId}`}
-                          text={() => h().url}
-                          label={t("machinesSec.copyHostUrl", { host: h().hostName })}
-                          copiedLabel={t("machinesSec.copiedUrl")}
-                        />
-                      </View>
-                    )}
-                  </Each>
-                </SheetCard>
-              </If>
-            </View>
-          </If>
-
-          <If when={addTab() === "tailnet"}>
-            <SheetCard>
-              <View class="flex-row items-center justify-between px-3.5 py-2 border-b-[0.5px] border-hairline/70">
-                <Text class="text-[12px] font-medium text-muted-foreground">
-                  {tailnetPeers().length > 0 ? t("machinesSec.tailnetFound", { count: tailnetPeers().length }) : t("machinesSec.tailnetAuto")}
-                </Text>
-                <RefreshButton
-                  testID="tailnet-refresh-btn"
-                  accessibilityLabel={t("machinesSec.tailnetRefresh")}
-                  loading={tailnetLoading()}
-                  onPress={() => loadTailnet(true)}
-                />
-              </View>
-              <If when={tailnetPeers().length === 0}>
-                <View testID="tailnet-empty-state" class="px-3.5 py-5 gap-1.5 items-center">
-                  <Text class="text-[13px] font-medium text-foreground">
-                    {tailnetLoading() ? t("machinesSec.tailnetScanning") : t("machinesSec.tailnetEmpty")}
-                  </Text>
-                  <Text class="text-[12px] text-muted-foreground text-center">{t("machinesSec.tailnetHint")}</Text>
-                </View>
-              </If>
-              <Each of={tailnetPeers()} key={(p) => p.id}>
-                {(p) => {
-                  const canAdd = () => p().readiness === "ready" && p().enrolledMachineId === null;
-                  const badge = () =>
-                    p().enrolledMachineId !== null
-                      ? t("machinesSec.connectedBadge")
-                      : p().readiness === "ready"
-                        ? t("machinesSec.tailnetCanAdd")
-                        : p().readiness === "needs-ssh"
-                          ? t("machinesSec.tailnetNeedSsh")
-                          : p().readiness === "offline"
-                            ? t("machinesSec.offline")
-                            : t("machinesSec.tailnetManual");
-                  return (
-                    <View
-                      testID={`tailnet-peer-${p().id}`}
-                      class="flex-row items-center gap-2.5 px-3.5 py-2.5 border-b-[0.5px] border-hairline/60 last:border-b-0"
-                    >
-                      <Icon name={p().os === "linux" ? "server" : "laptop"} size={16} tone="muted" />
-                      <View class="flex-1 min-w-0 gap-0.5">
-                        <ClippedText class="text-[13px] font-medium text-foreground" text={p().name} />
-                        <ClippedText class="text-[12px] text-muted-foreground" text={`${p().os} · ${badge()}`} />
-                      </View>
-                      <If when={canAdd()}>
-                        <MacButton
-                          testID={`tailnet-add-${p().id}`}
-                          label={t("machinesSec.oneClickConnect")}
-                          busy={bootstrappingPeerId() === p().id}
-                          disabled={Boolean(bootstrappingPeerId())}
-                          onPress={() => void bootstrapPeer(p())}
-                        />
-                      </If>
-                    </View>
-                  );
-                }}
-              </Each>
-            </SheetCard>
-          </If>
-
-          <If when={addTab() === "cli" && Boolean(activeOrigin())}>
-            <View class="gap-2.5">
-              <SheetCard>
-                <View class="gap-1.5 border-b-[0.5px] border-hairline/70 px-3.5 py-2.5">
-                  <View class="flex-row items-center justify-between">
-                    <Text class="text-[12px] font-medium text-muted-foreground">{t("machinesSec.cliStep1")}</Text>
-                    <Text testID="cli-install-source" class="text-[11px] text-muted-foreground">
-                      {activeCandidate()?.label ?? ""}
-                    </Text>
-                  </View>
-                  <View class="flex-row items-center gap-2">
-                    <Text
-                      testID="cli-install-cmd"
-                      class="flex-1 min-w-0 font-mono text-[12px] text-foreground"
-                      style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", userSelect: "text" }}
-                    >
-                      {installCmd()}
-                    </Text>
-                    <CopyButton
-                      testID="copy-cli-install"
-                      text={installCmd}
-                      label={t("machinesSec.copyInstall")}
-                      copiedLabel={t("machinesSec.copiedInstall")}
-                    />
-                  </View>
-                </View>
-                <View class="gap-1.5 border-b-[0.5px] border-hairline/70 px-3.5 py-2.5">
-                  <Text class="text-[12px] font-medium text-muted-foreground">{t("machinesSec.cliStep2")}</Text>
-                  <View class="flex-row items-center gap-2">
-                    <Text
-                      testID="cli-start-cmd"
-                      class="flex-1 min-w-0 font-mono text-[12px] text-foreground"
-                      style={{ numberOfLines: 1, textOverflow: "ellipsis-middle", userSelect: "text" }}
-                    >
-                      {startCmd()}
-                    </Text>
-                    <CopyButton
-                      testID="copy-cli-start"
-                      text={startCmd}
-                      label={t("machinesSec.copyStart")}
-                      copiedLabel={t("machinesSec.copiedStart")}
-                    />
-                  </View>
-                </View>
-                <View class="gap-1.5 px-3.5 py-2.5">
-                  <Text class="text-[12px] font-medium text-muted-foreground">{t("machinesSec.cliStep3")}</Text>
-                  <View class="flex-row items-center gap-2">
-                    <Input
-                      testID="cli-approve-code-input"
-                      value={approveCode()}
-                      onChange={(e) => approveCode.set(e.value.toUpperCase())}
-                      placeholder="XXXX-XXXX"
-                      class={`${SHEET_INPUT} font-mono flex-1`}
-                    />
-                    <MacButton
-                      testID="cli-approve-code-btn"
-                      label={t("machinesSec.approve")}
-                      variant="primary"
-                      busy={approvingCode()}
-                      disabled={approveCode().replace(/[\s-]/g, "").length !== 8 || approvingCode()}
-                      onPress={() => void submitApproveCode()}
-                    />
-                  </View>
-                </View>
-              </SheetCard>
-              <Text class="px-1 text-[12px] text-muted-foreground">{t("machinesSec.cliHint")}</Text>
-            </View>
-          </If>
-        </View>
-      </FormSheet>
+      <AddRunnerSheet open={addOpen()} onClose={() => addOpen.set(false)} />
 
       <FormSheet
         testID="local-mcp-sheet"

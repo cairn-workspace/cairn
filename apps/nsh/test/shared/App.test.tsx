@@ -1731,10 +1731,9 @@ test("tray deduplicates subscription vendors, hides empty queue label, copy butt
   expect(app.texts().join(" ")).not.toContain("排队");
   await app.press("machines-add-btn");
   await app.waitFor("add-machine-sheet");
+  await app.waitFor("tailnet-peer-peer-1");
   await app.waitFor("desktop-server-url");
   expect(app.texts().join(" ")).toContain("https://mac-mini.tail-demo.ts.net");
-  await app.press("add-machine-tab-tailnet");
-  await app.waitFor("tailnet-peer-peer-1");
   await app.press("add-machine-tab-cli");
   await app.waitFor("cli-install-cmd");
   expect(app.texts().join(" ")).toContain("https://mac-mini.tail-demo.ts.net/install-runner.sh");

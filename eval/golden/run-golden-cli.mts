@@ -2393,7 +2393,7 @@ export async function runDispatchCase(spec: DispatchCase, options: DispatchRunOp
       turn: 1,
       text: spec.text,
       ...opening,
-      attach: attachPictures(stack, spec.pictures ?? 0),
+      attach: attachPictures(stack, spec.pictures ?? []),
       timeoutMs: 180_000,
     });
     // A dispatch is recorded at once; the Worker it starts reports a few seconds later.

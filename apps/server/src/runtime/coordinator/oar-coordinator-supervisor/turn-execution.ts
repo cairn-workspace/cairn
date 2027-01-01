@@ -1120,6 +1120,77 @@ export async function executeTurn(
       if (
         attempt === 0 &&
         (terminalStatus ?? 'completed') === 'completed' &&
+        !managed.toolCallProven &&
+        !sawToolCall &&
+        toolOrder.length === 0 &&
+        !hasPersistedOutcome &&
+        !turnAbortController.signal.aborted &&
+        (assistantText.trim() !== '' || sealedSegments.length > 0) &&
+        input.prompt !== COORDINATOR_MEMORY_FLUSH_PROMPT &&
+        managed.accountId !== undefined &&
+        state.deps.hub !== undefined &&
+        state.deps.user !== undefined
+      ) {
+        let proven = false;
+        probingToolAccess = true;
+        try {
+          proven = await probeCoordinatorToolAccess(managed, turnAbortController.signal);
+        } finally {
+          probingToolAccess = false;
+        }
+        if (proven) {
+          managed.toolCallProven = true;
+        } else if (!turnAbortController.signal.aborted) {
+          assistantText = '';
+          sealedSegments.length = 0;
+          const settled = settleCoordinatorQuotaFailure(
+            {
+              db: state.deps.db,
+              hub: state.deps.hub,
+              machineHub: state.deps.machineHub,
+            },
+            {
+              teamId: managed.teamId,
+              runtime: managed.runtime,
+              fromAccountId: managed.accountId,
+              boundAccountId: threadAccountId(
+                state.deps.store,
+                managed,
+                coordinatorHarnessKey(managed.runtime, managed.model),
+              ),
+              model: managed.model,
+              quotaGroup: null,
+              resetsAt: null,
+            },
+          );
+          if (settled.kind === 'switched') {
+            moveThreadToAccount(
+              state,
+              { teamId: managed.teamId, threadId: managed.threadId },
+              {
+                vendor: settled.vendor,
+                account: settled.account,
+                model: managed.model,
+                sessionId: managed.sessionId,
+              },
+            );
+            await reopenFreshSession(state, managed);
+            resetTurn();
+            quotaFailure = undefined;
+            nextPrompt = composeTurnPrompt(state, managed, combinedPromptText, {
+              handoff: { since: null },
+              includeMemoryTail: false,
+            }).text;
+            continue;
+          }
+          terminalStatus = 'failed';
+          terminalError = coordinatorAccountsExhaustedMessage(settled);
+          break;
+        }
+      }
+      if (
+        attempt === 0 &&
+        (terminalStatus ?? 'completed') === 'completed' &&
         !hasTurnProgress() &&
         !hasPersistedOutcome &&
         !turnAbortController.signal.aborted &&

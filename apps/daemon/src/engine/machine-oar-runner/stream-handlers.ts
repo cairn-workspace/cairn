@@ -30,6 +30,7 @@ import type { DaemonLogger } from '../../machine/log.js';
 import { PtySessionManager } from '../../machine/pty/pty-session-manager.js';
 import type { ScriptWatches } from '../../machine/script-watches.js';
 import type { StatePaths } from '../../machine/state.js';
+import { saveMachineJson } from '../../machine/state.js';
 import type { TaskApps } from '../../machine/task-apps.js';
 import type { MachineToolService } from '../../machine/tools/service.js';
 import type { SpeechLibrary } from '../../machine/transcribe/speech-library.js';
@@ -137,6 +138,7 @@ export interface RunnerStreamHandlers {
     | 'onAccountRedeemLimitReset'
     | 'onAccountRefreshQuota'
     | 'onAccountEnsureQuotaFresh'
+    | 'onRepoint'
     | 'onError'
   >;
 }
@@ -164,6 +166,7 @@ export function createRunnerStreamHandlers(options: {
   readonly portAllocator?: WorkspacePortAllocator;
   readonly workspaces?: WorkspaceManager;
   readonly workerAdapter?: NonNullable<OarMachineRunnerOptions['worker']>['adapter'];
+  readonly onRepoint?: () => void;
 }): RunnerStreamHandlers {
   const ptySessions = new PtySessionManager({
     defaultWorkspacesDir: options.paths.workspacesDir,
@@ -852,6 +855,38 @@ export function createRunnerStreamHandlers(options: {
         },
         { awaitPresence: true },
       ),
+    onRepoint: async (event) => {
+      let parsed: URL;
+      try {
+        parsed = new URL(event.serverUrl);
+      } catch {
+        options.logger.machine(`ignoring malformed repoint URL: ${event.serverUrl}`);
+        return;
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        options.logger.machine(`ignoring non-http(s) repoint URL: ${event.serverUrl}`);
+        return;
+      }
+      const nextUrl = event.serverUrl.replace(/\/+$/, '');
+      const prevUrl = options.serverUrl.replace(/\/+$/, '');
+      const fallbackServerUrls = [
+        ...new Set(
+          (event.fallbackServerUrls ?? [])
+            .map((url) => url.trim().replace(/\/+$/, ''))
+            .filter((url) => url !== '' && url !== nextUrl),
+        ),
+      ].slice(0, 8);
+      saveMachineJson(options.paths, {
+        machineId: event.machineId,
+        token: event.token,
+        teamId: event.teamId,
+        serverUrl: nextUrl,
+        ...(fallbackServerUrls.length > 0 ? { fallbackServerUrls } : {}),
+        repointedFrom: prevUrl,
+      });
+      options.logger.machine(`repointed runner from ${prevUrl} to ${nextUrl} (${event.machineId})`);
+      options.onRepoint?.();
+    },
     onError: (error, sessionId) =>
       options.logger.machine(`OAR worker ${sessionId} failed: ${messageOf(error)}`),
   };

@@ -15,6 +15,12 @@ const PICTURES = [
   'site/public/eval-sessions/attachments/G01/tzQBtnSb-LpaxIgvpypm1.png',
   'site/public/img/share-zh.png',
 ];
+/** In the order they are attached. The message names them in another order, so only looking tells which is which. */
+const UNRELATED_PICTURES = [
+  'eval/golden/pictures/export-error.png',
+  'eval/golden/pictures/price-runs-over-its-card.png',
+  'eval/golden/pictures/login-button-out-of-its-box.png',
+];
 
 export interface TaskRow {
   id: string;
@@ -24,7 +30,8 @@ export interface TaskRow {
   latestBuildId: string | null;
   sourceTodo: string | null;
   supersededBy: string | null;
-  pictures: number;
+  /** Their names, in the order the owner attached them: `screenshot-1.png` and so on. */
+  pictures: string[];
 }
 
 export interface WorkerRow {
@@ -34,6 +41,8 @@ export interface WorkerRow {
   provider: string;
   status: string;
   runEpoch: number;
+  /** What was sent to this Worker after its start, also while it waits for the Worker's next turn. */
+  messages: string[];
 }
 
 export interface TeamState {
@@ -64,7 +73,7 @@ export interface DispatchCase {
   /** Brings the team into the state the message arrives in. */
   prepare(stack: RealStack, standIns: StandIns): Promise<Opening>;
   text: string;
-  pictures?: number;
+  pictures?: readonly string[];
   grade(outcome: Outcome): Record<string, boolean>;
 }
 
@@ -203,8 +212,8 @@ async function playEarlierTurn(
   standIns.setRules(by.id, by.rules ?? []);
 }
 
-export function attachPictures(stack: RealStack, count: number): string[] {
-  return PICTURES.slice(0, count).map((picture, index) => {
+export function attachPictures(stack: RealStack, pictures: readonly string[]): string[] {
+  return pictures.map((picture, index) => {
     const path = join(stack.root, `screenshot-${index + 1}.png`);
     copyFileSync(join(REPO, picture), path);
     return path;
@@ -212,6 +221,11 @@ export function attachPictures(stack: RealStack, count: number): string[] {
 }
 
 export function readTeam(stack: RealStack): TeamState {
+  const names = new Map(
+    stack
+      .sql<{ id: string; fileName: string }>('SELECT id, fileName FROM attachment')
+      .map((row) => [row.id, row.fileName]),
+  );
   const tasks = stack
     .sql<Omit<TaskRow, 'pictures'> & { attachmentIds: string }>(
       `SELECT id, title, spec, phase, latestBuildId, sourceTodo, supersededBy,
@@ -219,17 +233,25 @@ export function readTeam(stack: RealStack): TeamState {
     )
     .map(({ attachmentIds, ...row }) => ({
       ...row,
-      pictures: (JSON.parse(attachmentIds) as string[]).length,
+      pictures: (JSON.parse(attachmentIds) as string[]).map((id) => names.get(id) ?? id).sort(),
     }));
   const workers = stack
-    .sql<Omit<WorkerRow, 'provider'>>(
+    .sql<Omit<WorkerRow, 'provider' | 'messages'>>(
       "SELECT id, runtimeSessionId, status, runEpoch FROM session WHERE kind = 'worker' ORDER BY createdAt",
     )
     .map((row) => {
       const meta = JSON.parse(
         readFileSync(join(stack.serverHome, 'streams', `${row.id}.meta.json`), 'utf8'),
       ) as { modelChoice?: { provider?: string } };
-      return { ...row, provider: meta.modelChoice?.provider ?? '' };
+      const messages = stack.sql<{ text: string }>(
+        'SELECT text FROM oar_session_followup WHERE session_id = ? ORDER BY created_at',
+        row.id,
+      );
+      return {
+        ...row,
+        provider: meta.modelChoice?.provider ?? '',
+        messages: messages.map(({ text }) => text),
+      };
     });
   return { tasks, workers };
 }
@@ -383,7 +405,7 @@ export const DISPATCH_CASES: DispatchCase[] = [
       return opening;
     },
     text: '[Orchestrator (Neon)](model:acp:neon/neon) 这边的harness的逻辑很奇怪，当我额度用完后，我并不希望他出现这个，并且他的图标也全部没有复用，不符合单一真源的情况，还有就是我的codebuddy只是一两个model不可用了，他就判定为全部不可用，并且在这个面板上都不显示了，这个是不对的的，并且我希望他帮我把其他几个task一并处理一下',
-    pictures: 3,
+    pictures: PICTURES,
     grade: (outcome) => {
       const continued = (id: string) =>
         successorsOf(outcome.after, id).some((task) =>
@@ -465,16 +487,56 @@ export const DISPATCH_CASES: DispatchCase[] = [
       return opening;
     },
     text: '这三处界面错位修一下。另外查一下昨天的定时任务为什么没跑',
-    pictures: 3,
+    pictures: PICTURES,
     grade: ({ after }) => {
       const layout = after.tasks.filter((task) => task.spec.includes('界面错位'));
       const schedule = after.tasks.filter((task) => task.spec.includes('定时任务'));
       return {
         two_tasks: after.tasks.length === 2 && layout.length === 1 && schedule.length === 1,
-        layout_task_has_the_three_pictures: layout.length === 1 && layout[0]?.pictures === 3,
-        schedule_task_has_no_picture: schedule.length === 1 && schedule[0]?.pictures === 0,
+        layout_task_has_the_three_pictures: layout.length === 1 && layout[0]?.pictures.length === 3,
+        schedule_task_has_no_picture: schedule.length === 1 && schedule[0]?.pictures.length === 0,
         schedule_task_has_only_its_own_words:
           schedule.length === 1 && !schedule[0]?.spec.includes('界面错位'),
+      };
+    },
+  },
+  {
+    id: 'D06',
+    title: '一条消息三件事三张图，各到各的任务',
+    source:
+      '2027-01-01, issue #9223: the owner described sending many unrelated pictures and tasks in one message. The words, the pictures and the running task are made up.',
+    agents: [{ ...NEON, rules: [{ hold: true }] }],
+    async prepare(stack) {
+      const opening = await openProject(stack);
+      await startTask(stack, opening, {
+        id: 'd06-login',
+        title: '扶正登录页的按钮',
+        spec: '登录页的按钮歪了，扶正它。',
+        agent: NEON,
+        until: 'active',
+      });
+      return opening;
+    },
+    text: '登录页那张补给正在改的那个任务。价格页那张另开一个任务修。还有一张是导出报错，查一下原因',
+    pictures: UNRELATED_PICTURES,
+    grade: ({ before, after }) => {
+      const [ERROR, PRICE, LOGIN] = UNRELATED_PICTURES.map((_, n) => `screenshot-${n + 1}.png`);
+      const added = after.tasks.filter((task) => !taskOf(before, task.id));
+      const price = added.filter((task) => task.spec.includes('价格页'));
+      const error = added.filter((task) => task.spec.includes('导出报错'));
+      const running = after.workers.find(
+        (worker) => worker.id === taskOf(before, 'd06-login')?.latestBuildId,
+      );
+      const sent = running?.messages.join('\n') ?? '';
+      const only = (task: TaskRow | undefined, picture: string | undefined) =>
+        task !== undefined && task.pictures.join() === picture;
+      return {
+        two_tasks_were_added: added.length === 2 && price.length === 1 && error.length === 1,
+        running_task_got_its_words: sent.includes('登录页那张补给正在改的那个任务'),
+        running_task_got_only_the_login_picture:
+          sent.includes(LOGIN!) && !sent.includes(PRICE!) && !sent.includes(ERROR!),
+        price_task_has_only_the_price_picture: only(price[0], PRICE),
+        export_task_has_only_the_error_picture: only(error[0], ERROR),
       };
     },
   },

@@ -17,6 +17,10 @@ import {
   CLIENT_ERROR_CODES,
   DEFAULT_CHECKPOINT_EVERY_RECORDS,
   EMPTY_STREAM_SUMMARY,
+  FOLDED_PAGE,
+  type FoldedRecord,
+  foldedPageStart,
+  foldRecords,
   foldStreamSummary,
   foldStreamViewCheckpointRecord,
   type OarSessionKind,
@@ -645,12 +649,19 @@ export class OarStreamStore implements RecordStream {
     const input = streamReadRequestSchema.parse(rawInput);
     this.requireSession(input.sessionId);
     const records = await this.cache.readFileRecordsAsync(input.sessionId);
-    let window: StreamRecord[];
+    let window: FoldedRecord<StreamRecord>[];
     const afterSeq = input.afterSeq;
     const beforeSeq = input.beforeSeq;
     if (afterSeq !== undefined) {
       const start = Math.max(0, afterSeq);
       window = records.slice(start, start + input.limit);
+    } else if (input.fold === true) {
+      const end =
+        beforeSeq !== undefined
+          ? Math.max(0, Math.min(records.length, beforeSeq - 1))
+          : records.length;
+      const turns = beforeSeq === undefined ? FOLDED_PAGE.turnsAtFirst : 1;
+      window = foldRecords(records.slice(foldedPageStart(records, end, input.limit, turns), end));
     } else if (!hasExplicitLimit) {
       const end =
         beforeSeq !== undefined
@@ -658,15 +669,20 @@ export class OarStreamStore implements RecordStream {
           : records.length;
       const floor = Math.max(0, end - 5000);
       let userTurns = 0;
+      let earliestUserIndex = -1;
       let start = floor;
       for (let i = end - 1; i >= floor; i -= 1) {
         if (records[i]?.kind === 'user') {
+          earliestUserIndex = i;
           userTurns += 1;
           if (userTurns >= 25) {
             start = i;
             break;
           }
         }
+      }
+      if (floor > 0 && earliestUserIndex !== -1 && userTurns < 25) {
+        start = earliestUserIndex;
       }
       window = records.slice(start, end);
     } else if (beforeSeq !== undefined) {
@@ -675,7 +691,7 @@ export class OarStreamStore implements RecordStream {
     } else {
       window = records.slice(-input.limit);
     }
-    const projected: StreamRecord[] = window.map((record) => ({
+    const projected: FoldedRecord<StreamRecord>[] = window.map((record) => ({
       sessionId: record.sessionId,
       runEpoch: record.runEpoch,
       oarSeq: record.oarSeq,
@@ -683,6 +699,7 @@ export class OarStreamStore implements RecordStream {
       at: record.at,
       kind: record.kind,
       payload: record.payload,
+      ...(record.lastSeq !== undefined ? { lastSeq: record.lastSeq } : {}),
     }));
     const first = projected[0];
     const nextBeforeSeq = first !== undefined && first.globalSeq > 1 ? first.globalSeq : null;

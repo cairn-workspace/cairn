@@ -1,3 +1,4 @@
+import { networkInterfaces } from 'node:os';
 import {
   MACHINE_API_ROUTES,
   machineEnrollBodySchema,
@@ -29,6 +30,11 @@ import {
 } from '../integrations/mcp-servers.js';
 import { computeSyncRevision, ingestMachineSyncReport } from '../integrations/skills-sync.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
+import {
+  buildRemoteRoutes,
+  buildRunnerFallbackUrls,
+  readTailscaleServeStatus,
+} from '../lib/remote-routes.js';
 import { isDirectLoopbackPeer, requestPeerOf } from '../lib/request-origin.js';
 import { isAuthenticatedCaller } from '../lib/token-auth.js';
 import { getTeamDesiredHarnessVersions } from '../machines/desired-harness-versions.js';
@@ -74,6 +80,28 @@ import { oarStreamStoreOf, oarWorkerDispatchOf, oarWorkerTodoSyncDepsOf } from '
 
 export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRouteHelpers) {
   const { deps, me, executeMachineCommand } = helpers;
+  const computeFallbackServerUrls = async (serverUrl: string): Promise<string[]> => {
+    const r = ctx.remote;
+    if (r === undefined) return [];
+    const tailscaleServeJson = r.tailscaleServeStatus
+      ? await r.tailscaleServeStatus().catch(() => null)
+      : await readTailscaleServeStatus().catch(() => null);
+    const remoteRoutes = buildRemoteRoutes(r.environmentId, {
+      listenHost: r.listenHost,
+      listenPort: r.listenPort,
+      interfaces: (r.networkInterfaces ?? networkInterfaces)(),
+      tailscaleServeJson,
+    });
+    return buildRunnerFallbackUrls(serverUrl, remoteRoutes.routes);
+  };
+
+  const attachFallbackServerUrls = async <T extends { serverUrl: string }>(
+    machineRecord: T,
+  ): Promise<T & { fallbackServerUrls?: string[] }> => {
+    const fallbackServerUrls = await computeFallbackServerUrls(machineRecord.serverUrl);
+    return fallbackServerUrls.length > 0 ? { ...machineRecord, fallbackServerUrls } : machineRecord;
+  };
+
   const sub1 = new Hono().post(MACHINE_API_ROUTES.enroll, async (c) => {
     const key = bearer(c);
     const keyRow = key ? findApiKeyByPlain(ctx.db, key) : undefined;
@@ -94,7 +122,7 @@ export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRou
       ...(provenKey !== undefined ? { devicePublicKey: provenKey } : {}),
       serverUrl: originOf(c, ctx.trustedProxies),
     });
-    return c.json(result);
+    return c.json(await attachFallbackServerUrls(result));
   });
 
   const ENROLL_START_RATE_CAP = 20;
@@ -157,13 +185,16 @@ export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRou
       return c.json(pollEnrollment(ctx.enrollments, body));
     })
 
-    .post(MACHINE_API_ROUTES.enrollConfirm, zodJson(machineEnrollConfirmBodySchema), (c) => {
+    .post(MACHINE_API_ROUTES.enrollConfirm, zodJson(machineEnrollConfirmBodySchema), async (c) => {
       c.header('cache-control', 'no-store');
       const body = c.req.valid('json');
+      const serverUrl = originOf(c, ctx.trustedProxies);
+      const fallbackServerUrls = await computeFallbackServerUrls(serverUrl);
       const machine = confirmEnrollment(deps, ctx.enrollments, {
         ...('enrollId' in body ? { enrollId: body.enrollId } : { code: body.code }),
         teamId: ctx.team.id,
-        serverUrl: originOf(c, ctx.trustedProxies),
+        serverUrl,
+        ...(fallbackServerUrls.length > 0 ? { fallbackServerUrls } : {}),
         ownerApproved: ctx.authToken === null || isAuthenticatedCaller(c),
         retireToken: body.retireToken,
       });

@@ -182,17 +182,6 @@ export const enUSConversation: Record<keyof typeof zhCNConversation, string> = {
   "convPane.thisProjectFallback": "this project",
   "convPane.missingSecret": "Missing {title}",
   "convPane.stopRun": "Stop run",
-  "holdingUpdates.reason.active_chat": "Held during active chat · 1m window",
-  "holdingUpdates.reason.concurrent_workers": "Held while tasks run · batch on finish",
-  "holdingUpdates.reason.away": "Held while away · catch-up on return",
-  "holdingUpdates.status.done": "Done",
-  "holdingUpdates.status.stopped": "Stopped",
-  "holdingUpdates.flushNow": "Flush now",
-  "holdingUpdates.flushing": "Flushing…",
-  "holdingUpdates.traceLabel": "{count} updates held",
-  "holdingUpdates.traceLabelOne": "1 update held",
-  "holdingUpdates.traceWakeTitle": "Background worker wake",
-  "holdingUpdates.flushFailed": "Could not flush held updates: {message}",
 
   "fileDrop.uploadHere": "Upload to this conversation",
 

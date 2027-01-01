@@ -118,6 +118,11 @@ export interface MoveHostBootstrapTarget {
 
 export interface MoveHostOptions {
   replace?: boolean;
+  enrollLocalRunner?: boolean;
+  enrollTargetRunner?: boolean;
+  targetMachineId?: string;
+  targetRunnerName?: string;
+  repointOtherRunners?: boolean;
   bootstrapTarget?: MoveHostBootstrapTarget;
   compactLocalBackup?: boolean;
   deleteLocalAfterVerified?: boolean;
@@ -136,6 +141,13 @@ export interface MoveHostLitestreamStatus {
   recoveryCommand: string;
 }
 
+export interface MoveHostRepointedRunner {
+  sourceMachineId: string;
+  name: string;
+  machineId: string;
+  delivered: boolean;
+}
+
 export interface MoveHostResult {
   moved: boolean;
   reason?: "target_has_data";
@@ -146,6 +158,9 @@ export interface MoveHostResult {
   localBackup?: MoveHostLocalBackup;
   localDataDeleted?: boolean;
   litestream?: MoveHostLitestreamStatus;
+  targetRunnerBootstrapped?: boolean;
+  targetRunnerError?: string;
+  repointedRunners?: MoveHostRepointedRunner[];
 }
 
 export function moveHostData(
@@ -156,10 +171,14 @@ export function moveHostData(
   const opts: MoveHostOptions = typeof optionsOrReplace === "boolean" ? { replace: optionsOrReplace } : optionsOrReplace;
   const body: Record<string, unknown> = {
     targetOrigin: to.url,
-    enrollLocalRunner: true,
+    enrollLocalRunner: opts.enrollLocalRunner ?? true,
   };
   if (to.token) body.targetAuthToken = to.token;
   if (opts.replace) body.replaceTargetData = true;
+  if (opts.enrollTargetRunner !== undefined) body.enrollTargetRunner = opts.enrollTargetRunner;
+  if (opts.targetMachineId) body.targetMachineId = opts.targetMachineId;
+  if (opts.targetRunnerName) body.targetRunnerName = opts.targetRunnerName;
+  if (opts.repointOtherRunners !== undefined) body.repointOtherRunners = opts.repointOtherRunners;
   if (opts.bootstrapTarget) body.bootstrapTarget = opts.bootstrapTarget;
   if (opts.compactLocalBackup) body.compactLocalBackup = true;
   if (opts.deleteLocalAfterVerified) body.deleteLocalAfterVerified = true;
@@ -465,15 +484,26 @@ export interface TailnetPeerInfo {
   id: string;
   name: string;
   os: string;
+  address?: string | null;
   readiness: "ready" | "needs-ssh" | "offline" | "unsupported";
   reason?: string;
   lastSeen?: number | null;
   enrolledMachineId: string | null;
 }
 
+export interface TailnetBootstrapJobInfo {
+  id: string;
+  peerId: string;
+  status: string;
+  step: string;
+  message?: string | null;
+  consentUrl?: string | null;
+}
+
 export interface TailnetDiscoveryResult {
   state: string;
   peers: TailnetPeerInfo[];
+  jobs: TailnetBootstrapJobInfo[];
 }
 
 export interface LanHostInfo {
@@ -483,10 +513,15 @@ export interface LanHostInfo {
 }
 
 export async function fetchTailnetPeers(host: HostConfig): Promise<TailnetDiscoveryResult> {
-  const res = await cairnFetch<{ state?: string; peers?: TailnetPeerInfo[] }>(host, remoteTailnetPeersPath());
+  const res = await cairnFetch<{
+    state?: string;
+    peers?: TailnetPeerInfo[];
+    jobs?: TailnetBootstrapJobInfo[];
+  }>(host, remoteTailnetPeersPath());
   return {
     state: typeof res?.state === "string" ? res.state : "unknown",
     peers: Array.isArray(res?.peers) ? res.peers : [],
+    jobs: Array.isArray(res?.jobs) ? res.jobs : [],
   };
 }
 

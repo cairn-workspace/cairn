@@ -1616,4 +1616,43 @@ describe('OAR stream store', () => {
       },
     });
   });
+
+  test('default turn-aware read snaps to whole user turn boundary when floor splits an earlier turn', async () => {
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const store = new OarStreamStore({ db, streamsDir: dir, now: () => 1000 });
+    const session = await store.createSession({
+      teamId,
+      kind: 'worker',
+      runtime: 'pi',
+      runtimeSessionId: 'pi-turn-snap',
+    });
+    const batch: Array<{
+      kind: 'user' | 'thinking' | 'assistant';
+      payload: Record<string, unknown>;
+      at: number;
+    }> = [];
+    batch.push({ kind: 'user', payload: { text: 'turn 1' }, at: 1 });
+    for (let i = 0; i < 400; i += 1) {
+      batch.push({ kind: 'thinking', payload: { text: 't1' }, at: 2 + i });
+    }
+    batch.push({ kind: 'user', payload: { text: 'turn 2' }, at: 500 });
+    for (let i = 0; i < 4700; i += 1) {
+      batch.push({ kind: 'thinking', payload: { text: 't2' }, at: 501 + i });
+    }
+    batch.push({ kind: 'assistant', payload: { text: 'answer 2', final: true }, at: 6000 });
+    for (let offset = 0; offset < batch.length; offset += 500) {
+      await store.append({
+        sessionId: session.id,
+        runEpoch: 1,
+        records: batch.slice(offset, offset + 500).map((r, j) => ({ ...r, oarSeq: offset + j })),
+      });
+    }
+
+    const page = await store.read({ sessionId: session.id, viewKind: 'worker' });
+    expect(page.records[0]?.kind).toBe('user');
+    expect(page.records[0]?.payload).toMatchObject({ text: 'turn 2' });
+    expect(page.records.at(-1)?.kind).toBe('assistant');
+    expect(page.nextBeforeSeq).toBe(402);
+  });
 });

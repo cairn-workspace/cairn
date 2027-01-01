@@ -36,6 +36,7 @@ function peerAddress(peer: Pick<TailnetPeerView, 'tailscaleIPs' | 'dnsName'>): s
 export interface RunnerSshInput {
   transport: 'tailscale' | 'ssh';
   target: string;
+  port?: number;
   script: string;
   signal: AbortSignal;
   onOutput: (output: string) => void;
@@ -60,6 +61,7 @@ export interface RunnerBootstrapDeps {
     | Promise<{ state: TailnetDiscovery['state']; peers: TailnetPeerView[] }>;
   runSsh: (input: RunnerSshInput) => Promise<RunnerSshResult>;
   peerHostKeys?: (peerId: string) => Promise<string[] | null>;
+  resolveSshConfig?: (peer: TailnetPeerView) => { user?: string; port?: number } | null;
   waitForOnline?: (machineId: string, signal: AbortSignal) => Promise<boolean>;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
@@ -225,6 +227,7 @@ export async function spawnRunnerSsh(input: {
   prefixArgs: readonly string[];
   transport: RunnerSshInput['transport'];
   target: string;
+  port?: number;
   script: string;
   signal: AbortSignal;
   onOutput: (output: string) => void;
@@ -245,6 +248,7 @@ export async function spawnRunnerSsh(input: {
           'StrictHostKeyChecking=yes',
           '-o',
           'ConnectTimeout=5',
+          ...(input.port !== undefined && input.port !== 22 ? ['-p', String(input.port)] : []),
           ...(pinned === null
             ? []
             : ['-o', `UserKnownHostsFile=${pinned.file}`, '-o', 'GlobalKnownHostsFile=/dev/null']),
@@ -433,6 +437,7 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
                 id: peer.id,
                 name: peer.name,
                 os: peer.os,
+                address: peerAddress(peer),
                 online: peer.online,
                 lastSeen: peer.lastSeen,
                 sshHostKeys: peer.sshHostKeys,
@@ -587,9 +592,30 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
             }
           }
         }
+        const useTailscaleTransport = hostKeys.length > 0 && deps.tailscaleSshAvailable !== false;
+        const sshCfg =
+          !useTailscaleTransport && deps.resolveSshConfig !== undefined
+            ? (() => {
+                const matched: TailnetPeerView = {
+                  id: row.peerId,
+                  name: row.peerName,
+                  os: row.os,
+                  online: true,
+                  lastSeen: null,
+                  sshHostKeys: hostKeys,
+                  tailscaleIPs: [row.address],
+                  dnsName: null,
+                  keyExpiry: null,
+                  readiness: 'ready',
+                  reason: 'ready',
+                };
+                return deps.resolveSshConfig?.(matched) ?? null;
+              })()
+            : null;
         const result = await deps.runSsh({
-          transport: deps.tailscaleSshAvailable === false ? 'ssh' : 'tailscale',
+          transport: useTailscaleTransport ? 'tailscale' : 'ssh',
           target: sshTarget(row.address, row.loginUser),
+          ...(!useTailscaleTransport && sshCfg?.port !== undefined ? { port: sshCfg.port } : {}),
           script,
           signal: controller.signal,
           onOutput,
@@ -695,7 +721,8 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
           ),
         )
         .run();
-      const loginUser = body.loginUser ?? userInfo().username;
+      const sshCfg = deps.resolveSshConfig?.(peer) ?? null;
+      const loginUser = body.loginUser ?? sshCfg?.user ?? userInfo().username;
       const id = newRecordId();
       const createdAt = now();
       try {

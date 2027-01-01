@@ -41,13 +41,13 @@ import type {
 } from "../../../../packages/shared/src/protocol/stream";
 import type { PrPanelRow } from "../../../../packages/shared/src/protocol/thread-pr";
 import type { TodoWaitingOn } from "../../../../packages/shared/src/protocol/todo";
-import type { ChiefPendingMessage, HoldingUpdatesState } from "../../../../packages/shared/src/protocol/chief";
+import type { ChiefPendingMessage } from "../../../../packages/shared/src/protocol/chief";
 import type { MessageArrival } from "../../../../packages/shared/src/protocol/common";
 import type { MessageTokenUsage } from "../../../../packages/shared/src/models/token-usage";
 import type { ModelOptionDetail as OptionDetail } from "../../../../packages/shared/src/models/fast-mode";
 import type { OarRuntimeInstallProgress as InstallProgress } from "../../../../packages/shared/src/contracts/oar-install-progress";
 import type { MachineAccountLimitResetEntry as LimitReset, MachineAccountLimitResets as LimitResets } from "../../../../packages/shared/src/models/account-limit-resets";
-export type { ChiefPendingMessage, HoldingUpdatesState, InstallProgress, LimitReset, LimitResets, MessageArrival, OptionDetail };
+export type { ChiefPendingMessage, InstallProgress, LimitReset, LimitResets, MessageArrival, OptionDetail };
 export interface OarQueuedInput {
   clientMessageId: string;
   text: string;
@@ -63,6 +63,7 @@ export interface HostConfig {
   id: string;
   name: string;
   url: string;
+  fallbackUrls?: string[];
   token: string;
   source: "local-config" | "manual" | "paired" | "this-computer";
   deviceId?: string;
@@ -294,7 +295,6 @@ export interface CairnChiefThread {
   projectId?: string | null;
   title?: string | null;
   activeRun?: unknown;
-  holdingUpdates?: HoldingUpdatesState | null;
   pending?: ChiefPendingMessage[];
 }
 
@@ -548,6 +548,8 @@ export type OarStreamRecordKind = StreamRecordKind;
 
 export type OarStreamRecord = Omit<StreamRecord, "payload"> & {
   payload?: Record<string, unknown> | null;
+  /** Set when one record stands for a run of streamed words, `globalSeq..lastSeq`. */
+  lastSeq?: number;
 };
 
 export type DailyUsageDay = Omit<SharedDailyUsageDay, "models" | "projects" | "todos" | "cost"> &

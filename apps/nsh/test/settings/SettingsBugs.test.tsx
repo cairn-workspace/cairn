@@ -162,7 +162,7 @@ test("remote settings explains server vs devices and switches all 4 paths with t
   await app.press("settings-nav-remote");
   await app.waitFor("remote-access-guide-btn");
   await app.waitFor("remote-access-subtitle");
-  expect(app.texts().join(" ")).toContain("管理服务器位置与客户端远程接入；添加执行机请前往「设备」。");
+  expect(app.texts().join(" ")).toContain("管理服务器位置与登录授权；添加执行机或手机操控请前往「设备」。");
   expect(app.shows("copy-relay-deploy-cmd")).toBe(false);
   expect(app.shows("copy-remote-access-ai-prompt")).toBe(false);
   expect(app.texts().join(" ")).not.toContain("Cloudflare Workers E2EE 中继");

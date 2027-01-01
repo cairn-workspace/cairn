@@ -51,6 +51,7 @@ import {
 } from './oar-coordinator-mcp-todo-link.js';
 import {
   type CoordinatorMcpDeps,
+  currentTurnOwnerMessageIds,
   findTeamProjectByIdOrName,
   parseOwnerMessageIds,
   resolveDispatchTodoOrigin,
@@ -275,7 +276,14 @@ async function dispatchTask(
   if (lineageTodoId !== undefined && (!lineageTodoRow || lineageTodoRow.teamId !== deps.teamId)) {
     throw notFound(`todo ${lineageTodoId}`);
   }
-  const explicitOwnerMessageIds = parseOwnerMessageIds(args);
+  // The quotes already say which words and files of this turn's message are about the task.
+  const quotedMessageIds =
+    rawScopeQuotes !== undefined && deps.threadId != null
+      ? new Set(currentTurnOwnerMessageIds(deps, deps.threadId))
+      : new Set<string>();
+  const explicitOwnerMessageIds = parseOwnerMessageIds(args)?.filter(
+    (id) => !quotedMessageIds.has(id),
+  );
   const explicitOwner =
     explicitOwnerMessageIds !== undefined && explicitOwnerMessageIds.length > 0
       ? resolveExplicitOwnerSegments(deps, explicitOwnerMessageIds)
@@ -1005,6 +1013,7 @@ async function dispatchTask(
       ? { effort: effectiveThinkingLevel, thinkingLevel: effectiveThinkingLevel }
       : {}),
     asyncDispatch: true,
+    ...runtime.ownerFilesLeft(grantAttachmentIds),
     summary: deduplicated ? dedupSummary : plain.summary,
     note: deduplicated ? dedupNote : plain.note,
   };

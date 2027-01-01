@@ -163,6 +163,24 @@ export function RemoteSection() {
                       ? t("settings.server.summaryLocalCleaned")
                       : t("settings.server.summaryLocalPreserved")}
                   </Text>
+                  <If when={summary().targetRunnerBootstrapped === true}>
+                    <Text testID="migration-summary-target-runner" class="text-[12px] text-muted-foreground">
+                      {t("settings.server.summaryTargetRunnerReady")}
+                    </Text>
+                  </If>
+                  <If when={summary().targetRunnerBootstrapped === false && Boolean(summary().targetRunnerError)}>
+                    <Text testID="migration-summary-target-runner-error" class="text-[12px] text-status-waiting">
+                      {t("settings.server.summaryTargetRunnerFailed", { error: summary().targetRunnerError ?? "" })}
+                    </Text>
+                  </If>
+                  <If when={(summary().repointedRunners?.length ?? 0) > 0}>
+                    <Text testID="migration-summary-repointed" class="text-[12px] text-muted-foreground">
+                      {t("settings.server.summaryRepointed", {
+                        delivered: (summary().repointedRunners ?? []).filter((r) => r.delivered).length,
+                        total: summary().repointedRunners?.length ?? 0,
+                      })}
+                    </Text>
+                  </If>
                 </View>
                 <MacButton testID="migration-summary-dismiss" label={t("settings.server.summaryDismiss")} onPress={dismissMigrationSummary} />
               </View>

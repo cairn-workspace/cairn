@@ -81,7 +81,7 @@ export const FEATURES: readonly Feature[] = [
     id: "coordinator", title: "Coordinator 对话", enter: [{ press: "nav-coordinator" }], shows: "assistant-bubble",
     also: ["conversation-pane", "user-bubble", "task-group", "sidebar"],
     use: "Type in `composer-input`, ↩ sends, ⇧↩ starts a line. Tasks it starts appear as `started-task-<id>` rows; pressing one opens the task. ⌘N starts a new conversation.",
-    code: ["src/features/conversation/ConversationPane.tsx", "src/features/conversation/ConversationSurface.tsx", "src/features/conversation/conversation-timeline.ts", "src/features/conversation/ConversationMessageParts.tsx", "src/features/conversation/HoldingUpdatesIndicator.tsx", "src/features/conversation/SharedComposerShell.tsx", "src/features/tasks/TaskGroup.tsx", "src/features/tasks/ReportedTaskGroup.tsx", "src/features/tasks/TaskOriginLink.tsx", "src/features/conversation/WorkTrace.tsx", "src/lib/reported-tasks.ts", "src/lib/task-origin.ts", "src/features/conversation/MessageAttachments.tsx", "src/features/conversation/ConversationComposer.tsx", "src/features/shell/Sidebar.tsx", "src/features/shell/SidebarProjectsSection.tsx", "src/lib/manual-unread.ts"],
+    code: ["src/features/conversation/ConversationPane.tsx", "src/features/conversation/ConversationSurface.tsx", "src/features/conversation/conversation-timeline.ts", "src/features/conversation/ConversationMessageParts.tsx", "src/features/conversation/SharedComposerShell.tsx", "src/features/tasks/TaskGroup.tsx", "src/features/tasks/ReportedTaskGroup.tsx", "src/features/tasks/TaskOriginLink.tsx", "src/features/conversation/WorkTrace.tsx", "src/lib/reported-tasks.ts", "src/lib/task-origin.ts", "src/features/conversation/MessageAttachments.tsx", "src/features/conversation/ConversationComposer.tsx", "src/features/shell/Sidebar.tsx", "src/features/shell/SidebarProjectsSection.tsx", "src/lib/manual-unread.ts"],
   },
   {
     id: "composer-add", title: "输入框的 + 菜单", after: "coordinator", enter: [{ press: "composer-plus-btn" }], shows: "composer-plus-popover-body",
@@ -403,8 +403,8 @@ export const FEATURES: readonly Feature[] = [
     use: "Same name as in 模型与账号.", code: ["src/features/settings/MachinesSection.tsx"],
   },
   {
-    id: "add-machine", title: "添加电脑", after: "settings-machines", window: "settings", enter: [{ press: "machines-add-btn" }], shows: "add-machine-sheet",
-    use: "Desktop app, command line or a computer found on Tailscale.", code: ["src/features/settings/MachinesSection.tsx"],
+    id: "add-machine", title: "添加执行机", after: "settings-machines", window: "settings", enter: [{ press: "machines-add-btn" }], shows: "add-machine-sheet",
+    use: "Top Tailscale auto-discovery with one-click connect, shared server URL picker, and two manual tabs (desktop computer or headless CLI).", code: ["src/features/settings/AddRunnerSheet.tsx", "src/features/settings/MachinesSection.tsx"],
   },
   {
     id: "local-mcp", title: "接入本机设备 MCP", after: "settings-machines", window: "settings", enter: [{ press: "local-mcp-setup-mobile-mcp" }], shows: "local-mcp-sheet",
@@ -481,8 +481,8 @@ export const FEATURES: readonly Feature[] = [
   },
   settings("remote", "连接与迁移", "remote-add-device-btn", "Unified server connection, migration wizard with target discovery, reachable addresses, and paired devices.", ["src/features/settings/RemoteSection.tsx", "src/features/settings/ServerConnectionSheet.tsx", "src/lib/paired-devices.ts"]),
   {
-    id: "pair-device", title: "配对新设备", after: "settings-remote", window: "settings", enter: [{ press: "remote-add-device-btn" }], shows: "pairing-sheet",
-    use: "A one-time code for the other device.", code: ["src/features/settings/ConnectSheets.tsx"],
+    id: "pair-device", title: "一次性登录码", after: "settings-remote", window: "settings", enter: [{ press: "remote-add-device-btn" }], shows: "pairing-sheet",
+    use: "A one-time code or QR for pairing a client phone or view/chat-only desktop.", code: ["src/features/settings/ConnectSheets.tsx"],
   },
   {
     id: "self-host-relay", title: "远程接入方式", after: "settings-remote", window: "settings", enter: [{ press: "remote-access-guide-btn" }], shows: "relay-guide-sheet",
