@@ -163,7 +163,7 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "task", title: "右侧面板 → 任务标签页", enter: [{ press: "worker-row-t-merge" }], shows: "oar-work-group", optional: ["helper-inspector"],
     use: "A tab in the right panel, one per task, beside the conversation. A message sent here goes to that agent; `task-thread-menu-btn` renames, copies the link, archives.",
-    code: ["src/features/tasks/TaskThreadTab.tsx", "src/features/conversation/ConversationSurface.tsx", "src/features/conversation/conversation-timeline.ts", "src/lib/task-artifact-anchors.ts", "src/features/tasks/TaskThreadBanners.tsx", "src/features/conversation/SharedComposerShell.tsx", "src/ui/task-menu.ts"],
+    code: ["src/features/tasks/TaskThreadTab.tsx", "src/features/conversation/ConversationSurface.tsx", "src/features/conversation/conversation-timeline.ts", "src/lib/task-artifact-anchors.ts", "src/features/shell/MachineHandoffBanner.tsx", "src/features/conversation/SharedComposerShell.tsx", "src/ui/task-menu.ts"],
   },
   {
     id: "task-steps", title: "任务的每一步", after: "task", enter: [{ scroll: "task-thread-scroll-t-merge", by: -500 }, { press: "trace-turn" }, { press: "work-tool-row >> nth=0" }], shows: "work-tool-card",

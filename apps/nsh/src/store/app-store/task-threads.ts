@@ -22,6 +22,7 @@ import type {
   CairnMessage,
   CairnOarSession,
   HostConfig,
+  CairnTodo,
   MessageArrival,
   OarHandoffTarget,
   OarQueuedInput,
@@ -53,7 +54,7 @@ import {
 import { showToast } from "../../lib/toast";
 import { pruneActiveAccountSwitchesForSession } from "../../lib/account-switch-notice";
 import { childrenOf, type ChildSession } from "../../lib/work-trace";
-import { allTodos, errorText, hostConfig, prepareScopedAttachmentsForSend, taskAttachmentScope, sessionBridge, activeAccountSwitches } from "./state";
+import { allTodos, errorText, hostConfig, prepareScopedAttachmentsForSend, taskAttachmentScope, sessionBridge, activeAccountSwitches, pendingInputs } from "./state";
 
 export interface TaskThreadHelperView {
   session: ChildSession;
@@ -80,7 +81,6 @@ export interface TaskThreadState {
   messagesLoading: boolean;
   messagesError: string | null;
   artifacts: CairnArtifact[];
-  pendingInputs: { sessionId: string; id: string; text: string }[];
   sending: boolean;
   helperSessions: ChildSession[];
   nativeAgents: string[][];
@@ -206,7 +206,6 @@ export function emptyTaskThread(todoId: string): TaskThreadState {
     messagesLoading: false,
     messagesError: null,
     artifacts: [],
-    pendingInputs: [],
     sending: false,
     helperSessions: [],
     nativeAgents: [],
@@ -304,18 +303,21 @@ async function loadThreadChildren(host: HostConfig, todoId: string, parent: stri
   }
 }
 
+function dropEchoedInputs(records: OarStreamRecord[]) {
+  const echoed = new Set(records.map((r) => r.payload?.clientMessageId));
+  if (pendingInputs().some((p) => echoed.has(p.id))) pendingInputs.update((prev) => prev.filter((p) => !echoed.has(p.id)));
+}
+
 function receiveThreadRecords(host: HostConfig, todoId: string, sessionId: string, records: OarStreamRecord[]) {
   if (!threadStore.get(todoId) || threadStore.get(todoId)?.sessionId !== sessionId) return;
   const echoed = new Set(records.map((r) => r.payload?.clientMessageId));
+  dropEchoedInputs(records);
   patchThread(todoId, (prev) => {
     const agents = new Map(prev.nativeAgents.map((path) => [path.join("\n"), path]));
     for (const r of records) {
       const path = r.payload?.agentPath;
       if (Array.isArray(path) && path.length > 0) agents.set(path.join("\n"), path.map(String));
     }
-    const nextPending = prev.pendingInputs.some((p) => echoed.has(p.id))
-      ? prev.pendingInputs.filter((p) => !echoed.has(p.id))
-      : prev.pendingInputs;
     const nextSession =
       prev.session?.queuedInputs?.some((q) => echoed.has(q.clientMessageId))
         ? { ...prev.session, queuedInputs: prev.session.queuedInputs.filter((q) => !echoed.has(q.clientMessageId)) }
@@ -329,7 +331,6 @@ function receiveThreadRecords(host: HostConfig, todoId: string, sessionId: strin
       records: shown,
       ...(cut ? { earlierNextBeforeSeq: cut.nextBeforeSeq, earlierExhausted: cut.exhausted } : {}),
       nativeAgents: agents.size !== prev.nativeAgents.length ? [...agents.values()] : prev.nativeAgents,
-      pendingInputs: nextPending,
     };
   });
   if (changesSessionStatus(records)) {
@@ -372,7 +373,7 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
     if (switchedSession && current?.sessionId) {
       saveThreadSnapshot(host.url, todoId, current);
     }
-    const cached = !opts?.force && switchedSession ? getCachedOarSession(host.url, sid) : null;
+    const cached = switchedSession ? getCachedOarSession(host.url, sid) : null;
     if (switchedSession) {
       if (cached?.loadedEarlier) threadLoadedEarlier.add(todoId);
       else threadLoadedEarlier.delete(todoId);
@@ -406,10 +407,10 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
         pages: Awaited<ReturnType<typeof fetchDesignPages>>,
         replace: boolean,
       ) => {
-        const echoed = new Set(res.records.map((r) => r.payload?.clientMessageId));
         const cursor = resolveInitialEarlierCursor(res.records, res.nextBeforeSeq);
         streamAfterSeq = newestSeq(res);
         threadLatestSeqs.set(todoId, streamAfterSeq);
+        dropEchoedInputs(res.records);
         patchThread(todoId, (prev) => {
           const nextRecords = replace ? res.records : joinNewestPage(prev.records, res.records);
           threadLiveCaps.set(todoId, Math.max(MAX_LIVE_OAR_RECORDS, nextRecords.length));
@@ -421,9 +422,6 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
             records: nextRecords,
             earlierNextBeforeSeq: cursor.nextBeforeSeq,
             earlierExhausted: cursor.exhausted,
-            pendingInputs: prev.pendingInputs.some((p) => echoed.has(p.id))
-              ? prev.pendingInputs.filter((p) => !echoed.has(p.id))
-              : prev.pendingInputs,
             recordsLoading: false,
             recordsError: null,
           };
@@ -440,9 +438,9 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
         if (allTodos().find((t) => t.id === todoId)?.oarSessionId !== sid) return;
         if (sessionMeta) pruneSwitchState(sessionMeta);
         if (delta.mode === "delta") {
-          const echoed = new Set(delta.records.map((r) => r.payload?.clientMessageId));
           streamAfterSeq = Math.max(cached.latestGlobalSeq, delta.latestGlobalSeq);
           threadLatestSeqs.set(todoId, streamAfterSeq);
+          dropEchoedInputs(delta.records);
           patchThread(todoId, (prev) => {
             const nextRecords = delta.records.length > 0 ? mergeRecords(prev.records, delta.records) : prev.records;
             threadLiveCaps.set(todoId, Math.max(MAX_LIVE_OAR_RECORDS, nextRecords.length));
@@ -452,9 +450,6 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
               artifacts: pages,
               nativeAgents: delta.nativeAgents.length > 0 ? delta.nativeAgents : prev.nativeAgents,
               records: nextRecords,
-              pendingInputs: prev.pendingInputs.some((p) => echoed.has(p.id))
-                ? prev.pendingInputs.filter((p) => !echoed.has(p.id))
-                : prev.pendingInputs,
               recordsLoading: false,
               recordsError: null,
             };
@@ -753,6 +748,7 @@ export async function runTaskThreadMachineHandoff(
 }
 
 function patchThreadQueued(todoId: string, sessionId: string, updater: (items: OarQueuedInput[]) => OarQueuedInput[]) {
+  if (!threadStore.has(todoId)) return;
   patchThread(todoId, (prev) => {
     if (!prev.session || prev.session.id !== sessionId) return prev;
     return { ...prev, session: { ...prev.session, queuedInputs: updater(prev.session.queuedInputs ?? []) } };
@@ -768,7 +764,7 @@ function pruneSwitchState(session: CairnOarSession) {
   if (next !== activeAccountSwitches()) activeAccountSwitches.set(next);
 }
 
-function refreshTaskThreadSession(host: HostConfig, todoId: string, sessionId: string) {
+export function refreshTaskThreadSession(host: HostConfig, todoId: string, sessionId: string) {
   void fetchOarSession(host, sessionId)
     .then((session) => {
       if (session) pruneSwitchState(session);
@@ -777,6 +773,48 @@ function refreshTaskThreadSession(host: HostConfig, todoId: string, sessionId: s
       }
     })
     .catch(() => {});
+}
+
+export type TaskSendOutcome = "sent" | "waits-for-connection";
+
+export async function sendToTask(
+  host: HostConfig,
+  todoId: string,
+  todo: CairnTodo | undefined,
+  content: string,
+  arrival?: MessageArrival,
+  noteIds?: readonly string[],
+): Promise<TaskSendOutcome> {
+  const sessionId = todo?.oarSessionId ?? null;
+  const scope = { kind: "worker" as const, todoId, oarSessionId: sessionId };
+  const clientMessageId = newClientMessageId();
+  const message = { host, clientMessageId, scope, content, arrival, noteIds };
+  if (hasPendingOutboxForScope(host, scope)) {
+    enqueueOfflineMessage(message);
+    void flushOfflineOutboxForHost(host);
+    return "waits-for-connection";
+  }
+  const queued = Boolean(sessionId) && arrival === "queue";
+  if (sessionId && queued) {
+    patchThreadQueued(todoId, sessionId, (prev) => [...prev, { clientMessageId, text: content, at: Date.now() }]);
+  } else if (sessionId) {
+    pendingInputs.update((prev) => [...prev, { sessionId, id: clientMessageId, text: content }]);
+  }
+  try {
+    if (sessionId) await sendOarInput(host, sessionId, content, clientMessageId, arrival);
+    else await sendTodoMessage(host, todoId, content, clientMessageId);
+  } catch (err) {
+    if (sessionId && queued) {
+      patchThreadQueued(todoId, sessionId, (prev) => prev.filter((q) => q.clientMessageId !== clientMessageId));
+    } else if (sessionId) {
+      pendingInputs.update((prev) => prev.filter((p) => p.id !== clientMessageId));
+    }
+    if (!isOfflineRetryableError(err)) throw err;
+    enqueueOfflineMessage({ ...message, error: errorText(err) });
+    return "waits-for-connection";
+  }
+  if (sessionId && queued) refreshTaskThreadSession(host, todoId, sessionId);
+  return "sent";
 }
 
 export async function sendTaskThreadMessage(todoId: string, raw: string, arrival?: MessageArrival): Promise<boolean> {
@@ -789,62 +827,9 @@ export async function sendTaskThreadMessage(todoId: string, raw: string, arrival
   patchThread(todoId, (prev) => ({ ...prev, sending: true }));
   try {
     const todo = allTodos().find((t) => t.id === todoId);
-    const workerScope = { kind: "worker" as const, todoId, oarSessionId: todo?.oarSessionId ?? null };
-    if (hasPendingOutboxForScope(host, workerScope)) {
-      enqueueOfflineMessage({ host, clientMessageId: newClientMessageId(), scope: workerScope, content, arrival });
-      void flushOfflineOutboxForHost(host);
-      return true;
-    }
-    if (todo?.oarSessionId) {
-      const cid = newClientMessageId();
-      const sessionId = todo.oarSessionId;
-      if (arrival === "queue") {
-        patchThreadQueued(todoId, sessionId, (prev) =>
-          prev.some((q) => q.clientMessageId === cid) ? prev : [...prev, { clientMessageId: cid, text: content, at: Date.now() }],
-        );
-        try {
-          await sendOarInput(host, sessionId, content, cid, arrival);
-        } catch (err) {
-          patchThreadQueued(todoId, sessionId, (prev) => prev.filter((q) => q.clientMessageId !== cid));
-          if (isOfflineRetryableError(err)) {
-            enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId, oarSessionId: sessionId }, content, arrival, error: errorText(err) });
-            return true;
-          }
-          throw err;
-        }
-        refreshTaskThreadSession(host, todoId, sessionId);
-        return true;
-      }
-      patchThread(todoId, (prev) => ({
-        ...prev,
-        pendingInputs: [...prev.pendingInputs, { sessionId, id: cid, text: content }],
-      }));
-      try {
-        await sendOarInput(host, sessionId, content, cid, arrival);
-      } catch (err) {
-        patchThread(todoId, (prev) => ({
-          ...prev,
-          pendingInputs: prev.pendingInputs.filter((p) => p.id !== cid),
-        }));
-        if (isOfflineRetryableError(err)) {
-          enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId, oarSessionId: sessionId }, content, arrival, error: errorText(err) });
-          return true;
-        }
-        throw err;
-      }
-      return true;
-    }
-    const fallbackCid = newClientMessageId();
-    try {
-      await sendTodoMessage(host, todoId, content, fallbackCid);
-    } catch (err) {
-      if (isOfflineRetryableError(err)) {
-        enqueueOfflineMessage({ host, clientMessageId: fallbackCid, scope: { kind: "worker", todoId, oarSessionId: null }, content, arrival, error: errorText(err) });
-        return true;
-      }
-      throw err;
-    }
-    setTimeout(() => void ensureTaskThreadLoaded(todoId, { force: true }), LEGACY_REFRESH_DELAY_MS);
+    const outcome = await sendToTask(host, todoId, todo, content, arrival);
+    if (outcome === "sent" && !todo?.oarSessionId)
+      setTimeout(() => void ensureTaskThreadLoaded(todoId, { force: true }), LEGACY_REFRESH_DELAY_MS);
     return true;
   } catch (err) {
     restoreAttachments();
@@ -914,19 +899,13 @@ export async function sendQueuedTaskThreadInput(
   const sessionId = allTodos().find((t) => t.id === todoId)?.oarSessionId;
   if (!host || !sessionId) return;
   patchThreadQueued(todoId, sessionId, (prev) => prev.filter((q) => q.clientMessageId !== item.clientMessageId));
-  patchThread(todoId, (prev) => ({
-    ...prev,
-    pendingInputs: prev.pendingInputs.some((p) => p.id === item.clientMessageId)
-      ? prev.pendingInputs
-      : [...prev.pendingInputs, { sessionId, id: item.clientMessageId, text: item.text }],
-  }));
+  pendingInputs.update((prev) =>
+    prev.some((p) => p.id === item.clientMessageId) ? prev : [...prev, { sessionId, id: item.clientMessageId, text: item.text }],
+  );
   try {
     await sendOarInput(host, sessionId, item.text, item.clientMessageId, "interrupt");
   } catch (err) {
-    patchThread(todoId, (prev) => ({
-      ...prev,
-      pendingInputs: prev.pendingInputs.filter((p) => p.id !== item.clientMessageId),
-    }));
+    pendingInputs.update((prev) => prev.filter((p) => p.id !== item.clientMessageId));
     showToast(t("storeOar.sendFailed", { message: errorText(err) }));
   }
   refreshTaskThreadSession(host, todoId, sessionId);
@@ -954,6 +933,14 @@ export function refreshOpenTaskThreadChildren(host: HostConfig, todoIds: readonl
       refreshTaskThreadSession(host, todoId, sid);
     }
   }
+}
+
+export function loadedSessionOf(todoId: string): string | null {
+  return threadStore.get(todoId)?.sessionId ?? null;
+}
+
+export function clearTaskThreadRecords(todoId: string): void {
+  if (threadStore.has(todoId)) patchThread(todoId, (prev) => ({ ...prev, records: [], recordsLoading: false }));
 }
 
 export function disposeTaskThread(todoId: string): void {
@@ -1001,9 +988,10 @@ export function disposeAllTaskThreads(): void {
   threadLatestSeqs.clear();
   clearCachedOarSessions();
   batch(() => {
-    for (const [id, sig] of threadSignals) sig.set(emptyTaskThread(id));
+    const dropped = [...threadSignals];
     threadSignals.clear();
     threadStore.clear();
+    for (const [id, sig] of dropped) sig.set(emptyTaskThread(id));
     rawTaskThreads.set({});
   });
 }

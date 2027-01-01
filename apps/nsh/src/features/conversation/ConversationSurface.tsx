@@ -58,12 +58,12 @@ import {
   retryOfflineMessage,
   sendingMessage,
   sendQueuedChiefMessage,
-  sendQueuedOarInput,
+  sendQueuedTaskThreadInput,
   settledQuestions,
   submitMessage,
   withdrawOfflineMessage,
   withdrawQueuedChiefMessage,
-  withdrawQueuedOarInput,
+  withdrawQueuedTaskThreadInput,
 } from "../../store/app-store";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
@@ -202,15 +202,15 @@ export function MainConversationSurface(props: MainConversationSurfaceProps) {
         onQuoteSelection: props.onQuoteSelection,
         onAssistantView: props.onAssistantView,
         helperShown: () => Boolean(helperView()),
-        helperNode: () => <HelperTrace onAssistantView={props.onAssistantView} />,
-        handoffNode: () => <MachineHandoffBanner />,
+        helperNode: () => <HelperTrace todo={currentTodo} onAssistantView={props.onAssistantView} />,
+        handoffNode: () => <MachineHandoffBanner todo={currentTodo} />,
         onSendQueued: (q) => {
-          const sid = currentTodo()?.oarSessionId;
-          if (sid) void sendQueuedOarInput(sid, q);
+          const todo = currentTodo();
+          if (todo) void sendQueuedTaskThreadInput(todo.id, q);
         },
         onWithdrawQueued: (id) => {
-          const sid = currentTodo()?.oarSessionId;
-          if (sid) void withdrawQueuedOarInput(sid, id);
+          const todo = currentTodo();
+          if (todo) void withdrawQueuedTaskThreadInput(todo.id, id);
         },
       }}
       beforeLog={{

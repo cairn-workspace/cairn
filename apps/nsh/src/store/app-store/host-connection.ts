@@ -15,13 +15,13 @@ import { resolveBootstrapTargetOrigin, toMigrationSummary } from "../../features
 import { type BootstrapSnapshot, setLocalHostReattachHandler } from "../../api/http";
 import type { HostConfig } from "../../api/types";
 import { canUseThisComputer, runTasksHereFor, savedThisComputer, startThisComputer, stopThisComputer } from "../../api/this-computer";
-import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, oarRecords, foldedProjects, clearAllPendingAttachments, computerScreenSessions, selectedMachineId, selectedBrowserMachineId, settingsOpen, onboardingOpen, settingsCache, currentConversationId, serverAccounts, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, errorText, occupiedServer, lastMigrationSummary, providerOrderOverride, settledQuestions, sessionBridge, activeAccountSwitches, type SignIn } from "./state";
+import { hostConfig, selectedHost, savedHosts, switchingHostId, hostSwitchError, connectionState, connectionError, needsPairing, loginExpired, reconnecting, pairingBusy, bootstrapData, activeView, messages, messagesLoading, foldedProjects, clearAllPendingAttachments, computerScreenSessions, selectedMachineId, selectedBrowserMachineId, settingsOpen, onboardingOpen, settingsCache, currentConversationId, serverAccounts, sameView, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentError, errorText, occupiedServer, lastMigrationSummary, providerOrderOverride, settledQuestions, sessionBridge, activeAccountSwitches, type SignIn } from "./state";
 import { resetLocalHostState, startHostEventStream, syncDesktopPresence } from "./local-host";
 import { runLocalReattachWithBackoff } from "./local-reattach-backoff";
-import { closeWorkerStream, closeHelper, refreshCurrentOarSession, closeCoordinatorStream } from "./oar-streams";
+import { closeCoordinatorStream } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
 import { refreshPendingMachineEnrollments, resolveDefaultMachineId } from "./machines";
-import { disposeAllTaskThreads } from "./task-threads";
+import { disposeAllTaskThreads, refreshTaskThreadSession } from "./task-threads";
 import { loadCollapsedQuestions, openOnboarding, readOnboardingDue, resetCollapsedQuestionsState } from "./ui-state";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
 import { onSessionSwitch } from "../../lib/reply-ui/memory";
@@ -358,9 +358,7 @@ export async function signOutHost() {
     void clearHostOutbox(key);
   }
   if (activeHost && activeHost.source !== "this-computer") await persistSavedHosts(savedHosts().filter((item) => !sameHostEntry(item, activeHost)));
-  closeWorkerStream();
   closeCoordinatorStream();
-  closeHelper();
   disposeAllTaskThreads();
   onSessionSwitch(null);
   resetCollapsedQuestionsState();
@@ -375,7 +373,6 @@ export async function signOutHost() {
     sessionSyncState.loadingConversation = null;
     sessionSyncState.loadingToken = null;
     messages.set([]);
-    oarRecords.set([]);
     clearAllPendingAttachments();
     pendingMachineEnrollments.set([]);
     dismissedEnrollmentIds.set({});
@@ -574,7 +571,7 @@ export async function connect(chosen?: SavedHostEntry) {
     ensureLiveStream(cfg, data.teamId);
     setOutboxFlushedCallback((item) => {
       if (item.scope.kind === "worker") {
-        refreshCurrentOarSession(cfg);
+        if (item.scope.oarSessionId) refreshTaskThreadSession(cfg, item.scope.todoId, item.scope.oarSessionId);
       } else if (!item.scope.conversationId) {
         void refreshBootstrapQuiet().then(() => syncFollowedConversation()).then(() => loadCurrentMessages());
       } else {
