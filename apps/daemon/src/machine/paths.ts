@@ -12,9 +12,7 @@ export interface DesktopHostPaths {
   readonly tokenFile: string;
   readonly clientIdFile: string;
   readonly serverEntry: string;
-  readonly serverDir: string;
   readonly runnerEntry: string;
-  readonly runnerDir: string;
 }
 
 export interface DaemonDiskPaths {
@@ -45,8 +43,6 @@ export function resolveDesktopHostPaths(options?: {
     options?.runnerEntry ??
     env.CAIRN_LOCAL_RUNNER_ENTRY?.trim() ??
     join(repoRoot, 'apps', 'daemon', 'src', 'cli.ts');
-  const serverDir = dirname(dirname(serverEntry));
-  const runnerDir = dirname(dirname(runnerEntry));
 
   return {
     appDataDir,
@@ -55,9 +51,7 @@ export function resolveDesktopHostPaths(options?: {
     tokenFile: join(appDataDir, 'desktop-device-tokens.json'),
     clientIdFile: join(appDataDir, 'desktop-client-id'),
     serverEntry,
-    serverDir,
     runnerEntry,
-    runnerDir,
   };
 }
 

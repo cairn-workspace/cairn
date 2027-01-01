@@ -662,6 +662,13 @@ describe('SidecarLifecycleManager state machine', () => {
     unsubscribe();
   });
 
+  test('starts the server and the runner outside the app, which an update replaces under them', async () => {
+    const { manager, spawned } = setupManager();
+    await manager.startLocal();
+    await manager.startLocalRunner();
+    expect(spawned.map((child) => child.spec.cwd)).toEqual(['/home/cairn', '/home/cairn']);
+  });
+
   test('waits for the previous app to let go of the data before it starts a server', async () => {
     const { manager, spawned } = setupManager({ homeHeldFor: 1_000, soleOwnerWaitMs: 8_000 });
     await manager.startLocal();

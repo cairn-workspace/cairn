@@ -48,9 +48,7 @@ export interface SidecarPaths {
   readonly resourcesRoot: string;
   readonly homeDir: string;
   readonly nodeBin: string;
-  readonly serverDir: string;
   readonly serverEntry: string;
-  readonly runnerDir: string;
   readonly runnerEntry: string;
   readonly otelEnvFile: string | null;
 }
@@ -246,14 +244,8 @@ export function resolveSidecarPaths(options: {
 
   const serverEntry =
     options.serverEntry ?? pathLib.join(options.resourcesRoot, 'server', 'dist', 'index.mjs');
-  const serverDir = options.serverEntry
-    ? pathLib.dirname(pathLib.dirname(options.serverEntry))
-    : pathLib.join(options.resourcesRoot, 'server');
   const runnerEntry =
     options.runnerEntry ?? pathLib.join(options.resourcesRoot, 'runner', 'dist', 'cli.mjs');
-  const runnerDir = options.runnerEntry
-    ? pathLib.dirname(pathLib.dirname(options.runnerEntry))
-    : pathLib.join(options.resourcesRoot, 'runner');
   const otelCandidate = pathLib.join(options.homeDir, 'otel.env');
   const otelEnvFile = options.fs.exists(otelCandidate) ? otelCandidate : null;
 
@@ -261,9 +253,7 @@ export function resolveSidecarPaths(options: {
     resourcesRoot: options.resourcesRoot,
     homeDir: options.homeDir,
     nodeBin,
-    serverDir,
     serverEntry,
-    runnerDir,
     runnerEntry,
     otelEnvFile,
   };
@@ -904,7 +894,7 @@ export function createSidecarLifecycleManager(
         entry: paths.serverEntry,
         args: [],
         env,
-        cwd: paths.serverDir,
+        cwd: paths.homeDir,
         platform,
         processAdapter: adapters.process,
         clock: adapters.clock,
@@ -1020,7 +1010,7 @@ export function createSidecarLifecycleManager(
         entry: paths.runnerEntry,
         args: ['start', '--foreground', '--server', targetOrigin],
         env,
-        cwd: paths.runnerDir,
+        cwd: paths.homeDir,
         platform,
         ipc: true,
         processAdapter: adapters.process,
