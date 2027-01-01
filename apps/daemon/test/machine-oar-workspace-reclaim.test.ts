@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -36,6 +36,8 @@ function makeHarness(
     cleanupOrphans?: (input: unknown) => Promise<string[]>;
     activeSessionIds?: Set<string>;
     liveTaskAppIds?: string[];
+    stopForWorkspaces?: (ids: readonly string[]) => Promise<void>;
+    scriptWatchCwds?: () => string[];
     isServerShutdown?: boolean;
     aborted?: boolean;
   } = {},
@@ -56,9 +58,12 @@ function makeHarness(
   const logger = { machine: vi.fn() };
   const portAllocator = { release: vi.fn() };
   const taskApps = {
-    stopForWorkspaces: vi.fn(async () => {}),
+    stopForWorkspaces: vi.fn(overrides.stopForWorkspaces ?? (async () => {})),
     liveSessionIds: vi.fn(() => overrides.liveTaskAppIds ?? []),
   };
+  const scriptWatches = overrides.scriptWatchCwds
+    ? { activeCwds: vi.fn(overrides.scriptWatchCwds) }
+    : undefined;
   const controller = new AbortController();
   if (overrides.aborted) controller.abort();
   const reclaimer = createWorkspaceReclaimer({
@@ -71,10 +76,11 @@ function makeHarness(
     activeSessionIds: overrides.activeSessionIds ?? new Set<string>(),
     portAllocator: portAllocator as never as WorkspacePortAllocator,
     taskApps,
+    ...(scriptWatches !== undefined ? { scriptWatches } : {}),
     isServerShutdown: () => overrides.isServerShutdown ?? false,
     measureDisk: () => ({ freeMb: 10_000, totalMb: 100_000 }),
   });
-  return { reclaimer, workspaces, client, logger, portAllocator, taskApps };
+  return { reclaimer, workspaces, client, logger, portAllocator, taskApps, paths };
 }
 
 describe('workspace-reclaim', () => {
@@ -138,5 +144,87 @@ describe('workspace-reclaim', () => {
 
     expect(await h.reclaimer.reclaimFinishedWorkspaces({ forceOrphanSweep: true })).toBe(1);
     expect(h.workspaces.cleanupOrphans).toHaveBeenCalledTimes(2);
+  });
+
+  it('refreshes active sessions and script watches after reclaimableWorkspaces RPC resolves', async () => {
+    const activeSessionIds = new Set<string>();
+    const watchCwds: string[] = [];
+    let workspacesDir = '';
+    const h = makeHarness({
+      localIds: ['conv-1', 'conv-2', 'conv-3'],
+      cachedProjectIds: ['proj-1'],
+      activeSessionIds,
+      scriptWatchCwds: () => watchCwds,
+      reclaimable: async () => {
+        activeSessionIds.add('conv-1');
+        watchCwds.push(join(workspacesDir, 'conv-2', 'src'));
+        return {
+          conversationIds: ['conv-1', 'conv-2', 'conv-3'],
+          archivedProjectIds: ['proj-1'],
+        };
+      },
+      reclaimFinished: async () => ['conv-3'],
+      reclaimArchivedProjectRepos: async () => ['proj-1'],
+      cleanupOrphans: async () => [],
+    });
+    workspacesDir = h.paths.workspacesDir;
+
+    await h.reclaimer.reclaimFinishedWorkspaces({ includeOrphans: true });
+
+    expect(h.taskApps.stopForWorkspaces).toHaveBeenCalledWith(['conv-3']);
+    expect(h.workspaces.reclaimFinished).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversationIds: ['conv-3'],
+        activeConversationIds: expect.arrayContaining(['conv-1', 'conv-2']),
+      }),
+    );
+    expect(h.workspaces.reclaimArchivedProjectRepos).toHaveBeenCalledWith(
+      expect.objectContaining({
+        archivedProjectIds: ['proj-1'],
+        activeConversationIds: expect.arrayContaining(['conv-1', 'conv-2']),
+      }),
+    );
+    expect(h.workspaces.cleanupOrphans).toHaveBeenCalledWith(
+      expect.objectContaining({
+        activeConversationIds: expect.arrayContaining(['conv-1', 'conv-2']),
+      }),
+    );
+  });
+
+  it('skips cleanup and reclaim if a session activates while stopForWorkspaces is awaiting', async () => {
+    const activeSessionIds = new Set<string>();
+    const h = makeHarness({
+      localIds: ['conv-1'],
+      activeSessionIds,
+      reclaimable: async () => ({
+        conversationIds: ['conv-1'],
+        archivedProjectIds: [],
+      }),
+      stopForWorkspaces: async () => {
+        activeSessionIds.add('conv-1');
+      },
+      reclaimFinished: async () => ['conv-1'],
+    });
+    const guardDir = join(h.paths.home, 'git-guard', 'sessions', 'conv-1');
+    mkdirSync(guardDir, { recursive: true });
+    writeFileSync(join(guardDir, 'protect'), '1');
+
+    const removed = await h.reclaimer.reclaimFinishedWorkspaces();
+
+    expect(removed).toBe(0);
+    expect(h.workspaces.reclaimFinished).not.toHaveBeenCalled();
+    expect(existsSync(guardDir)).toBe(true);
+  });
+
+  it('clears base-branch guard directory when reaping orphan workspaces', async () => {
+    const h = makeHarness({
+      cleanupOrphans: async () => ['orphan-1'],
+    });
+    const guardDir = join(h.paths.home, 'git-guard', 'sessions', 'orphan-1');
+    mkdirSync(guardDir, { recursive: true });
+    writeFileSync(join(guardDir, 'protect'), '1');
+
+    expect(await h.reclaimer.reclaimFinishedWorkspaces({ forceOrphanSweep: true })).toBe(1);
+    expect(existsSync(guardDir)).toBe(false);
   });
 });

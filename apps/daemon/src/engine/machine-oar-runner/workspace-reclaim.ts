@@ -58,6 +58,14 @@ export function createWorkspaceReclaimer(options: {
 }): WorkspaceReclaimer {
   let lastOrphanSweepAt = 0;
 
+  const currentProtectedIds = (): Set<string> => {
+    const protectedScriptIds = scriptWatchProtectedConversationIds(
+      options.paths.workspacesDir,
+      options.scriptWatches?.activeCwds() ?? [],
+    );
+    return new Set<string>([...options.activeSessionIds, ...protectedScriptIds]);
+  };
+
   const reclaimFinishedWorkspaces = async (opts?: {
     includeOrphans?: boolean;
     forceOrphanSweep?: boolean;
@@ -65,11 +73,6 @@ export function createWorkspaceReclaimer(options: {
     let totalRemoved = 0;
     const localIds = options.workspaces.listConversationWorkspaces(options.paths.workspacesDir);
     const cachedProjectIds = options.workspaces.listCachedProjectIds(options.paths.workspacesDir);
-    const protectedScriptIds = scriptWatchProtectedConversationIds(
-      options.paths.workspacesDir,
-      options.scriptWatches?.activeCwds() ?? [],
-    );
-    const protectedIds = new Set<string>([...options.activeSessionIds, ...protectedScriptIds]);
     if (localIds.length > 0 || cachedProjectIds.length > 0) {
       try {
         const { conversationIds, archivedProjectIds } = await options.client.reclaimableWorkspaces(
@@ -79,28 +82,31 @@ export function createWorkspaceReclaimer(options: {
           cachedProjectIds,
         );
         diskGuard.recordSweep(true);
-        const eligibleConversationIds = conversationIds.filter((id) => !protectedIds.has(id));
+        const postRpcProtected = currentProtectedIds();
+        const eligibleConversationIds = conversationIds.filter((id) => !postRpcProtected.has(id));
         if (eligibleConversationIds.length > 0) {
           await options.taskApps.stopForWorkspaces(eligibleConversationIds);
-          for (const id of eligibleConversationIds) {
-            if (!protectedIds.has(id)) {
+          const postStopProtected = currentProtectedIds();
+          const stillEligible = eligibleConversationIds.filter((id) => !postStopProtected.has(id));
+          if (stillEligible.length > 0) {
+            for (const id of stillEligible) {
               cleanupPiAgentDir(options.paths.home, id);
               clearBaseBranchGuard(options.paths.home, id);
             }
+            const removed = await options.workspaces.reclaimFinished({
+              workspacesRoot: options.paths.workspacesDir,
+              conversationIds: stillEligible,
+              activeConversationIds: [...postStopProtected],
+            });
+            for (const id of removed) options.portAllocator.release(id);
+            totalRemoved += removed.length;
           }
-          const removed = await options.workspaces.reclaimFinished({
-            workspacesRoot: options.paths.workspacesDir,
-            conversationIds: eligibleConversationIds,
-            activeConversationIds: [...protectedIds],
-          });
-          for (const id of removed) options.portAllocator.release(id);
-          totalRemoved += removed.length;
         }
         if (archivedProjectIds !== undefined && archivedProjectIds.length > 0) {
           const reclaimedProjects = await options.workspaces.reclaimArchivedProjectRepos({
             workspacesRoot: options.paths.workspacesDir,
             archivedProjectIds,
-            activeConversationIds: [...protectedIds],
+            activeConversationIds: [...currentProtectedIds()],
           });
           totalRemoved += reclaimedProjects.length;
         }
@@ -122,12 +128,16 @@ export function createWorkspaceReclaimer(options: {
           workspacesRoot: options.paths.workspacesDir,
           ttlMs: DEFAULT_ORPHAN_SWEEP_TTL_MS,
           now,
-          activeConversationIds: [...protectedIds, ...options.taskApps.liveSessionIds()],
+          activeConversationIds: [...currentProtectedIds(), ...options.taskApps.liveSessionIds()],
           reclaimUnpushedAfterGrace: true,
         });
+        const postOrphanProtected = currentProtectedIds();
         for (const id of orphans) {
           options.portAllocator.release(id);
-          if (!options.activeSessionIds.has(id)) cleanupPiAgentDir(options.paths.home, id);
+          if (!postOrphanProtected.has(id)) {
+            cleanupPiAgentDir(options.paths.home, id);
+            clearBaseBranchGuard(options.paths.home, id);
+          }
         }
         totalRemoved += orphans.length;
       } catch (error) {
