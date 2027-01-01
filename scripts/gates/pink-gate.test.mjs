@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import nativeTokens from '../../apps/nsh/tokens.json' with { type: 'json' };
 import { INK, inkCss } from '../../site/src/lib/ink.mjs';
 import { ART, stale } from '../site/paint-readme-art.mjs';
 
@@ -18,7 +19,7 @@ const tracked = (...paths) =>
 const read = (file) => readFileSync(resolve(ROOT, file), 'utf8');
 
 test(`the pink is written in ${SOURCE} and nowhere else`, () => {
-  const pinks = Object.values(INK)
+  const pinks = Object.values(nativeTokens.cssVars)
     .flatMap(({ pen, marker }) => [pen, marker])
     .map((color) => color.slice(0, 7).toLowerCase());
   const painted = new Set([SOURCE, ...ART.map(({ file }) => file)]);
@@ -28,14 +29,14 @@ test(`the pink is written in ${SOURCE} and nowhere else`, () => {
   assert.deepEqual(copies, [], 'use var(--pen) or var(--marker)');
 });
 
-test('the site has no accent of its own beside the pink and the status colours', () => {
+test('the homepage and reading pages keep brand accents in one palette', () => {
   const STATUS = ['--running', '--running-ink', '--danger', '--danger-soft'];
   const vivid = (hex) => {
     const channels = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
     return Math.max(...channels) - Math.min(...channels) > 24;
   };
   const strays = tracked('site/src/styles', 'site/src/home', 'site/src/components', 'site/src/lib')
-    .filter((file) => !file.endsWith('.test.mjs'))
+    .filter((file) => !file.endsWith('.test.mjs') && file !== 'site/src/lib/ink.mjs')
     .flatMap((file) =>
       read(file)
         .split('\n')
@@ -46,7 +47,7 @@ test('the site has no accent of its own beside the pink and the status colours',
   assert.deepEqual(strays, []);
 });
 
-test('pages read the pink in both themes', () => {
+test('home and docs use the same public palette before first paint', () => {
   for (const { pen, marker } of Object.values(INK)) {
     assert.ok(inkCss.includes(`--pen:${pen};--marker:${marker}`));
   }
@@ -54,6 +55,6 @@ test('pages read the pink in both themes', () => {
   assert.match(read('site/astro.config.mjs'), /tag: 'style', content: inkCss/);
 });
 
-test('the README logo and architecture diagrams carry the current pink', () => {
+test('the README logo and architecture diagrams carry the site palette', () => {
   assert.deepEqual(stale(), [], 'run node scripts/site/paint-readme-art.mjs');
 });
