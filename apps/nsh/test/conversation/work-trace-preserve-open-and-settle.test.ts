@@ -1,26 +1,24 @@
 import { expect, test } from "nsh/test";
-import * as disclosure from "../../src/lib/work-trace-disclosure";
+import type { CairnMessage, OarStreamRecord } from "../../src/api/types";
+import { interleaveCoordinatorWork, placeCoordinatorWork } from "../../src/lib/work-trace";
+import {
+  deriveWorkTraceDisclosure,
+  INITIAL_WORK_TRACE_UI_STATE,
+  settleWorkTrace,
+  setWorkTracePeeking,
+  shouldAnimateWorkTraceSettle,
+  toggleWorkTraceTurn,
+  type WorkTraceDisclosureInputs,
+} from "../../src/lib/work-trace-disclosure";
 
 test("multiple expanded rows keep peeking active until all rows close and settle promotes userExpanded", () => {
-  const api = disclosure as Record<string, unknown>;
-  expect(typeof api.setWorkTraceRowOpen).toBe("function");
-  expect(typeof api.settleWorkTrace).toBe("function");
-  const setRowOpen = api.setWorkTraceRowOpen as (
-    ui: disclosure.WorkTraceDisclosureUiState,
-    rowKey: string,
-    open: boolean,
-  ) => disclosure.WorkTraceDisclosureUiState;
-  const settle = api.settleWorkTrace as (
-    ui: disclosure.WorkTraceDisclosureUiState,
-  ) => disclosure.WorkTraceDisclosureUiState;
-
-  let ui = { ...disclosure.INITIAL_WORK_TRACE_UI_STATE };
-  ui = setRowOpen(ui, "step-a", true);
-  ui = setRowOpen(ui, "step-b", true);
-  ui = setRowOpen(ui, "step-a", false);
+  let ui = { ...INITIAL_WORK_TRACE_UI_STATE };
+  ui = setWorkTracePeeking(ui, true, "step-a");
+  ui = setWorkTracePeeking(ui, true, "step-b");
+  ui = setWorkTracePeeking(ui, false, "step-a");
   expect(ui.peeking).toBe(true);
 
-  const settledInputs: disclosure.WorkTraceDisclosureInputs = {
+  const settledInputs: WorkTraceDisclosureInputs = {
     state: undefined,
     hasHeader: false,
     hasLabel: false,
@@ -29,26 +27,20 @@ test("multiple expanded rows keep peeking active until all rows close and settle
     singleQuietStep: false,
     everActive: true,
   };
-  ui = settle(ui);
-  expect(disclosure.deriveWorkTraceDisclosure(settledInputs, ui).open).toBe(true);
+  ui = settleWorkTrace(ui);
+  expect(ui.userToggled).toBe(false);
+  expect(deriveWorkTraceDisclosure(settledInputs, ui).open).toBe(true);
 
-  ui = setRowOpen(ui, "step-b", false);
+  ui = setWorkTracePeeking(ui, false, "step-b");
   expect(ui.peeking).toBe(false);
-  expect(disclosure.deriveWorkTraceDisclosure(settledInputs, ui).open).toBe(true);
+  expect(deriveWorkTraceDisclosure(settledInputs, ui).open).toBe(true);
 
-  ui = disclosure.toggleWorkTraceTurn(true);
-  expect(disclosure.deriveWorkTraceDisclosure(settledInputs, ui).open).toBe(false);
+  ui = toggleWorkTraceTurn(true);
+  expect(deriveWorkTraceDisclosure(settledInputs, ui).open).toBe(false);
 });
 
 test("shouldAnimateWorkTraceSettle animates single-section multi-step collapse and skips pinned or reading traces", () => {
-  const api = disclosure as Record<string, unknown>;
-  expect(typeof api.shouldAnimateWorkTraceSettle).toBe("function");
-  const shouldAnimate = api.shouldAnimateWorkTraceSettle as (
-    inputs: disclosure.WorkTraceDisclosureInputs,
-    ui: disclosure.WorkTraceDisclosureUiState,
-  ) => boolean;
-
-  const multiStepSettled: disclosure.WorkTraceDisclosureInputs = {
+  const multiStepSettled: WorkTraceDisclosureInputs = {
     state: undefined,
     hasHeader: false,
     hasLabel: false,
@@ -57,54 +49,57 @@ test("shouldAnimateWorkTraceSettle animates single-section multi-step collapse a
     singleQuietStep: false,
     everActive: true,
   };
-  expect(shouldAnimate(multiStepSettled, disclosure.INITIAL_WORK_TRACE_UI_STATE)).toBe(true);
+  expect(shouldAnimateWorkTraceSettle(multiStepSettled, INITIAL_WORK_TRACE_UI_STATE)).toBe(true);
   expect(
-    shouldAnimate(multiStepSettled, { ...disclosure.INITIAL_WORK_TRACE_UI_STATE, peeking: true }),
+    shouldAnimateWorkTraceSettle(multiStepSettled, { ...INITIAL_WORK_TRACE_UI_STATE, peeking: true }),
   ).toBe(false);
   expect(
-    shouldAnimate(multiStepSettled, { ...disclosure.INITIAL_WORK_TRACE_UI_STATE, userExpanded: true }),
+    shouldAnimateWorkTraceSettle(multiStepSettled, { ...INITIAL_WORK_TRACE_UI_STATE, userExpanded: true }),
   ).toBe(false);
   expect(
-    shouldAnimate({ ...multiStepSettled, singleQuietStep: true, stepCount: 1 }, disclosure.INITIAL_WORK_TRACE_UI_STATE),
+    shouldAnimateWorkTraceSettle({ ...multiStepSettled, singleQuietStep: true, stepCount: 1 }, INITIAL_WORK_TRACE_UI_STATE),
   ).toBe(false);
   expect(
-    shouldAnimate({ ...multiStepSettled, state: "stopped" }, disclosure.INITIAL_WORK_TRACE_UI_STATE),
+    shouldAnimateWorkTraceSettle({ ...multiStepSettled, state: "stopped" }, INITIAL_WORK_TRACE_UI_STATE),
   ).toBe(false);
 });
 
-test("session state persists open rows and wasActive across Coordinator trailing-to-before remounts", () => {
-  const api = disclosure as Record<string, unknown>;
-  expect(typeof api.readWorkTraceSessionState).toBe("function");
-  expect(typeof api.writeWorkTraceSessionState).toBe("function");
-  expect(typeof api.clearWorkTraceSessionStates).toBe("function");
-  expect(typeof api.isWorkTraceRowOpen).toBe("function");
+test("interleaveCoordinatorWork preserves work row identity across trailing-to-before relocation without a session map", () => {
+  const userMsg: CairnMessage = {
+    id: "m-u1",
+    role: "user",
+    content: "check",
+    createdAt: new Date(1000).toISOString(),
+  };
+  const replyMsg: CairnMessage = {
+    id: "m-a1",
+    role: "assistant",
+    content: "done",
+    createdAt: new Date(3000).toISOString(),
+  };
+  const baseRecords: OarStreamRecord[] = [
+    { sessionId: "s1", runEpoch: 1, oarSeq: 1, globalSeq: 1, at: 1000, kind: "user", payload: { text: "check" } },
+    { sessionId: "s1", runEpoch: 1, oarSeq: 2, globalSeq: 2, at: 1100, kind: "thinking", payload: { text: "" } },
+  ];
+  const live = placeCoordinatorWork([userMsg], baseRecords, true);
+  const liveKey = interleaveCoordinatorWork([userMsg], live.before, live.trailing).find((r) => r.kind === "work")?.key;
 
-  const read = api.readWorkTraceSessionState as (key?: string) =>
-    | { ui: disclosure.WorkTraceDisclosureUiState; everActive: boolean; wasActive: boolean }
-    | undefined;
-  const write = api.writeWorkTraceSessionState as (
-    key: string | undefined,
-    state: { ui: disclosure.WorkTraceDisclosureUiState; everActive: boolean; wasActive: boolean },
-  ) => void;
-  const clear = api.clearWorkTraceSessionStates as () => void;
-  const isRowOpen = api.isWorkTraceRowOpen as (
-    ui: disclosure.WorkTraceDisclosureUiState,
-    rowKey: string,
-  ) => boolean;
-  const setRowOpen = api.setWorkTraceRowOpen as (
-    ui: disclosure.WorkTraceDisclosureUiState,
-    rowKey: string,
-    open: boolean,
-  ) => disclosure.WorkTraceDisclosureUiState;
+  const settledRecords: OarStreamRecord[] = [
+    ...baseRecords,
+    {
+      sessionId: "s1",
+      runEpoch: 1,
+      oarSeq: 3,
+      globalSeq: 3,
+      at: 1400,
+      kind: "tool",
+      payload: { toolCallId: "t1", toolName: "read", arguments: { path: "README.md" }, status: "completed", output: "ok" },
+    },
+    { sessionId: "s1", runEpoch: 1, oarSeq: 4, globalSeq: 4, at: 3000, kind: "assistant", payload: { text: "done" } },
+  ];
+  const settled = placeCoordinatorWork([userMsg, replyMsg], settledRecords, false);
+  const settledKey = interleaveCoordinatorWork([userMsg, replyMsg], settled.before, settled.trailing).find((r) => r.kind === "work")?.key;
 
-  clear();
-  const ui = setRowOpen(disclosure.INITIAL_WORK_TRACE_UI_STATE, "tool-42", true);
-  write("coord-work-1", { ui, everActive: true, wasActive: true });
-
-  const restored = read("coord-work-1");
-  expect(restored?.everActive).toBe(true);
-  expect(restored?.wasActive).toBe(true);
-  expect(isRowOpen(restored!.ui, "tool-42")).toBe(true);
-  expect(isRowOpen(restored!.ui, "other")).toBe(false);
-  clear();
+  expect(liveKey).toBe("work:s1-1-2");
+  expect(settledKey).toBe("work:s1-1-2");
 });

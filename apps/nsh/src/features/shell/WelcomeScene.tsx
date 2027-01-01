@@ -5,7 +5,7 @@ import { extractMessageText, isSubstantiveAssistantReply } from "../../lib/forma
 import { placeReportedTasks } from "../../lib/reported-tasks";
 import { SCENE_BEATS_MS, SCENE_MOMENTS_MS, sceneAnswer, sceneMessages, sceneRecords, sceneRunning, sceneSteps, sceneTodos } from "../../lib/scene-script";
 import { placeStartedTasks } from "../../lib/started-tasks";
-import { projectConversationTimeline, visibleReply } from "../../lib/work-trace";
+import { interleaveCoordinatorWork, projectConversationTimeline, visibleReply } from "../../lib/work-trace";
 import { taskSteps } from "../../store/app-store";
 import { ELEVATION } from "../../ui/surface-tokens";
 import { AssistantReply, CoordinatorWork, LiveReply } from "../conversation/ConversationMessageParts";
@@ -102,32 +102,42 @@ function SceneTalk(props: { play: ScenePlay; room: number }) {
   const reports = computed(() =>
     placeReportedTasks(messages(), work().folded, (m) => isSubstantiveAssistantReply(m, extractMessageText(visibleReply(m.content)))),
   );
-  const rows = () => messages().filter((m) => !work().folded.has(m.id) && !started().calls.has(m.id) && !reports().ids.has(m.id));
+  const rows = computed(() =>
+    messages().filter((m) => !work().folded.has(m.id) && !started().calls.has(m.id) && !reports().ids.has(m.id)),
+  );
+  const timelineRows = computed(() => interleaveCoordinatorWork(rows(), work().before, work().trailing));
   const words = (m: CairnMessage) => extractMessageText(visibleReply(m.content));
 
   return (
     <View style={scrolled.style}>
       <View class="gap-4" onLayout={(e) => content.set(e.bounds.size.height)}>
-        <Each of={rows()} key={(m) => m.id}>
-          {(m) => (
+        <Each of={timelineRows()} key={(row) => row.key}>
+          {(row) => (
             <View class="gap-4">
-              <If when={work().before.get(m().id)}>{(placed) => <CoordinatorWork work={placed()} />}</If>
-              <If when={started().before.get(m().id)}>{(tasks) => <TaskGroup tasks={tasks()} />}</If>
-              <If when={reports().standaloneBefore.get(m().id)}>{(back) => <Arrives><ReportedTaskGroup reports={back()} todos={todos()} /></Arrives>}</If>
-              <If when={m().role === "user"}><Arrives class="items-end"><UserBubble text={extractMessageText(m().content)} /></Arrives></If>
-              <If when={m().role === "assistant"}>
-                <AssistantReply
-                  text={words(m())}
-                  msgId={m().id}
-                  leadsOn
-                  reports={reports().forReply.get(m().id)}
-                  todos={todos()}
-                />
+              <If when={row().kind === "work" ? (row() as { kind: "work"; work: ReturnType<typeof work>["before"] extends Map<string, infer W> ? W : never }).work : null}>
+                {(placed) => <CoordinatorWork work={placed()} />}
+              </If>
+              <If when={row().kind === "message" ? (row() as { kind: "message"; msg: CairnMessage }).msg : null}>
+                {(m) => (
+                  <>
+                    <If when={started().before.get(m().id)}>{(tasks) => <TaskGroup tasks={tasks()} />}</If>
+                    <If when={reports().standaloneBefore.get(m().id)}>{(back) => <Arrives><ReportedTaskGroup reports={back()} todos={todos()} /></Arrives>}</If>
+                    <If when={m().role === "user"}><Arrives class="items-end"><UserBubble text={extractMessageText(m().content)} /></Arrives></If>
+                    <If when={m().role === "assistant"}>
+                      <AssistantReply
+                        text={words(m())}
+                        msgId={m().id}
+                        leadsOn
+                        reports={reports().forReply.get(m().id)}
+                        todos={todos()}
+                      />
+                    </If>
+                  </>
+                )}
               </If>
             </View>
           )}
         </Each>
-        <If when={work().trailing}>{(placed) => <CoordinatorWork work={placed()} />}</If>
         <If when={started().trailing.length > 0}><Arrives><TaskGroup tasks={started().trailing} /></Arrives></If>
         <If when={reports().trailing.length > 0}><Arrives><ReportedTaskGroup reports={reports().trailing} todos={todos()} /></Arrives></If>
         <If when={writing()}>{(text) => <LiveReply text={text()} />}</If>

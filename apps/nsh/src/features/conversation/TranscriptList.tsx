@@ -193,7 +193,7 @@ export function LegacyTaskMessagesBody(props: {
                   />
                 </If>
                 <If when={!isUser() && trace().steps.length > 0}>
-                  <WorkTraceDisclosure traceKey={msg().id} testID="task-thread-work-group" steps={trace().steps} durationMs={trace().durationMs} />
+                  <WorkTraceDisclosure testID="task-thread-work-group" steps={trace().steps} durationMs={trace().durationMs} />
                 </If>
                 <If when={!isUser() && text().length > 0}>
                   <View
