@@ -106,6 +106,8 @@ export interface TraceItem {
     | "compaction";
   text: string;
   briefing?: string;
+  /** The Coordinator wrote this itself; nothing in it was said by the owner. */
+  coordinatorOnly?: boolean;
   title?: string;
   durationMs?: number;
   tokenUsage?: StepTokenUsage;

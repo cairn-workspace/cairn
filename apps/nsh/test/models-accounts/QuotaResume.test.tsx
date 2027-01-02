@@ -152,11 +152,11 @@ test("quota-paused task shows recovery time and lets the user cancel and re-enab
   await app.waitFor("Implement quota resume");
   await app.press("Implement quota resume");
   await app.waitFor("task-limit-line");
-  await app.waitFor("task-quota-resume-cancel");
   expect(app.count("task-limit-line")).toBe(1);
-  expect(app.shows("task-account-limit-notice")).toBe(false);
-  expect(app.texts().filter((text) => text.includes("额度")).length).toBe(1);
-  expect(app.texts().find((text) => text.includes("额度"))).toContain("自动继续");
+  expect(app.texts().filter((text) => text.includes("额度"))).toEqual(["额度用完了"]);
+  await app.press("task-limit-detail");
+  await app.waitFor("task-quota-resume-cancel");
+  expect(app.texts().join(" ")).toContain("自动继续");
   // Quota banner stays model-free; the composer's own model picker trigger intentionally shows the model.
   expect(app.texts().find((text) => text.includes("额度"))).not.toContain("claude-sonnet-4-6");
   expect(app.shows("task-model-picker-trigger")).toBe(true);
@@ -164,8 +164,7 @@ test("quota-paused task shows recovery time and lets the user cancel and re-enab
 
   await app.press("task-quota-resume-cancel");
   await app.waitFor("task-quota-resume-enable");
-  expect(app.shows("task-account-limit-notice")).toBe(true);
-  expect(app.shows("task-limit-line")).toBe(false);
+  expect(app.count("task-limit-line")).toBe(1);
   expect(sent(app, "POST", "/api/todos/t1/resume")).toContainEqual({ resume: false });
   await maybeShoot(app, "quota-resume-disarmed");
 
@@ -234,7 +233,7 @@ test("switching the model from a paused task changes that task, and offers to si
   await app.waitFor("Implement quota resume");
   await app.press("Implement quota resume");
   await app.waitFor("task-limit-line");
-  await app.press("task-account-limit-model");
+  await app.press("task-model-picker-trigger");
   await app.waitFor("model-picker-notice");
   await app.press("model-provider-anthropic");
   await app.press("model-option-claude-opus-5-6");
@@ -242,7 +241,6 @@ test("switching the model from a paused task changes that task, and offers to si
   expect(sent(app, "PUT", "/api/oar/sessions/sess-1/model")[0]).toMatchObject({ model: { modelId: "claude-opus-5-6" } });
   expect(sent(app, "PUT", "/chief/threads/").length).toBe(0);
 
-  await app.press("task-account-limit-model >> nth=0");
   await app.waitFor("model-picker-sign-in");
   await app.press("model-picker-sign-in");
   await app.waitUntil(() => sent(app, "POST", "/machines/m1/accounts/claude/login").length === 1);

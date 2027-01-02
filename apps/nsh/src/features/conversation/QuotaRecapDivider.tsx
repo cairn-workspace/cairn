@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { formatAccountSwitchSummaryMarkdown } from "../../../../../packages/shared/src/models/account-policy";
 import type {
@@ -19,16 +19,14 @@ import { quotaPeriod } from "../../lib/accounts";
 import { getLocale, t } from "../../i18n";
 import { bootstrapData, openSettings } from "../../store/app-store";
 import { CopyButton } from "../../ui/copy-button";
-import { EventDivider } from "../../ui/event-divider";
+import { QuietLine } from "../../ui/event-divider";
 import { Icon, SourceMark } from "../../ui/icons";
 import { StatusDot } from "../../ui/primitives";
 import { FILL, HOVER_FADE } from "../../ui/surface-tokens";
 import { openTask } from "../../ui/task-menu";
 import {
   CompactionSummaryDivider,
-  RecapDisclosure,
   SummaryMarkdownCard,
-  SummaryToggleButton,
 } from "./SummaryMarkdownDivider";
 
 const BAR_FILLS = ["bg-heat-4", "bg-heat-3", "bg-heat-2"] as const;
@@ -386,7 +384,6 @@ function UsageRecapCard(props: {
 export { CompactionSummaryDivider };
 
 export function AccountSwitchedDivider(props: { id: string; notice: AccountSwitchedContent }) {
-  const open = signal(false);
   const headline = () => accountSwitchedHeadline(props.notice);
   const markdown = () =>
     formatAccountSwitchSummaryMarkdown(
@@ -398,7 +395,6 @@ export function AccountSwitchedDivider(props: { id: string; notice: AccountSwitc
       },
       getLocale(),
     );
-  const hasSummary = () => markdown().length > 0 || props.notice.recap !== undefined;
   const footerLeft = () => {
     const recap = props.notice.recap;
     if (!recap || recap.totalTokens <= 0) return null;
@@ -408,80 +404,42 @@ export function AccountSwitchedDivider(props: { id: string; notice: AccountSwitc
     });
   };
   return (
-    <View class="w-full">
-      <If when={hasSummary()}>
-        <RecapDisclosure
-          open={open()}
-          trigger={
-            <EventDivider testID={`account-switched-${props.id}`}>
-              <SourceMark provider={props.notice.vendor} size={14} />
-              <Text testID={`recap-headline-${props.id}`} class="shrink text-[13px] text-muted-foreground">
-                {headline()}
-              </Text>
-              <SummaryToggleButton
-                testID={`recap-toggle-${props.id}`}
-                open={open()}
-                label={t("quotaRecap.summaryToggle")}
-                onPress={() => open.set(!open())}
-              />
-            </EventDivider>
-          }
-          content={
-            <SummaryMarkdownCard
-              id={props.id}
-              markdown={markdown() || headline()}
-              footerLeft={footerLeft()}
-              showViewUsage={props.notice.recap !== undefined}
-            />
-          }
+    <QuietLine
+      testID={`account-switched-${props.id}`}
+      labelTestID={`recap-headline-${props.id}`}
+      toggleTestID={`recap-toggle-${props.id}`}
+      label={t("format.accountSwitched")}
+      detail={() => (
+        <SummaryMarkdownCard
+          id={props.id}
+          markdown={[headline(), markdown()].filter(Boolean).join("\n\n")}
+          footerLeft={footerLeft()}
+          showViewUsage={props.notice.recap !== undefined}
         />
-      </If>
-      <If when={!hasSummary()}>
-        <EventDivider testID={`account-switched-${props.id}`}>
-          <SourceMark provider={props.notice.vendor} size={14} />
-          <Text testID={`recap-headline-${props.id}`} class="shrink text-[13px] text-muted-foreground">
-            {headline()}
-          </Text>
-        </EventDivider>
-      </If>
-    </View>
+      )}
+    />
   );
 }
 
 export function QuotaExhaustedDivider(props: { id: string; notice: QuotaExhaustedContent }) {
-  const open = signal(false);
-  const headline = () => quotaExhaustedHeadline(props.notice);
   return (
-    <View class="w-full">
-      <RecapDisclosure
-        open={open()}
-        trigger={
-          <EventDivider testID={`quota-exhausted-${props.id}`}>
-            <SourceMark provider={props.notice.vendor} size={14} />
-            <Text testID={`recap-headline-${props.id}`} class="shrink text-[13px] font-medium text-status-waiting">
-              {headline()}
-            </Text>
-            <SummaryToggleButton
-              testID={`recap-toggle-${props.id}`}
-              open={open()}
-              onPress={() => open.set(!open())}
-              label={t("quotaRecap.turnUsage")}
-/>
-          </EventDivider>
-        }
-        content={
-          <UsageRecapCard
-            id={props.id}
-            vendor={props.notice.vendor}
-            machineName={props.notice.machineName}
-            headline={headline()}
-            recap={props.notice.recap}
-            mode="exhausted"
-            accountLabel={props.notice.exhaustedAccountLabel}
-            earliestResetAt={props.notice.earliestResetAt}
-          />
-        }
-      />
-    </View>
+    <QuietLine
+      testID={`quota-exhausted-${props.id}`}
+      labelTestID={`recap-headline-${props.id}`}
+      toggleTestID={`recap-toggle-${props.id}`}
+      label={t("format.quotaUsedUp")}
+      detail={() => (
+        <UsageRecapCard
+          id={props.id}
+          vendor={props.notice.vendor}
+          machineName={props.notice.machineName}
+          headline={quotaExhaustedHeadline(props.notice)}
+          recap={props.notice.recap}
+          mode="exhausted"
+          accountLabel={props.notice.exhaustedAccountLabel}
+          earliestResetAt={props.notice.earliestResetAt}
+        />
+      )}
+    />
   );
 }
