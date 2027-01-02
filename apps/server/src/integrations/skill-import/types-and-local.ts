@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, sep } from 'node:path';
+import { CANONICAL_PROJECT_SKILL_DIR, OAR_HARNESS_CONFIG_LOCATIONS } from '@cairn/oar-runtime';
 import {
   type CreateSkillBody,
   MAX_SKILL_DESCRIPTION_CHARS,
@@ -173,11 +174,13 @@ export function collectFromLocalPath(
   });
   if (!existsSync(join(real, SKILL_ENTRY_FILE))) {
     const repoSkillRoots = [
-      '.agents/skills',
-      '.claude/skills',
-      '.codex/skills',
-      '.agent/skills',
-      'skills',
+      ...new Set([
+        CANONICAL_PROJECT_SKILL_DIR,
+        ...Object.values(OAR_HARNESS_CONFIG_LOCATIONS).flatMap((loc) =>
+          loc.skillDirs.filter((dir) => !dir.startsWith('~/')),
+        ),
+        'skills',
+      ]),
     ];
     const seenRealDirs = new Set<string>();
     const candidates: Array<{ relDir: string; realDir: string }> = [];
