@@ -39,7 +39,7 @@ flowchart TD
 - 未知发送方必须先完成配对审批，才能向 Coordinator 发指令。
 - 卡片答复（`ask_user` 与合并确认卡）与 Web/原生端共用同一个 `answerChiefQuestion` 入口。
 
-## 定时与 Webhook（`apps/server/src/services/schedules/`）
+## 定时与 Webhook（`apps/server/src/state/schedules/`）
 
 - 驱动 Cron 与一次性自动化（`scheduler.ts`、`scheduler-tick.ts`、`scheduler-fire.ts`、`schedule-cadence.ts`、`schedule-dispatch.ts`、`schedule-history.ts`）。
 - 外部 Webhook 经由 `apps/server/src/routes/schedule-webhook.ts` 接入，每次执行留存完整历史并关联产物对话。

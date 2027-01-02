@@ -24,9 +24,9 @@ flowchart TD
 
 | Layer | Location | What It Verifies |
 |---|---|---|
-| TLA+ Merge Gate | `docs/tla/merge-gate/` | Bound review head, stale verdict rejection, digest recheck, drift recovery |
-| TLA+ Step Claim | `docs/tla/step-claim/` | Single executor per machine, archived never claimed, stop reaches workers |
-| TLA+ Runtime Models | `docs/tla/runtime/` | Follow-up lifecycle, PTY lifecycle, browser provisioning, worktree placement, git key scope |
+| TLA+ Merge Gate (historical) | `docs/tla/merge-gate/` | Retired pre-OAR local landing-gate models (`"retired"` in `coverage.json`); superseded by `docs/tla/runtime/SquashAndPrMergeSettle.tla` and `merge-queue-invariants.test.mjs` |
+| TLA+ Step Claim (historical) | `docs/tla/step-claim/` | Retired pre-OAR step claim/lease models (`"retired"` in `coverage.json`) |
+| TLA+ Runtime Models (active) | `docs/tla/runtime/` | Follow-up lifecycle, PTY lifecycle, browser provisioning, worktree placement, git key scope |
 | Behavioral Eval Suite | `eval/README.md`, `eval/suites/coordinator/` | Coordinator/worker behaviors, wake delivery, `NEEDS_OWNER` preservation, runner offline handling |
 | Integration Tests | `integration/` | End-to-end site search, `llms.txt` link resolution, cross-package flows |
 

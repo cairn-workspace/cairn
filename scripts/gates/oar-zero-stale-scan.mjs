@@ -170,6 +170,7 @@ const PATH_INTEGRITY_KINDS = [
   'scripts-stale-reference',
   'retired-skill-in-autoload',
   'docs-unreachable',
+  'retired-server-services-doc-path',
 ];
 
 const AGENTS_ROOT_MAX_LINES = 120;
@@ -656,6 +657,23 @@ function scanPathIntegrity(root) {
           path: docFile,
         });
       }
+    }
+  }
+
+  for (const docFile of trackedFiles.filter(
+    (file) =>
+      file.endsWith('.md') &&
+      (file.startsWith('docs/architecture/') || file.startsWith('site/src/content/docs/')),
+  )) {
+    const fullPath = join(root, docFile);
+    if (!existsSync(fullPath)) continue;
+    const text = readFileSync(fullPath, 'utf8');
+    if (text.includes('apps/server/src/services/')) {
+      violations.push({
+        kind: 'retired-server-services-doc-path',
+        sourceFile: docFile,
+        path: 'apps/server/src/services/',
+      });
     }
   }
 
