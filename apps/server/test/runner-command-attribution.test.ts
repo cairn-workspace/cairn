@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ACCESS_TOKEN_FILE_NAME, ENV_VARS, formatAccessTokenFile } from '@cairn/shared';
+import { TASK_CLI_COMMANDS } from '@cairn/shared/task-cli';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
 import { runServerCommand } from '../src/system/server-command.js';
@@ -28,6 +29,8 @@ describe('server vs Runner command attribution', () => {
     expect(err).toContain('`cairn-runner start` is a Runner command');
     expect(err).toContain('This `cairn` is the server');
     expect(err).not.toContain('`cairn start` is a Runner command');
+    const listed = /task CLI commands \((.*?)\);/.exec(err)?.[1]?.match(/[a-z-]+/g);
+    expect(listed).toEqual([...TASK_CLI_COMMANDS]);
   });
 
   test('the server startup line tells the user to run cairn-runner start', () => {
