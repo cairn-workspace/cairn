@@ -25,7 +25,7 @@ export function MarkdownBody(props: MarkdownBodyProps) {
   const actions = () => props.codeBlockActions ?? codeBlockActions();
   const className = () => {
     const base = props.class ?? "";
-    return base.includes(TEXT_SELECTION_CLASS) ? base : `${base} ${TEXT_SELECTION_CLASS}`.trim();
+    return base.includes("selection:bg-") ? base : `${base} ${TEXT_SELECTION_CLASS}`.trim();
   };
   const links = () => props.links ?? "open";
   const selectable = () => props.selectable ?? true;
