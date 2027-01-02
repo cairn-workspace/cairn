@@ -4,9 +4,9 @@ import {
   isInternalRunner,
   machineDisplayName,
 } from '@cairn/shared/machine-display-name';
-import { and, asc, eq, isNotNull, isNull, or } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, notExists, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { machine } from '../db/schema.js';
+import { machine, runnerBootstrapJob } from '../db/schema.js';
 
 export function machineRowDisplayName(row: {
   name: string;
@@ -66,7 +66,16 @@ export function selectActiveTeamMachines(db: Db, teamId: string) {
       and(
         eq(machine.teamId, teamId),
         isNull(machine.retiredAt),
-        or(eq(machine.online, true), isNotNull(machine.lastSeenAt)),
+        or(
+          eq(machine.online, true),
+          isNotNull(machine.lastSeenAt),
+          notExists(
+            db
+              .select({ id: runnerBootstrapJob.id })
+              .from(runnerBootstrapJob)
+              .where(eq(runnerBootstrapJob.machineId, machine.id)),
+          ),
+        ),
       ),
     )
     .all();
