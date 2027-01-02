@@ -11,8 +11,6 @@ import {
   sameView,
   selectView,
   submitMessageToTarget,
-  uploadDroppedUris,
-  uploadPastedFiles,
 } from "../store/app-store";
 
 export interface StagePortalQuestionLike {
@@ -105,12 +103,4 @@ export function syncViewForStageTail(targetView: ActiveView): void {
   if (!sameView(targetView, activeView())) {
     selectView(targetView);
   }
-}
-
-export function uploadStagePastedFiles(paste: Parameters<typeof uploadPastedFiles>[0]): void {
-  void uploadPastedFiles(paste);
-}
-
-export function uploadStageDroppedUris(uris: readonly string[]): void {
-  void uploadDroppedUris(uris);
 }

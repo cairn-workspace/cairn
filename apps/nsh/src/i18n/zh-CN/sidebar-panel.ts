@@ -154,7 +154,6 @@ export const zhCNSidebarPanel = {
   "taskThread.messagesError": "消息加载失败",
   "taskThread.actionsLabel": "任务操作",
   "taskThread.placeholder": "直接与任务讨论细节（/btw 可临时解释）…",
-  "taskThread.stopLabel": "停止任务",
   "taskThread.archivedReadOnly": "此任务已归档，当前仅支持只读查看",
   "taskThread.restoreTask": "取消归档",
   "rightPanel.selectedCount": "已选 {count} 项",
