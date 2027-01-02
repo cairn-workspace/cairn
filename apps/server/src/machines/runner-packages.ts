@@ -10,6 +10,7 @@ export const RUNNER_FEED_PREFIX = '/runner-feed';
 export const RUNNER_FEED_TAG = 'runner-artifacts';
 export const RUNNER_MANIFEST_NAME = 'runner-latest.json';
 export const RUNNER_PACKAGES_DIR_NAME = 'runner-packages';
+export const RUNNER_ARCHIVE_NAME = /^cairn-runner-[0-9A-Za-z.+-]+\.tar\.gz$/;
 
 export function runnerFeedBase(origin: string): string {
   return `${origin}${RUNNER_FEED_PREFIX}`;

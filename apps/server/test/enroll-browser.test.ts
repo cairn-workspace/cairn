@@ -192,4 +192,107 @@ describe('browser authorization flow (W4 #285)', () => {
       s.dispose();
     }
   });
+
+  test('confirming a remote enrollment from loopback picks the preferred non-loopback route while local enrollments keep caller origin', async () => {
+    const s = bootServer({
+      remote: {
+        listenHost: '0.0.0.0',
+        listenPort: 8787,
+        networkInterfaces: () => ({
+          utun4: [
+            {
+              address: '100.64.0.10',
+              netmask: '255.255.255.255',
+              family: 'IPv4',
+              mac: '00:00:00:00:00:00',
+              internal: false,
+              cidr: '100.64.0.10/32',
+            },
+          ],
+          en0: [
+            {
+              address: '192.168.1.25',
+              netmask: '255.255.255.0',
+              family: 'IPv4',
+              mac: '00:00:00:00:00:00',
+              internal: false,
+              cidr: '192.168.1.25/24',
+            },
+          ],
+        }),
+        tailscaleServeStatus: async () => null,
+      },
+    });
+    const remotePeer = { incoming: { socket: { remoteAddress: '203.0.113.5' } } };
+    try {
+      const remoteByCodeStart = await s.app.request(
+        'http://127.0.0.1:8787/api/machine/enroll/start',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ name: 'remote-by-code' }),
+        },
+        remotePeer,
+      );
+      expect(remoteByCodeStart.status).toBe(200);
+      const remoteByCode = (await remoteByCodeStart.json()) as { code: string };
+      const confirmByCode = await s.app.request(
+        'http://127.0.0.1:8787/api/machine/enroll/confirm',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ code: remoteByCode.code }),
+        },
+      );
+      expect(confirmByCode.status).toBe(200);
+      const byCodeBody = (await confirmByCode.json()) as {
+        machine: { serverUrl: string; fallbackServerUrls?: string[] };
+      };
+      expect(byCodeBody.machine.serverUrl).toBe('http://100.64.0.10:8787');
+      expect(byCodeBody.machine.fallbackServerUrls).toEqual(['http://192.168.1.25:8787']);
+
+      const remoteByIdStart = await s.app.request(
+        'http://127.0.0.1:8787/api/machine/enroll/start',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ name: 'remote-by-id' }),
+        },
+        remotePeer,
+      );
+      expect(remoteByIdStart.status).toBe(200);
+      const remoteById = (await remoteByIdStart.json()) as { enrollId: string };
+      const confirmById = await s.app.request('http://127.0.0.1:8787/api/machine/enroll/confirm', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ enrollId: remoteById.enrollId }),
+      });
+      expect(confirmById.status).toBe(200);
+      const byIdBody = (await confirmById.json()) as { machine: { serverUrl: string } };
+      expect(byIdBody.machine.serverUrl).toBe('http://100.64.0.10:8787');
+
+      const localPeer = { incoming: { socket: { remoteAddress: '127.0.0.1' } } };
+      const localStart = await s.app.request(
+        'http://127.0.0.1:8787/api/machine/enroll/start',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ name: 'local-runner' }),
+        },
+        localPeer,
+      );
+      expect(localStart.status).toBe(200);
+      const local = (await localStart.json()) as { enrollId: string };
+      const localConfirm = await s.app.request('http://127.0.0.1:8787/api/machine/enroll/confirm', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ enrollId: local.enrollId }),
+      });
+      expect(localConfirm.status).toBe(200);
+      const localBody = (await localConfirm.json()) as { machine: { serverUrl: string } };
+      expect(localBody.machine.serverUrl).toBe('http://127.0.0.1:8787');
+    } finally {
+      s.dispose();
+    }
+  });
 });

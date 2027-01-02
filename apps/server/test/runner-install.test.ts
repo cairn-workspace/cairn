@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
@@ -78,11 +79,132 @@ describe('a computer added with the documented command gets a runner this server
       join(dir, 'runner-latest.json'),
       JSON.stringify({ ...manifest, protocol: RUNNER_PROTOCOL_VERSION - 1 }),
     );
-    const s = serverWith(dir);
+    const upstreamCalls: string[] = [];
+    const s = bootServer({
+      authToken: 'owner-token',
+      runnerPackagesDir: dir,
+      runnerFeedFetch: async (url) => {
+        upstreamCalls.push(String(url));
+        return new Response('unexpected', { status: 500 });
+      },
+      runnerFeedUpstreamBase: 'https://feed.example.test/download/runner-artifacts',
+    });
+    servers.push(s);
     const res = await s.app.request(
       'http://cairn.example.test/runner-feed/download/runner-artifacts/runner-latest.json',
     );
     expect(res.status).toBe(503);
+    expect(upstreamCalls).toEqual([]);
+  });
+
+  test('hydrates matching-protocol manifest and SHA-256-verified archive from upstream when local dir is missing, and serves subsequent reads from cache', async () => {
+    const dir = makeTestTempDir('cairn-runner-packages-empty-');
+    dirs.push(dir);
+    const archiveBytes = Buffer.from('verified-runner-archive');
+    const archiveSha = createHash('sha256').update(archiveBytes).digest('hex');
+    const archiveName = 'cairn-runner-0.1.70-linux-x64.tar.gz';
+    const upstreamManifest = {
+      version: '0.1.70',
+      tag: 'runner-artifacts',
+      protocol: RUNNER_PROTOCOL_VERSION,
+      files: {
+        'linux-x64': {
+          name: archiveName,
+          size: archiveBytes.length,
+          sha256: archiveSha,
+        },
+      },
+    };
+    const calls: string[] = [];
+    const s = bootServer({
+      authToken: 'owner-token',
+      runnerPackagesDir: dir,
+      runnerFeedUpstreamBase: 'https://feed.example.test/download/runner-artifacts',
+      runnerFeedFetch: async (url) => {
+        const target = String(url);
+        calls.push(target);
+        if (target.endsWith('/runner-latest.json')) {
+          return new Response(JSON.stringify(upstreamManifest), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (target.endsWith(`/${archiveName}`)) {
+          return new Response(archiveBytes, { status: 200 });
+        }
+        return new Response('not found', { status: 404 });
+      },
+    });
+    servers.push(s);
+    const base = 'http://cairn.example.test/runner-feed/download/runner-artifacts';
+
+    const manifestRes = await s.app.request(`${base}/runner-latest.json`);
+    expect(manifestRes.status).toBe(200);
+    expect(await manifestRes.json()).toEqual(upstreamManifest);
+    const archiveRes = await s.app.request(`${base}/${archiveName}`);
+    expect(archiveRes.status).toBe(200);
+    expect(Buffer.from(await archiveRes.arrayBuffer())).toEqual(archiveBytes);
+    expect(calls).toEqual([
+      'https://feed.example.test/download/runner-artifacts/runner-latest.json',
+      `https://feed.example.test/download/runner-artifacts/${archiveName}`,
+    ]);
+
+    expect((await s.app.request(`${base}/runner-latest.json`)).status).toBe(200);
+    expect((await s.app.request(`${base}/${archiveName}`)).status).toBe(200);
+    expect(calls).toHaveLength(2);
+  });
+
+  test('refuses upstream manifest with mismatched protocol and upstream archive with bad sha256 without caching', async () => {
+    const mismatchDir = makeTestTempDir('cairn-runner-packages-mismatch-');
+    dirs.push(mismatchDir);
+    const archiveName = 'cairn-runner-0.1.70-linux-x64.tar.gz';
+    const goodBytes = Buffer.from('good-bytes');
+    const goodSha = createHash('sha256').update(goodBytes).digest('hex');
+    const base = 'http://cairn.example.test/runner-feed/download/runner-artifacts';
+
+    const badProtocolServer = bootServer({
+      authToken: 'owner-token',
+      runnerPackagesDir: mismatchDir,
+      runnerFeedUpstreamBase: 'https://feed.example.test/download/runner-artifacts',
+      runnerFeedFetch: async () =>
+        new Response(
+          JSON.stringify({
+            version: '0.1.70',
+            protocol: RUNNER_PROTOCOL_VERSION - 1,
+            files: { 'linux-x64': { name: archiveName, size: goodBytes.length, sha256: goodSha } },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    });
+    servers.push(badProtocolServer);
+    expect((await badProtocolServer.app.request(`${base}/runner-latest.json`)).status).toBe(503);
+    expect(existsSync(join(mismatchDir, 'runner-latest.json'))).toBe(false);
+
+    const corruptDir = makeTestTempDir('cairn-runner-packages-corrupt-');
+    dirs.push(corruptDir);
+    const corruptServer = bootServer({
+      authToken: 'owner-token',
+      runnerPackagesDir: corruptDir,
+      runnerFeedUpstreamBase: 'https://feed.example.test/download/runner-artifacts',
+      runnerFeedFetch: async (url) => {
+        if (String(url).endsWith('/runner-latest.json')) {
+          return new Response(
+            JSON.stringify({
+              version: '0.1.70',
+              protocol: RUNNER_PROTOCOL_VERSION,
+              files: {
+                'linux-x64': { name: archiveName, size: goodBytes.length, sha256: goodSha },
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(Buffer.from('corrupt-bytes'), { status: 200 });
+      },
+    });
+    servers.push(corruptServer);
+    expect((await corruptServer.app.request(`${base}/${archiveName}`)).status).toBe(503);
+    expect(existsSync(join(corruptDir, archiveName))).toBe(false);
   });
 });
 

@@ -160,8 +160,17 @@ test('release-manifest --runner-only writes runner-latest.json with tag, sha, an
     { encoding: 'utf8' },
   );
   assert.equal(existsSync(join(dir, 'desktop-latest.json')), false);
+  const protocolSource = readFileSync(
+    resolve(repoRoot, 'packages/shared/src/protocol/runner-protocol.ts'),
+    'utf8',
+  );
+  const expectedProtocol = Number.parseInt(
+    protocolSource.match(/export\s+const\s+RUNNER_PROTOCOL_VERSION\s*=\s*(\d+)\s*;/)[1],
+    10,
+  );
   const manifest = JSON.parse(readFileSync(join(dir, 'runner-latest.json'), 'utf8'));
   assert.equal(manifest.version, '0.1.1250');
+  assert.equal(manifest.protocol, expectedProtocol);
   assert.equal(manifest.tag, 'runner-artifacts');
   assert.equal(manifest.sha, sha);
   assert.ok(typeof manifest.publishedAt === 'string' && manifest.publishedAt.length > 0);

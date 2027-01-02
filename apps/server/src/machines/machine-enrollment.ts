@@ -134,6 +134,20 @@ export function pollEnrollment(
   };
 }
 
+export function peekEnrollmentFromLocalHost(
+  enrollments: EnrollmentBook,
+  ref: { enrollId?: string; code?: string },
+): boolean | undefined {
+  const entry =
+    ref.enrollId !== undefined
+      ? enrollments.get(ref.enrollId)
+      : [...enrollments.values()].find(
+          (candidate) => candidate.code === normalizeEnrollCode(ref.code ?? ''),
+        );
+  if (entry === undefined) return undefined;
+  return entry.fromLocalHost === true;
+}
+
 export function confirmEnrollment(
   deps: MachineDeps,
   enrollments: EnrollmentBook,
