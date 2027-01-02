@@ -395,7 +395,7 @@ async function fetchAttachment(host: HostConfig, attachmentId: string): Promise<
     headers: { Authorization: `Bearer ${host.token}` },
     redirect: "error",
   });
-  if (!res.ok) throw requestError(res.status, "");
+  if (!res.ok) throw requestError(res.status, await res.text());
   return res;
 }
 

@@ -23,6 +23,7 @@ import { loadMemories, loadArtifactsForActiveView } from "./settings";
 import { askBtwForScope, openSideChat } from "./btw-and-recap";
 import { oarRecords } from "./main-task";
 import { disposeTaskThread, ensureTaskThreadLoaded } from "./task-threads";
+import { isReportExpired } from "../../lib/request-error";
 
 export function activeRightTabObj(): RightPanelTab | null {
   const list = rightTabs();
@@ -472,8 +473,9 @@ export async function openArtifact(artifact: CairnArtifact, index?: number) {
       subtitle: artifactSubtitle(artifact),
       html,
     }, index);
-  } catch {
-    showToast(t("storePanels.previewFailed"));
+  } catch (err) {
+    if (isReportExpired(err)) showToast(t("storePanels.reportExpired"), { tone: "info" });
+    else showToast(t("storePanels.previewFailed"));
   }
 }
 

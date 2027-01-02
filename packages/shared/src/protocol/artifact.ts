@@ -90,6 +90,16 @@ export function isArtifactName(fileName: string): boolean {
   return artifactKindOf(fileName) !== 'other';
 }
 
+/** Reason of the 410 answer for a report that was removed after its task was archived. */
+export const REPORT_EXPIRED = 'report-expired';
+
+const REPORT_NAME_RE = /report|acceptance|报告|验收/i;
+
+/** A page that shows finished work. Prototypes and design pages are not reports. */
+export function isReportName(fileName: string): boolean {
+  return artifactKindOf(fileName) === 'page' && REPORT_NAME_RE.test(fileName);
+}
+
 const unit = z.number().finite().min(0).max(1);
 export const artifactRectSchema = z.object({ x: unit, y: unit, width: unit, height: unit });
 export type ArtifactRect = z.infer<typeof artifactRectSchema>;
