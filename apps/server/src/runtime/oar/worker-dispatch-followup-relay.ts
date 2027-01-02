@@ -1036,6 +1036,14 @@ export async function relayOarWorkerInput(
     const after = getFollowup(deps.db, sessionId, clientMessageId);
     if (after?.state !== 'queued_offline') return { ok: true };
     const freshRow = sessionRow(deps.db, sessionId) ?? row;
+    if (
+      isStoppingOarStatus(freshRow.status) ||
+      (isLiveOarInputStatus(freshRow.status) &&
+        freshRow.machineId !== null &&
+        deps.machineHub.isConnected(freshRow.machineId))
+    ) {
+      return { ok: true, queued: true };
+    }
     return { ok: true, queued: true, reason: followupWaitingReason(deps, freshRow) };
   };
 
