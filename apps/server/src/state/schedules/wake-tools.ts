@@ -155,28 +155,6 @@ export function scheduleSendLater(deps: ScheduleDeps, input: SendLaterTargetInpu
   });
 }
 
-export function buildPrMergedTriggerSpec(input: {
-  readonly prNumber: number;
-  readonly repo?: string | undefined;
-}): ScheduleTriggerSpec {
-  if (!Number.isInteger(input.prNumber) || input.prNumber <= 0) {
-    throw new HttpError(400, 'prNumber must be a positive integer');
-  }
-  const repo = input.repo?.trim();
-  return {
-    source: 'github',
-    topic: 'github.pull_request',
-    filter: {
-      all: [
-        { path: 'action', equals: 'closed' },
-        { path: 'pull_request.merged', equals: true },
-        { path: 'pull_request.number', equals: input.prNumber },
-        ...(repo ? [{ path: 'repository.full_name', equals: repo }] : []),
-      ],
-    },
-  };
-}
-
 export interface SubscribePrInput {
   readonly teamId: string;
   readonly createdBy: string;
@@ -221,17 +199,6 @@ export function buildPrSubscriptionTriggerSpec(input: {
     throw new HttpError(400, 'prNumber must be a positive integer');
   }
   const events = normalizePrEvents(input.events);
-  const isMergeOnly =
-    events.length === 1 &&
-    events[0] === 'merged' &&
-    input.headSha === undefined &&
-    input.allowedAuthors === undefined &&
-    input.selfAuthors === undefined &&
-    input.maxWakes === undefined &&
-    input.debounceMs === undefined;
-  if (isMergeOnly) {
-    return buildPrMergedTriggerSpec({ prNumber: input.prNumber, repo: input.repo });
-  }
   const maxWakes = input.maxWakes ?? PR_SUBSCRIPTION_DEFAULT_MAX_WAKES;
   if (!Number.isInteger(maxWakes) || maxWakes < 1 || maxWakes > PR_SUBSCRIPTION_MAX_WAKES) {
     throw new HttpError(

@@ -5,11 +5,13 @@ import { automationDeliveryLog, project, schedule } from '../../db/schema.js';
 import {
   type FetchLike,
   type GithubCheckRun,
+  type GithubMergeQueueExit,
   type GithubPrCommentItem,
   type GithubPrReviewItem,
   type GithubPullPanel,
   githubCommitCheckRuns,
   githubPullIssueComments,
+  githubPullLeftMergeQueue,
   githubPullPanel,
   githubPullReviewComments,
   githubPullReviews,
@@ -19,11 +21,15 @@ import {
   type CheckTally,
   checkTallyOf,
   latestCheckRunsByName,
+  mergeStateOf,
 } from '../../runtime/tasks/thread-pr.js';
 import { getTodo } from '../../runtime/tasks/todo-read.js';
 import { githubRepoOfProject } from '../../state/projects/git.js';
 import type { TeamStreamHub } from '../../system/events.js';
 import { ingestExternalEventTrigger, isScheduleTargetActive } from './event-triggers.js';
+
+/** A merge also takes the pull request out of the queue; the next sweep then reads it as merged. */
+const QUEUE_EXIT_SETTLE_MS = 60_000;
 
 const FAILED_CHECK_CONCLUSIONS: ReadonlySet<string> = new Set([
   'failure',
@@ -48,6 +54,7 @@ export interface PrSubscriptionPollTarget {
 export interface PrSubscriptionPollCaches {
   readonly pulls: Map<string, { etag: string | null; pull: GithubPullPanel }>;
   readonly checks: Map<string, { sha: string; etag: string | null; runs: GithubCheckRun[] }>;
+  readonly queueExits: Map<string, { etag: string | null; items: GithubMergeQueueExit[] }>;
   readonly issueComments: Map<string, { etag: string | null; items: GithubPrCommentItem[] }>;
   readonly reviews: Map<string, { etag: string | null; items: GithubPrReviewItem[] }>;
   readonly reviewComments: Map<string, { etag: string | null; items: GithubPrCommentItem[] }>;
@@ -301,6 +308,38 @@ export async function pollPrSubscriptionTargets(deps: {
     return value;
   };
 
+  const reportStop = (
+    target: PrSubscriptionPollTarget,
+    pull: GithubPullPanel,
+    action: 'conflict' | 'left_merge_queue' | 'closed',
+    once: string,
+  ): void => {
+    const deliveryId = `poll:pr-sub:${target.scheduleId}:${action}:${once}`;
+    if (alreadyRoutedDelivery(db, target.scheduleId, deliveryId)) return;
+    ingestExternalEventTrigger(
+      { db, hub },
+      {
+        source: 'github',
+        teamId: target.teamId,
+        projectId: target.projectId ?? undefined,
+        targetScheduleId: target.scheduleId,
+        deliveryId,
+        headers: { 'x-github-event': 'pull_request' },
+        payload: {
+          action,
+          repository: { full_name: target.fullName },
+          pull_request: {
+            number: target.prNumber,
+            merged: false,
+            title: pull.title,
+            head: { sha: pull.headSha },
+          },
+        },
+        now,
+      },
+    );
+  };
+
   for (const target of targets) {
     const freshRow = db.select().from(schedule).where(eq(schedule.id, target.scheduleId)).get();
     if (!freshRow?.enabled || freshRow.pausedReason !== null) continue;
@@ -373,7 +412,11 @@ export async function pollPrSubscriptionTargets(deps: {
     }
 
     if (pull.state === 'closed') {
-      disableSchedule(db, hub, target.scheduleId);
+      if (sub?.events.includes('merged')) {
+        reportStop(target, pull, 'closed', pull.headSha ?? 'unknown');
+      } else {
+        disableSchedule(db, hub, target.scheduleId);
+      }
       continue;
     }
 
@@ -402,6 +445,30 @@ export async function pollPrSubscriptionTargets(deps: {
           now,
         },
       );
+    }
+
+    if (sub.events.includes('merged')) {
+      if (mergeStateOf(pull.mergeableState) === 'dirty')
+        reportStop(target, pull, 'conflict', headSha);
+      const cached = caches.queueExits.get(key);
+      const page = await githubPullLeftMergeQueue(
+        fetchImpl,
+        token,
+        target.owner,
+        target.repo,
+        target.prNumber,
+        { etag: cached?.etag ?? null },
+      );
+      if (page !== null) {
+        const items = page.notModified ? (cached?.items ?? []) : page.items;
+        if (page.notModified) tally.notModified += 1;
+        else caches.queueExits.set(key, { etag: page.etag, items });
+        for (const item of items) {
+          if (item.createdAt < target.createdAt) continue;
+          if (now - item.createdAt < QUEUE_EXIT_SETTLE_MS) continue;
+          reportStop(target, pull, 'left_merge_queue', item.id);
+        }
+      }
     }
 
     const wantsFailed = sub.events.includes('check_failed');

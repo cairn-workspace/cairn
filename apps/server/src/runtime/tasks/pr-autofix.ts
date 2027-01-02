@@ -30,6 +30,7 @@ import { githubRepoOfProject } from '../../state/projects/git.js';
 import { settleLandedWaitingMergeTodo } from '../../state/projects/main-catch-up.js';
 import {
   listActivePrSubscriptionTargets,
+  type PrSubscriptionPollCaches,
   pollPrSubscriptionTargets,
 } from '../../state/schedules/pr-subscription-poll.js';
 import { hasPendingTaskCard } from '../coordinator/coordinator-question-store.js';
@@ -245,6 +246,7 @@ export function createPrAutoFixWatcher(
 ): PrAutoFixWatcher {
   const pulls = new Map<string, { etag: string | null; pull: GithubPullPanel }>();
   const checks = new Map<string, { sha: string; etag: string | null; runs: GithubCheckRun[] }>();
+  const queueExits: PrSubscriptionPollCaches['queueExits'] = new Map();
   const issueComments = new Map<string, { etag: string | null; items: GithubPrCommentItem[] }>();
   const reviews = new Map<string, { etag: string | null; items: GithubPrReviewItem[] }>();
   const reviewComments = new Map<string, { etag: string | null; items: GithubPrCommentItem[] }>();
@@ -1013,7 +1015,7 @@ export function createPrAutoFixWatcher(
                 fetchImpl,
                 getToken: (owner, repo) => githubReadToken(deps, teamId, { owner, repo }),
                 targets: prSubTargets,
-                caches: { pulls, checks, issueComments, reviews, reviewComments },
+                caches: { pulls, checks, queueExits, issueComments, reviews, reviewComments },
                 sweepPulls,
                 sweepChecks,
                 now,

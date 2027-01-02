@@ -2,6 +2,7 @@ import { MACHINE_API_ROUTES } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { project, schedule, session as sessionTable, todo } from '../src/db/schema.js';
+import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { renderWakeState } from '../src/runtime/coordinator/wake-state.js';
 import { oarStreamStoreOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
 import {
@@ -13,6 +14,7 @@ import {
   listActivePrSubscriptionTargets,
   pollPrSubscriptionTargets,
 } from '../src/state/schedules/pr-subscription-poll.js';
+import { createScheduler } from '../src/state/schedules/scheduler.js';
 import {
   bootServer,
   insertMachine,
@@ -335,7 +337,7 @@ describe('Todo watch status projection and lifecycle invariants', () => {
     }
   });
 
-  test('projects script watch onto waitingOn and clears waitingOn via SSE when pr-subscription-poll disables a closed PR watch', async () => {
+  test('projects script watch onto waitingOn and clears waitingOn via SSE when the Worker is told that its PR was closed', async () => {
     const { s, machineId, token } = boot();
     const scriptTask = await setupTask(s, machineId, 'watch-script', 'warm_idle');
     const prTask = await setupTask(s, machineId, 'watch-pr-closed', 'warm_idle');
@@ -393,6 +395,7 @@ describe('Todo watch status projection and lifecycle invariants', () => {
         caches: {
           pulls: new Map(),
           checks: new Map(),
+          queueExits: new Map(),
           issueComments: new Map(),
           reviews: new Map(),
           reviewComments: new Map(),
@@ -402,6 +405,10 @@ describe('Todo watch status projection and lifecycle invariants', () => {
         now: Date.now(),
         tally: { watched: 0, read: 0, notModified: 0, unreadable: 0 },
       });
+      await createScheduler(
+        { ...s.svc, oarWorkers: () => oarWorkerDispatchOf(s.ctx) },
+        { tickMs: 60_000 },
+      ).tick(Date.now() + 1_000);
 
       expect(getTodo(s.svc, prTask.todoId)?.waitingOn).toBeUndefined();
       expect(published.some((doc) => doc.id === prTask.todoId && doc.waitingOn === undefined)).toBe(
