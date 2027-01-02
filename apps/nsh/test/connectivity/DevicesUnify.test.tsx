@@ -172,9 +172,11 @@ test("Browser MCP summary row opens per-machine submenu with pairing code and Re
   await app.waitFor("settings-nav-machines");
   await app.press("settings-nav-machines");
   await app.waitFor("browser-mcp-summary-row");
+  await app.screenshot("dist/nsh-screenshots/own-browser-summary.png").catch(() => {});
   await app.press("browser-mcp-summary-row");
   await app.waitFor("browser-mcp-submenu");
   await app.waitFor("browser-mcp-pairing-code");
+  await app.screenshot("dist/nsh-screenshots/own-browser-submenu-pairing.png").catch(() => {});
   expect(app.texts().join(" ")).toContain("482 913");
   await app.press("browser-mcp-recheck-btn");
   expect(recheckCalls).toBe(1);
