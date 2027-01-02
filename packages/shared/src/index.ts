@@ -113,6 +113,7 @@ export * from './tools/run-trace.js';
 export * from './tools/search-syntax.js';
 export * from './tools/secret-box.js';
 export * from './tools/secret-redaction.js';
+export * from './tools/server-url-file.js';
 export * from './tools/sleep.js';
 export * from './tools/tables.js';
 export * from './tools/text.js';

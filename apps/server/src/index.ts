@@ -136,9 +136,11 @@ import { sealRuntimeOtel, spansDroppedBySeal } from './system/runtime-otel.js';
 import { runAsyncServerCommand } from './system/server-command.js';
 import {
   clearLaunchdServerOwner,
+  clearServerUrlFile,
   ensureInitialOwnerPassword,
   ownerPasswordStartupRefusal,
   writeLaunchdServerOwner,
+  writeServerUrlFile,
 } from './system/server-owner.js';
 import { maybeRetriggerIdleHostUpdate, readServerVersionInfo } from './system/server-version.js';
 import { createHttpDrain } from './system/shutdown-http.js';
@@ -617,6 +619,7 @@ await localApi.sync().catch((error: unknown) => {
 });
 
 let mdnsAdvertiser: MdnsAdvertiserHandle | null = null;
+let writtenServerUrl: string | null = null;
 const server = serve(
   {
     fetch: app.fetch,
@@ -626,6 +629,7 @@ const server = serve(
   (info) => {
     if (ctx.remote !== undefined) ctx.remote.listenPort = info.port;
     writeLaunchdServerOwner(config.homeDir, info.port);
+    writtenServerUrl = writeServerUrlFile(config.homeDir, info.address, info.port);
     if (!isTestMode) {
       const { version } = readServerVersionInfo({ deployRecordPath: deployRecordPathOf(config) });
       mdnsAdvertiser = startMdnsAdvertiser({
@@ -775,6 +779,7 @@ async function shutdown(): Promise<void> {
     logger.warn({ spans: dropped }, 'spans dropped after the final tracing shutdown');
   }
   close();
+  if (writtenServerUrl !== null) clearServerUrlFile(config.homeDir, writtenServerUrl);
   clearLaunchdServerOwner(config.homeDir);
   logger.info('cairn-server stopped');
   process.exit(0);

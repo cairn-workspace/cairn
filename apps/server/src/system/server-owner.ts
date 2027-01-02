@@ -7,7 +7,14 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { ENV_VARS, OWNER_PASSWORD_MAX_CHARS, OWNER_PASSWORD_MIN_CHARS } from '@cairn/shared';
+import {
+  ENV_VARS,
+  formatServerConnectUrl,
+  OWNER_PASSWORD_MAX_CHARS,
+  OWNER_PASSWORD_MIN_CHARS,
+  parseServerUrlFile,
+  SERVER_URL_FILE_NAME,
+} from '@cairn/shared';
 import { hasOwnerPassword, writeOwnerPassword } from '@cairn/shared/owner-password';
 
 export const SERVER_OWNER_FILE = 'server-owner.json';
@@ -93,4 +100,32 @@ export function ensureInitialOwnerPassword(
   if (hasOwnerPassword(homeDir)) return 'preserved';
   writeOwnerPassword(homeDir, password);
   return 'created';
+}
+
+export function writeServerUrlFile(
+  homeDir: string,
+  address: string,
+  port: number,
+  pid: number = process.pid,
+): string {
+  const url = formatServerConnectUrl(address, port);
+  const path = join(homeDir, SERVER_URL_FILE_NAME);
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const tempPath = `${path}.${pid}.tmp`;
+  writeFileSync(tempPath, `${url}\n`, { mode: 0o600 });
+  renameSync(tempPath, path);
+  return url;
+}
+
+export function clearServerUrlFile(homeDir: string, expectedUrl: string): boolean {
+  const path = join(homeDir, SERVER_URL_FILE_NAME);
+  if (!existsSync(path)) return false;
+  try {
+    const current = parseServerUrlFile(readFileSync(path, 'utf8'));
+    if (current !== expectedUrl) return false;
+    unlinkSync(path);
+    return true;
+  } catch {
+    return false;
+  }
 }

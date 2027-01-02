@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { LOCAL_API_DIR_NAME, LOCAL_API_URL_FILE } from '../../protocol/local-api.js';
 import { ACCESS_TOKEN_FILE_NAME, parseAccessTokenFile } from '../../tools/access-token-file.js';
+import { parseServerUrlFile, SERVER_URL_FILE_NAME } from '../../tools/server-url-file.js';
 import { BRAND, ENV_VARS } from '../../ui-tokens/brand.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
 
@@ -50,8 +50,7 @@ function readAccessTokenFromHome(homeDir: string): string | null {
 
 function readServerUrlFromHome(homeDir: string): string | null {
   try {
-    const raw = readFileSync(join(homeDir, LOCAL_API_DIR_NAME, LOCAL_API_URL_FILE), 'utf8').trim();
-    return raw.length > 0 ? raw : null;
+    return parseServerUrlFile(readFileSync(join(homeDir, SERVER_URL_FILE_NAME), 'utf8'));
   } catch {
     return null;
   }
