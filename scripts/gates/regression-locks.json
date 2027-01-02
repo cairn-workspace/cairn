@@ -91,6 +91,8 @@
     "issue": "#9394",
     "keeps": "Browser toolbar searches non-URL inputs via Google and reveals tab close button on hover in the left icon slot",
     "tests": ["apps/nsh/test/connectivity/ComputersPanel.test.tsx"],
-    "cases": ["browser toolbar shows blank-page hint on fresh browser, validates URLs, and dispatches browser actions"]
+    "cases": [
+      "browser toolbar shows blank-page hint on fresh browser, validates URLs, and dispatches browser actions"
+    ]
   }
 ]
