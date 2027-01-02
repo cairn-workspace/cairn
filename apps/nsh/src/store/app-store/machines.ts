@@ -14,7 +14,7 @@ import { evaluateRunnerSwitchWarning, resolveActiveRunnerModel, runnerSwitchToas
 import { showToast } from "../../lib/toast";
 import { accountVendorShowsQuota, idOfAccountIdIdentity, isAccountVendor } from "../../../../../packages/shared/src/models/runner-accounts";
 import { batch, computed, openUrl, signal } from "nsh";
-import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, putTeamHarnessVersions, redeemLimitReset, refreshAccountLogins, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
+import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, putTeamHarnessVersions, redeemLimitReset, refreshAccountLogins, rejectMachineEnrollment, cancelAccountLogin, checkOwnBrowser, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
 import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
 import { hostConfig, bootstrapData, switchingSessionAccount, currentTodo, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, settingDefaultMachineId, selectedMachineId, selectedModelChoice, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, type HostActionResult, withHost, withHostResult, sessionBridge } from "./state";
 import { refreshHostBootState, refreshHostTrayState } from "./local-host";
@@ -82,6 +82,14 @@ export async function checkMachineRuntimeUpdates(machineId?: string, runtime?: s
   return withHost(t("storeMachines.checkUpdatesFailed"), async (host, teamId) => {
     await checkRuntimeUpdates(host, teamId, { machineId, runtime });
     showToast(t("storeMachines.checkingUpdates"));
+    await sessionBridge.refreshBootstrapQuiet();
+  });
+}
+
+export async function checkMachineOwnBrowser(machineId: string): Promise<boolean> {
+  return withHost(t("machinesSec.ownChromeCheckFailed"), async (host) => {
+    await checkOwnBrowser(host, machineId);
+    showToast(t("machinesSec.ownChromeCheckStarted"));
     await sessionBridge.refreshBootstrapQuiet();
   });
 }

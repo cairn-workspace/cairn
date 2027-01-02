@@ -9,6 +9,7 @@ import {
   type VerifiedHarnessRecord,
 } from '../../backend/harness-reconcile.js';
 import { openAgentBrowserSessions } from '../../machine/browser/agent-browser-stream.js';
+import type { OwnBrowserController } from '../../machine/browser/own-browser-mcp.js';
 import { MachineApiError, type MachineClient } from '../../machine/client.js';
 import type { DesktopController } from '../../machine/desktop/desktop-stream.js';
 import {
@@ -69,6 +70,7 @@ export function createPresenceController(options: {
   readonly probeCapabilities: () => Promise<OarPresenceCapabilities>;
   readonly machineTools: MachineToolService;
   readonly desktop: DesktopController;
+  readonly ownBrowser?: OwnBrowserController;
   readonly accountProber: CachedAccountProber;
   readonly client: MachineClient;
   readonly machineId: string;
@@ -324,11 +326,19 @@ export function createPresenceController(options: {
       };
       refreshCleanupInBackground();
       const cleanup = cachedCleanup;
-      const [disk, inventory, desktopState, openBrowsers] = await Promise.all([
+      const [disk, inventory, desktopState, openBrowsers, ownBrowserStatus] = await Promise.all([
         options.diskGuard.check(),
         inventoryProbe.collect(),
         options.desktop.refresh(),
         openAgentBrowserSessions(),
+        options.ownBrowser
+          ? options.ownBrowser
+              .refresh({ authoritative: false, signal: attemptController.signal })
+              .catch((error: unknown) => {
+                options.logger.machine(`own-browser probe failed: ${messageOf(error)}`);
+                return undefined;
+              })
+          : Promise.resolve(undefined),
       ]);
       const runtimes = inventory.capabilities;
       const reportedAccounts = inventory.accounts;
@@ -375,6 +385,8 @@ export function createPresenceController(options: {
                 ? { ...desktopState, lanDirect: advertised }
                 : desktopState;
             })(),
+            ...(ownBrowserStatus?.state === 'connected' ? { ownBrowser: true as const } : {}),
+            ...(ownBrowserStatus !== undefined ? { ownBrowserStatus } : {}),
             openBrowsers,
             ...(reportedAccounts !== undefined ? { accounts: reportedAccounts } : {}),
             cachedProjectIds: options.listCachedProjectIds(),

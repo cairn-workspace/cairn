@@ -4,6 +4,7 @@ import type {
   RunnerAutoUpdateReport,
 } from '@cairn/shared';
 import type { OutsideUsageReportsOptions } from '../../inventory/usage/outside-usage-reports.js';
+import type { OwnBrowserController } from '../../machine/browser/own-browser-mcp.js';
 import type { DaemonConfig } from '../../machine/config.js';
 import type { DesktopController } from '../../machine/desktop/desktop-stream.js';
 import type { LanDirectServer } from '../../machine/desktop/lan-direct-server.js';
@@ -63,7 +64,9 @@ export interface OarMachineRunnerOptions {
   readonly probeCapabilities: () => Promise<OarPresenceCapabilities>;
   readonly machineTools: MachineToolService;
   readonly desktop?: DesktopController;
+  readonly ownBrowser?: OwnBrowserController;
   readonly bindDesktopStateChange?: (onChange: () => void) => void;
+  readonly bindOwnBrowserStateChange?: (onChange: () => void) => void;
   readonly accounts?: RunnerAccountsManager;
   readonly fetchCredential?: FetchOarWorkerCredential;
   readonly fetchImpl?: typeof fetch;

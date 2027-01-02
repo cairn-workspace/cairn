@@ -18,6 +18,7 @@ import type {
   MachineAccountEntry as SharedMachineAccountEntry,
   MachineAccountUsageWindow as SharedMachineAccountUsageWindow,
   MachineCleanupGroup,
+  MachineOwnBrowserStatus,
   MachineSpeechModel,
   MachineTtsModel,
   MachineVendorAccounts as SharedMachineVendorAccounts,
@@ -252,6 +253,8 @@ export interface CairnMachine {
     hostname?: string;
     osPlatform?: string;
     osDistribution?: string;
+    ownBrowser?: true;
+    ownBrowserStatus?: MachineOwnBrowserStatus;
     desktop?: {
       ready: boolean;
       reason?: string;

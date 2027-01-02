@@ -66,6 +66,7 @@ describe('startOarWorkerMachineStream callback forwarding (#6726)', () => {
       onAcpAgentAdd: rec('onAcpAgentAdd'),
       onAcpAgentRemove: rec('onAcpAgentRemove'),
       onDesktopInstall: rec('onDesktopInstall'),
+      onOwnBrowserCheck: rec('onOwnBrowserCheck'),
       onDesktopPermissionSettings: rec('onDesktopPermissionSettings'),
       onDesktopStartDriver: rec('onDesktopStartDriver'),
       onPtyOpen: rec('onPtyOpen'),
@@ -136,6 +137,7 @@ describe('startOarWorkerMachineStream callback forwarding (#6726)', () => {
       { type: 'acp.agent.add', agent: { id: 'a1', name: 'A1', command: 'node', args: [] } },
       { type: 'acp.agent.remove', agentId: 'a1' },
       { type: 'machine.desktop.install' },
+      { type: 'machine.own_browser.check' },
       { type: 'machine.desktop.permission_settings' },
       { type: 'machine.desktop.start_driver' },
       {
