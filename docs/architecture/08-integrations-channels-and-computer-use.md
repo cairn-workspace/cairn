@@ -45,7 +45,7 @@ flowchart TD
 ## Browser, Desktop & PTY Control
 
 1. **Coordinator headless browser (`apps/server/src/machines/agent-browser-computer.ts`, `browser-session.ts`, `browser-screen.ts`, `browser-vault.ts`, `apps/daemon/src/browser/`)**: Runs a pinned Chrome for Testing in an isolated profile per conversation; owners can inspect the screen and take over for login or 2FA.
-2. **Own Chrome**: Connects only when explicitly requested, keeping cookies and pairing local on the owner's computer.
+2. **Own Chrome (`apps/daemon/src/machine/browser/own-browser-mcp.ts`, `apps/server/src/routes/resources/schedules-and-machines.ts`)**: Probes the local Browser MCP daemon in two layers—a zero-subprocess passive check (`daemon.json`, `GET /browsermcp/status`, and PID-scoped `daemon.log` tail) on presence heartbeats, and an authoritative WebSocket `/client?token=...` JSON-RPC check (`browser list`) cached by passive fingerprint or triggered manually via `POST /api/machines/:id/own-browser/check` (`machine.own_browser.check`). Reports `ownBrowser: true` and structured `ownBrowserStatus` (`connected` / `pairing` with 6-digit code / `paused` / `not-connected`), and exposes `user_computer_browser` on `MachineToolService` while keeping tokens and cookies strictly local to the owner's computer.
 3. **Desktop CUA (`apps/server/src/machines/desktop-computer.ts`, `apps/daemon/src/desktop/`)**: Exposes structured accessibility/screen control behind owner-controlled permissions.
 4. **Manual Shell PTY (`apps/server/src/machines/manual-shell-gateway.ts`, `apps/daemon/src/pty/pty-session-manager.ts`)**: Streams interactive terminal sessions over WebSocket subprotocols while keeping lifecycle guarded by TLA+ model `docs/tla/runtime/ManualShellPtyLifecycle.tla`.
 

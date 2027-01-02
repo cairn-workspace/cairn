@@ -1175,6 +1175,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onDesktopInstall: () => {
         handled.push('machine.desktop.install');
       },
+      onOwnBrowserCheck: () => {
+        handled.push('machine.own_browser.check');
+      },
       onDesktopPermissionSettings: () => {
         handled.push('machine.desktop.permission_settings');
       },
@@ -1361,6 +1364,7 @@ describe('foreground OAR machine presence heartbeat', () => {
       },
       'acp.agent.remove': { type: 'acp.agent.remove', agentId: 'dim-acp' },
       'machine.desktop.install': { type: 'machine.desktop.install' },
+      'machine.own_browser.check': { type: 'machine.own_browser.check' },
       'machine.desktop.permission_settings': {
         type: 'machine.desktop.permission_settings',
         permission: 'accessibility',

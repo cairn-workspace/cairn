@@ -21,14 +21,16 @@ import { deviceName, machineActivity, providerName, versionNumber } from "../../
 import { machineOfflineCheckHint } from "../../lib/machine-offline";
 import { machineSubtitleLine } from "../../lib/machine-subtitle";
 import {
-  describeBrowserCapability,
+  ownChromeMachineState,
+  summarizeOwnChromeMachines,
 } from "../../lib/local-capabilities";
+import { OWN_BROWSER_EXTENSION_URL } from "../../lib/own-browser-setup";
 import { MANAGED_UPDATE_RUNTIMES } from "../../../../../packages/shared/src/models/model-source";
 import {
   appZoom,
   bootstrapData,
+  checkMachineOwnBrowser,
   checkMachineRuntimeUpdates,
-  computers,
   refreshBootstrapQuiet,
   refreshQuotaOnShow,
   requestQuotaEnsureFresh,
@@ -105,12 +107,74 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   const renameValue = signal("");
   const renameAccAction = useFallibleAction({ resetOn: () => [renameAcc()?.accountId, renameValue()] });
 
-  const browserCap = () =>
-    describeBrowserCapability({
-      machines: list(),
-      computers: computers(),
-      selfMachineId: selfMachineId(),
-    });
+  const ownChromeOpen = signal(false);
+  const ownChromeExpanded = signal("");
+  const ownChromeCheckingId = signal("");
+  const ownChromeSummary = () => summarizeOwnChromeMachines(list());
+  const ownChromeBadge = (m: CairnMachine): { label: string; tone: "running" | "waiting" | "neutral" } => {
+    const info = ownChromeMachineState(m);
+    if (info.state === "connected") return { label: t("machinesSec.ownChromeConnected"), tone: "running" };
+    if (info.state === "pairing") return { label: t("machinesSec.ownChromePairing"), tone: "waiting" };
+    if (info.state === "paused") return { label: t("machinesSec.ownChromePaused"), tone: "waiting" };
+    if (info.state === "not-connected") return { label: t("machinesSec.ownChromeNotConnected"), tone: "neutral" };
+    if (info.state === "offline") return { label: t("machinesSec.ownChromeOffline"), tone: "neutral" };
+    return { label: t("machinesSec.ownChromeUnknown"), tone: "neutral" };
+  };
+  const ownChromeSummaryBadge = (): { label: string; tone: "running" | "waiting" | "neutral" } => {
+    const s = ownChromeSummary();
+    if (s.connectedCount > 0) {
+      return { label: t("machinesSec.ownChromeSomeConnected", { count: s.connectedCount }), tone: "running" };
+    }
+    if (s.pairingCount > 0) {
+      return { label: t("machinesSec.ownChromePairingSummary", { count: s.pairingCount }), tone: "waiting" };
+    }
+    if (s.pausedCount > 0) {
+      return { label: t("machinesSec.ownChromePausedSummary", { count: s.pausedCount }), tone: "waiting" };
+    }
+    return { label: t("machinesSec.ownChromeNoneConnected"), tone: "neutral" };
+  };
+  const ownChromeDetail = (m: CairnMachine): string => {
+    const info = ownChromeMachineState(m);
+    if (info.state === "connected") {
+      if (info.browserLabel && info.tabCount !== undefined && info.daemonVersion) {
+        return t("machinesSec.ownChromeDetailConnected", {
+          browser: info.browserLabel,
+          tabs: info.tabCount,
+          version: info.daemonVersion,
+        });
+      }
+      return t("machinesSec.ownChromeDetailConnectedShort");
+    }
+    if (info.state === "pairing") {
+      return info.pairingCode
+        ? t("machinesSec.ownChromeDetailPairingCode", { code: info.pairingCode })
+        : t("machinesSec.ownChromeDetailPairing");
+    }
+    if (info.state === "paused") return t("machinesSec.ownChromeDetailPaused");
+    if (info.state === "offline") return t("machinesSec.ownChromeDetailOffline");
+    if (info.state === "not-connected") {
+      return info.daemonRunning
+        ? t("machinesSec.ownChromeDetailNoExtension")
+        : t("machinesSec.ownChromeDetailStopped");
+    }
+    return t("machinesSec.ownChromeDetailUnknown");
+  };
+  const ownChromeHow = (m: CairnMachine): string => {
+    const state = ownChromeMachineState(m).state;
+    if (state === "connected") return t("machinesSec.ownChromeHowConnected");
+    if (state === "pairing") return t("machinesSec.ownChromeHowPairing");
+    if (state === "paused") return t("machinesSec.ownChromeHowPaused");
+    return t("machinesSec.ownChromeHow");
+  };
+  const runOwnChromeCheck = async (machineId: string) => {
+    if (ownChromeCheckingId()) return;
+    ownChromeCheckingId.set(machineId);
+    try {
+      await checkMachineOwnBrowser(machineId);
+    } finally {
+      ownChromeCheckingId.set("");
+    }
+  };
 
   effect(() => {
     const entry = settingsCache().apps;
@@ -476,9 +540,13 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
 
         <CuaDriverPermissionsCard variant="settings" testIdPrefix="cua" />
 
-        <View testID="browser-control-section">
-          <SettingsGroup title={t("machinesSec.browserGroup")}>
-            <View class="min-h-[52px] flex-row items-center gap-3 py-2.5">
+        <View testID="own-chrome-section">
+          <SettingsGroup title={t("machinesSec.ownChromeGroup")}>
+            <SettingsPressRow
+              testID="own-chrome-toggle"
+              last={!ownChromeOpen()}
+              onPress={() => ownChromeOpen.set(!ownChromeOpen())}
+            >
               <View
                 class="h-8 w-8 shrink-0 items-center justify-center rounded-[9px] border-[0.5px] border-hairline bg-card"
                 style={{ borderCurve: "continuous" }}
@@ -486,25 +554,73 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                 <Mark src={browserMcpIcon} style={{ width: 22, height: 22 }} />
               </View>
               <View class="flex-1 min-w-0 gap-0.5">
-                <Text class="text-[13px] font-medium text-foreground">{t("machinesSec.browserMcpTitle")}</Text>
-                <Text class="text-[12px] text-muted-foreground">
-                  {browserCap().ownChromeReady
-                    ? t("machinesSec.browserReadyDesc")
-                    : t("machinesSec.browserPendingDesc")}
-                </Text>
+                <Text class="text-[13px] font-medium text-foreground">{t("machinesSec.ownChromeTitle")}</Text>
+                <Text class="text-[12px] text-muted-foreground">{t("machinesSec.ownChromeDesc")}</Text>
               </View>
-              <View class="shrink-0 flex-row items-center gap-2">
-                <StatusBadge
-                  label={browserCap().ownChromeReady ? t("machinesSec.browserReady") : t("machinesSec.browserPending")}
-                  tone={browserCap().ownChromeReady ? "running" : "neutral"}
-                />
-                <MacButton
-                  testID="browser-mcp-install-btn"
-                  label={browserCap().ownChromeReady ? t("machinesSec.browserExtensions") : t("machinesSec.browserInstall")}
-                  onPress={() => void openUrl(browserCap().extensionUrl)}
-                />
-              </View>
-            </View>
+              <StatusBadge label={ownChromeSummaryBadge().label} tone={ownChromeSummaryBadge().tone} />
+              <Icon name={ownChromeOpen() ? "chevron-up" : "chevron-down"} size={16} tone="muted" />
+            </SettingsPressRow>
+            <If when={ownChromeOpen()}>
+              <Each of={ownChromeSummary().machines} key={(m) => m.id}>
+                {(m) => (
+                  <View testID={`own-chrome-${m().id}`} class="border-t border-hairline">
+                    <SettingsPressRow
+                      testID={`own-chrome-row-${m().id}`}
+                      last
+                      onPress={() => ownChromeExpanded.set(ownChromeExpanded() === m().id ? "" : m().id)}
+                    >
+                      <MachineMark machine={m()} size={24} />
+                      <View class="flex-1 min-w-0 gap-0.5">
+                        <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+                          {deviceName(m())}
+                        </Text>
+                        <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 2 }}>
+                          {ownChromeDetail(m())}
+                        </Text>
+                      </View>
+                      <StatusBadge label={ownChromeBadge(m()).label} tone={ownChromeBadge(m()).tone} />
+                      <Icon
+                        name={ownChromeExpanded() === m().id ? "chevron-up" : "chevron-down"}
+                        size={16}
+                        tone="muted"
+                      />
+                    </SettingsPressRow>
+                    <If when={ownChromeExpanded() === m().id}>
+                      <View testID={`own-chrome-detail-${m().id}`} class="gap-2 pl-9 pr-1 pb-3 pt-0.5">
+                        <If when={ownChromeMachineState(m()).pairingCode}>
+                          {(code) => (
+                            <View
+                              testID={`own-chrome-pairing-code-${m().id}`}
+                              class="self-start rounded-md border-[0.5px] border-hairline bg-card px-2.5 py-1"
+                            >
+                              <Text class="text-[13px] font-semibold text-foreground" style={TABULAR_STYLE}>
+                                {t("machinesSec.ownChromePairingCodeLabel", { code: code() })}
+                              </Text>
+                            </View>
+                          )}
+                        </If>
+                        <Text class="text-[12px] text-muted-foreground">{ownChromeHow(m())}</Text>
+                        <View class="flex-row items-center gap-2">
+                          <If when={m().online}>
+                            <MacButton
+                              testID={`own-chrome-check-${m().id}`}
+                              label={t("machinesSec.ownChromeRecheck")}
+                              busy={ownChromeCheckingId() === m().id}
+                              onPress={() => void runOwnChromeCheck(m().id)}
+                            />
+                          </If>
+                          <MacButton
+                            testID={`own-chrome-store-${m().id}`}
+                            label={t("machinesSec.ownChromeOpenStore")}
+                            onPress={() => void openUrl(OWN_BROWSER_EXTENSION_URL)}
+                          />
+                        </View>
+                      </View>
+                    </If>
+                  </View>
+                )}
+              </Each>
+            </If>
           </SettingsGroup>
         </View>
       </If>

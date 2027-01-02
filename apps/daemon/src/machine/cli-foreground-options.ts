@@ -42,6 +42,7 @@ import {
   type RunnerSelfUpdater,
   readRunnerReleaseVersion,
 } from '../updater/index.js';
+import { createOwnBrowserController } from './browser/own-browser-mcp.js';
 import type { DaemonConfig } from './config.js';
 import { createDesktopController } from './desktop/desktop-stream.js';
 import type { DaemonLogger } from './log.js';
@@ -91,6 +92,7 @@ export function foregroundRunnerOptions(
   let exitForSwapImpl = (_code: number) => {};
   let onStateChangeImpl = () => {};
   let onDesktopChangeImpl = () => {};
+  let onOwnBrowserChangeImpl = () => {};
   const desktop = createDesktopController({
     cairnHome: input.paths.home,
     ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
@@ -100,6 +102,14 @@ export function foregroundRunnerOptions(
       onDesktopChangeImpl();
     },
   });
+  const ownBrowser = createOwnBrowserController({
+    ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
+    log: (line) => input.logger.machine(line),
+    onStateChange: () => {
+      onStateChangeImpl();
+      onOwnBrowserChangeImpl();
+    },
+  });
   const machineTools = createMachineToolService({
     serverUrl: input.config.serverUrl,
     profilesRoot: join(input.paths.home, 'browser-profiles'),
@@ -107,6 +117,7 @@ export function foregroundRunnerOptions(
     log: (line) => input.logger.machine(line),
     ...(input.fetchImpl !== undefined ? { fetchImpl: input.fetchImpl } : {}),
     resolveDesktop: () => desktop.resolveToolDriver(),
+    ownBrowser,
     mcpClient: desktop.mcpClient,
     ...input.machineToolsOptions,
   });
@@ -236,8 +247,12 @@ export function foregroundRunnerOptions(
       }),
     machineTools,
     desktop,
+    ownBrowser,
     bindDesktopStateChange(onChange) {
       onDesktopChangeImpl = onChange;
+    },
+    bindOwnBrowserStateChange(onChange) {
+      onOwnBrowserChangeImpl = onChange;
     },
     accounts,
     fetchCredential,

@@ -205,3 +205,7 @@ export function machineBrowserEnsurePath(teamId: string, machineId: string): str
 export function machineDesktopInstallPath(machineId: string): string {
   return `/api/machines/${enc(machineId, 'machineId')}/desktop/install`;
 }
+
+export function machineOwnBrowserCheckPath(machineId: string): string {
+  return `/api/machines/${enc(machineId, 'machineId')}/own-browser/check`;
+}

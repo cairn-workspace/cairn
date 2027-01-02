@@ -258,6 +258,7 @@ export {
   refreshAllAccountLogins,
   switchMachineAccount,
   removeMachine,
+  checkMachineOwnBrowser,
   checkMachineRuntimeUpdates,
   updateMachineRuntime,
   updateAllMachineRuntimes,

@@ -1,10 +1,15 @@
 import type { BatchImportApiKeysRequest, BatchImportApiKeysResponse } from "../../../../packages/shared/src/models/api-key-batch";
-import { accountRoutingModePath, chiefCompactionSummaryPath, providerBatchImportPath } from "../../../../packages/shared/src/protocol/client-api/types";
+import {
+  accountRoutingModePath,
+  chiefCompactionSummaryPath,
+  providerBatchImportPath,
+} from "../../../../packages/shared/src/protocol/client-api/types";
 import {
   accountLimitResetPath,
   accountLoginsRefreshPath,
   accountQuotaEnsureFreshPath,
   machineAccountsPath,
+  machineOwnBrowserCheckPath,
   teamHarnessVersionsPath,
   teamPath,
   teamProviderOrderPath,
@@ -136,6 +141,15 @@ export function checkRuntimeUpdates(
   return cairnFetch(host, teamProviderRuntimesCheckUpdatesPath(teamId), {
     method: "POST",
     body: options,
+  });
+}
+
+export function checkOwnBrowser(
+  host: HostConfig,
+  machineId: string,
+): Promise<{ ok: boolean }> {
+  return cairnFetch(host, machineOwnBrowserCheckPath(machineId), {
+    method: "POST",
   });
 }
 
