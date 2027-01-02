@@ -36,7 +36,7 @@ import { drawnPagesOf } from "../../lib/message-attachments";
 import { consumeDirtyReplyContext } from "../../lib/reply-ui/memory";
 import { isCardMessage } from "../../lib/code-card";
 import { keyIn, waitingSecret, secretTitle} from "../../lib/secret-card";
-import { pendingQuestions, pendingQuestionsForTask, questionCardOf, settledCard } from "../../lib/pending-question";
+import { filesShownOnCards, pendingQuestions, pendingQuestionsForTask, questionCardOf, settledCard } from "../../lib/pending-question";
 import { type ThreadLine, threadTranscript } from "../../lib/thread-steps";
 import { placeReportedTasks } from "../../lib/reported-tasks";
 import { placeStartedTasks } from "../../lib/started-tasks";
@@ -518,9 +518,11 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const emptyTodoIds: string[] = [];
   const appsAfter = () => (id: string) => appsAfterByMessage().get(id) ?? emptyTodoIds;
   const coveredSince = computed(() => coordinatorRecords()[0]?.at ?? Number.POSITIVE_INFINITY);
+  const filesOnCards = computed(() => filesShownOnCards(nonNoiseMessages()), { equals: setsEqual });
   const visibleMessages = computed(() =>
     nonNoiseMessages().filter(
       (m) =>
+        !filesOnCards().has(m.id) &&
         !startedTasks().calls.has(m.id) &&
         !reportedTasks().ids.has(m.id) &&
         !coordinatorFolded().has(m.id) &&
