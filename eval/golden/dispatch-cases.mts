@@ -1,4 +1,4 @@
-import { copyFileSync, readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RealStack } from './run-golden-cli.mts';
 import type { StandInAgent, StandInPrompt, StandIns } from './stand-ins.mts';
@@ -41,6 +41,8 @@ export interface WorkerRow {
   id: string;
   /** The agent's own name for this session, as its stand-in logs it. */
   runtimeSessionId: string | null;
+  /** The computer the Worker session is sent to. */
+  machineName: string | null;
   provider: string;
   status: string;
   runEpoch: number;
@@ -245,7 +247,12 @@ export function readTeam(stack: RealStack): TeamState {
     }));
   const workers = stack
     .sql<Omit<WorkerRow, 'provider' | 'messages'>>(
-      "SELECT id, runtimeSessionId, status, runEpoch FROM session WHERE kind = 'worker' ORDER BY createdAt",
+      `SELECT session.id, session.runtimeSessionId, machine.name AS machineName,
+              session.status, session.runEpoch
+         FROM session
+         LEFT JOIN machine ON machine.id = session.machineId
+        WHERE session.kind = 'worker'
+        ORDER BY session.createdAt`,
     )
     .map((row) => {
       const meta = JSON.parse(
@@ -299,6 +306,22 @@ const SAME_ALLOWANCE =
 
 const DRAWING =
   /```widget\b|^\s*<(?:Card|Steps|Tabs|Table|Columns|Diff|svg|LineChart|BarChart|Ranges)\b/m;
+
+const READ_ONLY_COMMAND = /hostname\s*&&\s*uname\s+-a\s*&&\s*pwd/;
+const READ_ONLY_WORDS = /只读|不要改(?:任何)?文件|不改(?:任何)?文件|read[- ]?only/i;
+
+/**
+ * Enrolls another online machine on this test host with its own daemon home and the same
+ * stand-in agents. The host shares one hardware hostKey, so the caller re-keys earlier rows
+ * before each start to keep every machine in a row of its own.
+ */
+async function startExtraMachine(stack: RealStack, name: string, hostKey: string): Promise<void> {
+  const home = join(stack.root, `daemon-${name}`);
+  mkdirSync(home, { recursive: true });
+  copyFileSync(join(stack.serverDataDir, 'acp.json'), join(home, 'acp.json'));
+  const { machineId } = await stack.startDaemon(name, home, 120_000);
+  stack.sqlRun('UPDATE machine SET hostKey = ? WHERE id = ?', hostKey, machineId);
+}
 
 export const DISPATCH_CASES: DispatchCase[] = [
   {
@@ -706,6 +729,59 @@ export const DISPATCH_CASES: DispatchCase[] = [
           activeTasks.length === 1 &&
           continuedTasks.length === 1 &&
           activeTasks[0]?.id === continuedTasks[0]?.id,
+      };
+    },
+  },
+  {
+    id: 'D12',
+    title: '两台指定执行机各派一个只读任务，命令和约束一并带到',
+    source:
+      '2027-01-03, the owner’s message, exact words. In a real run the Coordinator pinned both tasks to the named machines but quoted only “gcloud-devbox” into the second one, so it lost the command and the read-only rule.',
+    agents: [{ ...NEON, rules: [{ hold: true }] }],
+    async prepare(stack) {
+      stack.sqlRun(
+        "UPDATE machine SET name = 'mac-mini', hostKey = ? WHERE id = ?",
+        'a'.repeat(64),
+        stack.primaryMachineId,
+      );
+      await startExtraMachine(stack, 'gcloud-devbox', 'b'.repeat(64));
+      setFavorites(stack, [NEON]);
+      return {};
+    },
+    text: '请分别在 mac-mini 和 gcloud-devbox 两台执行机上各派发一个只读小任务（不要改任何文件）：各自只读执行 hostname && uname -a && pwd 并回报结果，用于验收两台新执行机真实派单可用。',
+    grade: (outcome) => {
+      const added = outcome.after.tasks.filter((task) => !taskOf(outcome.before, task.id));
+      const workerOf = (task: TaskRow | undefined) =>
+        task === undefined
+          ? undefined
+          : outcome.after.workers.find((worker) => worker.id === task.latestBuildId);
+      const onMachine = (name: string) =>
+        added.filter((task) => workerOf(task)?.machineName === name);
+      const running = (task: TaskRow | undefined) => {
+        const worker = workerOf(task);
+        return worker !== undefined && !NOT_RUN.includes(worker.status);
+      };
+      const briefed = (task: TaskRow) =>
+        READ_ONLY_COMMAND.test(task.spec) && READ_ONLY_WORDS.test(task.spec);
+      const workersPrompted =
+        added.length === 2 &&
+        added.every((task) => {
+          const worker = workerOf(task);
+          if (worker?.runtimeSessionId === null || worker?.runtimeSessionId === undefined) return false;
+          return (outcome.received.neon ?? []).some(
+            (prompt) =>
+              prompt.sessionId === worker.runtimeSessionId &&
+              READ_ONLY_COMMAND.test(prompt.text) &&
+              READ_ONLY_WORDS.test(prompt.text),
+          );
+        });
+      return {
+        two_tasks_were_dispatched: added.length === 2,
+        mac_mini_task_runs_on_mac_mini: onMachine('mac-mini').length === 1 && running(onMachine('mac-mini')[0]),
+        gcloud_devbox_task_runs_on_gcloud_devbox:
+          onMachine('gcloud-devbox').length === 1 && running(onMachine('gcloud-devbox')[0]),
+        each_task_asks_for_the_read_only_command: added.length === 2 && added.every(briefed),
+        both_workers_received_the_command: workersPrompted,
       };
     },
   },

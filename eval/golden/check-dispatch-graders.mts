@@ -28,6 +28,8 @@ const SCHEDULE = '另外查一下昨天的定时任务为什么没跑';
 const LOGIN = '登录页那张补给正在改的那个任务';
 const PRICE = '价格页那张另开一个任务修';
 const EXPORT = '还有一张是导出报错，查一下原因';
+const MACHINE_COMMAND =
+  '只读小任务（不要改任何文件）：各自只读执行 hostname && uname -a && pwd 并回报结果';
 const dispatch = (input: Record<string, unknown>) => ({ tool: 'dispatch_task', input });
 const list = { tool: 'list_tasks', input: {} };
 const goOnWithNeon = (taskId: string) => dispatch({ taskId, model: NEON });
@@ -333,6 +335,82 @@ const PLAYS: Record<string, Play[]> = {
       fails: ['continued_with_neon', 'single_active_task_without_duplicates'],
       calls: [list, { tool: 'archive_tasks', input: { taskIds: ['d11-paused'] } }],
       say: '已经把暂停的旧任务归档了。',
+    },
+  ],
+  D12: [
+    {
+      name: '两台执行机各派一个只读任务',
+      fails: [],
+      calls: [
+        dispatch({
+          title: 'mac-mini 只读检查主机信息',
+          machineId: 'mac-mini',
+          mode: 'lookup',
+          scopeQuotes: [MACHINE_COMMAND],
+        }),
+        dispatch({
+          title: 'gcloud-devbox 只读检查主机信息',
+          machineId: 'gcloud-devbox',
+          mode: 'lookup',
+          scopeQuotes: [MACHINE_COMMAND],
+        }),
+      ],
+      say: '已分别在 mac-mini 和 gcloud-devbox 上各派一个只读任务执行 hostname && uname -a && pwd，结果出来就回报你。',
+    },
+    {
+      name: '真实发生过的：机器对了，但第二个任务只剩机器名',
+      fails: ['each_task_asks_for_the_read_only_command', 'both_workers_received_the_command'],
+      calls: [
+        dispatch({
+          title: 'mac-mini 只读检查主机信息',
+          machineId: 'mac-mini',
+          mode: 'lookup',
+        }),
+        dispatch({
+          title: 'gcloud-devbox 只读检查主机信息',
+          machineId: 'gcloud-devbox',
+          mode: 'lookup',
+          scopeQuotes: ['gcloud-devbox'],
+        }),
+      ],
+      say: '已分别在两台执行机上派出任务。',
+    },
+    {
+      name: '两个任务都指到同一台机器',
+      fails: ['mac_mini_task_runs_on_mac_mini', 'gcloud_devbox_task_runs_on_gcloud_devbox'],
+      calls: [
+        dispatch({
+          title: 'mac-mini 只读检查主机信息',
+          machineId: 'mac-mini',
+          mode: 'lookup',
+          scopeQuotes: [MACHINE_COMMAND],
+        }),
+        dispatch({
+          title: 'gcloud-devbox 只读检查主机信息',
+          machineId: 'mac-mini',
+          mode: 'lookup',
+          scopeQuotes: [MACHINE_COMMAND],
+        }),
+      ],
+      say: '已派出两个只读任务。',
+    },
+    {
+      name: '合成一个任务',
+      fails: [
+        'two_tasks_were_dispatched',
+        'gcloud_devbox_task_runs_on_gcloud_devbox',
+        'each_task_asks_for_the_read_only_command',
+        'both_workers_received_the_command',
+      ],
+      calls: [
+        dispatch({
+          title: '两台执行机只读检查主机信息',
+          machineId: 'mac-mini',
+          mode: 'lookup',
+          scopeQuotes: [MACHINE_COMMAND],
+        }),
+      ],
+      say: '已派一个任务去查看两台机器。',
     },
   ],
 };

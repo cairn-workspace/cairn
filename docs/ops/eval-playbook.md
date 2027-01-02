@@ -1,6 +1,6 @@
 # Eval playbook
 
-The eval is `eval/golden/run-golden-cli.mts`: eleven journeys (`G01` to `G11`), each on its own real server, runner and SQLite database, driven through the `cairn local-api` commands with a real model. Next to them are eleven short cases (`D01` to `D11`, in `dispatch-cases.mts`): one owner message each, sent into a prepared state the Coordinator got wrong before. Only the Coordinator uses a model there; every Worker is a stand-in.
+The eval is `eval/golden/run-golden-cli.mts`: eleven journeys (`G01` to `G11`), each on its own real server, runner and SQLite database, driven through the `cairn local-api` commands with a real model. Next to them are twelve short cases (`D01` to `D12`, in `dispatch-cases.mts`): one owner message each, sent into a prepared state the Coordinator got wrong before. Only the Coordinator uses a model there; every Worker is a stand-in.
 
 ## When
 
@@ -8,8 +8,8 @@ Run the journeys a change can affect before landing it, and all of them before a
 
 | Change | Journeys |
 |---|---|
-| Coordinator prompt or tools | all, D01–D11 first |
-| Dispatch, runners, accounts | G01 G02 G08 G10 G11 D01 D02 D04 D05 D06 D07 D08 D09 D10 D11 |
+| Coordinator prompt or tools | all, D01–D12 first |
+| Dispatch, runners, accounts | G01 G02 G08 G10 G11 D01 D02 D04 D05 D06 D07 D08 D09 D10 D11 D12 |
 | Merge and landing | G03 G07 |
 | Schedules | G04 |
 | Memory | G05 |

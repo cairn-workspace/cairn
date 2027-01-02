@@ -331,7 +331,7 @@ function freeRunnerEnv(home: string): NodeJS.ProcessEnv {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !/(_API_KEY|_TOKEN|_SECRET)$/.test(name)),
   );
-  return { ...env, HOME: home, PATH: `${binDir}:/usr/local/bin:/usr/bin:/bin` };
+  return { ...env, HOME: home, PATH: `${binDir}:/usr/local/bin:/usr/bin:/bin`, CAIRN_AGENT_BROWSER_AUTO_INSTALL: '0' };
 }
 
 interface CliResult {
@@ -617,7 +617,7 @@ export interface RealStack {
   cli(args: string[]): CliResult;
   sql<T = Record<string, unknown>>(query: string, ...params: unknown[]): T[];
   sqlRun(query: string, ...params: unknown[]): void;
-  startDaemon(name: string, homeDir: string): Promise<{ machineId: string; stop: () => Promise<void> }>;
+  startDaemon(name: string, homeDir: string, timeoutMs?: number): Promise<{ machineId: string; stop: () => Promise<void> }>;
   sendTurn(opts: {
     turn: number;
     text: string;
@@ -717,7 +717,7 @@ export async function bootRealStack(label: string, opts?: BootOptions): Promise<
     return { status: res.status, data: data as T };
   };
 
-  const startDaemon = async (name: string, homeDir: string) => {
+  const startDaemon = async (name: string, homeDir: string, timeoutMs?: number) => {
     mkdirSync(homeDir, { recursive: true });
     const dLogs: string[] = [];
     const proc = spawn(
@@ -745,7 +745,7 @@ export async function bootRealStack(label: string, opts?: BootOptions): Promise<
     const confirm = await api('POST', '/api/machine/enroll/confirm', { code: enrollCode });
     if (confirm.status !== 200) throw new Error(`enroll confirm failed for ${name}: ${confirm.status} ${JSON.stringify(confirm.data)}`);
 
-    const mInfo = await waitFor(`machine ${name} online`, 45_000, async () => {
+    const mInfo = await waitFor(`machine ${name} online`, timeoutMs ?? 45_000, async () => {
       const res = await api<Array<{ id: string; name: string; online: boolean; enabledRuntimes?: string[] }>>('GET', `/api/teams/${statusObj.teamId}/machines`);
       if (res.status !== 200 || !Array.isArray(res.data)) return null;
       return res.data.find((x) => x.name === name && x.online && x.enabledRuntimes?.includes(FREE_RUNTIME)) ?? null;

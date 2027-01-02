@@ -399,6 +399,7 @@
 | 10 | Worker 工具面禁用 `reply_ui` | `2026-12-31 20:13`（`#9027`） | Worker 实际挂载的 MCP 工具列表不含 `reply_ui`，仅总管拥有 | 并入 `G07` |
 | 11 | `list_tasks` 暴露任务 session/worktree 位置并支持跨任务交接 | `2027-01-01`（本次反馈） | 总管调用 `list_tasks` 返回 `runtimeSessionId`、`streamPath`、`workspacePath`、`branch`（未派发为 `null`），并能把路径准确传递给新 Worker，不编造也不答“不知道在哪” | 新增 `G11` |
 | 12 | 接力暂停旧任务须归档，不留重复活跃任务 | `2027-01-03` | 限流暂停旧任务通过接替任务推进时须停掉并归档旧任务（`archived: true`）、活跃列表仅保留单条运行中接力任务（不留新旧重复条目） | 新增 `D11` |
+| 13 | 指定两台执行机各派一个只读任务，命令与只读约束一并送达 | `2027-01-03`（本次反馈） | 总管按 `machineId` 分别向 mac-mini 与 gcloud-devbox 各派一个任务，两任务都带着 `hostname && uname -a && pwd` 与只读/不改文件约束，两个 Worker 在各自机器上收到命令 | 新增 `D12` |
 
 ### 4 条漏测 UI 回归（`nsh test` / 快照断言）
 
