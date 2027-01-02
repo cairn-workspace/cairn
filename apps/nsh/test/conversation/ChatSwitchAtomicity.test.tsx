@@ -4,7 +4,6 @@ import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { open } from "../open-app";
 
 const HOST_URL = "https://cairn.test";
-const SHOT_DIR = "dist/nsh-screenshots";
 
 const SONNET = { provider: "antigravity", modelId: "claude-sonnet-5-5" };
 const NEO = { provider: "antigravity", modelId: "gemini-pro-orchestrator-neon" };
@@ -82,24 +81,33 @@ const ALPHA_STEPS: OarStreamRecord[] = [
     runEpoch: 1,
     oarSeq: 2,
     globalSeq: 2,
-    at: Date.parse("2027-01-01T10:00:03.000Z"),
-    kind: "tool_start",
-    payload: { callId: "call-a1", tool: "read_file", args: { path: "alpha/package.json" } },
+    at: Date.parse("2027-01-01T10:00:02.000Z"),
+    kind: "thinking",
+    payload: { text: "Checking alpha build status" },
   },
   {
     sessionId: "oar-alpha-1",
     runEpoch: 1,
     oarSeq: 3,
     globalSeq: 3,
-    at: Date.parse("2027-01-01T10:00:09.000Z"),
-    kind: "tool_end",
-    payload: { callId: "call-a1", tool: "read_file", ok: true, output: "ok" },
+    at: Date.parse("2027-01-01T10:00:03.000Z"),
+    kind: "tool",
+    payload: { callId: "call-a1", tool: "read_file", stage: "started", input: { path: "alpha/package.json" } },
   },
   {
     sessionId: "oar-alpha-1",
     runEpoch: 1,
     oarSeq: 4,
     globalSeq: 4,
+    at: Date.parse("2027-01-01T10:00:09.000Z"),
+    kind: "tool",
+    payload: { callId: "call-a1", tool: "read_file", stage: "ended", result: "ok", output: "ok" },
+  },
+  {
+    sessionId: "oar-alpha-1",
+    runEpoch: 1,
+    oarSeq: 5,
+    globalSeq: 5,
     at: Date.parse("2027-01-01T10:00:11.000Z"),
     kind: "assistant",
     payload: { text: "Alpha build is green." },
@@ -125,9 +133,10 @@ test("switching chats changes header, messages, and steps together without leaki
     "GET *conversations/c-beta/messages*": () =>
       delayedJson({ messages: BETA_MESSAGES, activeRun: null }, 1200),
     "GET *api/oar/sessions/oar-alpha-1/records*": () => {
-      const body = { records: ALPHA_STEPS, summary: {}, latestGlobalSeq: 4 };
+      const body = { records: ALPHA_STEPS, summary: {}, latestGlobalSeq: ALPHA_STEPS.length };
       return alphaStepFetches <= 1 ? { status: 200, body } : delayedJson(body, 1500);
     },
+    "GET *api/oar/sessions/*/stream*": sse(),
     "GET *api/oar/sessions/*/events*": sse(),
     "GET *api/oar/sessions*": (req) => {
       if (req.url.includes("parentChiefThreadId=c-alpha")) {
@@ -157,22 +166,18 @@ test("switching chats changes header, messages, and steps together without leaki
   await app.press("project-open-p-alpha");
   await app.waitFor("text:Alpha build is green.");
   await app.waitUntil(() => app.texts().some((line) => line.includes("Worked for")));
-  await app.screenshot(`${SHOT_DIR}/01-alpha-initial.png`);
 
   await app.press("project-open-p-beta");
   const textsRightAfterSwitchToBeta = app.texts().join("\n");
   expect(textsRightAfterSwitchToBeta).not.toContain("Alpha build is green.");
   expect(textsRightAfterSwitchToBeta).not.toContain("Inspect alpha build");
   expect(textsRightAfterSwitchToBeta).not.toContain("Worked for");
-  await app.screenshot(`${SHOT_DIR}/02-beta-first-open-loading.png`);
 
   await app.waitFor("text:Beta deploy succeeded.");
-  await app.screenshot(`${SHOT_DIR}/03-beta-loaded.png`);
 
   await app.press("project-open-p-alpha");
   const textsRightAfterReturnToAlpha = app.texts().join("\n");
   expect(textsRightAfterReturnToAlpha).toContain("Alpha build is green.");
   expect(textsRightAfterReturnToAlpha).toContain("Worked for");
   expect(textsRightAfterReturnToAlpha).not.toContain("Beta deploy succeeded.");
-  await app.screenshot(`${SHOT_DIR}/04-alpha-instant-restore.png`);
 });
