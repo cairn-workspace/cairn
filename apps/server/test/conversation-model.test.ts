@@ -16,7 +16,7 @@ import {
   workerSessionModel,
 } from '../src/runtime/conversations/conversation-model.js';
 import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
-import { bootServer, seedRoute, seedTaskModel, type TestServer } from './helpers.js';
+import { bootServer, postProject, seedRoute, seedTaskModel, type TestServer } from './helpers.js';
 
 const RELAY_B = { provider: 'relay-b', modelId: 'm', thinkingLevel: null };
 
@@ -418,4 +418,45 @@ describe('conversation-model service', () => {
       modelId: 'doubao-seed-2.0',
     });
   });
+});
+
+test('the snapshot says which model each conversation runs on, and changes when the owner picks another', async () => {
+  const s = bootServer();
+  const team = s.team.id;
+  seedProvider(s, 'relay-a', ['m']);
+  seedProvider(s, 'relay-b', ['m']);
+  seedRoute(s, 'coordinator', { provider: 'relay-a', modelId: 'm' });
+  const chief = ensureChief({ db: s.db, hub: s.hub, user: s.user }, team);
+  const projectId = await postProject(s.app, 'Offers');
+  s.db
+    .insert(schema.chiefThread)
+    .values({
+      id: 'chief-offers',
+      chiefId: chief.id,
+      userId: s.user.id,
+      teamId: team,
+      projectId,
+      title: 'Offers',
+      createdAt: 1,
+      updatedAt: 1,
+      sessionId: '',
+      sessionOpenedAt: 1,
+      activeRun: null,
+    })
+    .run();
+  const modelInSnapshot = async () => {
+    const res = await s.app.request(`/api/bootstrap?teamId=${team}`);
+    const body = (await res.json()) as {
+      chiefThreads: { id: string; conversationModel?: { choice: unknown } }[];
+    };
+    return body.chiefThreads.find((thread) => thread.id === 'chief-offers')?.conversationModel;
+  };
+  expect(await modelInSnapshot()).toMatchObject({ choice: null, next: { provider: 'relay-a' } });
+  const picked = await s.app.request(`/api/teams/${team}/chief/threads/chief-offers/model`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: RELAY_B }),
+  });
+  expect(picked.status).toBe(200);
+  expect(await modelInSnapshot()).toMatchObject({ choice: RELAY_B, next: { provider: 'relay-b' } });
 });

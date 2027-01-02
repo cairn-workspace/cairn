@@ -18454,6 +18454,216 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > chi
     "chiefId": {
       "type": "string",
     },
+    "conversationModel": {
+      "additionalProperties": false,
+      "properties": {
+        "applied": {
+          "enum": [
+            "now",
+            "next_turn",
+          ],
+          "type": "string",
+        },
+        "choice": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "modelId": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "provider": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "roleNote": {
+                  "anyOf": [
+                    {
+                      "maxLength": 280,
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "roleNoteSource": {
+                  "enum": [
+                    "auto",
+                    "manual",
+                  ],
+                  "type": "string",
+                },
+                "serviceTier": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "default",
+                        "fast",
+                        "priority",
+                        "flex",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "tags": {
+                  "items": {
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "pattern": "^\\P{C}+$",
+                    "type": "string",
+                  },
+                  "maxItems": 16,
+                  "type": "array",
+                },
+                "thinkingLevel": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "off",
+                        "minimal",
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+              },
+              "required": [
+                "provider",
+                "modelId",
+                "thinkingLevel",
+              ],
+              "type": "object",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "fromNextTurn": {
+          "type": "boolean",
+        },
+        "next": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "modelId": {
+                  "type": "string",
+                },
+                "provider": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "provider",
+                "modelId",
+              ],
+              "type": "object",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "out": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "modelId": {
+                  "type": [
+                    "string",
+                    "null",
+                  ],
+                },
+                "provider": {
+                  "type": "string",
+                },
+                "reason": {
+                  "enum": [
+                    "quota",
+                    "rate_limit",
+                    "unavailable",
+                  ],
+                  "type": "string",
+                },
+                "resumesAt": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "wholeProvider": {
+                  "type": "boolean",
+                },
+              },
+              "required": [
+                "provider",
+                "modelId",
+                "wholeProvider",
+                "reason",
+                "resumesAt",
+              ],
+              "type": "object",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "projectDefault": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "modelId": {
+                  "type": "string",
+                },
+                "provider": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "provider",
+                "modelId",
+              ],
+              "type": "object",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+      },
+      "required": [
+        "choice",
+        "next",
+        "projectDefault",
+        "fromNextTurn",
+        "out",
+      ],
+      "type": "object",
+    },
     "createdAt": {
       "maximum": 9007199254740991,
       "minimum": -9007199254740991,

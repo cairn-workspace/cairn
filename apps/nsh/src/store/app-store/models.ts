@@ -16,6 +16,7 @@ import {
 } from "../../lib/accounts";
 import { defaultEffortFor, phaseTone, providerName } from "../../lib/format";
 import {
+  modelIdentityOf,
   resolveFavoriteModels,
   type ResolvedFavoriteModel,
 } from "../../lib/model-settings";
@@ -499,6 +500,21 @@ function showModelChoice(choice: ModelChoiceView | null) {
   });
 }
 
+/**
+ * The model the snapshot gives for a conversation. A project that has a conversation shows that conversation's own
+ * model, or none while the snapshot does not say; only a project without one shows the project default.
+ */
+function conversationModelOf(data: CairnBootstrap, v: ActiveView): ModelChoiceView | null {
+  const thread = v.kind === "project" ? data.chiefThreads.find((item) => item.projectId === v.projectId) : undefined;
+  if (thread) return thread.conversationModel ? modelChoiceOf(data, thread.conversationModel) : null;
+  const project = v.kind === "project" ? data.projects.find((item) => item.id === v.projectId) : undefined;
+  const fallback =
+    modelIdentityOf(project?.modelOverrides?.coordinator ?? {}) ??
+    data.coordinatorChief?.chief?.conversationModel?.projectDefault ??
+    null;
+  return fallback ? modelChoiceOf(data, { next: fallback }) : null;
+}
+
 export function syncModelChoiceFromBootstrap(data: CairnBootstrap | null, v: ActiveView) {
   if (!data) {
     lastWorkspaceScope = null;
@@ -547,8 +563,7 @@ export function syncModelChoiceFromBootstrap(data: CairnBootstrap | null, v: Act
     showModelChoice(execFallback);
     return;
   }
-  const fallback = data.coordinatorChief?.chief?.conversationModel?.projectDefault ?? null;
-  showModelChoice(fallback ? modelChoiceOf(data, { next: fallback }) : null);
+  showModelChoice(conversationModelOf(data, v));
 }
 
 function todoExecutionModelFallback(
@@ -629,9 +644,8 @@ export async function loadConversationModel(host: HostConfig, v: ActiveView) {
     return;
   }
   const key = viewKeyOf(v);
-  const fallback = data.coordinatorChief?.chief?.conversationModel?.projectDefault ?? null;
   const execFallback = v.kind === "worker" ? todoExecutionModelFallback(data, currentTodo()) : null;
-  showModelChoice(uncommittedModelChoices.get(key) ?? viewFacts()[key]?.model ?? execFallback ?? (fallback ? modelChoiceOf(data, { next: fallback }) : null));
+  showModelChoice(uncommittedModelChoices.get(key) ?? viewFacts()[key]?.model ?? execFallback ?? conversationModelOf(data, v));
   const session = v.kind === "worker" ? currentTodo()?.oarSessionId : null;
   const threadId = v.kind === "project" ? currentConversationId() : null;
   const pick = selectedModelChoice();
