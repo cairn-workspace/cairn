@@ -1,9 +1,8 @@
 import { join } from 'node:path';
 import { formatAttachmentToken, isChiefSideThreadId, redactSecrets } from '@cairn/shared';
-import {
-  type PromptCacheAuditEntry,
-  type PromptCacheAuditSummary,
-  summarizePromptCacheAudit,
+import type {
+  PromptCacheAuditEntry,
+  PromptCacheAuditSummary,
 } from '@cairn/shared/prompt-cache-audit';
 import { and, desc, eq, inArray, isNull, ne, notLike } from 'drizzle-orm';
 import { ProviderCredentialStateMachine } from '../../accounts/providers/provider-state-machine.js';
@@ -757,10 +756,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         });
       stopping.add(task);
     },
-    cacheAuditSnapshot: () => ({
-      summary: summarizePromptCacheAudit([]),
-      recent: [],
-    }),
+    cacheAuditSnapshot: (threadId?: string) => supervisor.cacheAuditSnapshot(threadId),
     tick,
     idle: async () => {
       await Promise.resolve();
