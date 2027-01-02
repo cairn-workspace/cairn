@@ -295,6 +295,7 @@ export interface CairnChiefThread {
   title?: string | null;
   activeRun?: unknown;
   pending?: ChiefPendingMessage[];
+  conversationModel?: CairnConversationModel;
 }
 
 export interface CairnModelChoice {

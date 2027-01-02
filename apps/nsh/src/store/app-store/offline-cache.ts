@@ -106,6 +106,7 @@ function bootstrapStructureFingerprint(data: CairnBootstrap): string {
     hashValue(c.id, state);
     hashValue(c.projectId ?? null, state);
     hashValue(c.title ?? null, state);
+    hashValue(c.conversationModel?.choice ?? null, state);
   }
 
   const todos = data.todos ?? [];

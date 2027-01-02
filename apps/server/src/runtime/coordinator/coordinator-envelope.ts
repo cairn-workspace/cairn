@@ -1,4 +1,4 @@
-import type { ChiefGetResponse } from '@cairn/shared';
+import type { ChiefGetResponse, ChiefThread } from '@cairn/shared';
 import { and, eq, ne } from 'drizzle-orm';
 import {
   coordinatorProfile,
@@ -22,6 +22,18 @@ export function chiefThreadEnvelope(
     ...getChiefEnvelope(svc, teamId, threadId, snapshot),
     conversationModel: thread === undefined ? null : threadModel(svc.db, teamId, thread, snapshot),
   };
+}
+
+/** A conversation with the model it runs on, so a client can show that model before it asks for anything else. */
+export function withThreadModel(
+  svc: ChiefDeps,
+  teamId: string,
+  thread: ChiefThread,
+  snapshot?: TeamRoutingSnapshot,
+): ChiefThread {
+  const row = getChiefThread(svc, thread.id);
+  if (row === undefined) return thread;
+  return { ...thread, conversationModel: threadModel(svc.db, teamId, row, snapshot) };
 }
 
 /**
