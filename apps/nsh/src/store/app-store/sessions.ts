@@ -19,9 +19,9 @@ import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { extractMessageText } from "../../lib/format";
 import { applyIncomingStreamMessage, shouldClearActiveRunOnSettledMessage } from "../../lib/thread-ledger";
 import { resolveDefaultMachineId } from "./machines";
-import { hostConfig, bootstrapData, selectedMachineId, settingsMachineId, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, liveActivity, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, allTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge, activeAccountSwitches } from "./state";
+import { hostConfig, bootstrapData, selectedMachineId, settingsMachineId, todoDetails, activeView, viewRequest, messages, messagesLoading, messagesError, messagesKept, activeRun, traceLocale, liveActivity, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, allTodos, currentTodo, conversationIdForView, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge, activeAccountSwitches } from "./state";
 import { currentPresenceClientId } from "./local-host";
-import { closeCoordinatorStream, loadCoordinatorRecords } from "./oar-streams";
+import { loadCoordinatorRecords, switchCoordinatorStream } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
 import { loadServerAccounts, maybeNotifyRuntimeUpdates, openMachineEnrollmentFromDeepLink, refreshPendingMachineEnrollments } from "./machines";
 import { activeTaskTodo, openTaskTab, openTaskTabIds, outputs, pruneVisitedRightTabs, releaseTaskThread, shownTaskIds } from "./panels";
@@ -33,7 +33,7 @@ import { runQuietWorkspaceUpdate, showWorkspace } from "./workspace-moves";
 import { draftScopeForView } from "../../lib/composer-drafts";
 import { advanceLatestAssistantMessage, onSessionSwitch } from "../../lib/reply-ui/memory";
 import { createOarWsMultiplexer, type OarWsMultiplexer, registerHostOarMultiplexer, unregisterHostOarMultiplexer } from "../../lib/oar-ws-multiplexer";
-import { FOLLOW_RETRY_MS, activeFetchBuffers, lastLiveWriteByConv, bootstrapEtagByHost, tombstonesByConv, sessionSyncState, noteLiveWrite, tombstonesFor } from "./session-sync-state";
+import { FOLLOW_RETRY_MS, activeFetchBuffers, lastLiveWriteByConv, bootstrapEtagByHost, tombstonesByConv, sessionSyncState, noteLiveWrite, tombstonesFor, clearConversationViewSnapshots, rememberConversationMessages, rememberedConversationMessages } from "./session-sync-state";
 
 let activeStream: { close: () => void; link: ReturnType<typeof createLiveLink>; mux: OarWsMultiplexer; teamId: string; url: string } | null = null;
 
@@ -65,6 +65,7 @@ export function setWorkspaceData(data: ReturnType<typeof bootstrapData>, opts?: 
     recentlyClosed.length = 0;
     lastLiveWriteByConv.clear();
     tombstonesByConv.clear();
+    clearConversationViewSnapshots();
     disposeAllTaskThreads();
     todoDetails.set({});
     rightTabs.update((tabs) => tabs.filter((t) => t.kind !== "task-thread"));
@@ -387,6 +388,7 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
           nextMessages = applyIncomingStreamMessage(prev, incoming, tombstonesFor(conversationId));
           return nextMessages;
         });
+        rememberConversationMessages(conversationId, nextMessages);
         if (incoming.role === "assistant" && incomingText.trim().length > 0) {
           advanceLatestAssistantMessage(draftScopeForView(activeView()), incoming.id);
           liveActivity.set("");
@@ -509,10 +511,18 @@ export function selectView(view: ActiveView) {
 function showView(view: ActiveView) {
   onSessionSwitch(draftScopeForView(view));
   const left = activeView();
+  const prevConvId = sessionSyncState.shownConversation;
+  if (prevConvId) rememberConversationMessages(prevConvId, messages());
+  const nextConvId = view.kind === "worker" ? null : conversationIdForView(view);
+  const nextMessages = nextConvId ? rememberedConversationMessages(nextConvId) : undefined;
   batch(() => {
     activeView.set(view);
     if (left.kind === "worker") releaseTaskThread(left.todoId);
-    closeCoordinatorStream();
+    switchCoordinatorStream(nextConvId);
+    messages.set(nextMessages ?? []);
+    messagesLoading.set(view.kind !== "worker" && nextConvId !== null && nextMessages === undefined);
+    messagesKept.set(false);
+    sessionSyncState.shownConversation = nextMessages !== undefined ? nextConvId : null;
     bumpArtifactRequest();
     artifacts.set([]);
     artifactStatus.set("ready");
