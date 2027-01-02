@@ -1,3 +1,4 @@
+import { isDocumentFile } from "../../lib/document-preview";
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
 import { parseAttachmentTokenLines } from "../../../../../packages/shared/src/protocol/attachment-token";
 import { type ArtifactOfAttachment, artifactScopeOf } from "../../../../../packages/shared/src/protocol/artifact";
@@ -144,7 +145,7 @@ export async function findNoteTarget(attachmentId: string): Promise<void> {
   if (!host || attachmentId === "" || todoOfAppNoteScope(attachmentId) !== null || attachmentId in targets()) return;
   try {
     const artifact = await fetchArtifactOf(host, attachmentId);
-    const found = artifact.kind === "page" || artifact.kind === "image" ? targetFrom(artifact) : null;
+    const found = artifact.kind === "page" || artifact.kind === "image" || isDocumentFile(artifact.fileName) ? targetFrom(artifact) : null;
     if (hostConfig() === host) targets.update((all) => ({ ...all, [attachmentId]: found }));
   } catch {
     if (hostConfig() === host) targets.update((all) => ({ ...all, [attachmentId]: null }));
@@ -211,10 +212,12 @@ async function loadNotes(host: HostConfig, teamId: string) {
 
 const THREAD = "thread:";
 
+const VERSIONED_KINDS = ["page", "image", "pdf", "docx", "other"];
+
 const filesOf = (host: HostConfig, scopeKey: string): Promise<CairnArtifact[]> =>
   (scopeKey.startsWith(THREAD)
-    ? fetchDesignPages(host, "threads", scopeKey.slice(THREAD.length), ["page", "image"])
-    : fetchDesignPages(host, "todos", scopeKey, ["page", "image"])
+    ? fetchDesignPages(host, "threads", scopeKey.slice(THREAD.length), VERSIONED_KINDS)
+    : fetchDesignPages(host, "todos", scopeKey, VERSIONED_KINDS)
   ).catch(() => []);
 
 async function followPages(host: HostConfig) {
@@ -243,7 +246,7 @@ async function followPages(host: HostConfig) {
 }
 
 async function showVersion(host: HostConfig, tabId: string, page: CairnArtifact, scopeKey: string) {
-  const html = await pageHtml(host, page.attachmentId).catch(() => null);
+  const html = await pageHtml(host, page.attachmentId, page.fileName).catch(() => null);
   const tab = rightTabs().find((candidate) => candidate.id === tabId);
   if (html === null || !tab?.outputItem || hostConfig() !== host) return;
   const before = tab.outputItem.artifact.attachmentId;

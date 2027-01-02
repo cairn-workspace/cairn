@@ -68,9 +68,6 @@ export function orchestrateTodo(deps: OrchestrateDeps, todoId: string) {
   if (record.routeOverride?.harness !== undefined) {
     extraDirectives.push(`Harness: ${record.routeOverride.harness}`);
   }
-  if (record.routeOverride?.helperPolicy !== undefined) {
-    extraDirectives.push(`Helper policy: ${record.routeOverride.helperPolicy}`);
-  }
   const content =
     extraDirectives.length > 0 ? `${baseContent}\n\n${extraDirectives.join('\n')}` : baseContent;
   const result = sendChiefMessage(

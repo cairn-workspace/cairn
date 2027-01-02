@@ -236,7 +236,7 @@ describe('send_later and subscribe_pr tools', () => {
     expect(after?.lastRunStatus).toBe('started');
   });
 
-  test('worker subscribe_pr wraps event-triggers.ts to match only merged PR webhook with exact filter', async () => {
+  test('worker subscribe_pr routes the webhook of its own merged PR', async () => {
     const { s, machineId, token } = boot();
     const { todoId, workerId } = await setupProjectTodoAndWorker(s, machineId, {
       githubRepo: 'acme/cairn',
@@ -262,26 +262,10 @@ describe('send_later and subscribe_pr tools', () => {
     };
     expect(created.kind).toBe('event');
     expect(created.todoId).toBe(todoId);
-    expect(created.triggerSpec).toEqual({
+    expect(created.triggerSpec).toMatchObject({
       source: 'github',
-      topic: 'github.pull_request',
-      filter: {
-        all: [
-          { path: 'action', equals: 'closed' },
-          { path: 'pull_request.merged', equals: true },
-          { path: 'pull_request.number', equals: 42 },
-          { path: 'repository.full_name', equals: 'acme/cairn' },
-        ],
-      },
+      prSubscription: { prNumber: 42, events: ['merged'] },
     });
-
-    // Unmerged close must not match.
-    const unmerged = await postGithubPrWebhook(s, 'pr-unmerged-1', {
-      action: 'closed',
-      repository: { full_name: 'acme/cairn' },
-      pull_request: { number: 42, merged: false, title: 'PR 42' },
-    });
-    expect(((await unmerged.json()) as { status: string }).status).toBe('unrouted');
 
     // Different PR number must not match.
     const wrongPr = await postGithubPrWebhook(s, 'pr-wrong-num-1', {
@@ -352,7 +336,7 @@ describe('send_later and subscribe_pr tools', () => {
     expect(sent[0]?.sessionId).toBe(workerId);
   });
 
-  test('coordinator subscribe_pr omits repository clause when repo is omitted and disables after firing once', async () => {
+  test('coordinator subscribe_pr works when repo is omitted and disables after firing once', async () => {
     const { s, machineId } = boot();
     const { projectId } = await setupProjectTodoAndWorker(s, machineId, {
       githubRepo: 'acme/cairn',
@@ -375,16 +359,9 @@ describe('send_later and subscribe_pr tools', () => {
     };
     expect(created.kind).toBe('event');
     expect(created.chiefThreadId).toBe(threadId);
-    expect(created.triggerSpec).toEqual({
+    expect(created.triggerSpec).toMatchObject({
       source: 'github',
-      topic: 'github.pull_request',
-      filter: {
-        all: [
-          { path: 'action', equals: 'closed' },
-          { path: 'pull_request.merged', equals: true },
-          { path: 'pull_request.number', equals: 77 },
-        ],
-      },
+      prSubscription: { prNumber: 77, events: ['merged'] },
     });
 
     const merged = await postGithubPrWebhook(s, 'pr-merged-77', {

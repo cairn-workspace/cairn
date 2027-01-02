@@ -51,7 +51,7 @@ describe('GET /api/server/drain-status', () => {
     });
   });
 
-  test('counts active coordinator turns, live worker/helper sessions, and active computer calls with zero cooldown', async () => {
+  test('counts active coordinator turns, live worker sessions, and active computer calls with zero cooldown', async () => {
     const s = bootServer({ authToken: null });
     servers.push(s);
     const now = Date.now();
@@ -149,9 +149,9 @@ describe('GET /api/server/drain-status', () => {
           updatedAt: now,
         },
         {
-          id: 'sess-helper-opening',
+          id: 'sess-worker-opening',
           teamId: s.team.id,
-          kind: 'helper',
+          kind: 'worker',
           runtime: 'codex',
           status: 'opening',
           epochCursors: {},

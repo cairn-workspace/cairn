@@ -86,101 +86,10 @@ export function readTopModels(
   logger?: Logger,
 ): TopModelsEnvelope {
   const stored = storedFavorites(db, teamId, logger);
-  const settings = readTopModelsSettings(db, teamId);
   return {
     models: stored.state === 'ok' ? stored.models.map(hydrated) : null,
     updatedAt: stored.state === 'absent' ? null : stored.updatedAt,
-    autoOrganize: settings.autoOrganize,
-    lastOrganizedAt: settings.lastOrganizedAt,
   };
-}
-
-export interface TopModelsSettingsRow {
-  autoOrganize: boolean;
-  autoOrganizeIntervalHours: number;
-  lastOrganizedAt: number | null;
-  lastInputFingerprint: string | null;
-}
-
-export const DEFAULT_AUTO_ORGANIZE_INTERVAL_HOURS = 168;
-
-export function readTopModelsSettings(db: FavoriteStore, teamId: string): TopModelsSettingsRow {
-  const row = db
-    .select({
-      autoOrganize: teamTopModels.autoOrganize,
-      autoOrganizeIntervalHours: teamTopModels.autoOrganizeIntervalHours,
-      lastOrganizedAt: teamTopModels.lastOrganizedAt,
-      lastInputFingerprint: teamTopModels.lastInputFingerprint,
-    })
-    .from(teamTopModels)
-    .where(eq(teamTopModels.teamId, teamId))
-    .get();
-  if (row === undefined) {
-    return {
-      autoOrganize: false,
-      autoOrganizeIntervalHours: DEFAULT_AUTO_ORGANIZE_INTERVAL_HOURS,
-      lastOrganizedAt: null,
-      lastInputFingerprint: null,
-    };
-  }
-  return {
-    autoOrganize: row.autoOrganize === true,
-    autoOrganizeIntervalHours:
-      row.autoOrganizeIntervalHours > 0
-        ? row.autoOrganizeIntervalHours
-        : DEFAULT_AUTO_ORGANIZE_INTERVAL_HOURS,
-    lastOrganizedAt: row.lastOrganizedAt ?? null,
-    lastInputFingerprint: row.lastInputFingerprint ?? null,
-  };
-}
-
-export function writeTopModelsSettings(
-  db: FavoriteStore,
-  teamId: string,
-  patch: { autoOrganize: boolean },
-): TopModelsEnvelope {
-  const existing = storedFavorites(db, teamId);
-  const now = nowMs();
-  db.insert(teamTopModels)
-    .values({
-      teamId,
-      models: '[]',
-      updatedAt: existing.state === 'absent' ? now : existing.updatedAt,
-      autoOrganize: patch.autoOrganize,
-      autoOrganizeIntervalHours: DEFAULT_AUTO_ORGANIZE_INTERVAL_HOURS,
-    })
-    .onConflictDoUpdate({
-      target: teamTopModels.teamId,
-      set: { autoOrganize: patch.autoOrganize },
-    })
-    .run();
-  return readTopModels(db, teamId);
-}
-
-export function recordTopModelsOrganizeMeta(
-  db: FavoriteStore,
-  teamId: string,
-  meta: { lastOrganizedAt: number; lastInputFingerprint: string },
-): void {
-  const existing = storedFavorites(db, teamId);
-  db.insert(teamTopModels)
-    .values({
-      teamId,
-      models: '[]',
-      updatedAt: existing.state === 'absent' ? meta.lastOrganizedAt : existing.updatedAt,
-      autoOrganize: false,
-      autoOrganizeIntervalHours: DEFAULT_AUTO_ORGANIZE_INTERVAL_HOURS,
-      lastOrganizedAt: meta.lastOrganizedAt,
-      lastInputFingerprint: meta.lastInputFingerprint,
-    })
-    .onConflictDoUpdate({
-      target: teamTopModels.teamId,
-      set: {
-        lastOrganizedAt: meta.lastOrganizedAt,
-        lastInputFingerprint: meta.lastInputFingerprint,
-      },
-    })
-    .run();
 }
 
 export function writeTopModels(
@@ -689,7 +598,7 @@ export function formatTopModelsPromptSection(
   });
   return [
     '## 常用模型 (Team Top Models)',
-    'Use this ordered pool for `dispatch_task` and `call_helper` (use structured role notes when matching owner intent):',
+    'Use this ordered pool for `dispatch_task` (use structured role notes when matching owner intent):',
     ...lines,
     '- Role match: when a model\'s role note clearly fits the task better than #1, pass `model: "<provider>/<modelId>"` (strictly from this list).',
     '- Default: omit `model` on `dispatch_task` to select #1 (trying in list order if unavailable, falling back to Coordinator model only when empty).',

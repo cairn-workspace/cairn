@@ -31,7 +31,7 @@ async function start(view: unknown) {
   const records = (n: number) => (req: StubRequest): StubResponse => {
     reads.push(req.url);
     const fresh = req.url.includes("afterSeq=");
-    return { status: 200, body: { records: fresh ? [] : recordsOf(n), summary: {}, latestGlobalSeq: 11, nativeAgents: [] } };
+    return { status: 200, body: { records: fresh ? [] : recordsOf(n), summary: {}, latestGlobalSeq: 11 } };
   };
   const app = await open("../../App.tsx", {
     platform: "macos", width: 1280, height: 820,

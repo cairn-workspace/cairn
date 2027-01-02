@@ -170,7 +170,7 @@ function makeSim(t, overrides = {}) {
       if (fs.existsSync(seedPath)) {
         try {
           const data = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
-          quitOnClose = data['cairn.close-behavior.v1'] === 'quit';
+          quitOnClose = data['cairn.release-check.quit-on-close'] === '1';
         } catch {
           quitOnClose = false;
         }
@@ -552,15 +552,16 @@ test('quit-on-close storage seed stays strictly under workDir and refuses runner
   assert.ok(written.length >= 4);
   const sample = path.join(env.APPDATA, 'dev.cairn.nsh', 'storage.json');
   const parsed = JSON.parse(fs.readFileSync(sample, 'utf8'));
-  assert.equal(parsed[installerExports.CLOSE_BEHAVIOR_STORAGE_KEY], 'quit');
-  assert.equal(installerExports.CLOSE_BEHAVIOR_STORAGE_KEY, 'cairn.close-behavior.v1');
+  for (const [key, value] of Object.entries(installerExports.QUIT_ON_CLOSE_STORAGE)) {
+    assert.equal(parsed[key], value);
+  }
   const storageKeysTs = fs.readFileSync(
     path.join(REPO_ROOT, 'apps/nsh/src/lib/storage-keys.ts'),
     'utf8',
   );
   assert.ok(
-    storageKeysTs.includes(`CLOSE_BEHAVIOR: "${installerExports.CLOSE_BEHAVIOR_STORAGE_KEY}"`),
-    'seeded storage key must match apps/nsh/src/lib/storage-keys.ts CLOSE_BEHAVIOR',
+    storageKeysTs.includes('RELEASE_CHECK_QUIT_ON_CLOSE: "cairn.release-check.quit-on-close"'),
+    'seeded storage key must match apps/nsh/src/lib/storage-keys.ts RELEASE_CHECK_QUIT_ON_CLOSE',
   );
 });
 
@@ -584,7 +585,7 @@ test('versioned outer+inner install quits on WM_CLOSE with seeded quit behavior 
   const seeded = JSON.parse(
     fs.readFileSync(path.join(launchEnv.APPDATA, cfg.id, 'storage.json'), 'utf8'),
   );
-  assert.equal(seeded['cairn.close-behavior.v1'], 'quit');
+  assert.equal(seeded['cairn.release-check.quit-on-close'], '1');
 });
 
 test('simulation guard: without close-on-quit seed WM_CLOSE leaves tray-minimized inner alive', async (t) => {

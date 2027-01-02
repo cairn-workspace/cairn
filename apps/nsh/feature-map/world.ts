@@ -1,3 +1,5 @@
+import { writeFile } from "fs/promises";
+import { SAMPLES } from "../test/outputs/document-samples.ts";
 import type { OpenOptions, StubResponse } from "nsh/test";
 import type { Situation } from "./map";
 import { runtimeTellsMore } from "./world-runtime.ts";
@@ -274,7 +276,6 @@ const worker = (sessionId: string, request: string, reply: string) => [
 const recordsOf = (sessionId: string) => {
   if (sessionId === "oar-t-merge") return worker(sessionId, "Safari 里登录按钮点不动", ANSWER);
   if (sessionId === "oar-t-run") return worker(sessionId, "给搜索结果加上高亮", "正在补键盘选择的测试。").slice(0, 7);
-  if (sessionId === HELPER.id) return worker(sessionId, "找出登录按钮外面盖着什么", "是加载遮罩，加载结束后没有放开点击。");
   if (sessionId === "oar-t-ask") return worker(sessionId, "登录页改用通行密钥", "通行密钥已经能注册和登录，还差一个决定。");
   return [];
 };
@@ -283,7 +284,6 @@ const recordsPage = (url: string) => {
   return ok({ records, summary: {}, latestGlobalSeq: records.at(-1)?.globalSeq ?? 0 });
 };
 
-const HELPER = { id: "agent-123456", parentSessionId: "oar-t-merge", kind: "helper", runtime: "pi", status: "completed" };
 
 const PROJECT_TALK = [
   said("pu", "user", "这周还剩什么没做完？", 3 * HOUR),
@@ -338,8 +338,8 @@ export const NETWORK: Network = {
   "GET *api/todos/*/design": ok({ pages: [] }),
   "GET *api/threads/*/design": ok({ pages: [{ fileName: "修复说明.html", kind: "page", current: { id: "v1", attachmentId: "page-1", seq: 1 } }] }),
   "GET *api/attachments/shot-1*": { status: 200, headers: { "content-type": "image/svg+xml" }, body: PICTURE },
+  "GET *api/attachments/report-1*": { status: 200, headers: { "content-type": "application/pdf" }, body: atob(SAMPLES.pdf) },
   "GET *api/attachments/*": { status: 200, headers: { "content-type": "text/html" }, body: "<body style='font:15px -apple-system;padding:32px'><h1>修复说明</h1><p>登录按钮在 Safari 里恢复正常。</p></body>" },
-  "GET *api/oar/sessions?kind=helper*": ok({ sessions: [HELPER] }),
   "GET *api/oar/sessions?*": ok({ sessions: [] }),
   "GET *api/oar/sessions/*/records*": (request) => recordsPage(request.url),
   "GET *api/oar/sessions/*/events*": stream,
@@ -379,10 +379,6 @@ export const NETWORK: Network = {
       requiresApiKey: provider !== "searxng", requiresBaseUrl: provider === "searxng", baseUrl: null,
     })),
   }),
-  "GET *api/teams/team-demo/tracing": ok({
-    managedByEnvironment: false, enabled: true, service: "langfuse", address: "https://langfuse.example.com", publicKey: "pk-lf-1f0c2a7e", hasKey: true, headerNames: [],
-    lastDelivery: { at: ago(2 * MIN), error: null },
-  }),
   "GET *api/computers": ok({
     computers: [
       { id: "desk", kind: "desktop", state: "running", machine: { id: "m1", name: "Mac Studio", online: true } },
@@ -390,6 +386,14 @@ export const NETWORK: Network = {
     ],
   }),
   "POST *api/teams/team-demo/computers/*/screen": ok({ path: "wss://cairn.test/screen", wsProtocols: [] }),
+  "GET *api/schedules/activity*": ok({
+    deliveries: [],
+    runs: [
+      { id: "run-3", scheduleId: "auto-1", triggerKind: "schedule", triggerKey: null, status: "completed", error: null, precheckOutput: null, createdAt: ago(10 * HOUR) },
+      { id: "run-2", scheduleId: "auto-1", triggerKind: "schedule", triggerKey: null, status: "failed", error: "Claude session could not start: the computer was offline", precheckOutput: null, createdAt: ago(34 * HOUR) },
+      { id: "run-1", scheduleId: "auto-1", triggerKind: "schedule", triggerKey: null, status: "skipped_running", error: null, precheckOutput: null, createdAt: ago(58 * HOUR) },
+    ],
+  }),
   "GET *api/schedules*": ok([
     { id: "auto-1", projectId: "p1", todoId: null, chiefThreadId: "chief-p1", kind: "cron", cron: "0 9 * * 1-5", prompt: "看一遍昨晚的报错，把新的问题分给助手", enabled: true, at: null, tz: "Asia/Shanghai", nextRunAt: NOW + 14 * HOUR, lastRunAt: ago(10 * HOUR), lastRunStatus: "ok", lastRunError: null, pausedReason: null, todo: null, thread: { title: "小店", projectName: "小店" } },
     { id: "auto-2", projectId: null, todoId: null, chiefThreadId: "coord-1", kind: "cron", cron: "0 18 * * 5", prompt: "汇总这周完成的任务", enabled: false, at: null, tz: "Asia/Shanghai", nextRunAt: null, lastRunAt: ago(5 * DAY), lastRunStatus: "ok", lastRunError: null, pausedReason: null, todo: null, thread: { title: "Coordinator", projectName: "Coordinator" } },
@@ -465,7 +469,6 @@ const DESKTOP = {
     [`GET ${BRIDGE}/host/tray`]: ok(TRAY),
     [`GET ${BRIDGE}/host/events`]: ok(""),
     [`GET ${BRIDGE}/host/awake`]: ok({ mode: "off", runnerActive: true, active: false, keepAwake: "system" }),
-    [`GET ${BRIDGE}/host/macos-unlock`]: ok({ supported: true, enabled: false, username: null, defaultUsername: "alex" }),
     [`POST ${BRIDGE}/host/presence/window`]: ok({}),
   },
 };
@@ -521,6 +524,19 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
           said("mk-u", "user", "登录检查的结果页做好了吗？", 3 * MIN),
           said("mk-a", "assistant", "做好了，名称在左，结果在右，没通过的排在最前。\n\n有一处想听你的：五项现在全部列出，通过的也列，用户多的时候会嫌长。<mark>要不要改成**有问题的才展开**，通过的收成一行？</mark>", 2 * MIN),
           said("quick-replies-mk", "system", JSON.stringify({ kind: "quick_replies", stepId: "mk", replies: ["改成只展开有问题的", "保持全部列出"] }), 2 * MIN),
+        ],
+      }),
+    },
+  },
+  "answer-with-a-pdf": {
+    // The tool that parts a PDF is part of macOS; the walk also runs on other systems.
+    modules: { process: { run: async (_command: string, args: string[]) => writeFile(`${args.at(-1)}/0.pdf`, Uint8Array.from(atob(SAMPLES.pdf), (c) => c.charCodeAt(0))) } },
+    network: {
+      "GET *api/conversations/coord-1/messages*": ok({
+        messages: [
+          ...COORDINATOR,
+          said("pdf-u", "user", "整理一份季度报告", 3 * MIN),
+          said("pdf-a", "assistant", "季度报告写好了，共两页。\n\n![季度报告.pdf](attachment:team-demo/report-1.pdf)", 2 * MIN),
         ],
       }),
     },

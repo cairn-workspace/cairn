@@ -3,11 +3,26 @@ import { type CompactionSummary, redactSecrets } from '@cairn/shared';
 export const DEFAULT_SHADOW_COMPACTION_TIMEOUT_MS = 300_000;
 
 const MAX_INCREMENTAL_TURN_CHARS = 1_200;
-const MAX_INCREMENTAL_BLOCK_CHARS = 8_000;
+const MAX_INCREMENTAL_TOOL_HINT_CHARS = 160;
+export const MAX_INCREMENTAL_BLOCK_CHARS = 8_000;
+export const INCREMENTAL_TURNS_HEADER = '[Incremental turns during shadow compaction]';
+export const INCREMENTAL_TURNS_FOOTER = '[End incremental turns]';
+
+const TOOL_HINT_KEYS = [
+  'title',
+  'path',
+  'Path',
+  'command',
+  'CommandLine',
+  'query',
+  'taskId',
+  'toolSummary',
+] as const;
 
 export interface ShadowIncrementalTurn {
   readonly prompt: string;
   readonly assistantText: string;
+  readonly toolActions?: readonly string[];
   readonly completedAt: number;
 }
 
@@ -27,12 +42,13 @@ export interface PreparedShadowSession<TLive> {
   readonly written?: WrittenSummary;
   readonly route: 'handoff';
   readonly memoryPrefixKey?: string;
+  readonly appendSystemPrompt?: string | null;
   readonly onDiscard?: () => void;
 }
 
 export interface ShadowCompactionSlot<TLive> {
   state: 'preparing' | 'ready';
-  readonly trigger: 'context_threshold' | 'idle_pre_ttl';
+  readonly trigger: 'context_threshold';
   readonly startedAt: number;
   readonly incrementalTurns: ShadowIncrementalTurn[];
   readonly abortController: AbortController;
@@ -56,8 +72,62 @@ function textOfStreamPayload(payload: unknown): string {
   return '';
 }
 
+function capRedacted(raw: string, maxChars: number): string {
+  const redacted = String(redactSecrets(raw).value ?? '').trim();
+  if (redacted.length <= maxChars) return redacted;
+  return `${redacted.slice(0, Math.max(0, maxChars - 1))}…`;
+}
+
+export function summarizeIncrementalToolAction(rawName: string, rawInput: unknown): string {
+  const cleanName = rawName.trim().replace(/^mcp__[^_]+__/, '');
+  if (cleanName === '' || cleanName === 'ToolSearch' || cleanName === 'DeferExecuteTool') {
+    return '';
+  }
+  let parsedInput: unknown = rawInput;
+  if (typeof rawInput === 'string' && rawInput.trim().startsWith('{')) {
+    try {
+      parsedInput = JSON.parse(rawInput) as unknown;
+    } catch {
+      parsedInput = null;
+    }
+  }
+  if (typeof parsedInput === 'object' && parsedInput !== null && !Array.isArray(parsedInput)) {
+    const obj = parsedInput as Record<string, unknown>;
+    for (const key of TOOL_HINT_KEYS) {
+      const candidate = obj[key];
+      if (typeof candidate === 'string' && candidate.trim() !== '') {
+        const hint = capRedacted(candidate, MAX_INCREMENTAL_TOOL_HINT_CHARS);
+        if (hint !== '') return `${cleanName}(${hint})`;
+      }
+    }
+  }
+  return cleanName;
+}
+
+function extractToolRecordAction(payload: unknown, seenCallIds: Set<string>): string {
+  if (typeof payload !== 'object' || payload === null) return '';
+  const entry = payload as Record<string, unknown>;
+  if (entry.stage === 'ended' || entry.stage === 'result') return '';
+  for (const idKey of ['callId', 'call_id', 'toolCallId', 'id']) {
+    const callId = entry[idKey];
+    if (typeof callId === 'string' && callId.trim() !== '') {
+      const normalized = callId.trim();
+      if (seenCallIds.has(normalized)) return '';
+      seenCallIds.add(normalized);
+      break;
+    }
+  }
+  for (const nameKey of ['tool', 'name', 'toolName']) {
+    const nameVal = entry[nameKey];
+    if (typeof nameVal === 'string' && nameVal.trim() !== '') {
+      return summarizeIncrementalToolAction(nameVal, entry.input ?? entry.arguments);
+    }
+  }
+  return '';
+}
+
 /**
- * Incremental user/assistant turns that completed after a shadow summary boundary
+ * Incremental user/tool/assistant turns that completed after a shadow summary boundary
  * so summary preparation never drops work done while it ran.
  */
 export function collectIncrementalTurnsSince(
@@ -70,12 +140,32 @@ export function collectIncrementalTurnsSince(
   maxTurns = 40,
 ): ShadowIncrementalTurn[] {
   const turns: ShadowIncrementalTurn[] = [];
+  const seenCallIds = new Set<string>();
   for (const record of records) {
     const at = typeof record.at === 'number' && Number.isFinite(record.at) ? record.at : 0;
     if (at <= boundaryAtMs) continue;
     if (record.kind === 'user') {
       const prompt = textOfStreamPayload(record.payload);
-      if (prompt !== '') turns.push({ prompt, assistantText: '', completedAt: at });
+      if (prompt !== '') {
+        seenCallIds.clear();
+        turns.push({ prompt, assistantText: '', completedAt: at });
+      }
+    } else if (record.kind === 'tool') {
+      const action = extractToolRecordAction(record.payload, seenCallIds);
+      if (action === '') continue;
+      const last = turns.at(-1);
+      if (last !== undefined && last.assistantText === '') {
+        const prevActions = last.toolActions ?? [];
+        if (!prevActions.includes(action)) {
+          turns[turns.length - 1] = {
+            ...last,
+            toolActions: [...prevActions, action],
+            completedAt: at,
+          };
+        }
+      } else {
+        turns.push({ prompt: '', assistantText: '', toolActions: [action], completedAt: at });
+      }
     } else if (record.kind === 'assistant') {
       const text = textOfStreamPayload(record.payload);
       if (text === '') continue;
@@ -90,32 +180,46 @@ export function collectIncrementalTurnsSince(
   return turns.length <= maxTurns ? turns : turns.slice(turns.length - maxTurns);
 }
 
-function capRedactedText(raw: string): string {
-  const redacted = String(redactSecrets(raw).value ?? '').trim();
-  if (redacted.length <= MAX_INCREMENTAL_TURN_CHARS) return redacted;
-  return `${redacted.slice(0, MAX_INCREMENTAL_TURN_CHARS)}…`;
-}
-
 export function formatShadowIncrementalTurns(
   turns: readonly ShadowIncrementalTurn[],
+  maxBlockChars = MAX_INCREMENTAL_BLOCK_CHARS,
 ): string | null {
   if (turns.length === 0) return null;
-  const lines: string[] = [];
-  let totalChars = 0;
-  for (const turn of turns) {
-    const userText = capRedactedText(turn.prompt);
-    const assistantText = capRedactedText(turn.assistantText);
+  const envelopeOverhead = INCREMENTAL_TURNS_HEADER.length + INCREMENTAL_TURNS_FOOTER.length + 2;
+  if (maxBlockChars <= envelopeOverhead + 2) return null;
+  const bodyBudget = maxBlockChars - envelopeOverhead;
+
+  const keptNewestFirst: string[] = [];
+  let usedChars = 0;
+  for (let i = turns.length - 1; i >= 0; i -= 1) {
+    const turn = turns[i];
+    if (turn === undefined) continue;
+    const userText = capRedacted(turn.prompt, MAX_INCREMENTAL_TURN_CHARS);
+    const toolsText =
+      turn.toolActions && turn.toolActions.length > 0
+        ? capRedacted(turn.toolActions.join(', '), MAX_INCREMENTAL_TURN_CHARS)
+        : '';
+    const assistantText = capRedacted(turn.assistantText, MAX_INCREMENTAL_TURN_CHARS);
     const entryLines: string[] = [];
     if (userText !== '') entryLines.push(`User: ${userText}`);
+    if (toolsText !== '') entryLines.push(`Tools: ${toolsText}`);
     if (assistantText !== '') entryLines.push(`Assistant: ${assistantText}`);
     const entry = entryLines.join('\n');
     if (entry === '') continue;
-    if (totalChars + entry.length > MAX_INCREMENTAL_BLOCK_CHARS) break;
-    lines.push(entry);
-    totalChars += entry.length;
+
+    if (keptNewestFirst.length === 0 && entry.length > bodyBudget) {
+      keptNewestFirst.push(`${entry.slice(0, Math.max(0, bodyBudget - 1))}…`);
+      break;
+    }
+    const separator = keptNewestFirst.length > 0 ? 1 : 0;
+    if (usedChars + separator + entry.length > bodyBudget) {
+      break;
+    }
+    keptNewestFirst.push(entry);
+    usedChars += separator + entry.length;
   }
-  if (lines.length === 0) return null;
-  return ['[Incremental turns during shadow compaction]', ...lines, '[End incremental turns]'].join(
+  if (keptNewestFirst.length === 0) return null;
+  return [INCREMENTAL_TURNS_HEADER, ...keptNewestFirst.reverse(), INCREMENTAL_TURNS_FOOTER].join(
     '\n',
   );
 }

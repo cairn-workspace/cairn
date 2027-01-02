@@ -5,6 +5,7 @@ import {
   buildTaskPromptText,
   CHIEF_REMOTE_TOOLS,
   type CitedSegment,
+  carriesOwnerWords,
   classifyDifficulty,
   coordinatorUpdateTodoParamsSchema,
   extractCoordinatorBriefing,
@@ -16,7 +17,6 @@ import {
   renderForwardedSteerText,
   renderForwardedWorkerPrompt,
   renderTaskText,
-  SHARED_HELPER_CONSTRAINT_OPEN,
   type TaskRequest,
   type TaskSegment,
   titleAuthor,
@@ -339,14 +339,6 @@ describe('ownerWordsOfWorkerPrompt', () => {
     expect(ownerWordsOfWorkerPrompt(prompt)).toBe(`${first}\n\n再补一句`);
   });
 
-  it('drops the shared-checkout rule put in front of a Helper task, and only there', () => {
-    const rule = `${SHARED_HELPER_CONSTRAINT_OPEN} You are strictly read-only.`;
-    expect(ownerWordsOfWorkerPrompt(`${rule}\n\nRun date`)).toBe('Run date');
-    expect(ownerWordsOfWorkerPrompt(rule)).toBe(rule);
-    const quoted = `Explain this:\n${rule}`;
-    expect(ownerWordsOfWorkerPrompt(quoted)).toBe(quoted);
-  });
-
   it('leaves text that carries no complete forwarded block unchanged', () => {
     expect(ownerWordsOfWorkerPrompt('请修复登录')).toBe('请修复登录');
     const unterminated = '[Forwarded verbatim from the owner]\n> 半截';
@@ -381,6 +373,19 @@ describe('ownerWordsOfWorkerPrompt', () => {
 
     const unterminatedBriefing = '请修复悬停浮卡组件\n\n[Briefing from the Coordinator: unclosed';
     expect(ownerWordsOfWorkerPrompt(unterminatedBriefing)).toBe(unterminatedBriefing);
+  });
+});
+
+describe('carriesOwnerWords', () => {
+  const open = '[Forwarded verbatim from the owner]';
+  const close = '[End of forwarded owner message]';
+
+  it('is true only for a prompt with a complete forwarded owner block', () => {
+    expect(carriesOwnerWords(`Context\n${open}\nFix the login\n${close}`)).toBe(true);
+    expect(carriesOwnerWords('Look at the failing check')).toBe(false);
+    expect(carriesOwnerWords(`Look at this\n${close}`)).toBe(false);
+    expect(carriesOwnerWords(`${open}\nFix the login`)).toBe(false);
+    expect(carriesOwnerWords(`${close}\n${open}\nFix the login`)).toBe(false);
   });
 });
 

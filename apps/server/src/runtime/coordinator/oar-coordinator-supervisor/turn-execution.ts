@@ -11,6 +11,7 @@ import {
   type StepActivity,
 } from '@cairn/shared';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
+import { classifyPromptCacheTurn } from '@cairn/shared/prompt-cache-audit';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { noteModelFailure } from '../../../accounts/providers/model-liveness.js';
 import {
@@ -21,10 +22,8 @@ import { chiefMessage, coordinatorInput } from '../../../db/schema.js';
 import { HttpError } from '../../../lib/errors.js';
 import { newRecordId, nowMs } from '../../../lib/ids.js';
 import { markSessionMemoryDelivered } from '../../../memory/memory-prefix-cache.js';
-import {
-  COORDINATOR_MEMORY_FLUSH_PROMPT,
-  TOOL_ACCESS_PROBE_PROMPT,
-} from '../../../prompts/coordinator.js';
+import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../../../prompts/coordinator.js';
+import { summarizeIncrementalToolAction } from '../../../runtime/conversations/shadow-compaction.js';
 import { writeTurnLockFile } from '../../../runtime/oar/oar-pi-turn-lock-extension.js';
 import { emitLangfuseScore } from '../../../system/runtime-otel.js';
 import { recordTurnInjection } from '../context-inspection.js';
@@ -51,8 +50,8 @@ import { createAskUserProgressTracker, resolveHotHoldRecoveryPrompt } from './as
 import {
   applyReadyShadowSwap,
   compactAfterOverflow,
+  resolveModelCacheTtlMs,
   scheduleBackgroundCompaction,
-  schedulePreTtlIdleCompaction,
 } from './compaction.js';
 import { useModelChangeSummary } from './model-change-summary.js';
 import { buildNativeToolAuditCard, isNativeNonMcpToolCall } from './native-tool-audit.js';
@@ -65,13 +64,18 @@ import {
   isThinkingSignatureMismatchError,
 } from './prompts.js';
 import {
+  buildCoordinatorPrefixSnapshot,
   clearBackgroundCompactionTimer,
-  clearIdleCompactionTimer,
   moveThreadToAccount,
   recordCoordinatorUsage,
   reopenFreshSession,
   selectAccount,
 } from './session-lifecycle.js';
+import {
+  calledToolLately,
+  NO_TOOLS_ERROR,
+  probeCoordinatorToolAccess,
+} from './tool-access-probe.js';
 import { recordTurnTelemetry, type TurnToolCallEntry } from './turn-telemetry.js';
 import type {
   CoordinatorTurnInput,
@@ -80,70 +84,12 @@ import type {
   SupervisorState,
 } from './types.js';
 
-/** How long one tool call vouches for a session. */
-export const TOOL_CALL_VOUCHES_MS = 15 * 60_000;
-
-const NO_TOOLS_ERROR =
-  'quota: this model answered without any tools, which happens when its usage limit is reached. Nothing was done. Choose another model, or try again later.';
-
-function calledToolLately(managed: ManagedThreadSession): boolean {
-  return managed.toolCallAt !== null && nowMs() - managed.toolCallAt < TOOL_CALL_VOUCHES_MS;
-}
-
-async function probeCoordinatorToolAccess(
-  managed: ManagedThreadSession,
-  signal: AbortSignal,
-): Promise<boolean> {
-  if (signal.aborted) return false;
-  let calledTool = false;
-  let resolveProbe!: () => void;
-  const probeDone = new Promise<void>((resolve) => {
-    resolveProbe = resolve;
-  });
-  const onAbort = (): void => {
-    resolveProbe();
-  };
-  const onProbeRaw = (record: RawEvent): void => {
-    if (record.kind === 'frame' && record.agentPath.length === 0) {
-      for (const event of record.body.events) {
-        if (event.kind === 'tool_call_started') {
-          calledTool = true;
-        } else if (event.kind === 'turn_ended' || event.kind === 'input_dropped') {
-          resolveProbe();
-        }
-      }
-    } else if (
-      record.kind === 'response' &&
-      (record.body.kind === 'rejected' ||
-        record.body.kind === 'exited' ||
-        record.body.kind === 'released')
-    ) {
-      resolveProbe();
-    }
-  };
-  managed.rawEventListeners.add(onProbeRaw);
-  signal.addEventListener('abort', onAbort, { once: true });
-  try {
-    const outcome = await managed.live.prompt(TOOL_ACCESS_PROBE_PROMPT);
-    if (outcome.kind === 'rejected') return false;
-    await probeDone;
-    await managed.live.waitForIdle();
-    return calledTool;
-  } catch {
-    return false;
-  } finally {
-    signal.removeEventListener('abort', onAbort);
-    managed.rawEventListeners.delete(onProbeRaw);
-  }
-}
-
 export async function executeTurn(
   state: SupervisorState,
   managed: ManagedThreadSession,
   input: CoordinatorTurnInput,
   timing?: { readonly coldOpen: boolean; readonly sessionOpenMs: number },
 ): Promise<CoordinatorTurnResult> {
-  clearIdleCompactionTimer(state, managed);
   clearBackgroundCompactionTimer(state, managed);
   let suppressTextStream = input.suppressTextStream === true;
   const promptText = formatTurnPrompt(input);
@@ -1180,15 +1126,42 @@ export async function executeTurn(
       input.prompt !== COORDINATOR_MEMORY_FLUSH_PROMPT &&
       managed.shadowCompaction !== null
     ) {
+      const toolActions = toolOrder
+        .map((id) => toolCalls.get(id))
+        .filter((entry): entry is TurnToolCallEntry => entry !== undefined)
+        .map((entry) => summarizeIncrementalToolAction(entry.name, entry.arguments))
+        .filter((summary) => summary !== '');
       managed.shadowCompaction.incrementalTurns.push({
         prompt: promptText,
         assistantText: finalAssistantText,
+        ...(toolActions.length > 0 ? { toolActions } : {}),
         completedAt: nowMs(),
       });
     }
     const suggestedReplies = repliesTail.take();
     const droppedSuggestedRepliesCount = repliesTail.takeDroppedCount();
     const summaryTokenUsage = buildMessageTokenUsage(turnUsage);
+    if (summaryTokenUsage.total > 0) {
+      const currSnapshot = buildCoordinatorPrefixSnapshot(managed, nowMs());
+      const prevSnapshot = state.lastCacheAuditSnapshotByThread.get(managed.threadId) ?? null;
+      state.cacheAudit.record(
+        classifyPromptCacheTurn({
+          prev: prevSnapshot,
+          curr: currSnapshot,
+          ttlMs: resolveModelCacheTtlMs(state, managed),
+          usage: {
+            input: turnUsage.input,
+            cacheRead: turnUsage.cacheRead,
+            cacheWrite: turnUsage.cacheWrite,
+          },
+          scope: 'coordinator',
+          conversationId: managed.sessionId,
+          threadId: managed.threadId,
+          ...(input.messageId !== undefined ? { stepId: input.messageId } : {}),
+        }),
+      );
+      state.lastCacheAuditSnapshotByThread.set(managed.threadId, currSnapshot);
+    }
     return {
       sessionId: managed.sessionId,
       runtimeSessionId: managed.live.runtimeSessionId,
@@ -1228,8 +1201,6 @@ export async function executeTurn(
     ) {
       if (managed.compactDue) {
         scheduleBackgroundCompaction(state, managed);
-      } else {
-        schedulePreTtlIdleCompaction(state, managed);
       }
     }
     void state.ops.drainQueue(managed);

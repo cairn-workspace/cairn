@@ -33,7 +33,7 @@ import {
   foldedCoordinator,
   openNativeMenu,
   openSettings,
-  requestQuotaEnsureFresh,
+  refreshQuotaOnShow,
   runnersPopoverOpen,
   sidebarAccountsDetailOpen,
   searchOpen,
@@ -148,11 +148,6 @@ export const COLLAPSED_ACTIONS_RIGHT = SIDEBAR_TOGGLE_LEFT + 36 + 6 + 36;
 
 export function TopActionsCapsule(props: { windowButtons?: boolean }) {
   const open = runnersPopoverOpen;
-  effect(() => {
-    const m = drilledMachine();
-    sidebarAccountsDetailOpen.set(Boolean(open() && m));
-    if (open() && m?.online) requestQuotaEnsureFresh("open", "panel_open", [m.id]);
-  });
   cleanup(() => {
     sidebarAccountsDetailOpen.set(false);
   });
@@ -163,6 +158,11 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
   const active = () => currentMachine();
   const anyAttention = () => machines().some((m) => machineNeedsAttention(m));
   const drilledMachine = () => machines().find((m) => m.id === drillMachineId()) ?? null;
+  const shownMachine = () => (open() ? drilledMachine() : null);
+  effect(() => {
+    sidebarAccountsDetailOpen.set(shownMachine() !== null);
+  });
+  refreshQuotaOnShow(shownMachine);
   const signIn = (host: CairnMachine, vendor: string) => {
     open.set(false);
     void addAccount(host, vendor, "main");
@@ -734,7 +734,7 @@ export function Sidebar() {
       macos={{
         backdrop: { material: "sidebar", blending: "behindWindow", state: "followsWindowActiveState" },
       }}
-      class={`flex-1 border-r-[0.5px] border-transparent ${SIDEBAR_GROUND}`}
+      class={`flex-1 ${SIDEBAR_GROUND}`}
       style={{ position: "relative" }}
     >
       <View testID="sidebar-divider" class="bg-foreground/[0.25]" style={{ position: "absolute", zIndex: 5, top: 0, bottom: 0, right: 0, width: 1, pointerEvents: "none" }} />

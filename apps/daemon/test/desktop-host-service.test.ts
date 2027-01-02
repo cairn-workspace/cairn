@@ -31,7 +31,7 @@ describe('desktop-host loopback bridge onto @cairn/shared/client-host (#6007)', 
     for (const fn of cleanups.splice(0).reverse()) await fn();
   });
 
-  test('guards auth/origin and bridges remotes, switch, awake, presence, tray, unlock, lan, and notifications', async () => {
+  test('guards auth/origin and bridges remotes, switch, awake, presence, tray, lan, and notifications', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'cairn-dh-bridge-'));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -169,10 +169,6 @@ describe('desktop-host loopback bridge onto @cairn/shared/client-host (#6007)', 
     expect(
       remoteCalls.some((c) => c.path === '/api/teams/team-1/notifications/todo-1/delivery-failed'),
     ).toBe(true);
-
-    const unlock = await reqJson('GET', '/host/macos-unlock');
-    expect(unlock.status).toBe(200);
-    expect(unlock.json.supported).toBe(false);
 
     const channel = await reqJson('GET', '/host/update-channel');
     expect(channel.status).toBe(404);

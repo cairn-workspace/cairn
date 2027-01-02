@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -272,13 +272,5 @@ describe('AutoDream coordinator model runner & async team background wiring (#59
     expect(prompt).toContain('MEMORY.md');
     expect(prompt).toContain('never adds a new claim');
     expect(prompt).toContain('hedged line into a firm one');
-  });
-
-  test('server entrypoint wires async AutoDream background tick with coordinator model resolver', () => {
-    const src = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
-    expect(src).toContain('maybeRunAutoDreamForTeamAsync');
-    expect(src).toContain('createCoordinatorAutoDreamResolver');
-    expect(src).toContain('createAutoDreamBackgroundTick');
-    expect(src).not.toContain('maybeRunAutoDreamForTeam({');
   });
 });

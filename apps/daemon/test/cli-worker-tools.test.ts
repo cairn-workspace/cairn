@@ -119,6 +119,14 @@ describe('cli-worker-tools', () => {
       attachmentIds: ['att-1'],
     });
 
+    await expect(
+      askUser?.invoke({
+        requestId: 'req-4',
+        questions: [...baseQuestions, ...baseQuestions],
+        attachmentIds: ['att-1', 'att-2'],
+      }),
+    ).rejects.toThrow('which file belongs to which question');
+
     expect(bodies).toHaveLength(3);
     expect('attachmentIds' in (bodies[0] ?? {})).toBe(false);
     expect('attachmentIds' in (bodies[1] ?? {})).toBe(false);

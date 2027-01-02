@@ -11,9 +11,10 @@ import type {
   PromptCacheAuditSummary,
 } from '@cairn/shared/prompt-cache-audit';
 import { and, desc, eq, isNull, notLike, sql } from 'drizzle-orm';
-import { chiefThread, machine } from '../../db/schema.js';
+import { chiefThread, type machine } from '../../db/schema.js';
 import { notFound } from '../../lib/errors.js';
 import type { MachineDeps } from '../../machines/machine-deps.js';
+import { selectActiveTeamMachines } from '../../machines/machine-display.js';
 import type { ShadowCompactionInspection } from '../../runtime/conversations/shadow-compaction.js';
 import { readDeployStatus } from '../../system/deploy-status.js';
 import { readServerVersionInfo } from '../../system/server-version.js';
@@ -26,12 +27,10 @@ function teamMachines(
   db: CoordinatorDiagnosticsDepsDb,
   teamId: string,
 ): Array<typeof machine.$inferSelect> {
-  return db
-    .select()
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-    .orderBy(desc(machine.lastSeenAt))
-    .all();
+  return selectActiveTeamMachines(db, teamId).sort(
+    (a, b) =>
+      (b.lastSeenAt ?? Number.NEGATIVE_INFINITY) - (a.lastSeenAt ?? Number.NEGATIVE_INFINITY),
+  );
 }
 
 type CoordinatorDiagnosticsDepsDb = Parameters<typeof coordinatorToolNames>[0];

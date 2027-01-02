@@ -1,7 +1,7 @@
 import type { AskUserQuestionContent } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { chiefMessage, coordinatorInput, session } from '../src/db/schema.js';
+import { chiefMessage, coordinatorInput, oarSessionFollowup, session } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { askQuestionContentOf } from '../src/runtime/coordinator/coordinator-question-store.js';
@@ -56,6 +56,11 @@ async function asked(opts: Parameters<typeof board>[0] & { park?: boolean } = {}
         body: JSON.stringify({ answers: [{ header: '合并确认', text }] }),
       },
     );
+  const skip = () =>
+    t.srv.app.request(
+      `/api/teams/${t.srv.team.id}/chief/threads/${threadId}/questions/ask-merge/cancel`,
+      { method: 'POST' },
+    );
   const turns = () => t.srv.db.select().from(coordinatorInput).all().length;
   const commit = async (headSha: string) => {
     const store = oarStreamStoreOf(t.srv.ctx);
@@ -98,7 +103,7 @@ async function asked(opts: Parameters<typeof board>[0] & { park?: boolean } = {}
       .all()
       .flatMap((row) => askQuestionContentOf(row.content) ?? [])
       .filter((content) => content.status === 'pending');
-  return { ...t, ask, card, pendingCards, answer, answerText, turns, commit };
+  return { ...t, ask, card, pendingCards, answer, answerText, skip, turns, commit };
 }
 
 describe('the merge confirmation card', () => {
@@ -153,13 +158,47 @@ describe('the merge confirmation card', () => {
     expect(await held).toMatchObject({ status: 'answered', merge: 'started' });
   });
 
-  test('any other answer merges nothing and goes to the Coordinator', async () => {
+  test.each([
+    ['the owner in their own words', '图标没有了，补回来，再真实测一遍'],
+    ['the option to keep changing', '暂不合并，继续修改'],
+    ['the option to only open a pull request', '仅提 PR 暂不合并'],
+  ])('%s: the answer goes to the Worker and starts no Coordinator turn', async (_who, words) => {
     const t = await asked();
     await t.ask('ask-merge');
     const before = t.turns();
-    expect((await t.answer('暂不合并，继续修改')).status).toBe(200);
+    const from = t.sent.length;
+    expect((await t.answer(words)).status).toBe(200);
+    expect(t.task()).toMatchObject({ phase: 'building' });
     expect(t.task().ship ?? null).toBeNull();
-    expect(t.turns()).toBe(before + 1);
+    expect(t.turns()).toBe(before);
+    expect(t.card()).toMatchObject({ status: 'answered', answers: [{ choices: [words] }] });
+    const followups = t.srv.db
+      .select()
+      .from(oarSessionFollowup)
+      .where(eq(oarSessionFollowup.sessionId, 'sess_box'))
+      .all();
+    expect(followups).toHaveLength(1);
+    expect(followups[0]?.text).toContain(words);
+    expect(t.sent.length).toBeGreaterThan(from);
+  });
+
+  test('feedback written after the option keeps its words on the way to the Worker', async () => {
+    const t = await asked();
+    await t.ask('ask-merge');
+    const before = t.turns();
+    expect((await t.answerText('暂不合并，继续修改：数字再大一点')).status).toBe(200);
+    expect(t.turns()).toBe(before);
+    expect(t.srv.db.select().from(oarSessionFollowup).get()?.text).toContain('数字再大一点');
+  });
+
+  test('closing the card without an answer starts nobody', async () => {
+    const t = await asked();
+    await t.ask('ask-merge');
+    const before = t.turns();
+    const from = t.sent.length;
+    expect((await t.skip()).status).toBe(200);
+    expect(t.card().status).toBe('cancelled');
+    expect([t.turns(), t.sent.length]).toEqual([before, from]);
   });
 
   test('feedback that cannot reach the worker leaves the card waiting', async () => {

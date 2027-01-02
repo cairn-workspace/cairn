@@ -1,6 +1,10 @@
 import dns from 'node:dns/promises';
 import net from 'node:net';
+import { envProxyPlan } from '@cairn/shared/env-proxy';
+import { isFakeIpAddress, isPrivateAddress } from '@cairn/shared/private-address';
+import { EnvHttpProxyAgent, fetch as undiciFetch } from 'undici';
 import { HttpError } from '../lib/errors.js';
+import { undiciResponseToWebResponse } from './connector-url-safety.js';
 
 export const WEB_FETCH_USER_AGENT = 'Cairn-WebFetch/1.0';
 const WEB_FETCH_TIMEOUT_MS = 15_000;
@@ -28,42 +32,11 @@ export interface WebFetchResult {
 export interface WebFetchOptions {
   readonly fetchImpl?: typeof fetch;
   readonly dnsLookupImpl?: (hostname: string) => Promise<readonly { address: string }[]>;
-}
-
-function isBlockedIpv4(ip: string): boolean {
-  const parts = ip.split('.').map((p) => Number.parseInt(p, 10));
-  if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) {
-    return true;
-  }
-  const [a = 0, b = 0] = parts;
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 198 && (b === 18 || b === 19)) return true;
-  if (a >= 224) return true;
-  return false;
-}
-
-function isBlockedIpv6(rawIp: string): boolean {
-  const ip = rawIp.toLowerCase().split('%')[0] ?? '';
-  if (ip === '::' || ip === '::1') return true;
-  if (ip.startsWith('::ffff:')) {
-    const mapped = ip.slice('::ffff:'.length);
-    if (net.isIPv4(mapped)) return isBlockedIpv4(mapped);
-    return true;
-  }
-  if (ip.startsWith('fc') || ip.startsWith('fd')) return true;
-  if (/^fe[89ab]/.test(ip)) return true;
-  return false;
+  readonly env?: NodeJS.ProcessEnv;
 }
 
 export function isBlockedIpAddress(rawIp: string): boolean {
-  const family = net.isIP(rawIp);
-  if (family === 4) return isBlockedIpv4(rawIp);
-  if (family === 6) return isBlockedIpv6(rawIp);
-  return true;
+  return isPrivateAddress(rawIp) || isFakeIpAddress(rawIp);
 }
 
 function isBlockedHostnameLiteral(hostname: string): boolean {
@@ -73,7 +46,9 @@ function isBlockedHostnameLiteral(hostname: string): boolean {
     lower === 'localhost' ||
     lower.endsWith('.localhost') ||
     lower.endsWith('.local') ||
-    lower === 'metadata.google.internal'
+    lower.endsWith('.internal') ||
+    lower === 'metadata.google.internal' ||
+    lower === 'metadata.goog'
   ) {
     return true;
   }
@@ -83,6 +58,7 @@ function isBlockedHostnameLiteral(hostname: string): boolean {
 async function assertSafePublicUrl(
   rawUrl: string,
   dnsLookupImpl: (hostname: string) => Promise<readonly { address: string }[]>,
+  allowFakeIpWhenProxied: boolean,
 ): Promise<URL> {
   let parsed: URL;
   try {
@@ -98,12 +74,12 @@ async function assertSafePublicUrl(
   }
   const hostname = parsed.hostname.replace(/^\[|\]$/g, '');
   if (isBlockedHostnameLiteral(hostname)) {
-    throw new HttpError(403, `Blocked private or local host: ${hostname}`);
+    throw new HttpError(403, `[private_host] Blocked private or local host: ${hostname}`);
   }
   const ipFamily = net.isIP(hostname);
   if (ipFamily !== 0) {
     if (isBlockedIpAddress(hostname)) {
-      throw new HttpError(403, `Blocked private or loopback IP: ${hostname}`);
+      throw new HttpError(403, `[private_host] Blocked private or loopback IP: ${hostname}`);
     }
     return parsed;
   }
@@ -117,8 +93,18 @@ async function assertSafePublicUrl(
     throw new HttpError(502, `Host resolved to no addresses: ${hostname}`);
   }
   for (const entry of addresses) {
-    if (isBlockedIpAddress(entry.address)) {
-      throw new HttpError(403, `Blocked host resolving to private/loopback IP: ${hostname}`);
+    if (isFakeIpAddress(entry.address)) {
+      if (allowFakeIpWhenProxied) continue;
+      throw new HttpError(
+        403,
+        `[fake_ip_without_proxy] ${hostname} resolved to proxy Fake-IP (${entry.address}) without HTTP_PROXY/HTTPS_PROXY configured`,
+      );
+    }
+    if (isPrivateAddress(entry.address)) {
+      throw new HttpError(
+        403,
+        `[private_host] Blocked host resolving to private/loopback IP: ${hostname}`,
+      );
     }
   }
   return parsed;
@@ -254,7 +240,23 @@ export async function executeWebFetch(
   request: WebFetchRequest,
   options: WebFetchOptions = {},
 ): Promise<WebFetchResult> {
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const { proxy } = envProxyPlan(options.env ?? process.env);
+  const allowFakeIpWhenProxied = proxy !== null;
+  const proxyDispatcher =
+    options.fetchImpl === undefined && options.env !== undefined && proxy !== null
+      ? new EnvHttpProxyAgent(proxy)
+      : undefined;
+  const fetchImpl: typeof fetch =
+    options.fetchImpl ??
+    (proxyDispatcher !== undefined
+      ? async (input, init) => {
+          const res = await undiciFetch(input instanceof Request ? input.url : input, {
+            ...(init as Parameters<typeof undiciFetch>[1]),
+            dispatcher: proxyDispatcher,
+          });
+          return undiciResponseToWebResponse(res);
+        }
+      : fetch);
   const dnsLookupImpl =
     options.dnsLookupImpl ?? ((hostname: string) => dns.lookup(hostname, { all: true }));
   const maxChars = Math.min(
@@ -262,12 +264,25 @@ export async function executeWebFetch(
     Math.max(WEB_FETCH_MIN_MAX_CHARS, Math.trunc(request.maxChars ?? WEB_FETCH_DEFAULT_MAX_CHARS)),
   );
 
-  let currentUrl = await assertSafePublicUrl(request.url.trim(), dnsLookupImpl);
+  let currentUrl = await assertSafePublicUrl(
+    request.url.trim(),
+    dnsLookupImpl,
+    allowFakeIpWhenProxied,
+  );
   let response: Response | null = null;
-  for (let hop = 0; hop <= WEB_FETCH_MAX_REDIRECTS; hop += 1) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), WEB_FETCH_TIMEOUT_MS);
-    try {
+  let activeTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearActiveTimer = () => {
+    if (activeTimer !== null) {
+      clearTimeout(activeTimer);
+      activeTimer = null;
+    }
+  };
+  let rawBuffer: Buffer;
+  try {
+    for (let hop = 0; hop <= WEB_FETCH_MAX_REDIRECTS; hop += 1) {
+      const controller = new AbortController();
+      clearActiveTimer();
+      activeTimer = setTimeout(() => controller.abort(), WEB_FETCH_TIMEOUT_MS);
       response = await fetchImpl(currentUrl.toString(), {
         method: 'GET',
         redirect: 'manual',
@@ -278,27 +293,29 @@ export async function executeWebFetch(
             'text/html,application/xhtml+xml,text/plain,text/markdown,application/json;q=0.9,*/*;q=0.1',
         },
       });
-    } finally {
-      clearTimeout(timer);
-    }
 
-    const location = response.headers.get('location');
-    if (response.status >= 300 && response.status < 400 && location !== null) {
-      if (hop === WEB_FETCH_MAX_REDIRECTS) {
-        throw new HttpError(502, `Too many redirects while fetching ${request.url}`);
+      const location = response.headers.get('location');
+      if (response.status >= 300 && response.status < 400 && location !== null) {
+        clearActiveTimer();
+        if (hop === WEB_FETCH_MAX_REDIRECTS) {
+          throw new HttpError(502, `Too many redirects while fetching ${request.url}`);
+        }
+        const nextRaw = new URL(location, currentUrl).toString();
+        currentUrl = await assertSafePublicUrl(nextRaw, dnsLookupImpl, allowFakeIpWhenProxied);
+        continue;
       }
-      const nextRaw = new URL(location, currentUrl).toString();
-      currentUrl = await assertSafePublicUrl(nextRaw, dnsLookupImpl);
-      continue;
+      break;
     }
-    break;
-  }
 
-  if (response === null) {
-    throw new HttpError(502, `No response received for ${request.url}`);
+    if (response === null) {
+      throw new HttpError(502, `No response received for ${request.url}`);
+    }
+    rawBuffer = Buffer.from(await response.arrayBuffer());
+  } finally {
+    clearActiveTimer();
+    await proxyDispatcher?.close().catch(() => {});
   }
   const contentType = response.headers.get('content-type') ?? 'application/octet-stream';
-  const rawBuffer = Buffer.from(await response.arrayBuffer());
   const limited =
     rawBuffer.length > WEB_FETCH_MAX_BYTES ? rawBuffer.subarray(0, WEB_FETCH_MAX_BYTES) : rawBuffer;
   const body = limited.toString('utf8');

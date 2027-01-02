@@ -269,6 +269,11 @@ export interface GithubPrCommentItem {
   createdAt: number | null;
 }
 
+export interface GithubMergeQueueExit {
+  id: string;
+  createdAt: number;
+}
+
 export interface GithubPrReviewItem {
   id: number;
   body: string;
@@ -332,6 +337,45 @@ export async function githubPullIssueComments(
   if (got === null) return null;
   if (got.notModified) return { notModified: true, etag: opts.etag ?? null, items: [] };
   return { notModified: false, etag: got.etag, items: parseCommentItems(got.data) };
+}
+
+/** When the pull request last left the merge queue, or null while it is in it or never was. */
+export async function githubPullLeftMergeQueue(
+  fetchImpl: FetchLike,
+  token: string | null,
+  owner: string,
+  repo: string,
+  prNumber: number,
+  opts: { etag?: string | null } = {},
+): Promise<GithubListPage<GithubMergeQueueExit> | null> {
+  const got = await conditionalGet(
+    fetchImpl,
+    token,
+    opts.etag,
+    FETCH_TIMEOUT_MS,
+    (octokit, headers) =>
+      octokit.rest.issues.listEvents({
+        owner,
+        repo,
+        issue_number: prNumber,
+        per_page: CHECK_RUNS_PER_PAGE,
+        headers,
+      }),
+  );
+  if (got === null) return null;
+  if (got.notModified) return { notModified: true, etag: opts.etag ?? null, items: [] };
+  const queue = (Array.isArray(got.data) ? got.data : []).filter(
+    (item: { event?: unknown }) =>
+      item.event === 'added_to_merge_queue' || item.event === 'removed_from_merge_queue',
+  ) as Array<{ id?: unknown; event: string; created_at?: unknown }>;
+  const last = queue.at(-1);
+  const at = Date.parse(String(last?.created_at));
+  const left = last?.event === 'removed_from_merge_queue' && Number.isFinite(at);
+  return {
+    notModified: false,
+    etag: got.etag,
+    items: left ? [{ id: String(last.id), createdAt: at }] : [],
+  };
 }
 
 export async function githubPullReviewComments(

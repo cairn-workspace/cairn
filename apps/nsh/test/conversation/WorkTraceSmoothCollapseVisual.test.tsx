@@ -249,7 +249,6 @@ test("visual acceptance: WorkTrace preserves key across empty thinking, cascades
           activeRun: coordActiveRun,
         },
       }),
-      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       ...oarRoutes,
     },
   });

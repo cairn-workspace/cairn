@@ -32,7 +32,7 @@ sequenceDiagram
 
 - **技术栈**：Rust 宿主（`apps/nsh/native`）叠加响应式 TSX 视图（`apps/nsh/App.tsx`、`apps/nsh/src/api/`、`apps/nsh/src/lib/`、`apps/nsh/src/store/`）。
 - **本机模式（`apps/nsh/src/api/this-computer.ts`）**：按 `runsTasksHere` 启停本机内嵌服务端或本机执行机，退出/登出自动回收。
-- **主机迁移（`apps/server/src/services/system/host-migration.ts`、`apps/nsh/src/lib/machine-handoff.ts`）**：支持从本机开局平滑迁移到常驻服务器。
+- **主机迁移（`apps/server/src/system/host-migration.ts`、`apps/nsh/src/lib/machine-handoff.ts`）**：支持从本机开局平滑迁移到常驻服务器。
 - **后台自动更新（`apps/nsh/src/lib/app-update.ts`、`apps/nsh/src/store/app-store.ts`）**：后台静默下载并在退出时安装；UI 层严禁直接引用 `nsh/updater`。
 - **离线缓存与深链**：`apps/nsh/src/lib/offline-cache.ts`、`live-link.ts`、`deep-link.ts` 与语音输入 `voice-input.ts`。
 - **Antigravity 额度展示与事件触发（`apps/nsh/src/lib/quota-ensure.ts`、`store/app-store/quota-ensure.ts`、`lib/tray-status.ts`、`lib/accounts.ts`）**：Settings「模型与账号」、侧栏设备钻入（`place-popover-accounts`）和 macOS `TrayPopover` 均先用缓存秒开渲染，绝不直接拉起 `agy`；统一经共享 `quota-ensure` 闸门调用 `POST /accounts/quota/ensure-fresh`：打开面板 30 秒内合并为一次请求，切回前台需有额度面板可见且距上次请求满 10 分钟，只有顶部手动刷新绕开 30s 合并（仍受服务端与 runner 冷却约束，见 [06](./06-models-accounts-and-routing.md)）。彻底移除单账号手动刷新小图标行；「额度用尽」或登录异常标签统一由标题行右侧内联胶囊 `AccountStatusTag`（`components/AccountParts.tsx`，固定 `h-4`，不占额外正文行）展示，且仅对真耗尽（`accountQuotaExhaustedNow`）或登录异常（`accountQuotaStatusTagKey`：`expired` / `needs-sign-in` / `signed-out` / `logged-out`）出现，缓存已过期的 `limited` 或仍有剩余额度的账号绝不贴「额度用尽」。侧栏钻入列表删除冗余的「已登录」/兜底「账号」副标题（`plan` 套餐改到邮箱右侧内联灰胶囊），原独立 `QuotaPending` 行并入 `QuotaSyncingBlock`。`QuotaSyncingBlock`（左侧 `Spinner` + 微光文字 `ShimmerText`（`accountParts.quotaSyncing`），右侧与次行放呼吸动画 `Skeleton` 占位条并与 `QuotaRow` 列宽对齐）作为下述共享固定高度槽位的 `syncing` 分支内容；菜单栏托盘对 Antigravity 展示未过期周窗口剩余额度（`trayStatus.weeklyLeft`），全部缓存过期则显示 `trayStatus.syncing`。

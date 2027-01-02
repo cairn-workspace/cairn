@@ -63,7 +63,6 @@ export function SecretsSection() {
           <View class="py-10 items-center gap-1.5">
             <Icon name="key" size={18} tone="muted" />
             <Text class="text-[13px] text-foreground">{t("settings.secrets.emptyTitle")}</Text>
-            <Text class="text-[12px] text-muted-foreground">{t("settings.secrets.emptyDesc")}</Text>
           </View>
         </If>
         <Each of={rows()} key={(r) => r.id}>

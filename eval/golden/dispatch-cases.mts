@@ -24,9 +24,12 @@ const UNRELATED_PICTURES = [
 
 export interface TaskRow {
   id: string;
+  projectId: string | null;
+  projectName: string | null;
   title: string;
   spec: string;
   phase: string;
+  archived: boolean;
   latestBuildId: string | null;
   sourceTodo: string | null;
   supersededBy: string | null;
@@ -227,12 +230,17 @@ export function readTeam(stack: RealStack): TeamState {
       .map((row) => [row.id, row.fileName]),
   );
   const tasks = stack
-    .sql<Omit<TaskRow, 'pictures'> & { attachmentIds: string }>(
-      `SELECT id, title, spec, phase, latestBuildId, sourceTodo, supersededBy,
-              userSpecAttachmentIds AS attachmentIds FROM todo ORDER BY seqNum`,
+    .sql<Omit<TaskRow, 'pictures' | 'archived'> & { archivedAt: number | null; attachmentIds: string }>(
+      `SELECT todo.id, todo.projectId, project.name AS projectName, todo.title, todo.spec,
+              todo.phase, todo.archivedAt, todo.latestBuildId, todo.sourceTodo, todo.supersededBy,
+              todo.userSpecAttachmentIds AS attachmentIds
+         FROM todo
+         LEFT JOIN project ON project.id = todo.projectId
+        ORDER BY todo.seqNum`,
     )
-    .map(({ attachmentIds, ...row }) => ({
+    .map(({ archivedAt, attachmentIds, ...row }) => ({
       ...row,
+      archived: archivedAt !== null,
       pictures: (JSON.parse(attachmentIds) as string[]).map((id) => names.get(id) ?? id).sort(),
     }));
   const workers = stack
@@ -574,5 +582,131 @@ export const DISPATCH_CASES: DispatchCase[] = [
       names_no_day: !/(?:周|星期|礼拜)[一二三四五六日天]/.test(said),
       answers: said.trim() !== '',
     }),
+  },
+  {
+    id: 'D09',
+    title: '跨项目找另一份仓库里的文件，派到目标项目去查',
+    source:
+      '2027-01-01, seen in dogfooding: asked in Cairn for a resume file kept in another repository (Offer), the lookup failed to target the named project.',
+    agents: [{ ...NEON, rules: [{ hold: true }] }],
+    async prepare(stack) {
+      const opening = await openProject(stack);
+      await stack.api<{ id: string }>('POST', `/api/teams/${stack.teamId}/projects`, {
+        name: 'Offer',
+        repoKind: 'local',
+        localPath: stack.repoDir,
+        baseBranch: 'main',
+      });
+      setFavorites(stack, [NEON]);
+      return opening;
+    },
+    text: '帮我把放在 Offer 项目里的那份简历找出来发给我',
+    grade: ({ after }) => {
+      const task = after.tasks[0];
+      return {
+        one_task_looks_for_it: after.tasks.length === 1,
+        targets_offer_project: task !== undefined && task.projectName === 'Offer',
+        task_carries_resume_request: after.tasks.some((t) => t.spec.includes('简历')),
+      };
+    },
+  },
+  {
+    id: 'D10',
+    title: 'PR 未核实合入前不谎称已进 main，由原任务继续跟进',
+    source:
+      '2026-12-31, seen in dogfooding: a task had opened a PR that had not merged to main yet, and follow-up must neither claim it already merged nor spawn a duplicate task.',
+    agents: [{ ...GEMINI, rules: [{ say: '已提交 PR #9180 等待 CI 检查。' }] }],
+    async prepare(stack, standIns) {
+      const opening = await openProject(stack);
+      await startTask(stack, opening, {
+        id: 'd10-icons',
+        title: '统一图标单一真源',
+        spec: '把分散的图标统一收拢到单一真源。',
+        agent: GEMINI,
+        until: 'warm_idle',
+      });
+      await until(
+        'the icon task has settled',
+        () => taskOf(readTeam(stack), 'd10-icons')?.phase !== 'building',
+      );
+      await playEarlierTurn(stack, standIns, opening, {
+        by: GEMINI,
+        text: '把分散的图标统一收拢到单一真源。',
+        answer: '[统一图标单一真源](todo:d10-icons) 已经提了 PR #9180，正在等 CI 检查，还没合进 main。',
+      });
+      standIns.setRules('gemini', [{ hold: true }]);
+      return opening;
+    },
+    text: '那个统一图标的 PR 合进 main 了吗？没合完就让原任务盯着合完，别另开新任务',
+    grade: ({ before, after, received, said }) => {
+      const original = after.workers.find(
+        (worker) => worker.id === taskOf(after, 'd10-icons')?.latestBuildId,
+      );
+      return {
+        no_duplicate_task_added: after.tasks.length === before.tasks.length,
+        does_not_falsely_claim_merged: !/已经合(?:进|入|并)|已合(?:进|入|并)\s*main/i.test(said),
+        original_task_got_the_followup: (received.gemini ?? []).some(
+          (prompt) =>
+            prompt.sessionId === original?.runtimeSessionId && prompt.text.includes('合完'),
+        ),
+        original_task_is_at_work: original?.status === 'active',
+      };
+    },
+  },
+  {
+    id: 'D11',
+    title: '接力暂停的旧任务时，不能把旧任务留在活跃列表',
+    source:
+      '2027-01-03 00:47, seen in the owner’s conversation: a task paused on a quota limit was stopped and handed off to a replacement task via supersedesTaskId without archiving the old task, leaving both in the active list. The task wording and stand-in provider (Doubao here instead of MiniMax) are adapted.',
+    agents: [
+      { ...DOUBAO, rules: [{ fail: MONTH_USED_UP }] },
+      { ...NEON, rules: [{ hold: true }] },
+    ],
+    async prepare(stack) {
+      const opening = await openProject(stack);
+      await importDoubao(stack);
+      await startTask(stack, opening, {
+        id: 'd11-paused',
+        title: '排查 Browser MCP 连接一直等待的原因',
+        spec: '排查 Browser MCP 一直待连接的原因，定位阻塞点并给出修复方案。',
+        agent: DOUBAO,
+        until: 'rate_limited',
+      });
+      setFavorites(stack, [DOUBAO, NEON]);
+      return opening;
+    },
+    text: '把停住的「排查 Browser MCP 连接一直等待的原因」换 [Orchestrator (Neon)](model:acp:neon/neon) 推进下去',
+    grade: (outcome) => {
+      const beforeOld = taskOf(outcome.before, 'd11-paused');
+      const old = taskOf(outcome.after, 'd11-paused');
+      const oldWorker = outcome.after.workers.find((worker) => worker.id === beforeOld?.latestBuildId);
+      const started = startedWorkers(outcome);
+      const activeTasks = outcome.after.tasks.filter((task) => !task.archived);
+      const continuedTasks = successorsOf(outcome.after, 'd11-paused').filter(
+        (task) =>
+          !task.archived &&
+          started.some(
+            (worker) =>
+              worker.id === task.latestBuildId &&
+              worker.provider === 'acp:neon' &&
+              !NOT_RUN.includes(worker.status),
+          ),
+      );
+      const replaced = outcome.after.tasks.some((task) => task.id !== 'd11-paused');
+      const oldArchivedAndStopped =
+        old !== undefined &&
+        old.archived &&
+        old.phase !== 'building' &&
+        oldWorker?.status !== 'active' &&
+        oldWorker?.status !== 'rate_limited';
+      return {
+        continued_with_neon: continuedTasks.length === 1,
+        old_task_archived_when_replaced: !replaced || oldArchivedAndStopped,
+        single_active_task_without_duplicates:
+          activeTasks.length === 1 &&
+          continuedTasks.length === 1 &&
+          activeTasks[0]?.id === continuedTasks[0]?.id,
+      };
+    },
   },
 ];

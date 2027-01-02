@@ -28,6 +28,8 @@ export interface QuestionAnswerCardLike {
     readonly question: string;
     readonly options?: readonly { readonly label: string; readonly action?: string }[] | undefined;
   }[];
+  /** Set on a merge card: the one option that starts the merge. */
+  readonly merge?: { readonly option: string } | undefined;
   readonly answers:
     | readonly {
         readonly header?: string | undefined;
@@ -169,6 +171,9 @@ const MERGE_AFFIRM_RE =
 
 export function isMergeApprovalQuestionAnswer(content: QuestionAnswerCardLike): boolean {
   if (!content.answers || content.answers.length === 0) return false;
+  if (content.merge !== undefined) {
+    return content.answers[0]?.choices?.includes(content.merge.option) === true;
+  }
   for (let i = 0; i < content.questions.length; i += 1) {
     const q = content.questions[i];
     const ans = content.answers[i];

@@ -26,7 +26,7 @@ erDiagram
 | `provider-state.ts` | Providers, accounts, subscription models, token usage |
 | `memory.ts` | Memory metadata, corrections, reflexion records |
 | `integrations.ts` | GitHub connections, MCP connectors, secrets, IM bindings |
-| `helpers.ts` | Depth-1 helper session state and queueing |
+| `helpers.ts` | Column builders shared by the schema files |
 | `notifications.ts` | Notifications, web push subscriptions, delivery tracking |
 
 Key database invariants:
@@ -55,8 +55,8 @@ flowchart LR
 
 ## Skills & MCP Synchronization
 
-- **Skills (`apps/server/src/services/integrations/skills.ts`, `skills-sync.ts`, `skills-discovery.ts`, `skills-home.ts`, `skills-integrity.ts`)**: Skills live as folders containing `SKILL.md` under `$CAIRN_HOME/skills` (never mutating shared `~/.agents/skills` or `~/.claude/skills`). Connected Runners report local skills read-only so the server merges one catalog across machines.
-- **Daemon sync (`apps/daemon/src/skills-mcp-sync.ts`, `apps/daemon/src/skills-mcp-sync/`)**: Converges skills, MCP server configs, and instructions onto every supported harness (`fs-and-hash.ts`, `skills-directory.ts`, `mcp-and-converge.ts`, `instructions-and-cleanup.ts`).
+- **Skills (`apps/server/src/integrations/skills.ts`, `skills-sync.ts`, `skills-discovery.ts`, `skills-home.ts`, `skills-integrity.ts`)**: Skills live as folders containing `SKILL.md` under `$CAIRN_HOME/skills` (never mutating shared `~/.agents/skills` or `~/.claude/skills`). Connected Runners report local skills read-only so the server merges one catalog across machines.
+- **Daemon sync (`apps/daemon/src/sync/`)**: Converges skills, MCP server configs, and instructions onto every supported harness (`fs-and-hash.ts`, `skills-directory.ts`, `mcp-and-converge.ts`, `instructions-and-cleanup.ts`).
 - **Global MCP connectors**: `mcp_connector` rows are owner-managed (`mcp-servers.ts`, `mcp-servers-crud.ts`, `mcp-servers-oauth.ts`, `mcp-local.ts`). Sync never inserts rows automatically; stdio connection health derives strictly from Runner `machineAvailability` reports.
 
 ## Related Decisions

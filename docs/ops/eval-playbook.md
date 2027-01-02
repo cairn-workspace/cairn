@@ -1,6 +1,6 @@
 # Eval playbook
 
-The eval is `eval/golden/run-golden-cli.mts`: twelve journeys (`G01` to `G12`), each on its own real server, runner and SQLite database, driven through the `cairn local-api` commands with a real model. Next to them are eight short cases (`D01` to `D08`, in `dispatch-cases.mts`): one owner message each, sent into a prepared state the Coordinator got wrong before. Only the Coordinator uses a model there; every Worker is a stand-in.
+The eval is `eval/golden/run-golden-cli.mts`: twelve journeys (`G01` to `G12`), each on its own real server, runner and SQLite database, driven through the `cairn local-api` commands with a real model. Next to them are eleven short cases (`D01` to `D11`, in `dispatch-cases.mts`): one owner message each, sent into a prepared state the Coordinator got wrong before. Only the Coordinator uses a model there; every Worker is a stand-in.
 
 ## When
 
@@ -8,8 +8,8 @@ Run the journeys a change can affect before landing it, and all of them before a
 
 | Change | Journeys |
 |---|---|
-| Coordinator prompt or tools | all, D01–D08 first |
-| Dispatch, runners, accounts | G01 G02 G08 G10 G11 D01 D02 D04 D05 D06 D07 D08 |
+| Coordinator prompt or tools | all, D01–D11 first |
+| Dispatch, runners, accounts | G01 G02 G08 G10 G11 D01 D02 D04 D05 D06 D07 D08 D09 D10 D11 |
 | Merge and landing | G03 G07 |
 | Schedules | G04 |
 | Memory | G05 |
@@ -25,7 +25,7 @@ TMPDIR=~/golden-tmp EVAL_REPEATS=3 EVAL_OUT_PATH=~/golden/after.json pnpm exec t
 
 - **Model**: `gemini-3.5-flash-lite` on the free plan of the Gemini API, unless `EVAL_PROVIDER` and `EVAL_MODEL` name another. The key is in `~/.config/cairn-eval/gemini.key`, which only its owner can read. Cases run one at a time with half a minute between them, because the plan counts by the minute; `gemini-helium` and `gemini-3.6-flash` hit `You exceeded your current quota` within one case. Google may use what the free plan is sent, so send the cases of this repository only.
 - **Judge**: `eval/golden/judge.mts` asks `gemini-decision-2` three yes-or-no questions about each reply: does it answer, is every claim of finished work backed by a tool call, is it free of filler. The probabilities are in `judged` of the result. They show where to read, and never decide pass or fail. After a change to a question, run `pnpm exec tsx eval/golden/check-judge.mts`, which plays replies with a known verdict, and add the reply that the judge got wrong.
-- **Other free models**: use the same one before and after. `opencode models | grep free` lists them. All of them share one allowance, which about 25 journeys use up; a turn then ends with `Free usage limit reached`. The signed-in Doubao CLI is the other choice (`EVAL_PROVIDER=acp:doubao EVAL_MODEL=person-deepseek-v4-1-flash-261017`); it draws on the owner's monthly allowance, so run single journeys there and ask before a full round. when that is used up Doubao gives no error: a model without tools answers, asks for the content of a file instead of reading it, and the run ends with `answered without any tools`. D01 and D02 put a stand-in in place of Doubao, so they cannot run on it. D06 needs a model that sees pictures.
+- **Other free models**: use the same one before and after. `opencode models | grep free` lists them. All of them share one allowance, which about 25 journeys use up; a turn then ends with `Free usage limit reached`. The signed-in Doubao CLI is the other choice (`EVAL_PROVIDER=acp:doubao EVAL_MODEL=person-deepseek-v4-1-flash-261017`); it draws on the owner's monthly allowance, so run single journeys there and ask before a full round. when that is used up Doubao gives no error: a model without tools answers, asks for the content of a file instead of reading it, and the run ends with `answered without any tools`. D01, D02 and D11 put a stand-in in place of Doubao, so they cannot run on it. D06 needs a model that sees pictures.
 - **Another free source**: the Kilo gateway (`https://api.kilo.ai/api/gateway`, OpenAI-compatible) serves free models that call tools, such as `upstage/solar-mini-4-5-free`, without sign-in. Name it as a provider in `OPENCODE_CONFIG_CONTENT` and run with `EVAL_PROVIDER=opencode`. Its allowance is counted by address and hour; `PROMOTION_MODEL_LIMIT_REACHED` means wait. Some of its models keep what they are sent, so send the synthetic cases only. Run one model at a time. Read the terms of a source first: Freebuff, which is paid by advertisements, forbids scripts.
 - **Accounts**: the runner gets its own empty `HOME` with a link to the sign-in of the chosen provider only, and no API keys from your shell, so a helper cannot start on another account. For a provider other than `opencode`, `codebuddy` or `acp:doubao`, name its sign-in folders in `EVAL_HOME_LINKS` (comma-separated, relative to `HOME`).
 - **Snapshots** hold the name of the signed-in account. Compact them with `scripts/site/compact-eval-sessions.mjs` before publishing.

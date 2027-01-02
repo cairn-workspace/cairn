@@ -44,7 +44,7 @@ Start with [`../ARCHITECTURE.md`](../ARCHITECTURE.md) for the 5-minute bird's-ey
 ### Deep dives (`architecture/`)
 
 - `architecture/01-system-overview.md` — C4 context, container architecture, and deployment modes
-- `architecture/02-coordinator-and-tasks.md` — Coordinator, task lifecycle (`Todo.phase`), and helper orchestration
+- `architecture/02-coordinator-and-tasks.md` — Coordinator, single-worker task lifecycle (`Todo.phase`), and sibling task coordination
 - `architecture/03-merge-queue-and-delivery.md` — commit-bound merge cards, `GitReceipt`, and merge queue
 - `architecture/04-daemon-runners-and-workspaces.md` — outbound-only Runners, worktrees, CoW, and reclaim
 - `architecture/05-oar-runtime-and-harnesses.md` — `@cairn/oar-runtime` seam, ACP, and 8 KB MCP gate
@@ -61,15 +61,10 @@ Start with [`../ARCHITECTURE.md`](../ARCHITECTURE.md) for the 5-minute bird's-ey
 - `architecture/16-agent-settings-control-plane.md` — `CAIRN_API_OPS` `agentPolicy` SSOT, 4 permission groups, 3-tier risk isolation, and Prompt-Cache-safe runtime context
 - `architecture/17-coordination-tool-routing.md` — single tool registry, L1/L2 tiers, deterministic routing order, cross-thread provenance envelope, `callerTrust` ACL, and per-tool exam coverage
 
-### Local module rules
+### Repository rules & skills
 
-Architecture rules live next to the code they govern and are loaded automatically:
-
-- `../AGENTS.md` — system shape and the repository ownership map
-- `../apps/server/AGENTS.md` — control plane invariants (data, tasks, channels, MCP)
-- `../apps/daemon/AGENTS.md` — runner invariants (machines, runtimes, accounts)
-- `../apps/nsh/AGENTS.md` — native client architecture and guidelines
-- `../infra/systemd/AGENTS.md` — host systemd unit rules
+- `../AGENTS.md` — root collaboration and product policies (single root file; subdirectory `AGENTS.md` files are retired in favor of self-explaining CI gates via `node scripts/gates/list-gate-invariants.mjs`)
+- `../.agents/skills/deslopify/SKILL.md` — read-only simplification survey and selected-finding implementation workflow anchored to `../ARCHITECTURE.md`
 
 ## Writing rule
 

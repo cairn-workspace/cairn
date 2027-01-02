@@ -515,7 +515,6 @@ export function AppsSection() {
             <View>
               <SectionHeader
                 title={s().title}
-                detail={s().id === "popular" ? t("apps.catalogNotConnectedHint") : t("apps.catalogNotConnected")}
                 action={
                   s().total > s().apps.length
                     ? {
@@ -535,7 +534,6 @@ export function AppsSection() {
         <View>
           <SectionHeader
             title={appsCategory() === "all" ? t("apps.availableHeading") : CATEGORY_LABELS[appsCategory()]}
-            detail={t("apps.catalogNotConnectedCount", { count: catalog().length })}
           />
           <If when={catalog().length === 0}>
             <Text class="py-10 text-center text-[13px] text-muted-foreground">{t("apps.emptyMatch")}</Text>

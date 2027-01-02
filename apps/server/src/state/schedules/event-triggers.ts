@@ -630,6 +630,7 @@ export function listEventDeliveryLogs(
   input: {
     teamId: string;
     projectId?: string | undefined;
+    scheduleId?: string | undefined;
     status?: EventDeliveryStatus | undefined;
     source?: EventTriggerSource | undefined;
     limit?: number | undefined;
@@ -638,6 +639,9 @@ export function listEventDeliveryLogs(
   const conditions = [eq(automationDeliveryLog.teamId, input.teamId)];
   if (input.projectId !== undefined) {
     conditions.push(eq(automationDeliveryLog.projectId, input.projectId));
+  }
+  if (input.scheduleId !== undefined) {
+    conditions.push(eq(automationDeliveryLog.scheduleId, input.scheduleId));
   }
   if (input.status !== undefined) {
     conditions.push(eq(automationDeliveryLog.status, input.status));
@@ -660,6 +664,7 @@ export function listTeamAutomationActivity(
   input: {
     teamId: string;
     projectId?: string | undefined;
+    scheduleId?: string | undefined;
     status?: EventDeliveryStatus | undefined;
     source?: EventTriggerSource | undefined;
     limit?: number | undefined;
@@ -669,7 +674,12 @@ export function listTeamAutomationActivity(
   const runRows = db
     .select()
     .from(automationRun)
-    .where(eq(automationRun.teamId, input.teamId))
+    .where(
+      and(
+        eq(automationRun.teamId, input.teamId),
+        input.scheduleId === undefined ? undefined : eq(automationRun.scheduleId, input.scheduleId),
+      ),
+    )
     .orderBy(desc(automationRun.createdAt), desc(automationRun.id))
     .limit(cap)
     .all();

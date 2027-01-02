@@ -41,10 +41,6 @@ export const VERIFIER_DISALLOWED_TOOLS = [
   'delete_file',
   'replace_in_file',
   'str_replace_editor',
-  'call_helper',
-  'send_helper',
-  'merge_helper',
-  'stop_helper',
 ] as const;
 
 export const VERIFIER_READONLY_TOOLS = VERIFIER_DISALLOWED_TOOLS;
@@ -232,7 +228,6 @@ export class OarWorkerControl {
   private warmIdleValue = false;
   private warmIdleSinceValue: number | undefined;
   private warmRetentionValue: WorkerWarmRetention = 'reclaim_promptly';
-  private pendingInputValue = false;
 
   get warmIdle(): boolean {
     return this.warmIdleValue;
@@ -246,22 +241,12 @@ export class OarWorkerControl {
     return this.warmRetentionValue;
   }
 
-  get hasPendingInput(): boolean {
-    return this.pendingInputValue;
-  }
-
   noteInputActivity(): void {
-    this.pendingInputValue = true;
     this.warmIdleValue = false;
     this.warmIdleSinceValue = undefined;
   }
 
-  clearPendingInput(): void {
-    this.pendingInputValue = false;
-  }
-
   setWarmIdle(warm: boolean, retention?: WorkerWarmRetention): void {
-    if (warm && this.pendingInputValue) return;
     this.warmIdleValue = warm;
     this.warmIdleSinceValue = warm ? Date.now() : undefined;
     this.warmRetentionValue = warm ? (retention ?? 'reclaim_promptly') : 'reclaim_promptly';

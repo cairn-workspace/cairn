@@ -72,14 +72,12 @@ import { PopoverRoot } from "../../ui/anchored-popover";
 import { NoticeCorner, ToastBanner } from "../shell/ToastBanner";
 import { UsageSection } from "./UsageSection";
 import { VoiceSection } from "./VoiceSection";
-import { TracingSection } from "./TracingSection";
 import { WebSearchSection } from "./WebSearchSection";
-import { accountDetail, GeneralSection } from "./GeneralSection";
+import { GeneralSection } from "./GeneralSection";
 import { ImSection } from "./ImSection";
 import { RemoteSection } from "./RemoteSection";
 import { SecretsSection } from "./SecretsSection";
 
-export { accountDetail };
 
 const SEARCH_HINT: Partial<Record<SettingsSectionId, I18nKey>> = {
   git: "settings.search.git",
@@ -201,9 +199,6 @@ export function SettingsSectionBody(props: { section: SettingsSectionId; onManag
       </If>
       <If when={props.section === "web-search"}>
         <WebSearchSection />
-      </If>
-      <If when={props.section === "tracing"}>
-        <TracingSection />
       </If>
       <If when={props.section === "secrets"}>
         <SecretsSection />

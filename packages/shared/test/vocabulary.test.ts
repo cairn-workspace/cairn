@@ -398,7 +398,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
       gitCredHost,
       gitCredProtocol,
       gitCredUsername,
-      helperDepth,
       host,
       localRunnerEntry,
       localServerEntry,
@@ -407,7 +406,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
       otelEnvFile,
       otelEnvironment,
       otelHeaders,
-      parentSessionId,
       portBase,
       portEnd,
       portRange,
@@ -415,7 +413,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
       selfUpdateChild,
       selfUpdateTarget,
       serverHome,
-      sharedReadonlyHelper,
       taskTitle,
       updateFeedUrl,
       webOrigin,
@@ -459,7 +456,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
     expect(gitCredHost).toBe('CAIRN_GIT_CRED_HOST');
     expect(gitCredProtocol).toBe('CAIRN_GIT_CRED_PROTOCOL');
     expect(gitCredUsername).toBe('CAIRN_GIT_CRED_USERNAME');
-    expect(helperDepth).toBe('CAIRN_HELPER_DEPTH');
     expect(localRunnerEntry).toBe('CAIRN_LOCAL_RUNNER_ENTRY');
     expect(localServerEntry).toBe('CAIRN_LOCAL_SERVER_ENTRY');
     expect(mdns).toBe('CAIRN_MDNS');
@@ -467,7 +463,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
     expect(otelEnvFile).toBe('CAIRN_OTEL_ENV_FILE');
     expect(otelEnvironment).toBe('CAIRN_OTEL_ENVIRONMENT');
     expect(otelHeaders).toBe('CAIRN_OTEL_HEADERS');
-    expect(parentSessionId).toBe('CAIRN_PARENT_SESSION_ID');
     expect(portBase).toBe('CAIRN_PORT_BASE');
     expect(portEnd).toBe('CAIRN_PORT_END');
     expect(portRange).toBe('CAIRN_PORT_RANGE');
@@ -475,7 +470,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
     expect(selfUpdateChild).toBe('CAIRN_SELF_UPDATE_CHILD');
     expect(selfUpdateTarget).toBe('CAIRN_SELF_UPDATE_TARGET');
     expect(serverHome).toBe('CAIRN_SERVER_HOME');
-    expect(sharedReadonlyHelper).toBe('CAIRN_SHARED_READONLY_HELPER');
     expect(taskTitle).toBe('CAIRN_TASK_TITLE');
     expect(updateFeedUrl).toBe('CAIRN_UPDATE_FEED_URL');
     expect(webOrigin).toBe('CAIRN_WEB_ORIGIN');
@@ -506,9 +500,7 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
 
 describe('record projection (01 §6 / 03 M1; M4a +chief; M7 #308 +stop_pending; #310 +attachment; #319 +branch_sync; spec 12 +github_connection; spec 13 −skill −mcp_server; XMON-109 +skill_audit; XMON-108 +shell_command; #1029 −document_diff; #1137 +webhook_token; #1404 +gate_*; #1491 +autonomy_state +member_activity; #1686 +push_subscription; #2243 +claude_subscription; +devin_subscription; #2233 +queued_message; #2592 +chief_report +retro_proposal; D75 +computer +computer_call; #2501 +client_message; 5346 −chief_report −retro_proposal; seq-13 +computer_browser_lease; −computer_browser_lease; 5349 −chief_summary; 5348 −harness_* −thread_*; seq-11 +external_effect +im_seen_inbound +im_turn_origin; +phone; −autonomy_state −member_activity −schedule_report; +pairing_request; +memory_write_receipt; −pairing_request; +skill_state)', () => {
   it('DB table registry keeps schedules and drops whats_new, webhook_token, shell_command, and memory_candidate (#1796)', () => {
-    expect(DB_TABLES).toHaveLength(76);
-    expect(DB_TABLES).toContain('model_fact_cache');
-    expect(INTERNAL_ONLY_TABLES).toContain('model_fact_cache');
+    expect(DB_TABLES).toHaveLength(75);
     expect(DB_TABLES).toContain('skill_state');
     expect(INTERNAL_ONLY_TABLES).toContain('skill_state');
     expect(DB_TABLES).toContain('skill_learning_event');

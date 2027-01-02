@@ -1,4 +1,5 @@
 import {
+  batch,
   type Bounds,
   cleanup,
   Clipboard,
@@ -17,10 +18,8 @@ import { openMacPermissionPane } from "../../api/auth-and-machines";
 import { fetchComposerDraft, saveComposerDraft } from "../../api/cairn-client";
 import { hasMarkdownList } from "../../lib/composer-doc";
 import { ComposerDraftManager, draftScopeForView } from "../../lib/composer-drafts";
-import { composerNeedsTwoRows } from "../../lib/composer-layout";
-import { composerBottomControlsWidth } from "../../lib/composer-shared-behavior";
 import { defaultEffortFor } from "../../lib/format";
-import { mentionsAsText } from "../../lib/mentions";
+import { findSelected } from "../../lib/held-selection";
 import { answerFor, pendingQuestions } from "../../lib/pending-question";
 import { createVoiceInput } from "../../lib/voice-input";
 import type { WindowQuestionControls } from "../../lib/window-shortcuts";
@@ -34,7 +33,6 @@ import {
   chooseTaskServiceTier,
   chooseTaskThinkingLevel,
   chooseThinkingLevel,
-  conversationContext,
   coordinatorDraft,
   coordinatorModelChoice,
   currentModelMeta,
@@ -42,7 +40,6 @@ import {
   messages,
   modelMetaOf,
   openSettings,
-  pendingAttachments,
   quotedSnippet,
   selectedModelChoice,
   selectedModelLabel,
@@ -81,7 +78,7 @@ let stageComposerControl: StageComposerControl | null = null;
 let sharedDraftManager: ComposerDraftManager | null = null;
 let sharedDraftRefCount = 0;
 
-export function acquireSharedDraftManager(): {
+function acquireSharedDraftManager(): {
   manager: ComposerDraftManager;
   release: () => void;
 } {
@@ -147,31 +144,6 @@ export function toWindowQuestionControls(
       session.pick(idx);
     },
   };
-}
-
-export function isMainComposerSingleRow(input: {
-  draft: string;
-  placeholder: string;
-  composerWidth: number;
-  voiceAvailable: boolean;
-  voiceActive: boolean;
-  question: QuestionSession | null;
-}): boolean {
-  return !composerNeedsTwoRows({
-    draft: mentionsAsText(input.draft),
-    placeholder: input.placeholder,
-    composerWidth: input.composerWidth,
-    controlsWidth: composerBottomControlsWidth({
-      hasContextRing: Boolean(conversationContext()),
-      hasVoiceButton: input.voiceAvailable,
-      question: input.question,
-      modelLabel: selectedModelLabel() || t("modelPicker.emptyDefault"),
-      hasModelChoice: Boolean(selectedModelChoice()),
-      thinkingLevels: currentModelMeta()?.thinkingLevels,
-    }),
-    attachments: pendingAttachments().length + (quotedSnippet() ? 1 : 0),
-    voiceActive: input.voiceActive,
-  });
 }
 
 export function registerStageComposer(control: StageComposerControl): () => void {
@@ -500,10 +472,17 @@ export function SelectionCommentOverlay(props: {
 }) {
   const source = () => props.source ?? "main";
   // The box takes the keyboard as it opens, and macOS then clears the selection. So a cleared
-  // selection does not close it: Escape, a press outside and sending do.
+  // selection does not close it: Escape, a press outside and sending do. Until then `mark` shows
+  // the selected words.
   const commentTarget = signal<{ source: string; text: string; pageBounds?: Bounds } | null>(null);
   const sendAction = useFallibleAction({ resetOn: () => commentTarget()?.text ?? "" });
   let writtenFor = "";
+  let mark: Awaited<ReturnType<typeof findSelected>> | undefined;
+  const unmark = () => {
+    mark?.release();
+    mark = undefined;
+  };
+  cleanup(unmark);
   const close = () => {
     commentEditor.setText("");
     hide();
@@ -512,6 +491,7 @@ export function SelectionCommentOverlay(props: {
   const hide = () => {
     writtenFor = untracked(commentTarget)?.text ?? "";
     commentTarget.set(null);
+    unmark();
     if (untracked(selectionQuote)?.source === source()) selectionQuote.set(null);
     sendAction.clearError();
   };
@@ -572,10 +552,15 @@ export function SelectionCommentOverlay(props: {
     const sel = selectionQuote();
     if (sel && sel.source === source()) {
       if (untracked(commentTarget) !== sel) {
-        queueMicrotask(() => {
+        void findSelected(sel).then((found) => {
           if (untracked(selectionQuote) !== sel) return;
           if (sel.text !== writtenFor && !untracked(commentTarget)) commentEditor.setText("");
-          commentTarget.set(sel);
+          unmark();
+          mark = found;
+          batch(() => {
+            found.show();
+            commentTarget.set(sel);
+          });
         });
       }
       cleanup(

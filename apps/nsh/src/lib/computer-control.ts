@@ -25,17 +25,58 @@ export function isLeaseRequiredError(err: unknown): boolean {
   return err instanceof RequestError && err.status === 409 && lower.includes("lease");
 }
 
-export function normalizeBrowserUrl(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed || /\s/.test(trimmed)) return null;
-  const isLocalHostPort =
-    /^(localhost|127\.0\.0\.1|\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?(?:[/?#]|$)/i.test(trimmed);
-  const hasExplicitScheme = !isLocalHostPort && /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(trimmed);
-  const candidate = hasExplicitScheme
-    ? trimmed
-    : isLocalHostPort
-      ? `http://${trimmed}`
-      : `https://${trimmed}`;
+const GOOGLE_SEARCH_ORIGIN = "https://www.google.com/search";
+const DISALLOWED_SCHEMES = /^(javascript|vbscript|data|blob|file|ftp|mailto|about|chrome):/i;
+const EXPLICIT_HTTP_SCHEME = /^https?:\/\//i;
+const EXPLICIT_OTHER_SCHEME = /^[a-zA-Z][a-zA-Z\d+.-]*:\/\//;
+const IPV4_AUTHORITY = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?::(\d{1,5}))?(?:[/?#].*)?$/;
+const IPV6_AUTHORITY = /^\[[0-9a-fA-F:]+\](?::(\d{1,5}))?(?:[/?#].*)?$/;
+const LOCALHOST_AUTHORITY = /^localhost(?::(\d{1,5}))?(?:[/?#].*)?$/i;
+const HOST_PORT_AUTHORITY = /^([a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?):(\d{1,5})(?:[/?#].*)?$/;
+
+function isValidPort(port: string | undefined): boolean {
+  if (!port) return true;
+  const n = Number(port);
+  return Number.isInteger(n) && n >= 1 && n <= 65535;
+}
+
+function isValidIpv4Authority(input: string): boolean {
+  const m = IPV4_AUTHORITY.exec(input);
+  if (!m) return false;
+  for (let i = 1; i <= 4; i += 1) {
+    const oct = m[i]!;
+    const n = Number(oct);
+    if (!Number.isInteger(n) || n < 0 || n > 255 || String(n) !== oct) return false;
+  }
+  return isValidPort(m[5]);
+}
+
+function isValidDomainAuthority(input: string): boolean {
+  const authority = input.split(/[/?#]/, 1)[0] ?? "";
+  if (!authority || authority.includes("@")) return false;
+  const portMatch = /:(\d{1,5})$/.exec(authority);
+  if (portMatch && !isValidPort(portMatch[1])) return false;
+  const host = portMatch ? authority.slice(0, -portMatch[0].length) : authority;
+  if (!host || !host.includes(".") || host.startsWith(".") || host.endsWith(".") || host.includes("..")) {
+    return false;
+  }
+  if (host.includes(":")) return false;
+  const labels = host.split(".");
+  for (const label of labels) {
+    if (!label || label.length > 63 || label.startsWith("-") || label.endsWith("-")) return false;
+    if (!/^[\p{L}\p{N}-]+$/u.test(label)) return false;
+  }
+  const tld = labels[labels.length - 1]!;
+  return /^[a-zA-Z]{2,63}$/.test(tld) || /^xn--[a-zA-Z0-9-]{2,59}$/i.test(tld) || /^\p{L}{2,63}$/u.test(tld);
+}
+
+function buildGoogleSearchUrl(query: string): string {
+  const searchUrl = new URL(GOOGLE_SEARCH_ORIGIN);
+  searchUrl.searchParams.set("q", query);
+  return searchUrl.href;
+}
+
+function parseHttpUrl(candidate: string): string | null {
   try {
     const parsed = new URL(candidate);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
@@ -44,6 +85,43 @@ export function normalizeBrowserUrl(raw: string): string | null {
   } catch {
     return null;
   }
+}
+
+export function normalizeBrowserUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  if (EXPLICIT_HTTP_SCHEME.test(trimmed)) {
+    if (/\s/.test(trimmed)) return buildGoogleSearchUrl(trimmed);
+    return parseHttpUrl(trimmed);
+  }
+  if (EXPLICIT_OTHER_SCHEME.test(trimmed) || DISALLOWED_SCHEMES.test(trimmed)) {
+    return null;
+  }
+  if (/\s/.test(trimmed)) {
+    return buildGoogleSearchUrl(trimmed);
+  }
+
+  if (isValidIpv4Authority(trimmed)) {
+    return parseHttpUrl(`http://${trimmed}`);
+  }
+  const ipv6Match = IPV6_AUTHORITY.exec(trimmed);
+  if (ipv6Match && isValidPort(ipv6Match[1])) {
+    return parseHttpUrl(`http://${trimmed}`);
+  }
+  const localMatch = LOCALHOST_AUTHORITY.exec(trimmed);
+  if (localMatch && isValidPort(localMatch[1])) {
+    return parseHttpUrl(`http://${trimmed}`);
+  }
+  const hostPortMatch = HOST_PORT_AUTHORITY.exec(trimmed);
+  if (hostPortMatch && /[a-zA-Z]/.test(hostPortMatch[1]!) && isValidPort(hostPortMatch[2])) {
+    return parseHttpUrl(`http://${trimmed}`);
+  }
+  if (isValidDomainAuthority(trimmed)) {
+    return parseHttpUrl(`https://${trimmed}`);
+  }
+
+  return buildGoogleSearchUrl(trimmed);
 }
 
 export function isBlankBrowserUrl(url: string | null | undefined): boolean {

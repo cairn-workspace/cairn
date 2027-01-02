@@ -106,12 +106,15 @@ export interface TraceItem {
     | "compaction";
   text: string;
   briefing?: string;
+  /** The Coordinator wrote this itself; nothing in it was said by the owner. */
+  coordinatorOnly?: boolean;
   title?: string;
   durationMs?: number;
   tokenUsage?: StepTokenUsage;
   steps?: WorkStep[];
   at?: number;
-  state?: "active" | "stopped" | "failed";
+  /** "waiting": the turn has asked the owner something and goes on with the answer. */
+  state?: "active" | "waiting" | "stopped" | "failed";
   sender?: "coordinator" | "owner" | "system";
   systemKind?: SystemInputKind;
   approval?: ApprovalAsk;

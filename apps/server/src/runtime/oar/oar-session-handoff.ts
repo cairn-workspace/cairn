@@ -98,26 +98,6 @@ export interface OarHandoffSummarizerInput {
  */
 export type OarHandoffSummarize = (input: OarHandoffSummarizerInput) => Promise<string | null>;
 
-export type WorkerForkSummarizeResult =
-  | { readonly ok: true; readonly summary: string | null }
-  | {
-      readonly ok: false;
-      readonly code: 'fork_unsupported' | 'account_unavailable';
-      readonly reason?: string;
-    };
-
-export interface WorkerForkSummarizeInput {
-  readonly sessionId: string;
-  readonly goal: string;
-  readonly tail: string;
-  readonly diffStat: string;
-  readonly rateLimitLine: string;
-}
-
-export type WorkerForkSummarize = (
-  input: WorkerForkSummarizeInput,
-) => Promise<WorkerForkSummarizeResult>;
-
 export interface OarSessionHandoffDeps {
   db: Db;
   store: OarStreamStore;
@@ -128,12 +108,12 @@ export interface OarSessionHandoffDeps {
   hub: TeamStreamHub;
   user: UserRecord;
   summarize?: OarHandoffSummarize | undefined;
-  forkSummarize?: WorkerForkSummarize | undefined;
   logger?: Pick<Logger, 'warn'> | undefined;
 }
 
 import {
   collectHandoffFacts,
+  DIFF_NOT_READ,
   deterministicHandoffBrief,
   HANDOFF_BRIEF_MAX_CHARS,
   type HandoffFacts,
@@ -142,12 +122,13 @@ import {
 
 export { deterministicHandoffBrief, HANDOFF_BRIEF_MAX_CHARS, type HandoffFacts };
 
-const HANDOFF_SUMMARIZE_TIMEOUT_MS = 30_000;
+export const HANDOFF_SUMMARIZE_TIMEOUT_MS = 30_000;
 
 function handoffSummarizePrompt(input: OarHandoffSummarizerInput): string {
   return [
-    'Write a compact handoff brief (under 400 words) that lets another run continue this task in the same workspace.',
-    'Cover: the task goal, what has been done, the current workspace changes, and why the previous run stopped.',
+    'Write a compact handoff brief (under 400 words) for the Worker that continues this task in the same workspace and does the work itself.',
+    'Cover: the task goal, what has been done, what is next, and why the previous run stopped.',
+    'Write it from the text below only, and use no tools: you are in an empty folder on another machine, so a command here says nothing about the workspace.',
     'Never include secrets, tokens, or credentials; the input is already redacted, keep it that way.',
     '',
     `Task goal: ${input.goal}`,
@@ -155,8 +136,11 @@ function handoffSummarizePrompt(input: OarHandoffSummarizerInput): string {
     'Recent stream tail:',
     input.tail,
     '',
-    'Workspace `git diff --stat`:',
-    input.diffStat,
+    ...(input.diffStat === DIFF_NOT_READ
+      ? [
+          'The workspace changes are not known here. Say so, and tell the Worker to read `git status` and `git diff --stat` first.',
+        ]
+      : ['Workspace `git diff --stat`:', input.diffStat]),
     '',
     `Rate limit that parked the run: ${input.rateLimitLine}`,
   ].join('\n');
@@ -183,6 +167,22 @@ export function coordinatorHandoffSummarizer(deps: {
     if (!res.ok) return null;
     return res.text.trim() === '' ? null : res.text;
   };
+}
+
+/** The one way a hand-over gets its summary model, whoever starts the hand-over. */
+export function handoffSummarizerOf(ctx: {
+  readonly db: Db;
+  readonly secretBox: SecretBox;
+  readonly oarHandoffSummarize?: OarHandoffSummarize | undefined;
+  readonly oarCoordinatorSupervisor?: { readonly runOneShot: OarOneShotExecutor } | undefined;
+}): OarHandoffSummarize {
+  if (ctx.oarHandoffSummarize !== undefined) return ctx.oarHandoffSummarize;
+  const supervisor = ctx.oarCoordinatorSupervisor;
+  return coordinatorHandoffSummarizer({
+    db: ctx.db,
+    box: ctx.secretBox,
+    ...(supervisor !== undefined ? { oarOneShot: (req) => supervisor.runOneShot(req) } : {}),
+  });
 }
 
 function linkedProjectId(db: Db, sessionId: string): string | null {
@@ -764,7 +764,7 @@ export async function handoffOarSession(
 }
 
 /**
- * Atomic epoch handoff for a Worker shadow or `idle_pre_ttl` compaction that has
+ * Atomic epoch handoff for a Worker shadow compaction that has
  * already prepared its Brief. Only applies when the session is still `warm_idle`
  * at `baseRunEpoch`, has no pending ship or switch, and is not superseded. Queued
  * owner follow-ups are preserved via `resolveFollowupEpochRestartInTransaction`.
@@ -775,7 +775,7 @@ export async function applyWorkerShadowHandoff(
     readonly sessionId: string;
     readonly baseRunEpoch: number;
     readonly brief: string;
-    readonly trigger: 'context_threshold' | 'idle_pre_ttl';
+    readonly trigger: 'context_threshold';
   },
 ): Promise<boolean> {
   const row = deps.db.select().from(session).where(eq(session.id, input.sessionId)).get();

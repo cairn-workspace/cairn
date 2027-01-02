@@ -1,7 +1,6 @@
 import type { MachineGoodbyeReason } from '@cairn/shared';
 import type { MachineClient } from '../../machine/client.js';
 import type { DesktopController } from '../../machine/desktop/desktop-stream.js';
-import type { MobileBridge } from '../../machine/mobile/mobile-bridge.js';
 import type { PtySessionManager } from '../../machine/pty/pty-session-manager.js';
 import type { ScriptWatches } from '../../machine/script-watches.js';
 import type { TaskApps } from '../../machine/task-apps.js';
@@ -27,7 +26,6 @@ export function createRunnerLifecycle(options: {
   readonly taskApps: TaskApps;
   readonly scriptWatches?: ScriptWatches;
   readonly desktop: DesktopController;
-  readonly mobileBridge?: MobileBridge;
   readonly machineTools: MachineToolService;
   readonly selfUpdate?: OarRunnerSelfUpdateWiring;
   readonly isRelaysIdle: () => boolean;
@@ -101,7 +99,6 @@ export function createRunnerLifecycle(options: {
         }
         await options.presence.closeLanDirect();
         await options.desktop.close().catch(() => {});
-        await options.mobileBridge?.close().catch(() => {});
         await options.machineTools.close?.().catch(() => {});
         stopAccess();
       })();

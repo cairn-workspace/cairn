@@ -32,7 +32,7 @@ test('the daily scorecard unit is free: it loads no provider key and runs no mod
 test('retained eval units run from the stable eval checkout and never touch the product units', () => {
   for (const name of [
     'cairn-self-use-scorecard.service',
-    'cairn-unknown-bugs-nightly.service',
+    'cairn-ui-walk-nightly.service',
     'cairn-agent-soak.service',
   ]) {
     const text = unit(name);
@@ -42,10 +42,15 @@ test('retained eval units run from the stable eval checkout and never touch the 
   }
 });
 
-test('scorecard and unknown-bugs-nightly units prepare through eval-checkout.sh at the deployed sha', () => {
-  for (const name of ['cairn-self-use-scorecard.service', 'cairn-unknown-bugs-nightly.service']) {
+test('scorecard and ui-walk units prepare through eval-checkout.sh at the deployed sha', () => {
+  for (const [name, flags] of [
+    ['cairn-self-use-scorecard.service', ''],
+    ['cairn-ui-walk-nightly.service', ' --install'],
+  ]) {
     const text = unit(name);
-    assert.deepEqual(execStartPreLines(name), ['ExecStartPre=%h/cairn-eval/eval-checkout.sh']);
+    assert.deepEqual(execStartPreLines(name), [
+      `ExecStartPre=%h/cairn-eval/eval-checkout.sh${flags}`,
+    ]);
     assert.match(text, /^WorkingDirectory=-%h\/cairn-eval\/repo$/m);
     assert.doesNotMatch(text, /origin\/main/);
   }
@@ -166,8 +171,8 @@ function assertInstallerFiles(fixture) {
   for (const name of [
     'cairn-self-use-scorecard.service',
     'cairn-self-use-scorecard.timer',
-    'cairn-unknown-bugs-nightly.service',
-    'cairn-unknown-bugs-nightly.timer',
+    'cairn-ui-walk-nightly.service',
+    'cairn-ui-walk-nightly.timer',
     'cairn-agent-soak.service',
     'cairn-agent-soak.timer',
   ]) {

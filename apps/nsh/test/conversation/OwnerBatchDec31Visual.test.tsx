@@ -579,16 +579,6 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   await captureStep(app, "09-origin-hover-briefing", { label: "来自 Coordinator › 悬停显示附注气泡", holdMs: stepHold(1100) });
   record("Worker 对话", "悬停来源徽标（有附注）", "coordinator-message-origin", "hover", "PASS · NativeTooltip 展示 Coordinator 附注");
 
-  await app.hover("task-origin-link");
-  if (recording) {
-    await app.waitUntil(() => app.texts().join("\n").includes("没有附注"), { timeout: 1200 }).catch(() => undefined);
-  } else {
-    await app.waitUntil(() => app.texts().join("\n").includes("没有附注"));
-  }
-  await app.wait(450);
-  await captureStep(app, "10-origin-hover-nobriefing", { label: "无附注来源徽标悬停显示「没有附注」", holdMs: stepHold(1100) });
-  record("Worker 对话", "悬停无附注来源徽标", "task-origin-link", "hover", "PASS · 显示「没有附注」");
-
   await app.waitFor("files-changed-trigger");
   await app.press("files-changed-trigger");
   await app.waitFor("files-changed-row-TurnSummaryCards.tsx");

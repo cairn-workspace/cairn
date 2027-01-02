@@ -219,7 +219,7 @@ export const attachment = sqliteTable('attachment', {
   grantId: text('grantId').notNull(),
   scope: text('scope').$type<'spec' | 'message' | 'deliverable' | 'design'>().notNull(),
   status: text('status')
-    .$type<'pending' | 'received' | 'ready' | 'failed'>()
+    .$type<'pending' | 'received' | 'ready' | 'failed' | 'expired'>()
     .notNull()
     .default('pending'),
   createdAt: epochMs('createdAt').notNull(),
@@ -273,21 +273,6 @@ export const teamTopModels = sqliteTable('team_top_models', {
     .references(() => team.id, { onDelete: 'cascade' }),
   models: text('models').notNull(),
   updatedAt: epochMs('updatedAt').notNull(),
-  autoOrganize: bool('autoOrganize').notNull().default(false),
-  autoOrganizeIntervalHours: integer('autoOrganizeIntervalHours').notNull().default(168),
-  lastOrganizedAt: epochMs('lastOrganizedAt'),
-  lastInputFingerprint: text('lastInputFingerprint'),
-});
-
-export const modelFactCache = sqliteTable('model_fact_cache', {
-  cacheKey: text('cacheKey').primaryKey(),
-  provider: text('provider').notNull(),
-  modelId: text('modelId').notNull(),
-  source: text('source').$type<'web' | 'unknown'>().notNull(),
-  summary: text('summary'),
-  sourceUrl: text('sourceUrl'),
-  fetchedAt: epochMs('fetchedAt').notNull(),
-  expiresAt: epochMs('expiresAt').notNull(),
 });
 
 export const dataMigration = sqliteTable('data_migration', {

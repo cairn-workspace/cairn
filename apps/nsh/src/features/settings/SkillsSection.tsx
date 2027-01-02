@@ -448,7 +448,6 @@ export function SkillsSection() {
                 <SettingsRow
                   iconBadge={<SettingsIconBadge icon="file-text" size={24} />}
                   label={t("skills.globalInstructions")}
-                  description={t("skills.globalInstructionsDesc")}
                 >
                   <MacButton
                     testID="instructions-edit"

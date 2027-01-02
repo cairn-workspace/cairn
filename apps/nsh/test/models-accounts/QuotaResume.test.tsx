@@ -76,10 +76,38 @@ test("taskStanding includes recovery time and distinguishes armed vs disarmed qu
   expect(quotaResumeArmed(armedTodo)).toBe(true);
   expect(quotaResumeArmed(disarmedTodo)).toBe(false);
   expect(quotaResumeTime(armedTodo).length).toBeGreaterThan(0);
+  expect(quotaResumeTime(armedTodo)).toMatch(/今天|明天|周[日一二三四五六]|Today|Tomorrow/);
+  expect(quotaResumeTime(armedTodo)).toMatch(/还有|left/);
   expect(taskStanding(armedTodo)).toContain(quotaResumeTime(armedTodo));
   expect(taskStanding(armedTodo)).toContain("自动继续");
   expect(taskStanding(disarmedTodo)).toContain(quotaResumeTime(disarmedTodo));
   expect(taskStanding(disarmedTodo)).not.toContain("自动继续");
+
+  const fixedNow = new Date(2027, 0, 2, 10, 0, 0).getTime();
+  const sameDay = {
+    id: "t-same-day",
+    title: "Same day",
+    phase: "building",
+    quotaWait: {
+      kind: "quota",
+      providerId: "claude",
+      probeAt: fixedNow + 90 * 60_000,
+      userResumeAt: fixedNow + 90 * 60_000,
+    },
+  } as CairnTodo;
+  const nextDay = {
+    id: "t-next-day",
+    title: "Next day",
+    phase: "building",
+    quotaWait: {
+      kind: "quota",
+      providerId: "claude",
+      probeAt: new Date(2027, 0, 3, 9, 0, 0).getTime(),
+      userResumeAt: new Date(2027, 0, 3, 9, 0, 0).getTime(),
+    },
+  } as CairnTodo;
+  expect(quotaResumeTime(sameDay, fixedNow)).toBe("今天 11:30（还有 1时30分）");
+  expect(quotaResumeTime(nextDay, fixedNow)).toBe("明天 09:00（还有 23时）");
 });
 
 test("quota-paused task shows recovery time and lets the user cancel and re-enable auto-resume", async () => {
@@ -93,7 +121,6 @@ test("quota-paused task shows recovery time and lets the user cancel and re-enab
       "GET *api/bootstrap": () => ({ status: 200, body: quotaPausedBootstrap(armedAt) }),
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *oar/sessions/sess-1/records*": {
         status: 200,
         body: { records: [], summary: { subagentPaths: [] }, latestGlobalSeq: 0 },
@@ -124,11 +151,11 @@ test("quota-paused task shows recovery time and lets the user cancel and re-enab
   await app.waitFor("Implement quota resume");
   await app.press("Implement quota resume");
   await app.waitFor("task-limit-line");
-  await app.waitFor("task-quota-resume-cancel");
   expect(app.count("task-limit-line")).toBe(1);
-  expect(app.shows("task-account-limit-notice")).toBe(false);
-  expect(app.texts().filter((text) => text.includes("额度")).length).toBe(1);
-  expect(app.texts().find((text) => text.includes("额度"))).toContain("自动继续");
+  expect(app.texts().filter((text) => text.includes("额度"))).toEqual(["额度用完了"]);
+  await app.press("task-limit-detail");
+  await app.waitFor("task-quota-resume-cancel");
+  expect(app.texts().join(" ")).toContain("自动继续");
   // Quota banner stays model-free; the composer's own model picker trigger intentionally shows the model.
   expect(app.texts().find((text) => text.includes("额度"))).not.toContain("claude-sonnet-4-6");
   expect(app.shows("task-model-picker-trigger")).toBe(true);
@@ -136,8 +163,7 @@ test("quota-paused task shows recovery time and lets the user cancel and re-enab
 
   await app.press("task-quota-resume-cancel");
   await app.waitFor("task-quota-resume-enable");
-  expect(app.shows("task-account-limit-notice")).toBe(true);
-  expect(app.shows("task-limit-line")).toBe(false);
+  expect(app.count("task-limit-line")).toBe(1);
   expect(sent(app, "POST", "/api/todos/t1/resume")).toContainEqual({ resume: false });
   await maybeShoot(app, "quota-resume-disarmed");
 
@@ -177,7 +203,6 @@ test("switching the model from a paused task changes that task, and offers to si
       "GET *api/bootstrap": { status: 200, body: bootstrap },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *oar/sessions/sess-1/records*": {
         status: 200,
         body: { records: [], summary: { subagentPaths: [] }, latestGlobalSeq: 0 },
@@ -206,7 +231,7 @@ test("switching the model from a paused task changes that task, and offers to si
   await app.waitFor("Implement quota resume");
   await app.press("Implement quota resume");
   await app.waitFor("task-limit-line");
-  await app.press("task-account-limit-model");
+  await app.press("task-model-picker-trigger");
   await app.waitFor("model-picker-notice");
   await app.press("model-provider-anthropic");
   await app.press("model-option-claude-opus-5-6");
@@ -214,7 +239,6 @@ test("switching the model from a paused task changes that task, and offers to si
   expect(sent(app, "PUT", "/api/oar/sessions/sess-1/model")[0]).toMatchObject({ model: { modelId: "claude-opus-5-6" } });
   expect(sent(app, "PUT", "/chief/threads/").length).toBe(0);
 
-  await app.press("task-account-limit-model >> nth=0");
   await app.waitFor("model-picker-sign-in");
   await app.press("model-picker-sign-in");
   await app.waitUntil(() => sent(app, "POST", "/machines/m1/accounts/claude/login").length === 1);

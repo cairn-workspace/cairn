@@ -136,7 +136,7 @@ test("prevents cross-epoch workspace_checkout ghost duration, suppresses replay 
   expect((epoch4Work?.durationMs ?? 0) < 30_000).toBe(true);
 });
 
-test("keeps structured quota errorInfo when no account switch occurs and formats localized quota title with reset time", () => {
+test("keeps structured quota errorInfo when no account switch occurs and its title says only that the quota is used up", () => {
   setLocale("zh-CN");
   const items = groupOarRecords([
     rec(1, 1, 0, "user", { control: "prompt", input: "Run check" }),
@@ -156,8 +156,7 @@ test("keeps structured quota errorInfo when no account switch occurs and formats
     { role: "worker", resetsAt: err!.errorInfo!.resetsAt },
   );
   expect(copy.kind).toBe("quota");
-  expect(copy.title).toContain("Antigravity");
-  expect(copy.title).toContain("额度用完了");
+  expect(copy.title).toBe("额度用完了");
 });
 
 test("deterministic randomized interleaving keeps checkout durations bounded and hides system continuations", () => {

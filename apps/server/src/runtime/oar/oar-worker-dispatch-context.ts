@@ -11,15 +11,14 @@ import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 import { getTodo } from '../../runtime/tasks/todo-read.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import {
-  coordinatorHandoffSummarizer,
   handoffOarSession,
+  handoffSummarizerOf,
   type OarHandoffSummarize,
   type OarSessionHandoffDeps,
 } from './oar-session-handoff.js';
 import { OarStreamStore } from './oar-stream-store.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch.js';
 import type { TestMergeHub } from './oar-worker-dispatch-deps.js';
-import { createWorkerForkSummarizer } from './worker-compaction.js';
 
 export interface OarWorkerDispatchContext {
   db: Db;
@@ -88,17 +87,7 @@ export function oarHandoffDepsOf(
     teamId: ctx.team.id,
     hub: ctx.hub,
     user: ctx.user,
-    forkSummarize: createWorkerForkSummarizer({ resolveTarget: async () => null }),
-    summarize:
-      ctx.oarHandoffSummarize ??
-      (() => {
-        const sup = ctx.oarCoordinatorSupervisor;
-        return coordinatorHandoffSummarizer({
-          db: ctx.db,
-          box: ctx.secretBox,
-          ...(sup ? { oarOneShot: (req) => sup.runOneShot(req) } : {}),
-        });
-      })(),
+    summarize: handoffSummarizerOf(ctx),
     ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
   };
 }

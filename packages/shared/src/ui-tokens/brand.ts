@@ -96,9 +96,6 @@ export const ENV_VARS = {
   bootstrap: 'CAIRN_BOOTSTRAP',
   disableDepsTemplate: 'CAIRN_DISABLE_DEPS_TEMPLATE',
   taskTitle: 'CAIRN_TASK_TITLE',
-  helperDepth: 'CAIRN_HELPER_DEPTH',
-  parentSessionId: 'CAIRN_PARENT_SESSION_ID',
-  sharedReadonlyHelper: 'CAIRN_SHARED_READONLY_HELPER',
   gitCredProtocol: 'CAIRN_GIT_CRED_PROTOCOL',
   gitCredHost: 'CAIRN_GIT_CRED_HOST',
   gitCredUsername: 'CAIRN_GIT_CRED_USERNAME',
@@ -111,7 +108,7 @@ export const OWNER_CHANNEL_HEADER = CAIRN_HEADERS.ownerChannel;
 export const OWNER_CHANNEL_READY = 'cairn-owner-channel-ready';
 export const OWNER_CHANNEL_MESSAGE = 'cairn-owner-channel';
 export const PAGE_PREVIEW_CSP =
-  "default-src 'none'; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'";
+  "default-src 'none'; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src data:";
 
 export const API_KEY_PATTERN = /^cairn_[0-9a-f]{48}$/;
 

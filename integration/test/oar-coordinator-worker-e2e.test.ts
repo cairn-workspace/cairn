@@ -19,10 +19,7 @@ import {
   startOarWorkerMachineStream,
 } from '../../apps/daemon/src/engine/oar/worker-stream.js';
 import { MachineClient } from '../../apps/daemon/src/machine/client.js';
-import {
-  buildWorkerHelperInstructions,
-  WORKER_HAND_BACK_INSTRUCTIONS,
-} from '../../apps/server/src/prompts/worker.js';
+import { WORKER_HAND_BACK_INSTRUCTIONS } from '../../apps/server/src/prompts/worker.js';
 import { oarWorkerDispatchOf } from '../../apps/server/src/routes/oar-streams.js';
 import {
   dispatchOarWorker,
@@ -478,7 +475,7 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
     expect(fakeRuntime.openedOptions).toHaveLength(1);
     expect(fakeRuntime.openedOptions[0]).toMatchObject({
       cwd: WORKER_CWD,
-      appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${STEP_DESCRIPTION_PROMPT}`,
+      appendSystemPrompt: `${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${STEP_DESCRIPTION_PROMPT}`,
       endTurnProcessesOnAbort: true,
       nativeMemoryDefault: 'off',
     });

@@ -36,10 +36,6 @@ export function worktreeAddBranchArgs(
   return ['worktree', 'add', '-b', branch, dir, base];
 }
 
-export function worktreeRemoveForceArgs(dir: string): readonly string[] {
-  return ['worktree', 'remove', '--force', dir];
-}
-
 export const gitWorktreePrim = {
   async clone(
     url: string,

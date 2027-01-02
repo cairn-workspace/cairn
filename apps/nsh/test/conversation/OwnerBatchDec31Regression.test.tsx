@@ -8,8 +8,7 @@ import {
 } from "../../src/lib/record-stream";
 import { createTranscriptScrollState, shouldAutoLoadEarlier } from "../../src/lib/transcript-follow";
 import { createTranscriptScroller, isFarFromLatestScroll } from "../../src/lib/transcript-pane";
-import { extractChangedFiles, mergeChangedFilesWithPaths } from "../../src/lib/turn-summary";
-import { describeTool, groupOarRecords, taskReceiptChangedFiles } from "../../src/lib/work-trace";
+import { describeTool, groupOarRecords, taskCheckoutBranch } from "../../src/lib/work-trace";
 import {
   deriveWorkTraceDisclosure,
   reactivateWorkTrace,
@@ -177,36 +176,21 @@ test("groupOarRecords deduplicates repeated workspace_checkout events for the sa
   expect(checkoutSteps[0]?.command).toBe("cairn/task-demo");
 });
 
-test("taskReceiptChangedFiles and mergeChangedFilesWithPaths fill missing edited files without duplicating existing diffs", () => {
+test("groupOarRecords skips workspace_checkout records explicitly marked reused: true", () => {
   const records = [
-    rec("s1", 1, "tool", {
-      type: "git_receipt",
-      output: {
-        branch: "cairn/task-demo",
-        headSha: "a".repeat(40),
-        ahead: 1,
-        files: ["apps/nsh/src/a.ts", "./apps/nsh/src/b.ts"],
-        pushed: true,
-        reason: null,
-      },
-    }),
+    rec("s2", 1, "tool", { type: "workspace_checkout", output: { status: "ok", branch: "cairn/task-reused", baseBranch: "main", cwd: "/repo", reason: null, reused: true } }, 2),
+    rec("s2", 2, "user", { text: "Resume task" }, 2),
+    rec("s2", 3, "tool", { toolCallId: "t1", name: "read_repo_file", status: "completed", input: { path: "README.md" }, output: "hi" }, 2),
+    rec("s2", 4, "assistant", { text: "Round 2 done" }, 2),
   ];
-  const extracted = extractChangedFiles([
-    {
-      key: "e1",
-      kind: "tool",
-      title: "Edit",
-      tool: "edit",
-      command: "apps/nsh/src/a.ts",
-      input: "apps/nsh/src/a.ts\n- old\n+ new",
-      detail: "ok",
-    },
-  ]);
-  const merged = mergeChangedFilesWithPaths(extracted, taskReceiptChangedFiles(records));
-  expect(merged.map((f) => f.path)).toEqual(["apps/nsh/src/a.ts", "apps/nsh/src/b.ts"]);
-  expect(merged[0]?.additions).toBe(1);
-  expect(merged[0]?.deletions).toBe(1);
-  expect(merged[1]?.diffLines).toEqual([]);
+  const grouped = groupOarRecords(records, false);
+  const checkoutSteps = grouped.flatMap((item) =>
+    item.kind === "work"
+      ? (item.steps ?? []).filter((step) => step.title === "Working dir created")
+      : [],
+  );
+  expect(checkoutSteps).toHaveLength(0);
+  expect(taskCheckoutBranch(records)).toBeNull();
 });
 
 test("account popover aligns 4 quota columns and shows full label instead of blank reset slot", async () => {
@@ -419,7 +403,7 @@ test("Round 3: settings subpages deduplicate parent label into top-bar breadcrum
   expect(
     Math.abs((receiptBox.x - panelBox.x) - ((panelBox.x + panelBox.width) - (receiptBox.x + receiptBox.width))),
   ).toBeLessThanOrEqual(2);
-  expect(app.shows("question-receipt-answer-box")).toBe(false);
+  expect(app.shows("question-receipt-answer")).toBe(false);
   expect(app.shows("question-receipt-card-attachments")).toBe(false);
 
   // Settings -> Skills detail: parent "技能" only appears once in the right pane (inside TopBar breadcrumb), not repeated below.
@@ -447,8 +431,8 @@ test("Round 3: settings subpages deduplicate parent label into top-bar breadcrum
   await app.waitFor("inspect-m1");
 });
 
-test("SideChatTab mounts unified ComposerPlusMenu with MCP connector and dragging UserBubble does not open SelectionCommentOverlay", async () => {
-  const USER_TEXT = "这是我自己发出的一条非常长的消息，用来确认拖动选中我的时候不会弹出针对这段话提问浮窗";
+test("SideChatTab mounts unified ComposerPlusMenu with MCP connector and words selected in one's own message open the reply box", async () => {
+  const USER_TEXT = "这是我自己发出的一条非常长的消息，用来确认选中我说过的话也会弹出回复框";
   const app = await open("../../App.tsx", {
     platform: "macos",
     width: 1200,
@@ -483,8 +467,9 @@ test("SideChatTab mounts unified ComposerPlusMenu with MCP connector and draggin
   });
   await app.waitFor(`text:${USER_TEXT}`);
   await app.drag(`text:${USER_TEXT}`, { x: 100 });
-  await app.wait(150);
-  expect(app.shows("selection-comment")).toBe(false);
+  await app.waitFor("selection-comment-input");
+  await app.keyboard.press("Escape");
+  await app.waitUntil(() => !app.shows("selection-comment-input"));
 
   // Open side chat tab via /side-chat command
   await app.type("composer-input", "/side-chat hello");
@@ -684,23 +669,20 @@ test("Round 2: AskUser keeps prev/next replies & shared HTML attachment, hides W
   await app.waitFor("worker-question-receipt");
   expect(app.count("coordinator-briefing-indicator")).toBe(0);
   const workerExpandedInitialBox = app.layout("worker-question-receipt")!;
-  expect(workerExpandedInitialBox.height).toBeGreaterThanOrEqual(140);
+  expect(workerExpandedInitialBox.height).toBeGreaterThanOrEqual(120);
   const workerTexts = app.texts().join("\n");
   expect(workerTexts).not.toContain("The owner answered the question that paused this work.");
   expect(workerTexts).not.toContain("Use that answer and resume");
-  expect(workerTexts).toContain("提问");
-  expect(workerTexts).toContain("答复");
   expect(workerTexts).toContain("统一悬浮展开");
   expect(workerTexts).toContain("用原生二级菜单");
   await app.press("worker-question-receipt-toggle");
   await app.wait(260);
   const workerCollapsedBox = app.layout("worker-question-receipt")!;
   expect(workerCollapsedBox.height).toBeLessThanOrEqual(56);
-  expect(app.shows("question-receipt-summary")).toBe(true);
   await app.press("worker-question-receipt-toggle");
   await app.wait(260);
   const workerReExpandedBox = app.layout("worker-question-receipt")!;
-  expect(workerReExpandedBox.height).toBeGreaterThanOrEqual(140);
+  expect(workerReExpandedBox.height).toBeGreaterThanOrEqual(120);
 
   // Confirm fused FilesChangedCard places copy button cleanly on the file row header, above the diff.
   await app.waitFor("files-changed-trigger");

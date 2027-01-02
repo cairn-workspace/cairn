@@ -14,7 +14,8 @@ import {
   WORKSPACE_CHECKOUT_STREAM_TYPE,
   workspaceCheckoutOfStreamPayload,
 } from "../../../../packages/shared/src/protocol/stream-workspace-checkout";
-import { extractCoordinatorBriefing, ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/protocol/task-request";
+import { isQuotaFailure } from "./format";
+import { carriesOwnerWords, extractCoordinatorBriefing, ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/protocol/task-request";
 import { NEEDS_OWNER_LABEL } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import { withoutRepliesTail } from "../../../../packages/shared/src/protocol/replies-tail";
 import {
@@ -38,7 +39,6 @@ import {
   isSystemContinuationPromptRecord,
   stepMark,
   taskCheckoutBranch,
-  taskReceiptChangedFiles,
   traceItemOfLifecycleNotice,
 } from "./work-trace-tools";
 import {
@@ -64,7 +64,6 @@ export {
   describeTool,
   stepMark,
   taskCheckoutBranch,
-  taskReceiptChangedFiles,
   type StepTokenUsage,
   type SystemInputKind,
   type TraceItem,
@@ -374,7 +373,12 @@ function classifySystemInputKind(p: Data, text: string): SystemInputKind | undef
   return "system";
 }
 
-export function groupOarRecords(records: OarStreamRecord[], active = false, previous?: TraceItem[]): TraceItem[] {
+export function groupOarRecords(
+  records: OarStreamRecord[],
+  active = false,
+  previous?: TraceItem[],
+  asking = false,
+): TraceItem[] {
   const out: TraceItem[] = [];
   const calls = new Map<string, WorkStep>();
   const repeatsShownInput = inputRepeatFilter();
@@ -422,6 +426,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false, prev
           text: checkout.reason || str(rec.payload.text) || "Workspace checkout failed",
         });
       } else if (checkout?.status === "ok" && checkout.branch.trim()) {
+        if (checkout.reused === true) continue;
         const normalizedBranch = checkout.branch.trim();
         if (seenCheckoutBranches.has(normalizedBranch)) continue;
         seenCheckoutBranches.add(normalizedBranch);
@@ -617,6 +622,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false, prev
         kind: rec.kind,
         title: str(p.title),
         ...(sender ? { sender } : {}),
+        ...(sender === "coordinator" && !carriesOwnerWords(text) ? { coordinatorOnly: true } : {}),
         ...(systemKind ? { systemKind } : {}),
         ...(briefing ? { briefing } : {}),
         ...(questionAnswer ? { questionAnswer } : {}),
@@ -659,15 +665,20 @@ export function groupOarRecords(records: OarStreamRecord[], active = false, prev
     const closing = out[outIndex + 1]?.kind !== "assistant";
     const leftover = closing && previous?.kind === "assistant" && steps.every((s) => s.kind === "thinking");
     if (leftover && !live) continue;
+    let report: TraceItem | undefined;
     if (previous?.kind === "assistant" && !settledAssistantItems.has(previous) && !leftover && steps.length > 0) {
-      steps.unshift({
-        key: previous.key,
-        kind: "note",
-        title: "",
-        detail: previous.text,
-        icon: "search",
-      });
       rows.pop();
+      if (steps.find((step) => step.kind === "tool")?.tool === "askUser") {
+        report = previous;
+      } else {
+        steps.unshift({
+          key: previous.key,
+          kind: "note",
+          title: "",
+          detail: previous.text,
+          icon: "search",
+        });
+      }
     }
     const prior = rows.at(-1);
     if (
@@ -687,7 +698,13 @@ export function groupOarRecords(records: OarStreamRecord[], active = false, prev
       if (live) item.state = "active";
       rows.push(item);
     }
+    // What is written right before a question is what the question is about, so it stays in the conversation.
+    if (report) rows.push(report);
   }
+  const thisTurn = rows.slice(rows.findLastIndex((row) => row.kind === "user") + 1);
+  const wantsApproval = !settled && thisTurn.some((row) => row.approval && !row.approval.answered);
+  const asked = thisTurn.findLast((row) => row.kind === "work");
+  if ((asking || wantsApproval) && asked && !asked.state) asked.state = "waiting";
   return previous ? reconcileTraceItems(previous, rows) : rows;
 }
 export interface PlacedWork {
@@ -713,6 +730,7 @@ export function placeCoordinatorWork(
   messages: CairnMessage[],
   records: OarStreamRecord[],
   running: boolean,
+  asking = false,
 ): { before: Map<string, PlacedWork>; trailing?: PlacedWork; folded: Set<string> } {
   const spans = new Map<WorkStep, { turn: number; startedAt: number; endedAt: number }>();
   const turnStarts: number[] = [];
@@ -1028,6 +1046,8 @@ export function placeCoordinatorWork(
     applyTurnMetadata(trailing);
     if (running && trailing.state !== "stopped") trailing.state = "active";
   }
+  const latest = trailing ?? [...before.values()].at(-1);
+  if (asking && latest && !latest.state) latest.state = "waiting";
   return trailing ? { before, trailing, folded } : { before, folded };
 }
 
@@ -1035,13 +1055,9 @@ export type ChildSession = {
   id: string;
   kind: string;
   runtime: string;
-  parentSessionId?: string | null;
   parentChiefThreadId?: string | null;
   status: string;
 };
-export function childrenOf(parent: string, sessions: ChildSession[]) {
-  return sessions.filter((s) => s.kind === "helper" && s.parentSessionId === parent);
-}
 
 export type WorkTraceSource =
   | { kind: "placed"; work: PlacedWork }
@@ -1080,8 +1096,8 @@ export function projectWorkTrace(source: WorkTraceSource): WorkTraceProjection {
 }
 
 export type ConversationTimelineInput =
-  | { mode: "worker"; records: OarStreamRecord[]; active: boolean; previous?: TraceItem[] }
-  | { mode: "coordinator"; messages: CairnMessage[]; records: OarStreamRecord[]; running: boolean };
+  | { mode: "worker"; records: OarStreamRecord[]; active: boolean; asking?: boolean; previous?: TraceItem[] }
+  | { mode: "coordinator"; messages: CairnMessage[]; records: OarStreamRecord[]; running: boolean; asking?: boolean };
 
 export type ConversationTimelineProjection =
   | { mode: "worker"; items: TraceItem[] }
@@ -1092,11 +1108,11 @@ export function projectConversationTimeline(input: Extract<ConversationTimelineI
 export function projectConversationTimeline(input: ConversationTimelineInput): ConversationTimelineProjection;
 export function projectConversationTimeline(input: ConversationTimelineInput): ConversationTimelineProjection {
   if (input.mode === "worker") {
-    return { mode: "worker", items: groupOarRecords(input.records, input.active, input.previous) };
+    return { mode: "worker", items: groupOarRecords(input.records, input.active, input.previous, input.asking) };
   }
   return {
     mode: "coordinator",
-    ...placeCoordinatorWork(input.messages, input.records, input.running),
+    ...placeCoordinatorWork(input.messages, input.records, input.running, input.asking),
   };
 }
 
@@ -1141,4 +1157,32 @@ export function interleaveCoordinatorWork<M>(
     });
   }
   return rows;
+}
+
+/**
+ * One notice per quota stop. A failed try after "continue" replaces the notice before it, an account switch explains
+ * itself, and the live notice at the end of a task stands for the last one.
+ */
+export function oneQuotaNotice<T>(
+  items: readonly T[],
+  roleOf: (item: T) => "quota" | "switch" | "progress" | "other",
+  liveNotice = false,
+): T[] {
+  let covered = liveNotice;
+  const out: T[] = [];
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const item = items[i]!;
+    const role = roleOf(item);
+    if (role === "quota" && covered) continue;
+    if (role === "quota" || role === "switch") covered = true;
+    else if (role === "progress") covered = false;
+    out.push(item);
+  }
+  return out.reverse();
+}
+
+export function quotaRoleOf(item: TraceItem): "quota" | "switch" | "progress" | "other" {
+  if (item.kind === "error") return isQuotaFailure(item.text, item.errorInfo) ? "quota" : "other";
+  if (item.kind === "account_switch") return "switch";
+  return item.kind === "assistant" || item.kind === "work" ? "progress" : "other";
 }

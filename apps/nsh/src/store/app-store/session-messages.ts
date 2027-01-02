@@ -15,7 +15,7 @@ import { clearTaskThreadRecords, ensureTaskThreadLoaded, sendToTask } from "./ta
 import { loadConversationModel } from "./models";
 import { loadArtifactsForActiveView } from "./settings";
 import { notesLeft } from "./artifact-notes";
-import { MESSAGE_REFRESH_RETRY_SLOW_MS, MESSAGE_REFRESH_RETRY_FAST_MS, activeFetchBuffers, lastLiveWriteByConv, sessionSyncState, noteLiveWrite, tombstonesFor, addTombstone, removeTombstone } from "./session-sync-state";
+import { MESSAGE_REFRESH_RETRY_SLOW_MS, MESSAGE_REFRESH_RETRY_FAST_MS, activeFetchBuffers, lastLiveWriteByConv, sessionSyncState, noteLiveWrite, tombstonesFor, addTombstone, removeTombstone, rememberConversationMessages } from "./session-sync-state";
 import { refreshBootstrapQuiet, scheduleBootstrapRefresh, selectView, syncFollowedConversation } from "./sessions";
 import { pruneCollapsedQuestionsForSnapshot } from "./ui-state";
 
@@ -91,9 +91,14 @@ export async function loadCurrentMessages() {
       }
       return;
     }
-    messagesLoading.set(!cached);
-    messages.set(cached ?? []);
-    if (cached) sessionSyncState.shownConversation = convId;
+    batch(() => {
+      messagesLoading.set(!cached);
+      messages.set(cached ?? []);
+      if (cached) {
+        sessionSyncState.shownConversation = convId;
+        rememberConversationMessages(convId, cached);
+      }
+    });
   }
   messagesError.set(null);
   const fetchStartedAt = Date.now();
@@ -101,20 +106,21 @@ export async function loadCurrentMessages() {
     const res = await fetchMessages(host, convId, MESSAGE_PAGE);
     if (!sameView(activeView(), v)) return;
     const shown = sessionSyncState.shownConversation === convId ? messages() : [];
-    messages.set(
-      reconcileFetchedSnapshot(shown, res.messages, fetchBuf.items, {
-        pageSize: MESSAGE_PAGE,
-        fetchStartedAt,
-        lastLiveWriteAt: lastLiveWriteByConv.get(convId) ?? 0,
-        tombstones: tombstonesFor(convId),
-      }),
-    );
+    const next = reconcileFetchedSnapshot(shown, res.messages, fetchBuf.items, {
+      pageSize: MESSAGE_PAGE,
+      fetchStartedAt,
+      lastLiveWriteAt: lastLiveWriteByConv.get(convId) ?? 0,
+      tombstones: tombstonesFor(convId),
+    });
+    messages.set(next);
+    rememberConversationMessages(convId, next);
     pruneCollapsedQuestionsForSnapshot(messages(), settledQuestions(), bootstrapData());
     sessionSyncState.shownConversation = convId;
     activeRun.set(res.activeRun ?? null);
     if (v.kind !== "worker") void loadCoordinatorRecords(host, convId);
     void writeCachedMessages(convId, res.messages, hostCacheKey(host));
   } catch (err) {
+    if (!sameView(activeView(), v)) return;
     activeRun.set(null);
     messagesKept.set(sessionSyncState.shownConversation === convId);
     messagesError.set(errorText(err));
@@ -123,8 +129,8 @@ export async function loadCurrentMessages() {
     if (sessionSyncState.loadingToken === token) {
       sessionSyncState.loadingConversation = null;
       sessionSyncState.loadingToken = null;
+      messagesLoading.set(false);
     }
-    messagesLoading.set(false);
   }
 }
 

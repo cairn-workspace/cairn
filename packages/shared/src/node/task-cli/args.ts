@@ -20,7 +20,6 @@ export const TASK_CLI_COMMANDS = new Set([
   'approve',
   'decline',
   'artifacts',
-  'helpers',
   'pr',
   'chat',
   'history',
@@ -47,7 +46,6 @@ export type TaskCliSubcommand =
   | 'approve'
   | 'decline'
   | 'artifacts'
-  | 'helpers'
   | 'pr'
   | 'chat'
   | 'history'
@@ -62,7 +60,6 @@ const VALUED_FLAGS = new Set([
   '--model',
   '--effort',
   '--machine',
-  '--helper-policy',
   '--new-workspace',
   '--workspace',
   '--cwd',
@@ -105,7 +102,6 @@ const SUBCOMMAND_FLAGS: Record<TaskCliSubcommand, ReadonlySet<string>> = {
     '--model',
     '--effort',
     '--machine',
-    '--helper-policy',
     '--new-workspace',
     '--workspace',
     '--cwd',
@@ -135,7 +131,6 @@ const SUBCOMMAND_FLAGS: Record<TaskCliSubcommand, ReadonlySet<string>> = {
   approve: EMPTY_FLAGS,
   decline: EMPTY_FLAGS,
   artifacts: EMPTY_FLAGS,
-  helpers: EMPTY_FLAGS,
   pr: EMPTY_FLAGS,
   chat: new Set(['--project', '--thread', '--wait', '--no-wait', '--timeout', '--poll-ms']),
   history: new Set(['--thread', '--project', '--limit']),
@@ -172,7 +167,6 @@ const SUBCOMMAND_MAX_POSITIONALS: Partial<Record<TaskCliSubcommand, number>> = {
   retry: 1,
   archive: 1,
   artifacts: 1,
-  helpers: 1,
   pr: 1,
   approve: 1,
   decline: 1,
@@ -349,7 +343,7 @@ export function taskCliUsage(command: string): string {
   const prefix = `${command} [--home <path> | --host <target>]`;
   return [
     'Usage:',
-    `  ${prefix} run [--model <id>] [--effort <level>] [--harness <name>] [--machine <id>] [--helper-policy inherit|none] [options] "<prompt>"`,
+    `  ${prefix} run [--model <id>] [--effort <level>] [--harness <name>] [--machine <id>] [options] "<prompt>"`,
     `  ${prefix} ls [--all] [--section <name>] [--json]`,
     `  ${prefix} wait <taskId> [--timeout <ms>] [--output-schema <file|json>] [--json] [-q]`,
     `  ${prefix} logs <taskId> [--tail N] [-f] [--json]`,
@@ -366,7 +360,6 @@ export function taskCliUsage(command: string): string {
     `  ${prefix} approve <requestId> [--json]`,
     `  ${prefix} decline <requestId> [--json]`,
     `  ${prefix} artifacts <taskId> [--json]`,
-    `  ${prefix} helpers <taskId> [--json]`,
     `  ${prefix} pr <taskId> [--json]`,
     `  ${prefix} chat [--project <id> | --thread <id>] [--wait | --no-wait] [--timeout <ms>] [--poll-ms <ms>] [--json] "<message>" | -`,
     `  ${prefix} history [--thread <id> | --project <id>] [--limit N] [--json]`,

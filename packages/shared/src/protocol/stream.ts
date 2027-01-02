@@ -256,7 +256,6 @@ export const streamAppendRequestSchema = z.object({
   sessionId: recordId,
   runEpoch: z.number().int().positive(),
   records: z.array(streamRecordInputSchema).min(1).max(500),
-  backfill: z.boolean().optional(),
 });
 export type StreamAppendRequest = z.infer<typeof streamAppendRequestSchema>;
 
@@ -343,25 +342,6 @@ export type StreamServerEvent = z.infer<typeof streamServerEventSchema>;
 
 export const oarSessionKindSchema = z.enum(['coordinator', 'worker', 'helper']);
 export type OarSessionKind = z.infer<typeof oarSessionKindSchema>;
-
-export const helperWorkspaceModeSchema = z.enum(['shared', 'own']);
-export type HelperWorkspaceMode = z.infer<typeof helperWorkspaceModeSchema>;
-
-export const helperPolicySchema = z.enum(['inherit', 'none']);
-export type HelperPolicy = z.infer<typeof helperPolicySchema>;
-
-export const helperReportOutcomeSchema = z.enum(['completed', 'failed', 'aborted', 'rate_limited']);
-export type HelperReportOutcome = z.infer<typeof helperReportOutcomeSchema>;
-
-export const helperReportDeliveryStateSchema = z.enum([
-  'pending',
-  'delivered',
-  'undelivered_parent_stopped',
-]);
-export type HelperReportDeliveryState = z.infer<typeof helperReportDeliveryStateSchema>;
-
-export const agentProfileRoleSchema = z.enum(['worker', 'helper']);
-export type AgentProfileRole = z.infer<typeof agentProfileRoleSchema>;
 
 export const OAR_SESSION_STATUS_VALUES = [
   'opening',
@@ -528,9 +508,6 @@ export const oarSessionSchema = z.object({
     .array(z.object({ clientMessageId: nonBlankText, text: nonBlankText, at: epochMs }))
     .optional(),
   parentChiefThreadId: z.string().min(1).nullable().optional(),
-  parentSessionId: recordId.nullable().optional(),
-  workspaceMode: helperWorkspaceModeSchema.nullable().optional(),
-  sharedWrite: z.boolean().optional(),
   queuedAt: epochMs.nullable().optional(),
   status: oarSessionStatusSchema,
   processState: sessionProcessStateSchema.optional(),
@@ -552,7 +529,6 @@ export type OarSession = z.infer<typeof oarSessionSchema>;
 export const oarSessionListQuerySchema = z.object({
   kind: oarSessionKindSchema.optional(),
   status: oarSessionStatusSchema.optional(),
-  parentSessionId: nonBlankText.max(200).optional(),
   parentChiefThreadId: nonBlankText.max(200).optional(),
   limit: z.coerce
     .number()
@@ -599,7 +575,6 @@ export const oarWorkerDispatchRequestSchema = z.object({
   accountId: nonBlankText.max(200).optional(),
   prompt: nonBlankText.max(100_000),
   clientMessageId: nonBlankText.max(200).optional(),
-  helperPolicy: helperPolicySchema.optional(),
   serviceTier: serviceTierSchema.optional(),
   issueId: nonBlankText.max(200).optional(),
   plannedScopes: z.array(nonBlankText.max(500)).max(64).optional(),

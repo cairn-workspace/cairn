@@ -51,10 +51,9 @@ test('the composer keeps its glass and nothing opaque sits behind it', () => {
   );
   assert.match(shell, /<FloatingSurface[\s\S]*?preset="composer"/);
   assert.doesNotMatch(pane, /overPage/);
-  const dock = pane.slice(pane.indexOf('followDock('), pane.indexOf('testID="composer-bar"'));
+  const dock = pane.slice(pane.indexOf('=> followDock('), pane.indexOf('<MessageBox'));
   assert.ok(dock.length > 0);
-  assert.match(dock, /<SharedComposerShell\b/);
-  assert.doesNotMatch(dock.slice(0, dock.indexOf('>') + 400), /bg-background/);
+  assert.doesNotMatch(dock, /bg-background/);
 });
 
 test('every floating surface shares the composer glass, with no fill under it', () => {
@@ -1077,7 +1076,7 @@ test('OutputPreview keeps one AnnotatedPage, adapts fluidly without fixed mobile
   assert.match(rightPanel, /testID="right-output-menu"/);
   const rightPanelTabs = readFileSync(join(APP, 'src/features/shell/right-panel-tabs.ts'), 'utf8');
   assert.match(rightPanel, /rightToolbarWidth\(Boolean\(activeHtmlPreviewTab\(\)\)\)/);
-  assert.match(rightPanelTabs, /hasHtmlPreview \? TOOLBAR_ACTION_PX : 0/);
+  assert.match(rightPanelTabs, /hasHtmlPreview \? 2 \* TOOLBAR_ACTION_PX : 0/);
   assert.match(rightPanel, /const CHROME_SLIDE\b/);
 });
 

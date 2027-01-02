@@ -23,7 +23,7 @@ export type Situation =
   | "nothing-connected"
   | "desktop-app"
   | "agent-asks-for-a-key"
-  | "answer-needs-you" | "agent-asks-for-code"
+  | "answer-needs-you" | "answer-with-a-pdf" | "agent-asks-for-code"
   | "agent-asks-for-takeover"
   | "runtime-tells-more"
   | "task-made-an-app"
@@ -46,7 +46,7 @@ export interface Feature {
   code: readonly string[];
 }
 
-const ADVANCED_SETTINGS_SECTIONS = new Set(["web-search", "im", "secrets", "voice", "automations", "tracing", "git"]);
+const ADVANCED_SETTINGS_SECTIONS = new Set(["web-search", "im", "secrets", "voice", "automations", "git"]);
 
 const settings = (section: string, title: string, shows: string, use: string, code: readonly string[], also: readonly string[] = []): Feature => ({
   id: `settings-${section}`, title: `设置 → ${title}`, after: "settings", window: "settings",
@@ -161,7 +161,7 @@ export const FEATURES: readonly Feature[] = [
     use: "Type, ↩ next match, ⇧↩ previous, Esc closes.", code: ["src/features/conversation/ConversationFind.tsx"],
   },
   {
-    id: "task", title: "右侧面板 → 任务标签页", enter: [{ press: "worker-row-t-merge" }], shows: "oar-work-group", optional: ["helper-inspector"],
+    id: "task", title: "右侧面板 → 任务标签页", enter: [{ press: "worker-row-t-merge" }], shows: "oar-work-group",
     use: "A tab in the right panel, one per task, beside the conversation. A message sent here goes to that agent; `task-thread-menu-btn` renames, copies the link, archives.",
     code: ["src/features/tasks/TaskThreadTab.tsx", "src/features/conversation/ConversationSurface.tsx", "src/features/conversation/conversation-timeline.ts", "src/lib/task-artifact-anchors.ts", "src/features/shell/MachineHandoffBanner.tsx", "src/features/conversation/SharedComposerShell.tsx", "src/ui/task-menu.ts"],
   },
@@ -174,16 +174,16 @@ export const FEATURES: readonly Feature[] = [
     use: "Continue the task on another computer that is online.", code: ["src/features/shell/MachineHandoffBanner.tsx"],
   },
   {
-    id: "task-account-limit", title: "任务的账号到达上限", given: "task-account-at-its-limit", enter: [{ press: "worker-row-t-merge" }], shows: "task-account-limit-notice",
-    use: "A card, because there is something to decide: one button per account that still has room moves the task there. `task-quota-resume-enable` turns the automatic continue back on.", code: ["src/features/tasks/TaskLimitNotice.tsx", "src/features/tasks/TaskAccountControls.tsx"],
+    id: "task-account-limit", title: "任务的账号到达上限", given: "task-account-at-its-limit", enter: [{ press: "worker-row-t-merge" }, { press: "task-limit-detail" }], shows: "task-limit-detail-card",
+    use: "The quiet line says the quota is used up; its detail holds what there is to decide: one button per account that still has room moves the task there. `task-quota-resume-enable` turns the automatic continue back on.", code: ["src/features/tasks/TaskLimitNotice.tsx", "src/features/tasks/TaskAccountControls.tsx"],
   },
   {
     id: "task-limit-line", title: "任务等额度恢复", given: "task-waits-for-quota", enter: [{ press: "worker-row-t-merge" }], shows: "task-limit-line",
-    use: "Nothing to decide, so one grey line at the end of the task says when it continues. `task-account-limit-model` opens the task with its model picker, which also offers to sign in to another account; `task-quota-resume-cancel` stops the automatic continue.", code: ["src/features/tasks/TaskLimitNotice.tsx", "src/features/conversation/ModelPickerControl.tsx"],
+    use: "Nothing to decide, so one quiet line at the end of the task says the quota is used up. Its detail says when the task continues, and `task-quota-resume-cancel` stops the automatic continue.", code: ["src/features/tasks/TaskLimitNotice.tsx"],
   },
   {
-    id: "task-limit-models", title: "任务等额度时换模型", after: "task-limit-line", enter: [{ press: "task-account-limit-model" }], shows: "model-picker-notice",
-    use: "The task opens with its model picker. The first row says which account ran out; `model-picker-sign-in` signs in to another one.", code: ["src/features/conversation/ModelPickerControl.tsx", "src/features/tasks/TaskLimitNotice.tsx"],
+    id: "task-limit-models", title: "任务等额度时换模型", after: "task-limit-line", enter: [{ press: "task-model-picker-trigger" }], shows: "model-picker-notice",
+    use: "The model picker of the task. The first row says which account ran out; `model-picker-sign-in` signs in to another one.", code: ["src/features/conversation/ModelPickerControl.tsx", "src/features/tasks/TaskLimitNotice.tsx"],
   },
   {
     id: "task-waiting", title: "还没开工的任务", after: "panel-tasks", enter: [{ press: "task-row-t-queue" }], shows: "task-before-log",
@@ -256,6 +256,11 @@ export const FEATURES: readonly Feature[] = [
     use: "Pages, pictures, videos and files made in this conversation. A page opens in its own tab. `right-annotate-btn` (`media-viewer-annotate` for a picture) lets you click a place and write what should change; the note waits above the composer and goes with the next message.", code: ["src/features/shell/RightPanel.tsx", "src/features/preview/AnnotatedPage.tsx", "src/features/preview/NoteParts.tsx", "src/lib/annotate-page.ts", "src/lib/outputs.ts"],
   },
   {
+    id: "document-preview", title: "对话里的 PDF、Word、PPT、Excel", given: "answer-with-a-pdf", after: "coordinator", enter: [{ press: "file-tile" }], shows: "sandbox-webview", also: ["right-open-outside"],
+    use: "A click on the file opens it in the panel: every page of a PDF, a Word file, the slides of a presentation, each sheet of a workbook behind its name. It is the page preview of a made HTML page: `right-expand-btn` widens it, `right-open-outside` beside it opens the file in the computer's own app, `right-output-menu` holds its versions and the comparison. A file this computer cannot show opens in its own app at once; Word, PowerPoint and Excel show on macOS.",
+    code: ["src/features/preview/OutputPreview.tsx", "src/lib/document-preview.ts"],
+  },
+  {
     id: "task-app", title: "试用任务做的网页应用", given: "task-made-an-app", after: "task", enter: [{ press: "task-app-open-t-merge" }], shows: "task-app-page", also: ["right-app-menu", "right-annotate-btn"],
     use: "A task that made something with a server offers it as a card below its reply and in Outputs. The button starts the app on the task's computer and opens it in this tab; leaving the tab for 30 minutes, `停止`, archiving the task or quitting Cairn ends it. `right-app-menu` reloads, opens the browser, shows the output or stops it; `right-annotate-btn` writes on the running page.",
     code: ["src/features/tasks/TaskApp.tsx", "src/store/app-store/task-apps.ts", "src/lib/task-app.ts"],
@@ -268,11 +273,6 @@ export const FEATURES: readonly Feature[] = [
     id: "computer-live", title: "看着 Cairn 操作一台电脑", enter: [{ key: "alt+shift+mod+b" }], shows: "computer-live-switch", also: ["computer-live-takeover-overlay"], optional: ["browser-blank-overlay"],
     use: "The picture is live and shows where Cairn acts. Clicking the picture or pressing Escape hands the mouse and keyboard to the user and back; the single glass machine capsule at the foot switches browser hosts.",
     code: ["src/features/preview/ComputerLive.tsx", "src/lib/desktop-screen-script.ts", "src/lib/cairn-pointer.ts"],
-  },
-  {
-    id: "mobile-live", title: "手机与模拟器实时画面", after: "panel-computers", enter: [{ press: "mobile-device-row-m-ios-sim" }], shows: "mobile-live-view", also: ["mobile-bezel-canvas", "mobile-live-switch", "mobile-live-takeover-overlay"],
-    use: "Ultra-thin 2D phone bezel viewport for iOS and Android devices with quiet Back/Home/Screenshot actions and Cairn's shared Cairn/你 takeover switch below the frame.",
-    code: ["src/features/preview/MobileLiveView.tsx", "src/lib/mobile-bezel.ts", "src/lib/mobile-device.ts", "src/ui/takeover-seat.tsx"],
   },
   {
     id: "panel-terminal", title: "右侧面板 → 终端", enter: [{ key: "ctrl+shift+`" }], shows: "terminal-pane",
@@ -311,7 +311,7 @@ export const FEATURES: readonly Feature[] = [
     id: "settings", title: "设置", enter: [{ key: "mod+," }], window: "settings", shows: "settings-window", also: ["settings-page"],
     use: "A window of its own. `settings-global-search` filters the pages.", code: ["src/features/settings/SettingsWindow.tsx", "src/ui/settings-parts.tsx"],
   },
-  settings("general", "通用", "check-update-btn", "Server and account, run tasks on this computer, updates, appearance, notifications, keep awake.", ["src/features/settings/SettingsWindow.tsx"], ["awake-mode-picker"]),
+  settings("general", "通用", "check-update-btn", "Name and sign out, theme, language, background notifications and updates.", ["src/features/settings/SettingsWindow.tsx"]),
   {
     id: "settings-update", title: "应用更新", after: "settings-general", window: "settings", enter: [{ press: "check-update-btn" }], shows: "settings-update-popover",
     use: "Compact update popover with channel badge, single status line, progress bar when downloading, and one action button.", code: ["src/features/settings/SettingsWindow.tsx", "src/lib/app-update.ts"],
@@ -319,10 +319,6 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "switch-server", title: "切换服务器", after: "settings-remote", window: "settings", enter: [{ press: "switch-server-btn" }], shows: "server-sheet",
     use: "Saved servers and the sign-in form for another one.", code: ["src/features/settings/SettingsWindow.tsx", "src/features/shell/SignInForm.tsx"],
-  },
-  {
-    id: "unlock-this-mac", title: "锁屏时解锁这台 Mac", given: "desktop-app", after: "settings-general", window: "settings", enter: [{ press: "macos-unlock-save-btn" }], shows: "macos-unlock-sheet",
-    use: "Name and password, kept in the keychain of this Mac, so agents can use the desktop while it is locked.", code: ["src/features/settings/SettingsWindow.tsx"],
   },
   settings("usage", "用量", "usage-chart-card", "Tokens and cost by day, model, project and computer. The share button makes a picture.", ["src/features/settings/UsageSection.tsx", "src/lib/usage-model.ts", "src/lib/usage-share-card.ts"], ["settings-usage-section"]),
   {
@@ -378,7 +374,7 @@ export const FEATURES: readonly Feature[] = [
     use: "How many limit resets this account has and when the nearest one ends. `limit-reset-use-<id>` asks each time, then spends the one that ends first.",
     code: ["src/features/settings/LimitResetRow.tsx", "src/features/settings/ModelsSection.tsx"],
   },
-  settings("machines", "设备", "settings-machines-section", "Connected devices plus unified local capabilities: CuaDriver desktop permissions, Browser / Browser MCP control, and Mobile MCP / iPhone Use stdio presets.", ["src/features/settings/MachinesSection.tsx", "src/ui/cua-permissions-card.tsx", "src/lib/local-capabilities.ts"]),
+  settings("machines", "设备", "settings-machines-section", "Connected devices plus unified local capabilities: CuaDriver desktop permissions and Browser / Browser MCP control.", ["src/features/settings/MachinesSection.tsx", "src/ui/cua-permissions-card.tsx", "src/lib/local-capabilities.ts"]),
   {
     id: "runtime-list-updates", title: "设备 → 运行环境更新与补齐弹窗", given: "runtime-tells-more", after: "settings-machines", window: "settings", enter: [{ press: "runtime-list-update-trigger" }], shows: "runtime-list-update-popover",
     use: "Compact glass popover matching General updates: lists available runtime updates and cross-machine union gaps with muted missing entries, unified 3px progress bar, and one-click sync/update actions.",
@@ -406,34 +402,25 @@ export const FEATURES: readonly Feature[] = [
     id: "add-machine", title: "添加执行机", after: "settings-machines", window: "settings", enter: [{ press: "machines-add-btn" }], shows: "add-machine-sheet",
     use: "Top Tailscale auto-discovery with one-click connect, shared server URL picker, and two manual tabs (desktop computer or headless CLI).", code: ["src/features/settings/AddRunnerSheet.tsx", "src/features/settings/MachinesSection.tsx"],
   },
-  {
-    id: "local-mcp", title: "接入本机设备 MCP", after: "settings-machines", window: "settings", enter: [{ press: "local-mcp-setup-mobile-mcp" }], shows: "local-mcp-sheet",
-    use: "Pre-filled stdio command and args for Mobile MCP or iPhone Use, submitting a team stdio MCP connector.", code: ["src/features/settings/MachinesSection.tsx", "src/lib/local-capabilities.ts"],
-  },
   settings("web-search", "联网搜索", "web-search-section", "Which search engine tasks use, and the engines with their keys.", ["src/features/settings/WebSearchSection.tsx"]),
   {
     id: "search-engine", title: "设置搜索引擎", after: "settings-web-search", window: "settings", enter: [{ press: "web-search-config-tavily" }], shows: "web-search-sheet",
     use: "Key or address, a connection test, and whether it takes part.", code: ["src/features/settings/WebSearchSection.tsx"],
   },
   settings("advanced", "高级", "advanced-section", "Lists the advanced pages; `settings-nav-<page>` opens one, `settings-title-advanced` or Back returns.", ["src/features/settings/AdvancedSection.tsx", "src/lib/settings-nav.ts"]),
-  settings("tracing", "追踪", "tracing-section", "Where conversations and tasks are traced (Langfuse or any OTLP address), the switch, the last delivery and what is sent.", ["src/features/settings/TracingSection.tsx", "src/lib/tracing.ts", "src/store/tracing.ts"]),
-  {
-    id: "tracing-connection", title: "连接追踪服务", after: "settings-tracing", window: "settings", enter: [{ press: "tracing-connect" }], shows: "tracing-sheet",
-    use: "Service, address and keys, a connection test, and removal.", code: ["src/features/settings/TracingSection.tsx"],
-  },
   settings("voice", "语音", "voice-settings-section", "Engine, language, microphone trigger and vocabulary.", ["src/features/settings/VoiceSection.tsx", "src/features/conversation/VoiceControls.tsx", "src/lib/voice-prefs.ts", "src/features/settings/SpeakerSettings.tsx"]),
   {
     id: "speaker-service", title: "设置朗读服务", after: "settings-voice", window: "settings", enter: [{ press: "speaker-config-gemini" }], shows: "speaker-sheet",
     use: "API key, voice picker, key refusal check, and removal.", code: ["src/features/settings/SpeakerSettings.tsx", "src/lib/reply-speaker.ts"],
   },
-  settings("automations", "自动化", "settings-automations-section", "Scheduled messages. `automation-new` or a template opens the form.", ["src/features/settings/AutomationsSection.tsx", "src/features/settings/AutomationLedgerPanel.tsx", "src/lib/automation-ledger.ts", "src/lib/automation-templates.ts"]),
+  settings("automations", "自动化", "settings-automations-section", "Scheduled messages. `automation-new` or a template opens the form.", ["src/features/settings/AutomationsSection.tsx", "src/lib/automation-templates.ts"]),
   {
-    id: "automations-ledger", title: "自动化运行台账", after: "settings-automations", window: "settings", enter: [{ press: "automations-tab-ledger" }], shows: "automations-ledger-panel",
-    use: "Inspect recent automation runs and webhook deliveries, expand failure reasons and payload summaries, and retry.", code: ["src/features/settings/AutomationLedgerPanel.tsx", "src/lib/automation-ledger.ts"],
+    id: "automation-runs", title: "一个自动化的运行记录", after: "settings-automations", window: "settings", enter: [{ press: "automation-open-auto-1" }, { press: "automation-page-runs" }], shows: "automation-runs",
+    use: "Open one automation to change it and read when it ran, how each run ended and why a run failed.", code: ["src/features/settings/AutomationRuns.tsx"],
   },
   {
     id: "new-automation", title: "新建自动化", after: "settings-automations", window: "settings", enter: [{ press: "automation-new" }, { choose: "手动创建" }], shows: "automation-sheet",
-    use: "What to do, where and when. The summary line says the next run.", code: ["src/features/settings/AutomationsSection.tsx", "src/lib/automation-cadence.ts"],
+    use: "What to do, where and when.", code: ["src/features/settings/AutomationsSection.tsx", "src/lib/automation-cadence.ts"],
   },
   settings("skills", "技能", "settings-skills-section", "Skills by source, each can be switched off, and the instructions given to every agent.", ["src/features/settings/SkillsSection.tsx"]),
   {

@@ -103,8 +103,8 @@ test("renders full email addresses without current-session noise and expands uni
   await app.waitFor("compaction-divider-m-compact-1");
 
   const collapsedText = app.texts().join(" ");
-  expect(collapsedText).toContain("alice.developer@gmail.com");
-  expect(collapsedText).toContain("bob.engineer@company.io");
+  expect(collapsedText).toContain("已切换账号");
+  expect(collapsedText).not.toContain("alice.developer@gmail.com");
   expect(collapsedText).not.toContain("仅当前会话");
   expect(collapsedText).toContain("上下文已压缩");
 
@@ -113,6 +113,7 @@ test("renders full email addresses without current-session noise and expands uni
   await app.waitFor("summary-markdown-m-switch-1");
   await app.waitFor("summary-copy-m-switch-1");
   await app.waitFor("recap-open-usage-m-switch-1");
+  expect(app.texts().join(" ")).toContain("bob.engineer@company.io");
   expect(app.texts().join(" ")).toContain("5h 已用");
 
   await app.press("compaction-toggle-m-compact-1");

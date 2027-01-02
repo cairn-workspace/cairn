@@ -91,6 +91,7 @@
       "execute": [
         "/usr/bin/script",
         "/bin/zsh",
+        "/usr/bin/osascript",
         "/usr/bin/qlmanage",
         "/usr/bin/caffeinate",
         "zsh",

@@ -18,9 +18,6 @@ export const zhCNLibDevicesMcp = {
   "viewer.unknownRfbPrefix": "收到未知 RFB 消息（",
   "viewer.unknownRfbSuffix": "）",
 
-  "colorScheme.graphite": "石墨",
-  "colorScheme.ocean": "海蓝",
-  "colorScheme.coral": "珊瑚",
 
   "deepLink.mcpConnector": "MCP 服务",
   "deepLink.modelProvider": "模型服务商",

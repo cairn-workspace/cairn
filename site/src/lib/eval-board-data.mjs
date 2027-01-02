@@ -183,8 +183,6 @@ export const GOLDEN_JOURNEYS = [
       ['第 1 轮', '1. 把本地官网评测页标题改成「Cairn 评测基准」，深色模式边框顺手调舒服一点。2. 后端 API 加个版本字段后，前端页脚把版本号接上去；对外发完测试通知可以直接建个跟进 issue。'],
     ],
     chips: [
-      { t: 'call_helper (子 Worker)', tool: true },
-      { t: 'maxDepth=1 (#8693)' },
       { t: 'message_task (兄弟通知)', tool: true },
       { t: 'message_coordinator (借授权)', tool: true },
       { t: 'attach_file', tool: true },
@@ -334,14 +332,6 @@ export const MCP_AUDIT = [
   { name: 'read_history', role: 'Worker', tier: '按需注入', params: 5, file: 'cli-worker-history-tools.ts', eval: '单测', action: '保留(懒)', note: 'read_thread 已在 #8691 退役' },
   { name: 'mcp_search_tools', role: 'Worker', tier: '常驻直载', params: 2, file: 'mcp-tool-economy.ts', eval: 'G09', action: '保留(共享)', note: '按需懒加载只读入口：自动 BM25F 索引全部 alwaysLoad:false 与第三方 HTTP/Stdio connector_*（无 20/30KB 上限）', shared: true },
   { name: 'mcp_call_tool', role: 'Worker', tier: '常驻直载', params: 2, file: 'mcp-tool-economy.ts', eval: 'G09', action: '保留(共享)', note: '按需懒加载执行入口：与 mcp_search_tools 拆开以保留 search 只读免批语义', shared: true },
-  { name: 'list_helper_options', role: 'Worker', tier: '按需注入', params: 0, file: 'helper-crew/host-tools.ts', eval: 'G07', action: '已统一 (#8693)', note: '#8693 已退役 Helper 角色，统一为 maxDepth=1 子 Worker' },
-  { name: 'call_helper', role: 'Worker', tier: '常驻直载', params: 6, file: 'helper-crew/host-tools.ts', eval: 'G07', action: '已统一 (#8693)', note: '#8693 统一为 maxDepth=1 子 Worker（仅 depth=0 可调）' },
-  { name: 'wait_helpers', role: 'Worker', tier: '常驻直载', params: 2, file: 'helper-crew/host-tools.ts', eval: 'G07', action: '已统一 (#8693)', note: '#8693 统一为子 Worker 汇合等待' },
-  { name: 'send_helper', role: 'Worker', tier: '按需注入', params: 2, file: 'helper-crew/host-tools.ts', eval: '单测', action: '已统一 (#8693)', note: '仅 depth=0 父 Worker 可向子 Worker 发消息' },
-  { name: 'answer_helper', role: 'Worker', tier: '按需注入', params: 2, file: 'helper-crew/host-tools.ts', eval: '单测', action: '已统一 (#8693)', note: '父 Worker 回答子 Worker 提问' },
-  { name: 'merge_helper', role: 'Worker', tier: '按需注入', params: 2, file: 'helper-crew/host-tools.ts', eval: 'G07', action: '已统一 (#8693)', note: '合并子 Worker worktree 分支' },
-  { name: 'stop_helper', role: 'Worker', tier: '按需注入', params: 1, file: 'helper-crew/host-tools.ts', eval: '单测', action: '已统一 (#8693)', note: '#8694 已补齐级联停止子会话' },
-  { name: 'list_helpers', role: 'Worker', tier: '按需注入', params: 0, file: 'helper-crew/host-tools.ts', eval: '单测', action: '已统一 (#8693)', note: '列出活跃子 Worker' },
   { name: 'message_coordinator', role: 'Worker', tier: '常驻直载', params: 3, file: 'cli-worker-tools.ts', eval: 'G07', action: '已合入 (#8743)', note: 'Worker 借授权（check_approval）、结构化回交（handoff）与提问（question）；真机实测落库 coordinator_input（ownerMessageIds=[], trust="relay"）' },
   { name: 'message_task', role: 'Worker', tier: '按需注入', params: 2, file: 'cli-worker-tools.ts', eval: 'G07', action: '已合入 (#8743)', note: '同项目兄弟任务唤醒（严禁 ownerMessageIds 伪造、禁自发/跨仓/已归档、3次/10m 频率熔断）；真机实测落库 oar_session_followup（trust="relay"）', shared: true },
 ];

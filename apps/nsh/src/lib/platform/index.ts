@@ -84,6 +84,25 @@ export function quickLookCommand(
   return defaultAppOpenCommand(path, os);
 }
 
+const SPLIT_PDF = `function run([path, folder]) {
+  ObjC.import("Quartz");
+  const doc = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(path));
+  if (doc.isNil() || doc.isLocked) throw new Error("unreadable");
+  for (let i = 0; i < Number(doc.pageCount); i += 1) doc.pageAtIndex(i).dataRepresentation.writeToFileAtomically(folder + "/" + i + ".pdf", true);
+}`;
+
+/** Writes the pages of a PDF, or an Office file as a web page, into `folder`; only macOS ships these tools. */
+export function documentConvertCommand(
+  path: string,
+  folder: string,
+  os: string = platform.os,
+): { command: string; args: string[] } | null {
+  if (os !== "macos") return null;
+  return /\.pdf$/i.test(path)
+    ? { command: "/usr/bin/osascript", args: ["-l", "JavaScript", "-e", SPLIT_PDF, path, folder] }
+    : { command: "/usr/bin/qlmanage", args: ["-p", "-o", folder, path] };
+}
+
 export function isWebPlatform(os: string = platform.os): boolean {
   return os === "web";
 }
@@ -105,10 +124,6 @@ export function hasNativeMacControls(os: string = platform.os): boolean {
 }
 
 export function usesAppleKeyboardSymbols(os: string = platform.os): boolean {
-  return os === "macos";
-}
-
-export function supportsLocalHostUnlock(os: string = platform.os): boolean {
   return os === "macos";
 }
 

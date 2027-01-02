@@ -6,10 +6,11 @@ import {
   TOOL_NAMES,
   type TodoMode,
 } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, gte, like, or } from 'drizzle-orm';
 import { oarSessionFollowup, project, session, todo } from '../../db/schema.js';
+import { sha256Hex } from '../../lib/crypto.js';
 import { HttpError, notFound } from '../../lib/errors.js';
-import { newRecordId } from '../../lib/ids.js';
+import { newRecordId, nowMs } from '../../lib/ids.js';
 import {
   isLiveOarInputStatus,
   type OarWorkerDispatchDeps,
@@ -50,11 +51,63 @@ export interface OwnerFilesLeft {
 }
 
 const OWNER_FILES_NOTE = `These files of the owner's message have gone to no task in this turn. Look at each with \`${TOOL_NAMES.readAttachment}\` and send it to the task it is about: its line in scopeQuotes. Tell the owner about one that no task needs.`;
+const ACTIVE_STEER_DEDUP_WINDOW_MS = 2 * 60_000;
+
+function normalizeSteerTextForDedup(text: string): string {
+  return text.trim().replace(/\s+/g, ' ');
+}
+
+function deriveOwnerSteerClientMessageId(input: {
+  sessionId: string;
+  ownerMessageIds: readonly string[];
+  canonicalOwnerTexts: readonly string[];
+  note: string;
+  targetPaths: readonly string[] | undefined;
+  promotedMode: TodoMode | null;
+}): string {
+  const payload = JSON.stringify([
+    [...input.ownerMessageIds].sort(),
+    input.canonicalOwnerTexts.map(normalizeSteerTextForDedup),
+    normalizeSteerTextForDedup(input.note),
+    [...(input.targetPaths ?? [])].sort(),
+    input.promotedMode,
+  ]);
+  return `steer-followup-${input.sessionId}-${sha256Hex(payload).slice(0, 16)}`;
+}
+
+function findRecentDuplicateCoordinatorFollowup(
+  db: CoordinatorMcpDeps['db'],
+  sessionId: string,
+  normalizedBody: string,
+  now: number,
+) {
+  const cutoff = now - ACTIVE_STEER_DEDUP_WINDOW_MS;
+  const rows = db
+    .select({
+      id: oarSessionFollowup.id,
+      text: oarSessionFollowup.text,
+      clientMessageId: oarSessionFollowup.clientMessageId,
+    })
+    .from(oarSessionFollowup)
+    .where(
+      and(
+        eq(oarSessionFollowup.sessionId, sessionId),
+        gte(oarSessionFollowup.createdAt, cutoff),
+        or(
+          eq(oarSessionFollowup.origin, 'coordinator'),
+          like(oarSessionFollowup.clientMessageId, 'steer-followup-%'),
+        ),
+      ),
+    )
+    .all();
+  return rows.find((item) => normalizeSteerTextForDedup(item.text) === normalizedBody);
+}
 
 export interface CoordinatorDispatchRuntime {
   readonly dispatchDeps: OarWorkerDispatchDeps;
   machineNameOf(id: string | null | undefined): string | null;
   dispatchOncePerTurn(args: Readonly<Record<string, unknown>>, run: () => unknown): unknown;
+  messageOncePerTurn(args: Readonly<Record<string, unknown>>, run: () => unknown): unknown;
   getUnscopedTurnDispatch(turnId: string | null): { todoId: string; title: string } | undefined;
   recordUnscopedTurnDispatch(turnId: string | null, info: { todoId: string; title: string }): void;
   /** Notes the files that went to a task, and names the owner's files of this turn that went to none. */
@@ -109,26 +162,32 @@ export function createCoordinatorDispatchRuntime(
       ? {}
       : { ownerFilesNotSent: [...left.values()], ownerFilesNote: OWNER_FILES_NOTE };
   };
-  const dispatchOncePerTurn = (
-    args: Readonly<Record<string, unknown>>,
-    run: () => unknown,
-  ): unknown => {
+  const oncePerTurn = (key: string, run: () => unknown): unknown => {
     const turnId = deps.turnId?.() ?? null;
     if (turnId === null) return run();
     if (turnDispatches.turnId !== turnId) {
       turnDispatches.turnId = turnId;
       turnDispatches.calls = new Map();
     }
-    const ownerMessageIdsKey = Array.isArray(args.ownerMessageIds)
-      ? args.ownerMessageIds.map((id) => (typeof id === 'string' ? id.trim() : String(id)))
+    const earlier = turnDispatches.calls.get(key);
+    if (earlier !== undefined) return earlier;
+    const pending = Promise.resolve(run());
+    turnDispatches.calls.set(key, pending);
+    pending.catch(() => {
+      if (turnDispatches.calls.get(key) === pending) turnDispatches.calls.delete(key);
+    });
+    return pending;
+  };
+  const stringArrayKey = (value: unknown): string[] | null =>
+    Array.isArray(value)
+      ? value.map((item) => (typeof item === 'string' ? item.trim() : String(item)))
       : null;
-    const scopeQuotesKey = Array.isArray(args.scopeQuotes)
-      ? args.scopeQuotes.map((q) => (typeof q === 'string' ? q.trim() : String(q)))
-      : null;
-    const targetPathsKey = Array.isArray(args.targetPaths)
-      ? args.targetPaths.map((p) => (typeof p === 'string' ? p.trim() : String(p)))
-      : null;
+  const dispatchOncePerTurn = (
+    args: Readonly<Record<string, unknown>>,
+    run: () => unknown,
+  ): unknown => {
     const key = JSON.stringify([
+      'dispatch_task',
       ...[
         'title',
         'prompt',
@@ -145,19 +204,33 @@ export function createCoordinatorDispatchRuntime(
         'accountId',
         'clientMessageId',
       ].map((name) => str(args, name) ?? null),
-      targetPathsKey,
-      scopeQuotesKey,
-      ownerMessageIdsKey,
+      stringArrayKey(args.targetPaths),
+      stringArrayKey(args.scopeQuotes),
+      stringArrayKey(args.ownerMessageIds),
       ...(args.start === false ? ['record'] : []),
     ]);
-    const earlier = turnDispatches.calls.get(key);
-    if (earlier !== undefined) return earlier;
-    const pending = Promise.resolve(run());
-    turnDispatches.calls.set(key, pending);
-    pending.catch(() => {
-      if (turnDispatches.calls.get(key) === pending) turnDispatches.calls.delete(key);
-    });
-    return pending;
+    return oncePerTurn(key, run);
+  };
+  const messageOncePerTurn = (
+    args: Readonly<Record<string, unknown>>,
+    run: () => unknown,
+  ): unknown => {
+    const key = JSON.stringify([
+      'message_task',
+      ...[
+        'sessionId',
+        'taskId',
+        'text',
+        'mode',
+        'autoStartAfterTaskId',
+        'mergeRequestQuote',
+        'clientMessageId',
+      ].map((name) => str(args, name) ?? null),
+      stringArrayKey(args.targetPaths),
+      stringArrayKey(args.scopeQuotes),
+      stringArrayKey(args.ownerMessageIds),
+    ]);
+    return oncePerTurn(key, run);
   };
 
   const reopenSteeredTodo = (sessionId: string): void => {
@@ -197,6 +270,7 @@ export function createCoordinatorDispatchRuntime(
     dispatchDeps,
     machineNameOf,
     dispatchOncePerTurn,
+    messageOncePerTurn,
     getUnscopedTurnDispatch,
     recordUnscopedTurnDispatch,
     ownerFilesLeft,
@@ -348,16 +422,53 @@ export async function handleMessageTask(
   );
   const turnId = deps.turnId?.() ?? null;
   const targetTaskId = allLinked[0]?.id ?? targetSessionId;
-  const wholeTurnTaker = runtime.getUnscopedTurnDispatch(turnId);
-  if (
-    steerForward.wholeTurn &&
-    wholeTurnTaker !== undefined &&
-    wholeTurnTaker.todoId !== targetTaskId
-  ) {
-    throw new HttpError(
-      400,
-      `The whole owner message already went to task "${wholeTurnTaker.title}" (${wholeTurnTaker.todoId}) in this turn. Pass scopeQuotes with the words that are about this task.`,
+  const targetTodoForMode = deps.db
+    .select()
+    .from(todo)
+    .where(
+      and(
+        eq(todo.teamId, deps.teamId),
+        target.todoId !== undefined
+          ? eq(todo.id, target.todoId)
+          : eq(todo.latestBuildId, targetSessionId),
+      ),
+    )
+    .get();
+  const deduplicatedSteerResult = () => {
+    const linkedTask = linkedTaskRefForSession(
+      deps.db,
+      deps.teamId,
+      targetSessionId,
+      target.todoId,
     );
+    const filesLeft = runtime.ownerFilesLeft(steerForward.ownerAttachmentIds);
+    return {
+      ok: true,
+      deduplicated: true,
+      mode: 'deduplicated' as const,
+      sessionId: targetSessionId,
+      ...(linkedTask ?? {}),
+      ...(targetTodoForMode?.mode !== undefined ? { taskMode: targetTodoForMode.mode } : {}),
+      ...filesLeft,
+      summary: describeSteerOutcome({ mode: 'deduplicated' }),
+    };
+  };
+  const wholeTurnTaker = runtime.getUnscopedTurnDispatch(turnId);
+  if (steerForward.wholeTurn && wholeTurnTaker !== undefined) {
+    if (wholeTurnTaker.todoId !== targetTaskId) {
+      throw new HttpError(
+        400,
+        `The whole owner message already went to task "${wholeTurnTaker.title}" (${wholeTurnTaker.todoId}) in this turn. Pass scopeQuotes with the words that are about this task.`,
+      );
+    }
+    if (
+      clientMessageId === undefined &&
+      (targetPaths === undefined || targetPaths.length === 0) &&
+      mergeRequest === null &&
+      (explicitMode === undefined || targetTodoForMode?.mode === explicitMode)
+    ) {
+      return deduplicatedSteerResult();
+    }
   }
   const pathsBlock =
     targetPaths !== undefined && targetPaths.length > 0
@@ -373,58 +484,90 @@ export async function handleMessageTask(
   if (row.status === 'stopping') {
     throw new HttpError(409, 'Worker is stopping');
   }
-  const targetTodoForMode = deps.db
-    .select()
-    .from(todo)
-    .where(
-      and(
-        eq(todo.teamId, deps.teamId),
-        target.todoId !== undefined
-          ? eq(todo.id, target.todoId)
-          : eq(todo.latestBuildId, targetSessionId),
-      ),
-    )
-    .get();
+  const combinedBody = bodyParts.join('\n\n');
+  const wouldPromote =
+    explicitMode !== undefined &&
+    targetTodoForMode !== undefined &&
+    targetTodoForMode.mode !== explicitMode;
+  const forwardedText =
+    wouldPromote && targetTodoForMode !== undefined && explicitMode !== undefined
+      ? `[mode promoted: ${targetTodoForMode.mode} -> ${explicitMode}]\n\n${combinedBody}`
+      : combinedBody;
+  let inputClientMessageId: string;
+  if (clientMessageId !== undefined) {
+    inputClientMessageId = clientMessageId;
+  } else if (steerForward.ownerMessageIds.length > 0) {
+    inputClientMessageId = deriveOwnerSteerClientMessageId({
+      sessionId: row.id,
+      ownerMessageIds: steerForward.ownerMessageIds,
+      canonicalOwnerTexts: steerForward.canonicalOwnerTexts,
+      note: text,
+      targetPaths,
+      promotedMode: wouldPromote && explicitMode !== undefined ? explicitMode : null,
+    });
+    const existingFollowup = deps.db
+      .select({ id: oarSessionFollowup.id })
+      .from(oarSessionFollowup)
+      .where(
+        and(
+          eq(oarSessionFollowup.sessionId, targetSessionId),
+          eq(oarSessionFollowup.clientMessageId, inputClientMessageId),
+        ),
+      )
+      .get();
+    const parkedIds =
+      row.machineId === null && row.status === 'parked_offline'
+        ? (deps.store.readSessionMetadata(targetSessionId)?.parkedFollowupIds ?? [])
+        : [];
+    if (existingFollowup !== undefined || parkedIds.includes(inputClientMessageId)) {
+      return deduplicatedSteerResult();
+    }
+  } else {
+    const duplicate = findRecentDuplicateCoordinatorFollowup(
+      deps.db,
+      targetSessionId,
+      normalizeSteerTextForDedup(forwardedText),
+      nowMs(),
+    );
+    if (duplicate !== undefined) {
+      return deduplicatedSteerResult();
+    }
+    inputClientMessageId = `steer-followup-${row.id}-${newRecordId()}`;
+  }
   let promotedFrom: TodoMode | null = null;
   let effectiveTaskMode: TodoMode | undefined = targetTodoForMode?.mode;
-  if (explicitMode !== undefined && targetTodoForMode) {
-    if (targetTodoForMode.mode !== explicitMode) {
-      promotedFrom = targetTodoForMode.mode;
-      let nextOutput = targetTodoForMode.output;
-      if (
-        explicitMode === 'execute' &&
-        targetTodoForMode.output === 'info' &&
-        targetTodoForMode.projectId
-      ) {
-        const proj = deps.db
-          .select({ repoKind: project.repoKind })
-          .from(project)
-          .where(and(eq(project.id, targetTodoForMode.projectId), eq(project.teamId, deps.teamId)))
-          .get();
-        if (proj?.repoKind) nextOutput = 'code';
-      }
-      deps.db
-        .update(todo)
-        .set({
-          mode: explicitMode,
-          output: nextOutput,
-          v: targetTodoForMode.v + 1,
-        })
-        .where(and(eq(todo.id, targetTodoForMode.id), eq(todo.teamId, deps.teamId)))
-        .run();
-      deps.hub?.publish(deps.teamId, () => ({
-        type: 'todo.updated',
-        todoId: targetTodoForMode.id,
-      }));
+  if (wouldPromote && targetTodoForMode !== undefined && explicitMode !== undefined) {
+    promotedFrom = targetTodoForMode.mode;
+    let nextOutput = targetTodoForMode.output;
+    if (
+      explicitMode === 'execute' &&
+      targetTodoForMode.output === 'info' &&
+      targetTodoForMode.projectId
+    ) {
+      const proj = deps.db
+        .select({ repoKind: project.repoKind })
+        .from(project)
+        .where(and(eq(project.id, targetTodoForMode.projectId), eq(project.teamId, deps.teamId)))
+        .get();
+      if (proj?.repoKind) nextOutput = 'code';
     }
+    deps.db
+      .update(todo)
+      .set({
+        mode: explicitMode,
+        output: nextOutput,
+        v: targetTodoForMode.v + 1,
+      })
+      .where(and(eq(todo.id, targetTodoForMode.id), eq(todo.teamId, deps.teamId)))
+      .run();
+    deps.hub?.publish(deps.teamId, () => ({
+      type: 'todo.updated',
+      todoId: targetTodoForMode.id,
+    }));
+    effectiveTaskMode = explicitMode;
+  } else if (explicitMode !== undefined && targetTodoForMode) {
     effectiveTaskMode = explicitMode;
   }
-  const combinedBody = bodyParts.join('\n\n');
-  const forwardedText =
-    promotedFrom !== null && explicitMode !== undefined
-      ? `[mode promoted: ${promotedFrom} -> ${explicitMode}]\n\n${combinedBody}`
-      : combinedBody;
-  const inputClientMessageId = clientMessageId ?? `steer-followup-${row.id}-${newRecordId()}`;
   const liveBefore = isLiveOarInputStatus(row.status);
   await relayOarWorkerInput(
     dispatchDeps,

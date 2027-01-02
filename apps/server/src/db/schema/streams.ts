@@ -1,8 +1,5 @@
 import type {
   HarnessRuntime,
-  HelperReportDeliveryState,
-  HelperReportOutcome,
-  HelperWorkspaceMode,
   OarSessionKind,
   OarSessionStatus,
   StreamViewCheckpoint,
@@ -38,7 +35,7 @@ export const session = sqliteTable(
     projectId: text('projectId').references(() => project.id, { onDelete: 'set null' }),
     parentChiefThreadId: text('parent_chief_thread_id'),
     parentSessionId: text('parent_session_id'),
-    workspaceMode: text('workspace_mode').$type<HelperWorkspaceMode>(),
+    workspaceMode: text('workspace_mode').$type<'shared' | 'own'>(),
     sharedWrite: integer('shared_write', { mode: 'boolean' }).notNull().default(false),
     queuedAt: epochMs('queued_at'),
     dispatchClientMessageId: text('dispatchClientMessageId'),
@@ -141,14 +138,14 @@ export const helperReport = sqliteTable(
       .notNull()
       .references(() => session.id, { onDelete: 'cascade' }),
     turn: integer('turn').notNull(),
-    outcome: text('outcome').$type<HelperReportOutcome>().notNull(),
+    outcome: text('outcome').$type<'completed' | 'failed' | 'aborted' | 'rate_limited'>().notNull(),
     summary: text('summary').notNull(),
     branch: text('branch'),
     headSha: text('head_sha'),
     diffstat: text('diffstat'),
     sharedWrite: integer('shared_write', { mode: 'boolean' }).notNull().default(false),
     deliveryState: text('delivery_state')
-      .$type<HelperReportDeliveryState>()
+      .$type<'pending' | 'delivered' | 'undelivered_parent_stopped'>()
       .notNull()
       .default('pending'),
     createdAt: epochMs('created_at').notNull(),

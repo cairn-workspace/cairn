@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
 import { openChinese as open } from "../open-app";
-import { colorSchemeTheme } from "../../src/lib/color-schemes";
+import { appTheme } from "../../src/lib/app-theme";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 
 const BOOTSTRAP = {
@@ -49,14 +49,13 @@ test("windows sidebar toggle sits at the left edge without macOS traffic-light p
 });
 
 test("windows theme sets Microsoft YaHei UI as a single font-sans family while macOS leaves default", async () => {
-  expect(colorSchemeTheme("graphite", "windows").cssVars.theme?.["font-sans"]).toBe("Microsoft YaHei UI");
-  expect(colorSchemeTheme("ocean", "windows").cssVars.theme?.["font-sans"]).toBe("Microsoft YaHei UI");
-  expect(colorSchemeTheme("graphite", "macos").cssVars.theme?.["font-sans"]).toBeUndefined();
+  expect(appTheme("windows").cssVars.theme?.["font-sans"]).toBe("Microsoft YaHei UI");
+  expect(appTheme("macos").cssVars.theme?.["font-sans"]).toBeUndefined();
 });
 
-for (const [os, zoom, help] of [
-  ["windows", "Ctrl++ / Ctrl+− / Ctrl+0", "Ctrl+/"],
-  ["macos", "⌘+ / ⌘− / ⌘0", "⌘/"],
+for (const [os, help] of [
+  ["windows", "Ctrl+/"],
+  ["macos", "⌘/"],
 ] as const) {
   test(`shortcuts written in a sentence use the names of the keys on ${os}`, async () => {
     const app = await open("../../App.tsx", {
@@ -77,13 +76,6 @@ for (const [os, zoom, help] of [
     await app.keyboard.press("mod+/");
     await app.waitFor("shortcuts-sheet-close");
     expect(app.shows(`按 ${help} 随时打开`)).toBe(true);
-    await app.press("shortcuts-sheet-close");
-    await app.keyboard.press("mod+,");
-    await app.waitFor("settings-nav-general");
-    await app.press("settings-nav-general");
-    await app.waitFor("open-shortcuts-btn");
-    expect(app.shows(zoom)).toBe(true);
-    expect(app.shows(help)).toBe(true);
   });
 }
 

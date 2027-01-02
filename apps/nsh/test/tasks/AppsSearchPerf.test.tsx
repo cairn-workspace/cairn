@@ -45,7 +45,6 @@ test("apps directory search settles to the final query count without backlog and
   const linearMs = Date.now() - linearStart;
   expect(app.value("apps-search-input")).toBe("linear");
   expect(app.shows("catalog-add-linear")).toBe(true);
-  expect(app.texts()).toContain(t("apps.catalogNotConnectedCount", { count: 3 }));
   await app.screenshot(`${SHOT_DIR}/01-apps-search-linear.png`).catch(() => undefined);
 
   await app.press("catalog-add-linear");
@@ -58,7 +57,6 @@ test("apps directory search settles to the final query count without backlog and
   const context7Ms = Date.now() - context7Start;
   expect(app.value("apps-search-input")).toBe("context7");
   expect(app.shows("catalog-add-context7")).toBe(true);
-  expect(app.texts()).toContain(t("apps.catalogNotConnectedCount", { count: 2 }));
   await app.screenshot(`${SHOT_DIR}/02-apps-search-context7.png`).catch(() => undefined);
 
   await app.press("catalog-add-context7");

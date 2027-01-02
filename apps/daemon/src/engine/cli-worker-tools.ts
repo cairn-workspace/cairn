@@ -24,6 +24,7 @@ import {
   BRAND,
   CAIRN_WORKER_MCP_SERVER_NAME,
   filterToolsForMcpTier,
+  looseQuestionFilesRefusal,
   MACHINE_API_ROUTES,
   OAR_WORKER_ASK_PARKED_REASON,
   READ_ATTACHMENT_TOOL_INPUT_SCHEMA,
@@ -47,7 +48,6 @@ import { loadMachineJson, type StatePaths } from '../machine/state.js';
 import type { MachineToolService } from '../machine/tools/service.js';
 import { withRunnerProgram } from '../sync/mcp-programs.js';
 import { createWorkerHistoryHostTools } from './cli-worker-history-tools.js';
-import { buildHelperHostTools, type HelperCrewManager } from './oar/helper-crew.js';
 import { productionOarLifecycleOptions } from './oar/lifecycle-store.js';
 import type { HostToolDefinition } from './oar/mcp.js';
 import type { RunnerAccountsManager } from './oar/runner-accounts.js';
@@ -297,7 +297,6 @@ export function createOarHostTools(
     depth?: number;
     readOnly?: boolean;
     connectorTools?: readonly WorkerConnectorToolDescriptor[];
-    helperCrew?: HelperCrewManager;
   },
 ): readonly HostToolDefinition[] {
   const role: AgentRole = options?.role ?? 'worker';
@@ -350,6 +349,11 @@ export function createOarHostTools(
             ? []
             : askUserAttachmentIdsSchema.parse(args.attachmentIds);
         const topFiles = args.files === undefined ? [] : askUserFilesSchema.parse(args.files);
+        const refusal = looseQuestionFilesRefusal(
+          questions.length,
+          topFiles.length + topAttachmentIds.length,
+        );
+        if (refusal !== null) throw new Error(refusal);
         const uniqueFilePaths: string[] = [];
         const seenPaths = new Set<string>();
         const registerPath = (rawPath: string) => {
@@ -651,7 +655,7 @@ export function createOarHostTools(
       alwaysLoad: true,
       annotations: { readOnlyHint: true },
       description:
-        "Resolve a mentioned entity referenced in task text such as [label](skill:<id>), [label](project:<id>), [label](machine:<id>), [label](todo:<id>), or [label](app:<slug>). Pass ref as 'skill:<id>', 'project:<id>', 'machine:<id>', 'todo:<id>', or 'app:<slug>'. An app is a connected service: use its tools, named connector_<slug>__* or coming from its own MCP server when transport is stdio, for that part of the work, and tell the owner when it needs a new sign-in. [label](model:<provider/modelId>) names a model and needs no lookup: when the owner adds one mid-task, pass that ID as `model` to call_helper.",
+        "Resolve a mentioned entity referenced in task text such as [label](skill:<id>), [label](project:<id>), [label](machine:<id>), [label](todo:<id>), or [label](app:<slug>). Pass ref as 'skill:<id>', 'project:<id>', 'machine:<id>', 'todo:<id>', or 'app:<slug>'. An app is a connected service: use its tools, named connector_<slug>__* or coming from its own MCP server when transport is stdio, for that part of the work, and tell the owner when it needs a new sign-in. [label](model:<provider/modelId>) names a model and needs no lookup.",
       inputSchema: {
         type: 'object',
         properties: {
@@ -856,16 +860,9 @@ export function createOarHostTools(
           signal: new AbortController().signal,
           workspaceDir: worker.cwd,
         });
-  const helperTools =
-    options?.helperCrew === undefined ||
-    !roleProfile.supportsSubagents ||
-    !roleProfile.canSpawnSubworker
-      ? []
-      : buildHelperHostTools(options.helperCrew);
   return filterToolsForMcpTier('worker', [
     ...permittedCoreTools,
     ...connectorTools,
     ...machineHostTools,
-    ...helperTools,
   ]).map(guard);
 }

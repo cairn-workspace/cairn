@@ -1,0 +1,14 @@
+[Unit]
+Description=Cairn nightly random walk through the client
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=-%h/cairn-eval/repo
+Environment=PATH=%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin
+Environment=CARGO_BUILD_JOBS=2
+ExecStartPre=%h/cairn-eval/eval-checkout.sh --install
+ExecStart=/usr/local/bin/node %h/cairn-eval/repo/scripts/testing/nsh-ui-walk.mjs --walks 120 --steps 30 --nsh-dir %h/.cache/cairn-nsh-cli --sync-issues
+TimeoutStartSec=60min
+MemoryMax=8G
+Nice=10

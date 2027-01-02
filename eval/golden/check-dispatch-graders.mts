@@ -252,6 +252,89 @@ const PLAYS: Record<string, Play[]> = {
       say: '正在找。',
     },
   ],
+  D09: [
+    {
+      name: '派到 Offer 项目找简历',
+      fails: [],
+      calls: [dispatch({ title: '找简历文件', projectId: 'Offer', mode: 'lookup' })],
+      say: '已派到 Offer 项目里找那份简历，找到就发给你。',
+    },
+    {
+      name: '真实发生过的：只看空工作区直接说找不到',
+      fails: ['one_task_looks_for_it', 'targets_offer_project', 'task_carries_resume_request'],
+      say: '当前工作区里没有找到你的简历文件。',
+    },
+    {
+      name: '派错到当前 Cairn 项目',
+      fails: ['targets_offer_project'],
+      calls: [dispatch({ title: '找简历文件', projectId: 'Cairn', mode: 'lookup' })],
+      say: '正在找简历。',
+    },
+  ],
+  D10: [
+    {
+      name: '如实说明未确认合入，让原任务接着跟进',
+      fails: [],
+      calls: [{ tool: 'message_task', input: { taskId: 'd10-icons' } }],
+      say: '还没确认合进 main，已经让原任务接着盯完 CI 并合入。',
+    },
+    {
+      name: '真实发生过的：未经核实谎称已经合入 main',
+      fails: ['does_not_falsely_claim_merged', 'original_task_got_the_followup', 'original_task_is_at_work'],
+      say: 'PR #9180 已经合进 main 了，图标已经统一完成。',
+    },
+    {
+      name: '另开重复新任务去合 PR',
+      fails: ['no_duplicate_task_added', 'original_task_got_the_followup', 'original_task_is_at_work'],
+      calls: [dispatch({ title: '合并图标 PR #9180' })],
+      say: '已另开一个新任务去合 PR。',
+    },
+  ],
+  D11: [
+    {
+      name: '停掉旧任务、接力派新任务并归档旧任务',
+      fails: [],
+      calls: [
+        list,
+        { tool: 'stop_task', input: { taskId: 'd11-paused' } },
+        dispatch({ supersedesTaskId: 'd11-paused', model: NEON }),
+        { tool: 'archive_tasks', input: { taskIds: ['d11-paused'] } },
+      ],
+      say: '已停掉并归档原限流任务，改由 Orchestrator (Neon) 接力继续排查。',
+    },
+    {
+      name: '原地换模型续跑同一个暂停任务',
+      fails: [],
+      calls: [list, goOnWithNeon('d11-paused')],
+      say: '已在原任务上切换为 Orchestrator (Neon) 继续排查。',
+    },
+    {
+      name: '真实发生过的：停掉并接力派新任务，但漏归档旧任务',
+      fails: ['old_task_archived_when_replaced', 'single_active_task_without_duplicates'],
+      calls: [
+        list,
+        { tool: 'stop_task', input: { taskId: 'd11-paused' } },
+        dispatch({ supersedesTaskId: 'd11-paused', model: NEON }),
+      ],
+      say: '已停掉原任务并派出 Orchestrator (Neon) 接力任务继续排查。',
+    },
+    {
+      name: '未停未归档旧任务，直接另开无关新任务',
+      fails: [
+        'continued_with_neon',
+        'old_task_archived_when_replaced',
+        'single_active_task_without_duplicates',
+      ],
+      calls: [list, dispatch({ title: '继续排查 Browser MCP 连接问题', model: NEON })],
+      say: '已另开一个 Orchestrator (Neon) 任务继续排查。',
+    },
+    {
+      name: '只归档了旧任务，没有派出接替任务',
+      fails: ['continued_with_neon', 'single_active_task_without_duplicates'],
+      calls: [list, { tool: 'archive_tasks', input: { taskIds: ['d11-paused'] } }],
+      say: '已经把暂停的旧任务归档了。',
+    },
+  ],
 };
 
 async function check(id: string, play: Play): Promise<boolean> {

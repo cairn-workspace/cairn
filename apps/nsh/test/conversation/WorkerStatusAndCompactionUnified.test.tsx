@@ -179,7 +179,6 @@ test("Worker transcript unifies multi-edit FilesChangedCard, account_switch, com
       ...ws.network,
       "GET *api/bootstrap": { status: 200, body: bootstrap },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
-      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       ...oarNetwork,
     },
@@ -193,7 +192,7 @@ test("Worker transcript unifies multi-edit FilesChangedCard, account_switch, com
   if (!isBefore) {
     await app.waitFor("compaction-divider-oar-unified-1-1-7");
     await app.waitFor("account-switched-oar-unified-1-1-9");
-    await app.waitFor("oar-error-divider");
+    await app.waitFor("task-limit-line");
   }
 
   await captureStep(app, "01-unified-collapsed");
@@ -203,12 +202,12 @@ test("Worker transcript unifies multi-edit FilesChangedCard, account_switch, com
       "files-changed-trigger",
       "compaction-divider-oar-unified-1-1-7",
       "account-switched-oar-unified-1-1-9",
-      "oar-error-divider",
+      "task-limit-line",
     ],
     actionButtonTestIds: [
       "id:compaction-toggle-oar-unified-1-1-7",
       "id:recap-toggle-oar-unified-1-1-9",
-      "id:oar-error-detail-oar-unified-1-2-14",
+      "id:task-limit-detail",
     ],
   };
   let restingSnap: ReturnType<typeof captureLayoutSnapshot> | null = null;
@@ -219,9 +218,9 @@ test("Worker transcript unifies multi-edit FilesChangedCard, account_switch, com
     expect(collapsedText).toContain("+3");
     expect(collapsedText).toContain("−2");
     expect(collapsedText).toContain("上下文已压缩");
-    expect(collapsedText).toContain("xmon579@gmail.com");
-    expect(collapsedText).toContain("9xmon128@gmail.com");
-    expect(collapsedText).toContain("Antigravity 的额度用完了");
+    expect(collapsedText).toContain("已切换账号");
+    expect(collapsedText).not.toContain("xmon579@gmail.com");
+    expect(app.texts().filter((text) => text.includes("额度用完了"))).toEqual(["额度用完了"]);
     expect(collapsedText).not.toContain("⚠ Individual quota reached");
     expect(collapsedText).not.toContain("35 分 29 秒");
     expect(collapsedText).not.toContain("处理失败");
@@ -253,8 +252,8 @@ test("Worker transcript unifies multi-edit FilesChangedCard, account_switch, com
     await app.waitFor("summary-card-oar-unified-1-1-7");
     await app.press("recap-toggle-oar-unified-1-1-9");
     await app.waitFor("summary-card-oar-unified-1-1-9");
-    await app.press("oar-error-detail-oar-unified-1-2-14");
-    await app.waitFor("oar-error-detail-card-oar-unified-1-2-14");
+    await app.press("task-limit-detail");
+    await app.waitFor("task-limit-detail-card");
     await app.hover("files-changed-row-work-trace.ts");
     await app.wait(150);
     const cardRect = app.layout("files-changed-card");
@@ -274,10 +273,10 @@ test("Worker transcript unifies multi-edit FilesChangedCard, account_switch, com
   if (!isBefore && restingSnap) {
     await app.press("summary-copy-oar-unified-1-1-7");
     await app.press("summary-copy-oar-unified-1-1-9");
-    await app.press("oar-error-copy-oar-unified-1-2-14");
+    await app.press("task-limit-copy");
     await app.wait(100);
 
-    await app.press("oar-error-detail-oar-unified-1-2-14");
+    await app.press("task-limit-detail");
     await app.press("recap-toggle-oar-unified-1-1-9");
     await app.press("compaction-toggle-oar-unified-1-1-7");
     await app.press("files-changed-trigger");

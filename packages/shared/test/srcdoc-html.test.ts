@@ -54,7 +54,7 @@ describe('withPreviewCsp', () => {
 
   it('enforces the locked-down preview CSP policy directives', () => {
     expect(withPreviewCsp('<div>x</div>')).toContain(
-      "default-src 'none'; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; script-src 'unsafe-inline'",
+      "default-src 'none'; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src data:; script-src 'unsafe-inline'",
     );
   });
 });

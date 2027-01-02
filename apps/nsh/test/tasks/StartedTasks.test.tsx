@@ -53,7 +53,6 @@ const start = (messages: unknown[], todos: unknown[], network: Record<string, Ro
         },
       },
       "GET *api/conversations/*": { status: 200, body: { messages } },
-      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions/*/records*": page(),
       "GET *api/oar/sessions/*/events*": sse([]),
@@ -105,7 +104,7 @@ test("each task is a row of its own with the same shape in every state", async (
   expect(app.count("task-ring-turning")).toBe(2);
   expect(app.count("task-check-circle")).toBe(2);
   expect(app.texts()).not.toContain("已停止");
-  for (const sign of ["task-ring-still", "task-git-merge", "task-x-circle", "task-check-circle"]) expect([sign, app.shows(sign)]).toEqual([sign, true]);
+  for (const sign of ["task-ring-still", "task-help", "task-x-circle", "task-check-circle"]) expect([sign, app.shows(sign)]).toEqual([sign, true]);
 });
 
 test("a finished ring closes into its circle quickly, slowing at the end", () => {
@@ -127,7 +126,7 @@ test("each row says what the task needs from the owner, and opens the task", asy
   ]);
   await app.waitFor("text:待合并");
   expect(app.texts()).toContain("已完成");
-  expect(app.shows("task-git-merge") && app.shows("task-check-circle")).toBe(true);
+  expect(app.shows("task-help") && app.shows("task-check-circle")).toBe(true);
   await app.press("started-task-t1");
   await app.waitFor("task-thread-tab-t1");
   expect(app.shows("right-pill-task-thread")).toBe(true);

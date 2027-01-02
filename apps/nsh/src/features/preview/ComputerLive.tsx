@@ -550,15 +550,44 @@ export function ComputerLive(props: {
           class={`h-9 min-w-0 flex-1 flex-row items-center gap-0.5 px-1 ${surfaceShellClass("track")}`}
         >
           <Each of={browserTabs()} key={(tab) => tab.id}>
-            {(tab) => (
+            {(tab) => {
+              const canClose = () => browserTabs().length > 1;
+              return (
               <If
                 when={tab().active}
                 else={
                   <View
                     testID={`browser-tab-wrap-${tab().id}`}
                     style={{ borderCurve: "continuous", minWidth: compactBar() ? 42 : 68, maxWidth: 152 }}
-                    class={`h-7 flex-1 flex-row items-center gap-0.5 rounded-full active:bg-foreground/[0.14] ${compactBar() ? "pl-1.5 pr-0.5" : "pl-2.5 pr-1"} ${FILL.idle}`}
+                    class={`group h-7 flex-1 flex-row items-center gap-0.5 rounded-full active:bg-foreground/[0.14] ${compactBar() ? "pl-1 pr-1.5" : "pl-1.5 pr-2.5"} ${FILL.idle}`}
                   >
+                    <View class={`relative shrink-0 items-center justify-center ${compactBar() ? "h-4 w-4" : "h-5 w-5"}`}>
+                      <View
+                        testID={`browser-tab-icon-${tab().id}`}
+                        class={canClose() ? "opacity-100 group-hover:opacity-0" : "opacity-100"}
+                        style={{ pointerEvents: "none" }}
+                      >
+                        <Icon name="globe" size={12} tone="muted" />
+                      </View>
+                      <If when={canClose()}>
+                        <View
+                          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+                          class="items-center justify-center opacity-0 group-hover:opacity-100"
+                        >
+                          <NativeTooltip text={t("computerLive.closeTab")} placement="bottom">
+                            <Button
+                              testID={`browser-tab-close-${tab().id}`}
+                              accessibilityLabel={t("computerLive.closeTab")}
+                              disabled={navAction.pending()}
+                              onPress={() => runNav("tab_close", undefined, tab().id)}
+                              class={`shrink-0 items-center justify-center rounded-full hover:bg-foreground/[0.12] active:bg-foreground/[0.16] ${compactBar() ? "h-4 w-4" : "h-5 w-5"} ${FILL.idle}`}
+                            >
+                              <Icon name="close" size={12} tone="muted" />
+                            </Button>
+                          </NativeTooltip>
+                        </View>
+                      </If>
+                    </View>
                     <NativeTooltip text={tab().title} placement="bottom" class="min-w-0 flex-1">
                       <Button
                         testID={`browser-tab-${tab().id}`}
@@ -567,9 +596,6 @@ export function ComputerLive(props: {
                         onPress={() => runNav("tab_select", undefined, tab().id)}
                         class="h-7 min-w-0 flex-1 flex-row items-center gap-1"
                       >
-                        <If when={!compactBar()}>
-                          <Icon name="globe" size={12} tone="muted" />
-                        </If>
                         <Text
                           class="min-w-0 flex-1 text-[12px] text-muted-foreground"
                           style={{ numberOfLines: 1 }}
@@ -578,45 +604,41 @@ export function ComputerLive(props: {
                         </Text>
                       </Button>
                     </NativeTooltip>
-                    <NativeTooltip text={t("computerLive.closeTab")} placement="bottom">
-                      <Button
-                        testID={`browser-tab-close-${tab().id}`}
-                        accessibilityLabel={t("computerLive.closeTab")}
-                        disabled={navAction.pending()}
-                        onPress={() => runNav("tab_close", undefined, tab().id)}
-                        class={`shrink-0 items-center justify-center rounded-full active:bg-foreground/[0.14] ${compactBar() ? "h-4 w-4" : "h-5 w-5"} ${FILL.idle}`}
-                      >
-                        <Icon name="close" size={12} tone="muted" />
-                      </Button>
-                    </NativeTooltip>
                   </View>
                 }
               >
                 <View
                   testID={`browser-tab-${tab().id}`}
                   style={{ ...SURFACE_PRESETS.thumb, borderCurve: "continuous", minWidth: compactBar() ? 112 : 140 }}
-                  class={`h-7 flex-row items-center gap-1 rounded-full pr-1 ${surfaceShellClass("thumb")} ${lifecycle() === "active" ? "bg-toolbar-tab" : "bg-toolbar-tab/85"} ${compactBar() ? "flex-[2.4] pl-1.5" : "flex-[2.2] pl-2"}`}
+                  class={`group h-7 flex-row items-center gap-1 rounded-full pr-1 ${surfaceShellClass("thumb")} ${lifecycle() === "active" ? "bg-toolbar-tab" : "bg-toolbar-tab/85"} ${compactBar() ? "flex-[2.4] pl-1.5" : "flex-[2.2] pl-2"}`}
                 >
-                  <If
-                    when={browserTabs().length > 1}
-                    else={
-                      <View class="h-5 w-5 shrink-0 items-center justify-center">
-                        <Icon name="globe" size={16} tone="muted" />
-                      </View>
-                    }
-                  >
-                    <NativeTooltip text={t("computerLive.closeTab")} placement="bottom">
-                      <Button
-                        testID={`browser-tab-close-${tab().id}`}
-                        accessibilityLabel={t("computerLive.closeTab")}
-                        disabled={navAction.pending()}
-                        onPress={() => runNav("tab_close", undefined, tab().id)}
-                        class={`shrink-0 items-center justify-center rounded-full active:bg-foreground/[0.14] ${compactBar() ? "h-4 w-4" : "h-5 w-5"} ${FILL.idle}`}
+                  <View class={`relative shrink-0 items-center justify-center ${compactBar() ? "h-4 w-4" : "h-5 w-5"}`}>
+                    <View
+                      testID={`browser-tab-icon-${tab().id}`}
+                      class={canClose() ? "opacity-100 group-hover:opacity-0" : "opacity-100"}
+                      style={{ pointerEvents: "none" }}
+                    >
+                      <Icon name="globe" size={compactBar() ? 12 : 16} tone="muted" />
+                    </View>
+                    <If when={canClose()}>
+                      <View
+                        style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+                        class="items-center justify-center opacity-0 group-hover:opacity-100"
                       >
-                        <Icon name="close" size={12} tone="muted" />
-                      </Button>
-                    </NativeTooltip>
-                  </If>
+                        <NativeTooltip text={t("computerLive.closeTab")} placement="bottom">
+                          <Button
+                            testID={`browser-tab-close-${tab().id}`}
+                            accessibilityLabel={t("computerLive.closeTab")}
+                            disabled={navAction.pending()}
+                            onPress={() => runNav("tab_close", undefined, tab().id)}
+                            class={`shrink-0 items-center justify-center rounded-full hover:bg-foreground/[0.12] active:bg-foreground/[0.16] ${compactBar() ? "h-4 w-4" : "h-5 w-5"} ${FILL.idle}`}
+                          >
+                            <Icon name="close" size={12} tone="muted" />
+                          </Button>
+                        </NativeTooltip>
+                      </View>
+                    </If>
+                  </View>
                   <Input
                     testID="browser-url-input"
                     value={urlDraft()}
@@ -645,7 +667,8 @@ export function ComputerLive(props: {
                   </NativeTooltip>
                 </View>
               </If>
-            )}
+              );
+            }}
           </Each>
         </View>
         <NativeTooltip

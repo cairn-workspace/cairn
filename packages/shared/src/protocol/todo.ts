@@ -16,7 +16,6 @@ import { stepQueueBlockedSchema } from './machine-capabilities.js';
 import { githubIssueSourceRef, parseGithubIssueSourceRef } from './project.js';
 import { quotaWaitSchema } from './step.js';
 import {
-  helperPolicySchema,
   oarPreparingSchema,
   oarStructuredErrorSchema,
   taskMergeConflictSchema,
@@ -229,7 +228,6 @@ export const createTodoBodySchema = z
     model: nonBlankText.max(200).optional(),
     effort: thinkingLevelSchema.optional(),
     harness: nonBlankText.max(100).optional(),
-    helperPolicy: helperPolicySchema.optional(),
     start: z.boolean().optional(),
   })
   .refine((body) => body.title.trim() !== '' || body.spec.trim() !== '', {

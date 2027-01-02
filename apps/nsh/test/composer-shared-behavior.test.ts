@@ -4,7 +4,6 @@ import { effortDisplayLabel } from "../src/lib/format";
 import {
   composerBottomControlsWidth,
   quotedComposerBody,
-  shouldClearPersistedDraft,
   shouldRestoreClearedQuote,
   shouldRestoreDraftText,
   withOptionalQuote,
@@ -56,12 +55,10 @@ test("the room kept for the effort is the same whichever is chosen", () => {
   expect(composerBottomControlsWidth({ ...input, thinkingLevels: ["low", "medium", "high"] })).toBe(shortest);
 });
 
-test("draft clear/restore predicates match legacy truthiness on strings across all outcomes", () => {
+test("words and quote come back only after a failed send into an empty box", () => {
   const texts = ["", "typed during flight", " "];
   for (const ok of [true, false]) {
     for (const currentText of texts) {
-      // Legacy branch shape: ok && !text -> clear; !ok && !text -> restore text
-      expect(shouldClearPersistedDraft({ ok, currentText })).toBe(ok && currentText === "");
       expect(shouldRestoreDraftText({ ok, currentText })).toBe(!ok && currentText === "");
       for (const currentQuotePresent of [true, false]) {
         expect(shouldRestoreClearedQuote({ ok, currentQuotePresent })).toBe(!ok && !currentQuotePresent);
@@ -70,20 +67,18 @@ test("draft clear/restore predicates match legacy truthiness on strings across a
   }
 });
 
-test("surface-level failure scenarios preserve exact TaskThread / SideChat / ConversationPane recovery boundaries", () => {
-  // Case 1: send failed while owner typed new text -> no clear, no text restore, no quote restore
+test("what the owner typed during a send is never replaced", () => {
+  // Case 1: send failed while owner typed new text -> no text restore, no quote restore
   const typedDuringFlight = { ok: false, currentText: "新打的字" };
   expect(shouldRestoreDraftText(typedDuringFlight)).toBe(false);
-  expect(shouldClearPersistedDraft(typedDuringFlight)).toBe(false);
   expect(shouldRestoreDraftText(typedDuringFlight) && shouldRestoreClearedQuote({ ok: false, currentQuotePresent: false })).toBe(false);
 
-  // Case 2: send failed with empty box and cleared quote -> SideChat and TaskThread restore both
+  // Case 2: send failed with empty box and cleared quote -> both come back
   const failedEmpty = { ok: false, currentText: "" };
   expect(shouldRestoreDraftText(failedEmpty)).toBe(true);
   expect(shouldRestoreClearedQuote({ ok: false, currentQuotePresent: false })).toBe(true);
 
-  // Case 3: send succeeded and box still empty -> only TaskThread clears persisted draft; SideChat does not call it
-  expect(shouldClearPersistedDraft({ ok: true, currentText: "" })).toBe(true);
+  // Case 3: send succeeded and the box is empty
   expect(shouldRestoreDraftText({ ok: true, currentText: "" })).toBe(false);
   expect(shouldRestoreClearedQuote({ ok: true, currentQuotePresent: false })).toBe(false);
 });

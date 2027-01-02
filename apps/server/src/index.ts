@@ -11,7 +11,6 @@ import { and, eq } from 'drizzle-orm';
 import { ProviderCredentialStateMachine } from './accounts/providers/provider-state-machine.js';
 import { seedDefaultRouting } from './accounts/providers/routing-migration.js';
 import { backfillTokenUsageCost } from './accounts/providers/token-usage-cost.js';
-import { startTopModelsOrganizeScheduler } from './accounts/providers/top-models-organize-scheduler.js';
 import { openDbWithHandle } from './db/client.js';
 import { todo } from './db/schema.js';
 import { seed } from './db/seed.js';
@@ -70,7 +69,6 @@ import { MachineWakeHub } from './machines/machine-wake-hub.js';
 import { demoteMigratedLocalMachines, seedLocalMachine } from './machines/machines.js';
 import { manualShellsOf } from './machines/manual-shell-gateway.js';
 import { type MdnsAdvertiserHandle, startMdnsAdvertiser } from './machines/mdns.js';
-import { createMobileBridgeService } from './machines/mobile-bridge-service.js';
 import { createRunnerBootstrap, spawnRunnerSsh } from './machines/runner-bootstrap.js';
 import {
   registerServerAccountsForDb,
@@ -676,8 +674,6 @@ const transcribeGateway = transcribeGatewayOf({
   trustedProxies: new Set(config.trustedProxies),
 });
 transcribeGateway.attach(server);
-const mobileBridge = createMobileBridgeService();
-ctx.mobileBridge = mobileBridge;
 const relayBridge = createE2eeRelayBridge({
   relayUrl: resolveRelayUrl(),
   roomId: relayRoomIdOf(environmentId),
@@ -686,9 +682,6 @@ const relayBridge = createE2eeRelayBridge({
 });
 ctx.relayBridge = relayBridge;
 relayBridge.start();
-const offMobileMachineDisconnect = machineHub.onDisconnect((machineId) => {
-  mobileBridge.closeMachineSessions(machineId);
-});
 const stopTeamStreams = attachTeamStreamSockets(server, ctx);
 const stopUnclaimedUpgrades = closeUnclaimedUpgrades(server);
 
@@ -736,17 +729,6 @@ const autoDreamWatch = setInterval(() => {
 autoDreamWatch.unref();
 
 const feedbackOutboxWatch = startFeedbackOutboxWorker({ db: ctx.db });
-const topModelsAutoOrganizeWatch = startTopModelsOrganizeScheduler({
-  db: ctx.db,
-  box: ctx.secretBox,
-  dataDir: ctx.dataDir,
-  logger,
-  hub: ctx.hub,
-  resolveOarOneShot: () => {
-    const sup = ctx.oarCoordinatorSupervisor;
-    return sup ? (req) => sup.runOneShot(req) : undefined;
-  },
-});
 
 const COORDINATOR_CLOSE_MS = SHUTDOWN_TURN_DRAIN_MS;
 const SHUTDOWN_STEP_MS = 3_000;
@@ -760,7 +742,6 @@ async function shutdown(): Promise<void> {
   clearInterval(skillUpdateWatch);
   clearInterval(autoDreamWatch);
   clearInterval(feedbackOutboxWatch);
-  topModelsAutoOrganizeWatch.stop();
   scheduler.stop();
   clearShutdownHoldingState(ctx.db);
   killInFlightPick();
@@ -770,8 +751,6 @@ async function shutdown(): Promise<void> {
       browserScreens.close();
       manualShells.close();
       transcribeGateway.close();
-      offMobileMachineDisconnect();
-      mobileBridge.close();
       relayBridge.stop();
       stopTeamStreams();
       stopUnclaimedUpgrades();

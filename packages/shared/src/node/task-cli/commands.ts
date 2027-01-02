@@ -44,7 +44,6 @@ export type { TaskCliIo };
 const DEFAULT_POLL_MS = 250;
 const DEFAULT_WAIT_TIMEOUT_MS = 600_000;
 const VALID_EFFORTS = new Set<string>(THINKING_LEVELS);
-const VALID_HELPER_POLICIES = new Set(['inherit', 'none']);
 
 function lastAssistantOutput(messages: readonly MessageSummary[]): string {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -372,7 +371,6 @@ export async function executeTaskSubcommand(
     case 'decline':
       return executeQuestionsSubcommand(subcommand, positional, flags, json, client, io);
     case 'artifacts':
-    case 'helpers':
     case 'pr':
       return executeInspectSubcommand(subcommand, positional, flags, json, client, io);
     case 'chat':
@@ -402,17 +400,9 @@ export async function executeTaskSubcommand(
       const model = flagStr(flags, '--model');
       const effort = flagStr(flags, '--effort');
       const machineId = flagStr(flags, '--machine');
-      const helperPolicy = flagStr(flags, '--helper-policy');
       if (effort !== undefined && !VALID_EFFORTS.has(effort)) {
         throw new TaskCliError(
           `--effort must be one of: ${THINKING_LEVELS.join(', ')}.`,
-          TASK_CLI_EXIT.usage,
-          'INVALID_OPTION',
-        );
-      }
-      if (helperPolicy !== undefined && !VALID_HELPER_POLICIES.has(helperPolicy)) {
-        throw new TaskCliError(
-          '--helper-policy must be "inherit" or "none".',
           TASK_CLI_EXIT.usage,
           'INVALID_OPTION',
         );
@@ -442,7 +432,6 @@ export async function executeTaskSubcommand(
       if (model !== undefined) createBody.model = model;
       if (effort !== undefined) createBody.effort = effort;
       if (harness !== undefined) createBody.harness = harness;
-      if (helperPolicy !== undefined) createBody.helperPolicy = helperPolicy;
       const todo = await api.todos.create<TodoSummary>(projectId, createBody);
       if (noWaitFlag) {
         if (quiet) io.writeOut(`${todo.id}\n`);

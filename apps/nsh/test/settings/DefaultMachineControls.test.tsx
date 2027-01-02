@@ -63,7 +63,6 @@ test("hydrates bootstrap.defaultMachineId, persists Set Default from Sidebar, an
       },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *api/teams/team-demo/apps*": { status: 200, body: { apps: [] } },
       "PATCH *api/machines/m1": (req) => {
         const body = (typeof req.body === "string" ? JSON.parse(req.body) : req.body) as Record<string, unknown>;

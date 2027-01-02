@@ -1,5 +1,5 @@
 ---
-title: "02. Coordinator, Tasks & Helper Orchestration"
+title: "02. Coordinator & Tasks"
 description: "Cairn models work around one persistent Coordinator (chief) that plans, splits, dispatches, and summarizes work for one owner. Each concrete unit of executio..."
 ---
 
@@ -13,18 +13,26 @@ sequenceDiagram
   participant C as Coordinator
   participant D as Dispatcher
   participant R as Runner
-  participant H as Helper (depth 1)
 
   O->>C: Ask for a feature or fix
   C->>D: dispatch_task (project, prompt, machine preference)
   D->>R: Push worker session start via machine-wake-hub
   R->>R: Prepare worktree + run harness turn
-  R->>H: Optional spawn_helper (shared or isolated)
-  H-->>R: Result returned within worker runEpoch
   R-->>D: Stream events, deliverables, and git receipt
   D->>C: Coalesced wake event (oar-worker-wake-coalesce)
   C-->>O: Concise report or ask_user decision card
 ```
+
+**Task reuse and handoff routing (`dispatch_task` tool description as the single four-state source, cross-referenced in `DEFAULT_COORDINATOR_REANCHOR_NOTE` and `COORDINATOR_PROTOCOL_PROMPT`, `apps/server/src/runtime/coordinator/oar-coordinator-mcp-dispatch.ts`):** On model-facing prompt and tool-description surfaces (`docs/ops/prompts.md` "Say it once"), each routing rule has one home: `dispatch_task` states the four-state action table once (`unarchived` task with a Worker session, running or finished -> `steer_task` resuming via `followup_resume`; never-started unarchived task -> `dispatch_task` with `todoId`; archived task -> `dispatch_task` with `sourceTodoId`; genuinely independent new deliverable -> bare `dispatch_task` with a distinct title). `steer_task` describes only steering and `followup_resume` semantics; `list_tasks` states its 24-hour resolved window and `includeArchived` / `query` overrides once in its top-level description rather than repeating it in parameter descriptions. `COORDINATOR_PROTOCOL_PROMPT` and `DEFAULT_COORDINATOR_REANCHOR_NOTE` stay free of `list_tasks`/`search_history` (two-tier tool loading keeps on-demand tools discovered via search) and use the same `unarchived` qualifier so "has session" never conflicts with archived tasks.
+
+| Target task state | Reuse / handoff call | Server semantics |
+|---|---|---|
+| Unarchived with a Worker session (`latestBuildId` set; running or finished `done`/`failed`/`stopped`/`needs_input`/`waiting_merge`) | `steer_task` | Running sessions steer live (`live_steer`); settled non-archived sessions reopen via `reopenSteeredTodo` (`followup_resume`, same `sessionId`, `runEpoch` incremented, no new Todo) |
+| Unarchived, never started (`phase = todo`, `latestBuildId = null`) | `dispatch_task({ todoId })` | Starts/updates that exact todo in place (rejects with 409 on `steer_task` because no session exists yet; no new Todo created) |
+| Archived (`archivedAt` set) | `list_tasks({ includeArchived: true })` then `dispatch_task({ sourceTodoId })` | Archived targets reject `steer_task` and `dispatch_task({ todoId })`; `sourceTodoId` accepts an archived source and creates a **new linked Todo** inheriting spec segments, briefing, decisions, and attachments (`todoId` and `sourceTodoId`/`supersedesTodoId` are mutually exclusive — passing both returns 400) |
+| Genuinely independent new deliverable | Bare `dispatch_task` (distinct `title` per parallel independent deliverable) | Creates a new isolated Todo/Worker; distinct titles avoid 2-minute active-dedup window collisions |
+
+**`list_tasks` visibility contract (`coordinator-task-list.ts`, `oar-coordinator-mcp-query.ts`):** By default `list_tasks` returns non-archived `working` / `needs_input` / `failed` / `up_next` items plus `resolved` items active within 24h (`RECENTLY_RESOLVED_MS`), with `archived: false` on every item. Two explicit caller signals widen history without changing default dashboard size: (1) a non-empty `query` searches non-archived `resolved` items of any age (the 24h cutoff is skipped when `tokens.length > 0`); (2) `includeArchived: true` removes the SQL `isNull(todo.archivedAt)` filter, includes archived rows with `archived: true`, and also lifts the 24h `resolved` cutoff (archived items are typically old completions). Explicit `status` filters still apply on top of these scopes.
 
 ## Task Lifecycle (`Todo.phase`)
 
@@ -66,19 +74,59 @@ stateDiagram-v2
 
 | Domain | Server Modules | Invariant |
 |---|---|---|
-| Coordinator turns & MCP | `apps/server/src/runtime/coordinator/coordinator-turns.ts`, `oar-coordinator-mcp.ts`, `oar-coordinator-mcp-dispatch.ts` | Coordinator executes control-plane tools through typed MCP schemas and never bypasses confirmation cards |
+| Coordinator turns & MCP | `apps/server/src/runtime/coordinator/coordinator-turns.ts`, `oar-coordinator-mcp.ts`, `oar-coordinator-mcp-dispatch.ts`, `turn-outcome.ts`, `communication-tools.ts` | Coordinator executes control-plane tools through typed MCP schemas and never bypasses confirmation cards; closing replies and silence persist to `coordinator_turn_outcome` |
 | Worker dispatch & sync | `apps/server/src/runtime/oar/oar-worker-dispatch.ts`, `oar-worker-todo-sync.ts`, `worker-todo-sync-lifecycle.ts` | One active worker session per task (`latestBuildId`); each tick runs `retireSupersededWorkerSessions` (`superseded-session.ts`) |
 | Wake coalescing | `apps/server/src/runtime/oar/oar-worker-wake-coalesce.ts`, `apps/server/src/runtime/coordinator/wakes.ts` | Bursts of worker updates coalesce into one Coordinator wake instead of thrashing turns |
-| Questions & hand-back | `apps/server/src/runtime/coordinator/coordinator-questions.ts`, `apps/server/src/runtime/oar/worker-hand-back.ts` | Worker escalations surface as structured cards; `ask_user` decisions route back through `answerChiefQuestion` |
+| Questions & hand-back | `apps/server/src/runtime/coordinator/coordinator-questions.ts`, `apps/server/src/runtime/conversations/question-attachments.ts`, `apps/server/src/runtime/oar/worker-hand-back.ts`, `worker-needs-owner-attachments.ts` | Worker escalations surface as structured cards; `ask_user` decisions route back through `answerChiefQuestion`, attach only current-round incremental deliverables (`deliverablesSince`) plus explicit/inline refs (no stale merge on replay), Coordinator never emits `<replies>` for decisions or `needs_input` relays, and `NEEDS_OWNER` fallback ingests in-workspace deliverable files into native `attachment:<id>` cards while rejecting path traversal |
 | Retry & parking | `apps/server/src/runtime/tasks/retry-policy.ts`, `retry-parking.ts`, `stranded-todo-repair.ts` | Follow-ups failing before real work reopen up to `RETRY_STREAK_LIMIT` (deterministic failures once), then wake Coordinator |
-| Helper subagents | `apps/server/src/runtime/oar/hierarchical-workers.ts` | Depth-1 only; carry parent `runEpoch`; capped by `DEFAULT_MAX_RUNNING_HELPERS` with FIFO queueing and parking |
+| Cut-off Coordinator turns | `apps/server/src/runtime/coordinator/cut-off-turn.ts`, `retry.ts`, `oar-coordinator-supervisor/turn-execution.ts` | When quota ends a turn that already started working and another account is free, that account continues the turn with a list of the steps it took; a turn that closed or waits for an `ask_user` answer is not continued. Retry takes the newest failed turns, also after newer messages ran; then the message carries a note to finish only what is missing. The conversation shows Retry on its newest failure and disables it while the Coordinator replies (`docs/tla/runtime/CoordinatorCutOffTurn.tla`) |
+| One worker per task | `apps/server/src/runtime/oar/worker-dispatch-core.ts` | A Worker does its whole task itself and starts no agents of its own. Parallel work is several tasks from the Coordinator. Sessions of kind `helper` are old records: nothing creates them |
+
+### Owner Reply and Silence Outcomes
+
+- **One closing channel per OAR turn**: OAR Coordinator mounts `reply_to_owner({ text, dedupeKey?, evidence? })` and `no_action_needed({ reason, evidence? })` as L1 built-ins and does not mount `notify_owner`. Each `coordinator_turn_outcome` row is keyed by `turnId` and read directly from SQLite (`readTurnOutcomeKind` in `turn-outcome.ts`); non-OAR IM keeps its legacy `isStrictNoop` handling of `<noop/>` text and never reads `coordinator_turn_outcome`. Once recorded for the current `turnId`, an explicit `reply` outcome always delivers even if trailing model output after the tool call fails or aborts (`resultStatus === 'completed'` is required only for unrecorded plain-text or fallback deliveries).
+- **Mutex and restart-safe dedupe**: A turn records at most one closing outcome. An identical `turnId` retry returns without writing a second row; a conflicting second closing call fails with HTTP 409 (surfaced as `isError: true` so the turn continues). `reply_to_owner` also claims optional `dedupeKey` atomically through the partial unique index `(threadId, dedupeKey)` (`WHERE dedupeKey IS NOT NULL`), so concurrent or post-restart repeats record a `no_action` (`already_reported`) marker for their own turn instead of a second reply and never deliver twice.
+- **Single settlement plan (`planOwnerTurnDelivery`)**: `runtime/coordinator/index.ts` computes one deterministic plan per turn. `reply` delivers `text` through the assistant message and automation relay path; `no_action` on non-user turns delivers `historyText = ''` so neither a bubble nor a push is emitted (a mistaken `no_action` on a direct user turn still falls back to prose so the user is never ignored).
+- **No-disposition fail-closed (`kind = 'none'`)**: When a completed turn records neither a closing outcome nor an `ask_user`/approval card, `recordAbsentTurnOutcome` persists `kind = 'none'`. On failure wakes (`[wake:failed]`) a plain explanation is delivered verbatim, while a completed turn with neither disposition nor text (`prose === ''`) emits exactly one concise `FAILURE_WAKE_FALLBACK_NOTICE` so a real failure never disappears; routine wakes without disposition stay silent (`0` bubbles) and runtime-failed turns (`result.status = 'failed'`) rely on the existing `CHIEF_TURN_ERROR_KIND` card without duplicating it.
+- **Legacy silent-promotion boundary**: `promoteSilentResultReply` skips any turn that has a `coordinator_turn_outcome` row (`kind` of `reply`, `no_action` or `none`), keeping legacy prose promotion strictly on turns without a structured outcome. OAR wake prompts never instruct `<noop/>`; stray `<noop/>`-only text with no tool outcome is still classified as quiet text by `classifyQuietNoop` (never surfaced or treated as a missing-disposition failure), and non-OAR `isStrictNoop` text parsing remains untouched.
+- **Evidence guidance, not a merge gate**: `evidence` is optional; outcomes without evidence record `verificationState = 'reported'` with guidance to attach proof. Merge authority stays with CI checks and the owner merge card.
+- **Prompt routing & placement without touching owner text**: `TURN_CLOSING_PROMPT` sits at the end of the stable prompt sections (just before `MARKED_SENTENCE_PROMPT` and `SUGGESTED_REPLIES_PROMPT`, keeping `SUGGESTED_REPLIES_PROMPT` last for clients that parse `<replies>` tails), and OAR `automations` tool descriptions direct quiet checks to `no_action_needed` instead of `<noop/>`. On ACP harnesses that do not support `appendSystemPrompt` as a session option (`systemPreambleOf`), the assembled stable prompt becomes the cold-turn `pendingSystemPreamble` placed ahead of the user message, so closing rules sit adjacent to the owner's words while `formatTurnPrompt` and `nextPrompt` keep direct `user` prompts verbatim (preserving mid-turn steer coalescing and internal `[memory_flush]` prompts). `formatTurnPrompt` appends the explicit closing-tool and tool-search reminder to `worker_completion` and `automation_wake` prompts. `SUGGESTED_REPLIES_PROMPT` excludes `reply_to_owner` turns, and `reply_to_owner` strips any trailing `<replies>` markup via `withoutRepliesTail`.
+- **Role boundary and retired `notify-owner.ts`**: Only the OAR Coordinator MCP server (`buildCoordinatorMcpTools`) mounts `reply_to_owner` and `no_action_needed`. Worker closing-prompt / tool attachment changes belong to T4 (`#7975`). The legacy OAR `notify-owner.ts` module and its dedicated automation test are retired in the same change (Single path); non-OAR `isStrictNoop` handling is unchanged.
+- **Live eval quiescence (`runner.ts` `settle`)**: The coordinator behavior harness waits for real coordinator quiescence—two consecutive `hasPendingTurn(tid) === false` checks 200 ms apart (re-waking and awaiting `live.idle()` when pending, with a 120 s deadline that raises `coordinator_settle_deadline_exceeded` into `incompleteReason` for retry/inconclusive accounting)—instead of burning eight microtask spins while a drain or backoff timer is still pending.
+
+## Role-Scoped MCP Access & Two-Tier Tool Loading
+
+- **Server naming topology (Option A)**: Each role mounts one distinct gateway (`cairn-coordinator`, `cairn-worker`), matched uniformly via `isCairnMcpServerName()` in `packages/shared/src/tool-call.ts`.
+- **Two-tier loading (zero Settings UI)**: 100% of Cairn built-in tools across Coordinator and Worker (including `read_mention`, `send_later`, `subscribe_pr`, `watch_url`, `unwatch_url`, and `machineHostTools`) are pinned to **L1** (`alwaysLoad: true`); 100% of external Connectors (HTTP and local stdio) are **L2** (`alwaysLoad: false`).
+- **Role invariants**: Coordinator receives read-only HTTP Connectors only; Worker receives full read/write HTTP + stdio Connectors.
 
 ## Failure & Recovery Guarantees
 
 - **Superseded sessions**: Reopen and resume paths check `isSupersededWorkerSession` before dispatching so stale workers never overwrite newer runs.
 - **Offline runners**: Disconnected runners park active sessions as `parked_offline` and recover in place without incrementing `runEpoch` via `reconcileOarWorkerPresence`.
-- **Stranded todos**: `repairStrandedWorkerTodos` reconciles lost status syncs when the underlying OAR session has already settled.
+- **Stranded todos**: `repairStrandedWorkerTodos` reconciles lost status syncs when the underlying OAR session has already settled, including a failed session whose waiting follow-ups have used up their retries.
 - **Deterministic deletion/archiving**: Archiving or closing a task stops active work, follow-ups, wait timers, and queued merges via `apps/server/src/runtime/tasks/build-stop.ts`.
+- **Archived tasks are never resumed by `steer_task`**: `handleSteerTask` in `oar-coordinator-mcp-task-control.ts` checks `archivedAt` on both the explicitly targeted Todo and every Todo linked to `targetSessionId` (`latestBuildId`) before calling `relayOarWorkerInput` or `reopenSteeredTodo`. Steering an archived task returns HTTP 409 naming `dispatch_task` with `sourceTodoId` (or unarchiving first via `archive_tasks` with `restore: true`), and leaves `phase` and `archivedAt` untouched — never producing a task that is `phase: 'building'` yet hidden by `archivedAt`. When both `sessionId` and `todoId` are passed, `handleSteerTask` verifies that the Todo's `latestBuildId` equals `sessionId` and otherwise returns HTTP 400, so the session steered and the task linked in the reply are always the same task. To continue an archived task, find it with `list_tasks` (`includeArchived: true`) and call `dispatch_task` with `sourceTodoId`.
+
+## Dispatch Idempotency and Active-Dedup Boundary
+
+- Three distinct mechanisms govern duplicate worker dispatches in `worker-dispatch-core.ts` and never share keys: explicit `clientMessageId` coalescing (`coalesceClientMessage` plus `dispatchClientMessageId` persistence) returns the original session for retries of the same request; the deterministic failure circuit breaker hashes `[teamId, parentChiefThreadId, projectId, runtime, model, normalizedPrompt]` without task title; and the 2-minute active-session dedup index (`parentChiefThreadId` set, no `clientMessageId`) hashes that prompt tuple **plus normalized `title`**.
+- Because Coordinator `dispatch_task` on an owner chat turn forwards the owner's verbatim request (`workerPrompt`), two sibling `dispatch_task` calls in the same turn share `prompt` even when targeting different deliverables; including normalized `title` in `activeDispatchDedupFingerprint` ensures differently titled tasks each spawn their own Worker session and Todo instead of silently coalescing into the first task.
+- `oarWorkerDispatchResponseSchema` exposes optional `deduplicated` (`true` when an existing session was returned rather than a new session created). When `dispatch_task` receives `deduplicated: true`, it still links/returns the existing Todo via `linkWorkerTodoAndWatch` but does **not** overwrite the existing chief tool-call message (`dispatch-call-<workerSessionId>`), and returns an explicit reuse `summary`/`note` (telling the model no new worker started, to use `steer_task` for additions, or pass a distinct `title`/`clientMessageId` for a genuinely separate task) instead of the generic "Started on ..." message.
+- **Split-dispatch scoping with `scopeQuote`**: When one owner chat message asks for multiple independent deliverables, `dispatch_task` accepts an optional `scopeQuote` that must be a verbatim non-empty substring of an `author: 'owner'` segment in the current user turn's `turnRequest`. The server never rewrites model-supplied task text: if `scopeQuote` is missing from the current owner message, if the turn is not a substantive user chat turn (for example a wake or automation turn), or if it is combined with `start: false`, `dispatch_task` rejects with HTTP 400.
+  - For a new task (no `sourceTodoId` / `todoId` / `supersedesTodoId`), the Worker receives a request whose `segments` contain only that scoped owner quote (marked `span: 'quote'`), keeping its message lineage, `briefing`, and authorized attachments while excluding sibling deliverables.
+  - For a continuation or handoff carrying `sourceTodoId` / `supersedesTodoId` / `todoId`, `inheritTodoRequestState` (`dispatch-request-lineage.ts`) inherits the origin task's requirement, decisions, and attachments as `baseSegments` and appends only `scopedTurnSegment` (deduplicated by normalized text, not by message key, so two distinct quotes from the same chat message stay distinct) as the new-turn delta.
+  - `dispatchOncePerTurn` (`oar-coordinator-mcp-task-control.ts`) includes `scopeQuote` in its per-turn dedup cache key, so two same-turn calls with the same `title` but different `scopeQuote` values never collapse into one dispatch.
+
+### Blocking Prompt Surface Boundary (Card vs Notification vs Settings)
+
+All blocking permission, connector, and expired-auth prompts follow one canonical 3-tier boundary:
+
+| Situation | Surface | Primitive |
+|---|---|---|
+| Active task or Coordinator hits a blocking missing permission, missing MCP connector, or expired OAuth/account token | **Inline interactive card** in chat (1-click action -> settle in place -> auto-resume task) | Reuse `ConnectorCard` (`packages/shared/src/protocol/connector-request.ts`, `reason`: `connect` / `permissions` / `reauth`) — never create a duplicate card component |
+| Task is parked waiting on that card and owner is away/backgrounded | **System notification** (deep-link only, no inline auth buttons; Coordinator-only) | `notifyTodo` |
+| Passive browsing in Settings or project pages | **Inline status row / 403 error action button** | `AppsSection.tsx` / `InlineErrorSlot` |
 
 ## Related Decisions
 

@@ -251,9 +251,6 @@ export class OarStreamStore implements RecordStream {
     const filters = [eq(session.teamId, input.teamId)];
     if (input.kind !== undefined) filters.push(eq(session.kind, input.kind));
     if (input.status !== undefined) filters.push(eq(session.status, input.status));
-    if (input.parentSessionId !== undefined) {
-      filters.push(eq(session.parentSessionId, input.parentSessionId));
-    }
     if (input.parentChiefThreadId !== undefined) {
       filters.push(eq(session.parentChiefThreadId, input.parentChiefThreadId));
     }
@@ -281,7 +278,7 @@ export class OarStreamStore implements RecordStream {
       // A SIGKILL between the stream append and the DB status update leaves the row `opening`
       // while the JSONL already proves the runner streamed. That task is active, not a
       // dead opening: failing it here would misclassify live work after a server restart.
-      if (this.cache.hasDurableRecords(row.id)) continue;
+      if (this.runnerStreamedEpoch(row)) continue;
       // Cold boot / reconnect: a disconnected runner must not fail opening sessions on the
       // first list call. Offline grace + presence reconciliation own that judgment (s25/b02).
       const reason: OpeningSessionFailureReason | null =
@@ -325,6 +322,14 @@ export class OarStreamStore implements RecordStream {
       }
     }
     return reconciled;
+  }
+
+  /** Records of an earlier epoch say nothing about whether this one ever started. */
+  private runnerStreamedEpoch(row: SessionRow): boolean {
+    if (!this.cache.hasDurableRecords(row.id)) return false;
+    return (
+      row.runEpoch === 1 || this.cache.positionFor(row).runnerCursors[row.runEpoch] !== undefined
+    );
   }
 
   /** The first epoch at or after the session's own that has no record on disk yet. */
@@ -435,7 +440,6 @@ export class OarStreamStore implements RecordStream {
     } else {
       admitOarSessionWrite(row, input.runEpoch, {
         allowStopping: true,
-        backfill: input.backfill === true,
       });
     }
     const position = this.cache.positionFor(row, options);
@@ -559,9 +563,7 @@ export class OarStreamStore implements RecordStream {
       writeSessionStatus(this.deps.db, {
         sessionId: input.sessionId,
         status:
-          !serverOwned &&
-          input.backfill !== true &&
-          (row.status === 'opening' || row.status === 'parked_offline')
+          !serverOwned && (row.status === 'opening' || row.status === 'parked_offline')
             ? 'active'
             : row.status,
         updatedAt: this.now(),

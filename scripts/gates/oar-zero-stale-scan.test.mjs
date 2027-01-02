@@ -142,7 +142,7 @@ describe('oar zero-stale scan', () => {
     assert.equal(body.strict.ok, true);
     assert.equal(area(body, 'apps/server/src').stepTableDefinitions.count, 1);
     assert.equal(area(body, 'apps/server/src').legacyStepSymbols.count, 0);
-    assert.equal(body.strict.checks.length, 37);
+    assert.equal(body.strict.checks.length, 38);
     assert.deepEqual(
       body.strict.checks.map((check) => `${check.area}:${check.detector}:${check.ok}`),
       [
@@ -183,6 +183,7 @@ describe('oar zero-stale scan', () => {
         'repo:scripts-stale-reference:true',
         'repo:retired-skill-in-autoload:true',
         'repo:docs-unreachable:true',
+        'repo:retired-server-services-doc-path:true',
       ],
     );
   });
@@ -195,7 +196,7 @@ describe('oar zero-stale scan', () => {
     const { status, body } = json(root, ['--strict']);
     assert.equal(status, 1);
     assert.equal(body.strict.ok, false);
-    assert.equal(body.strict.checks.length, 37);
+    assert.equal(body.strict.checks.length, 38);
     assert.deepEqual(body.strict.violations, [
       {
         area: 'apps/server/test',
@@ -215,7 +216,7 @@ describe('oar zero-stale scan', () => {
     const { status, body } = json(root, ['--strict']);
     assert.equal(status, 1);
     assert.equal(body.strict.ok, false);
-    assert.equal(body.strict.checks.length, 37);
+    assert.equal(body.strict.checks.length, 38);
     assert.deepEqual(body.strict.violations, [
       {
         area: 'apps/server/test',
@@ -705,6 +706,22 @@ describe('oar zero-stale scan', () => {
     assert.equal(status, 0);
     assert.equal(body.pathIntegrity.ok, true);
     assert.deepEqual(body.pathIntegrity.violations, []);
+  });
+
+  test('--strict fails when docs/architecture or site docs reference retired apps/server/src/services/', () => {
+    const root = fixture({
+      'docs/architecture/07-storage.md': 'See `apps/server/src/services/skills.ts`.\n',
+      'site/src/content/docs/zh-cn/docs/architecture/07-storage.md':
+        'See `apps/server/src/services/memory/cjk-fts5.ts`.\n',
+    });
+
+    const { status, body } = json(root, ['--strict']);
+    assert.equal(status, 1);
+    const kinds = body.pathIntegrity.violations.map((v) => `${v.kind}:${v.sourceFile}`).sort();
+    assert.deepEqual(kinds, [
+      'retired-server-services-doc-path:docs/architecture/07-storage.md',
+      'retired-server-services-doc-path:site/src/content/docs/zh-cn/docs/architecture/07-storage.md',
+    ]);
   });
 
   test('--strict warns on oversized AGENTS.md and fails on retired skills and unreachable docs', () => {

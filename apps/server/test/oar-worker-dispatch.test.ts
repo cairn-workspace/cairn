@@ -23,10 +23,7 @@ import {
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { createPairedDevice } from '../src/machines/paired-devices.js';
-import {
-  buildWorkerHelperInstructions,
-  WORKER_HAND_BACK_INSTRUCTIONS,
-} from '../src/prompts/worker.js';
+import { WORKER_HAND_BACK_INSTRUCTIONS } from '../src/prompts/worker.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { ensureCoordinatorWorkspace } from '../src/runtime/coordinator/coordinator-workspace.js';
 import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
@@ -149,8 +146,7 @@ describe('OAR worker dispatch', () => {
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
           promptOrigin: { kind: 'user', source: 'owner' },
-          appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${STEP_DESCRIPTION_PROMPT}`,
-          helperPolicy: 'inherit',
+          appendSystemPrompt: `${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${STEP_DESCRIPTION_PROMPT}`,
           runEpoch: 1,
           clientMessageId: 'client-1',
           secretNames: [],
@@ -558,8 +554,7 @@ describe('OAR worker dispatch', () => {
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
           promptOrigin: { kind: 'user', source: 'owner' },
-          appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${STEP_DESCRIPTION_PROMPT}`,
-          helperPolicy: 'inherit',
+          appendSystemPrompt: `${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${STEP_DESCRIPTION_PROMPT}`,
           runEpoch: 1,
           clientMessageId: 'request-auto-1',
           secretNames: [],
@@ -1283,7 +1278,9 @@ describe('OAR worker dispatch', () => {
       );
       expect(handoff.sessionId).toBe(dispatched.workerSessionId);
       expect(handoff.runEpoch).toBe(3);
-      expect(handoff.brief).toContain('(diff unavailable: the worktree lives on the runner)');
+      expect(handoff.brief).toContain(
+        '(not read: run `git status` and `git diff --stat` in the workspace before anything else)',
+      );
       const handoffEvent = events.at(-1);
       expect(handoffEvent).toMatchObject({
         type: 'oar.worker',

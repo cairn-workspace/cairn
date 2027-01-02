@@ -65,7 +65,9 @@ test("a question from the Coordinator is shown above the composer and answered w
   expect(answers(app)[0]).toEqual({ answers: [{ header: "渠道", choices: ["测试版"] }] });
   await app.waitUntil(() => !app.shows("question-panel"));
   expect(app.shows("question-receipt-ask-1")).toBe(true);
-  expect(app.texts().join(" ")).toContain("测试版");
+  expect(app.texts()).toContain("已回答");
+  await app.press("question-receipt-toggle-ask-1");
+  await app.waitFor("测试版");
 });
 
 test("arrow keys and Return answer without the mouse", async () => {
@@ -115,7 +117,7 @@ test("Escape leaves the question unanswered and gives the composer back", async 
   await app.keyboard.press("escape");
   await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("/questions/ask-1/cancel")));
   await app.waitUntil(() => !app.shows("question-panel"));
-  expect(app.texts().join(" ")).toContain("没有回答");
+  expect(app.texts()).toContain("已跳过");
   expect(app.shows("composer-send-btn") || app.shows("composer-talk-btn")).toBe(true);
 });
 

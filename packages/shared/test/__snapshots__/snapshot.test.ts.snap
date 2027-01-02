@@ -3921,13 +3921,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           },
           "type": "object",
         },
-        "helperPolicy": {
-          "enum": [
-            "inherit",
-            "none",
-          ],
-          "type": "string",
-        },
         "model": {
           "minLength": 1,
           "type": "string",
@@ -11443,13 +11436,6 @@ exports[`body/envelope schema snapshots > createTodoBody > createTodoBody.json 1
       "minLength": 1,
       "type": "string",
     },
-    "helperPolicy": {
-      "enum": [
-        "inherit",
-        "none",
-      ],
-      "type": "string",
-    },
     "machineId": {
       "minLength": 1,
       "type": "string",
@@ -12152,13 +12138,6 @@ exports[`body/envelope schema snapshots > startBuildsBody > startBuildsBody.json
         "harness": {
           "maxLength": 100,
           "minLength": 1,
-          "type": "string",
-        },
-        "helperPolicy": {
-          "enum": [
-            "inherit",
-            "none",
-          ],
           "type": "string",
         },
         "machineId": {
@@ -14299,13 +14278,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                       "minLength": 1,
                       "type": "string",
                     },
-                    "helperPolicy": {
-                      "enum": [
-                        "inherit",
-                        "none",
-                      ],
-                      "type": "string",
-                    },
                     "machineId": {
                       "type": "string",
                     },
@@ -15444,260 +15416,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
         },
       },
       "required": [
-        "type",
-      ],
-      "type": "object",
-    },
-    {
-      "additionalProperties": false,
-      "properties": {
-        "cacheHits": {
-          "maximum": 9007199254740991,
-          "minimum": 0,
-          "type": "integer",
-        },
-        "code": {
-          "maxLength": 128,
-          "type": "string",
-        },
-        "count": {
-          "maximum": 9007199254740991,
-          "minimum": 0,
-          "type": "integer",
-        },
-        "error": {
-          "maxLength": 1000,
-          "type": "string",
-        },
-        "finishedAt": {
-          "maximum": 9007199254740991,
-          "minimum": 0,
-          "type": "integer",
-        },
-        "jobId": {
-          "maxLength": 128,
-          "minLength": 1,
-          "type": "string",
-        },
-        "models": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "modelId": {
-                "minLength": 1,
-                "type": "string",
-              },
-              "provider": {
-                "minLength": 1,
-                "type": "string",
-              },
-              "roleNote": {
-                "anyOf": [
-                  {
-                    "maxLength": 280,
-                    "type": "string",
-                  },
-                  {
-                    "type": "null",
-                  },
-                ],
-              },
-              "roleNoteSource": {
-                "enum": [
-                  "auto",
-                  "manual",
-                ],
-                "type": "string",
-              },
-              "serviceTier": {
-                "anyOf": [
-                  {
-                    "enum": [
-                      "default",
-                      "fast",
-                      "priority",
-                      "flex",
-                    ],
-                    "type": "string",
-                  },
-                  {
-                    "type": "null",
-                  },
-                ],
-              },
-              "tags": {
-                "items": {
-                  "maxLength": 32,
-                  "minLength": 1,
-                  "pattern": "^\\P{C}+$",
-                  "type": "string",
-                },
-                "maxItems": 16,
-                "type": "array",
-              },
-              "thinkingLevel": {
-                "anyOf": [
-                  {
-                    "enum": [
-                      "off",
-                      "minimal",
-                      "low",
-                      "medium",
-                      "high",
-                      "xhigh",
-                      "max",
-                    ],
-                    "type": "string",
-                  },
-                  {
-                    "type": "null",
-                  },
-                ],
-              },
-            },
-            "required": [
-              "provider",
-              "modelId",
-              "thinkingLevel",
-            ],
-            "type": "object",
-          },
-          "type": "array",
-        },
-        "previousModels": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "modelId": {
-                "minLength": 1,
-                "type": "string",
-              },
-              "provider": {
-                "minLength": 1,
-                "type": "string",
-              },
-              "roleNote": {
-                "anyOf": [
-                  {
-                    "maxLength": 280,
-                    "type": "string",
-                  },
-                  {
-                    "type": "null",
-                  },
-                ],
-              },
-              "roleNoteSource": {
-                "enum": [
-                  "auto",
-                  "manual",
-                ],
-                "type": "string",
-              },
-              "serviceTier": {
-                "anyOf": [
-                  {
-                    "enum": [
-                      "default",
-                      "fast",
-                      "priority",
-                      "flex",
-                    ],
-                    "type": "string",
-                  },
-                  {
-                    "type": "null",
-                  },
-                ],
-              },
-              "tags": {
-                "items": {
-                  "maxLength": 32,
-                  "minLength": 1,
-                  "pattern": "^\\P{C}+$",
-                  "type": "string",
-                },
-                "maxItems": 16,
-                "type": "array",
-              },
-              "thinkingLevel": {
-                "anyOf": [
-                  {
-                    "enum": [
-                      "off",
-                      "minimal",
-                      "low",
-                      "medium",
-                      "high",
-                      "xhigh",
-                      "max",
-                    ],
-                    "type": "string",
-                  },
-                  {
-                    "type": "null",
-                  },
-                ],
-              },
-            },
-            "required": [
-              "provider",
-              "modelId",
-              "thinkingLevel",
-            ],
-            "type": "object",
-          },
-          "type": "array",
-        },
-        "skippedUnchanged": {
-          "type": "boolean",
-        },
-        "startedAt": {
-          "maximum": 9007199254740991,
-          "minimum": 0,
-          "type": "integer",
-        },
-        "status": {
-          "enum": [
-            "running",
-            "completed",
-            "failed",
-          ],
-          "type": "string",
-        },
-        "trigger": {
-          "enum": [
-            "manual",
-            "periodic",
-          ],
-          "type": "string",
-        },
-        "type": {
-          "const": "top_models.organize",
-          "type": "string",
-        },
-        "unverifiedCount": {
-          "maximum": 9007199254740991,
-          "minimum": 0,
-          "type": "integer",
-        },
-        "updatedAt": {
-          "type": [
-            "number",
-            "null",
-          ],
-        },
-        "webLookups": {
-          "maximum": 9007199254740991,
-          "minimum": 0,
-          "type": "integer",
-        },
-      },
-      "required": [
-        "jobId",
-        "status",
-        "trigger",
-        "startedAt",
         "type",
       ],
       "type": "object",
@@ -17142,7 +16860,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > executor minimum-
     "githubCreateMinIntervalMs": "CAIRN_GITHUB_CREATE_MIN_INTERVAL_MS",
     "githubOauthClientId": "CAIRN_GITHUB_OAUTH_CLIENT_ID",
     "githubOauthClientSecret": "CAIRN_GITHUB_OAUTH_CLIENT_SECRET",
-    "helperDepth": "CAIRN_HELPER_DEPTH",
     "home": "CAIRN_HOME",
     "hookTimeoutMs": "CAIRN_HOOK_TIMEOUT_MS",
     "host": "CAIRN_HOST",
@@ -17158,7 +16875,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > executor minimum-
     "otelHeaders": "CAIRN_OTEL_HEADERS",
     "ownerChannel": "CAIRN_OWNER_CHANNEL",
     "parentPid": "CAIRN_PARENT_PID",
-    "parentSessionId": "CAIRN_PARENT_SESSION_ID",
     "password": "CAIRN_PASSWORD",
     "piCacheRetention": "CAIRN_PI_CACHE_RETENTION",
     "portBase": "CAIRN_PORT_BASE",
@@ -17170,7 +16886,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > executor minimum-
     "selfUpdateTarget": "CAIRN_SELF_UPDATE_TARGET",
     "server": "CAIRN_SERVER",
     "serverHome": "CAIRN_SERVER_HOME",
-    "sharedReadonlyHelper": "CAIRN_SHARED_READONLY_HELPER",
     "skillsDir": "CAIRN_SKILLS_DIR",
     "taskTitle": "CAIRN_TASK_TITLE",
     "team": "CAIRN_TEAM",
@@ -17611,7 +17326,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > storage table lis
   "im_connection",
   "im_pairing_request",
   "team_top_models",
-  "model_fact_cache",
   "external_effect",
   "im_seen_inbound",
   "im_turn_origin",
@@ -17808,21 +17522,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "PUT",
     "note": "replace the Top Models list",
     "path": "/api/teams/{id}/top-models",
-  },
-  {
-    "method": "PATCH",
-    "note": "update periodic auto-organize setting (default false)",
-    "path": "/api/teams/{id}/top-models/settings",
-  },
-  {
-    "method": "POST",
-    "note": "start background async favorite models organize job (202 Accepted)",
-    "path": "/api/teams/{id}/top-models/organize",
-  },
-  {
-    "method": "GET",
-    "note": "read active or latest favorite models organize job status",
-    "path": "/api/teams/{id}/top-models/organize/status",
   },
   {
     "method": "PATCH",
@@ -18723,6 +18422,216 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > chi
     },
     "chiefId": {
       "type": "string",
+    },
+    "conversationModel": {
+      "additionalProperties": false,
+      "properties": {
+        "applied": {
+          "enum": [
+            "now",
+            "next_turn",
+          ],
+          "type": "string",
+        },
+        "choice": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "modelId": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "provider": {
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "roleNote": {
+                  "anyOf": [
+                    {
+                      "maxLength": 280,
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "roleNoteSource": {
+                  "enum": [
+                    "auto",
+                    "manual",
+                  ],
+                  "type": "string",
+                },
+                "serviceTier": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "default",
+                        "fast",
+                        "priority",
+                        "flex",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "tags": {
+                  "items": {
+                    "maxLength": 32,
+                    "minLength": 1,
+                    "pattern": "^\\P{C}+$",
+                    "type": "string",
+                  },
+                  "maxItems": 16,
+                  "type": "array",
+                },
+                "thinkingLevel": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "off",
+                        "minimal",
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                      ],
+                      "type": "string",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+              },
+              "required": [
+                "provider",
+                "modelId",
+                "thinkingLevel",
+              ],
+              "type": "object",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "fromNextTurn": {
+          "type": "boolean",
+        },
+        "next": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "modelId": {
+                  "type": "string",
+                },
+                "provider": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "provider",
+                "modelId",
+              ],
+              "type": "object",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "out": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "modelId": {
+                  "type": [
+                    "string",
+                    "null",
+                  ],
+                },
+                "provider": {
+                  "type": "string",
+                },
+                "reason": {
+                  "enum": [
+                    "quota",
+                    "rate_limit",
+                    "unavailable",
+                  ],
+                  "type": "string",
+                },
+                "resumesAt": {
+                  "anyOf": [
+                    {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "wholeProvider": {
+                  "type": "boolean",
+                },
+              },
+              "required": [
+                "provider",
+                "modelId",
+                "wholeProvider",
+                "reason",
+                "resumesAt",
+              ],
+              "type": "object",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "projectDefault": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "modelId": {
+                  "type": "string",
+                },
+                "provider": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "provider",
+                "modelId",
+              ],
+              "type": "object",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+      },
+      "required": [
+        "choice",
+        "next",
+        "projectDefault",
+        "fromNextTurn",
+        "out",
+      ],
+      "type": "object",
     },
     "createdAt": {
       "maximum": 9007199254740991,
@@ -32747,13 +32656,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
             "harness": {
               "maxLength": 100,
               "minLength": 1,
-              "type": "string",
-            },
-            "helperPolicy": {
-              "enum": [
-                "inherit",
-                "none",
-              ],
               "type": "string",
             },
             "machineId": {

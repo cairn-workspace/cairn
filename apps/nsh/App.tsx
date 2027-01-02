@@ -51,7 +51,7 @@ import { NoticeCorner, ToastBanner } from "./src/features/shell/ToastBanner";
 import { loadSystemIcons } from "./src/lib/system-icons";
 import { turnOffAutomaticWindowAnimation } from "./src/lib/window-animation";
 import { trayMenuItems, trayWaitingCount } from "./src/lib/tray-menu";
-import { closeBehavior, loadCloseBehavior, resolveApplicationQuitMode, resolveMainWindowCloseAction } from "./src/lib/close-behavior";
+import { releaseCheckQuitsOnClose } from "./src/lib/release-check";
 import { loadVoicePrefs } from "./src/lib/voice-prefs";
 import { loadVoiceVocab } from "./src/lib/voice-vocab";
 import {
@@ -133,7 +133,6 @@ import {
   keepOpenTask,
   pickAndUploadFiles,
 } from "./src/store/app-store";
-import { flushClientErrorReportSpool, startClientErrorAutoReport } from "./src/lib/client-error-report";
 
 import { PhoneMenu } from "./src/features/shell/PhoneMenu.mobile";
 import { PhoneShell } from "./src/features/shell/PhoneShell.mobile";
@@ -194,7 +193,6 @@ function Workspace() {
   void loadServerAccounts();
   void noteAppVersion();
   startAppUpdateChecks();
-  cleanup(startClientErrorAutoReport());
   startHostEventStream();
   effect(() => {
     if (connectionState() === "connected") {
@@ -202,11 +200,6 @@ function Workspace() {
       cleanup(stopPresenceHeartbeat);
     } else {
       stopPresenceHeartbeat();
-    }
-  });
-  effect(() => {
-    if (connectionState() === "connected") {
-      untracked(() => void flushClientErrorReportSpool());
     }
   });
   effect(() => {
@@ -354,7 +347,8 @@ function Workspace() {
   const panelBounds = () => mainWindowPanelBounds(rootSize().width, { sidebarVisible: sidebarSlide.mounted(), rightVisible: rightSlide.mounted() });
   const rightExpandActive = () => rightExpandSlide.mounted() && rightOpen() && !rightSlide.leaving();
   const expandMoving = () => rightExpandSlide.moving() && rightOpen() && !rightSlide.leaving();
-  const sidebarTaken = () => (sidebarSlide.mounted() && !sidebarSlide.leaving() ? sidebarLaidWidth() + DIVIDER_PX : 0);
+  /** The expanded panel's line lies on the sidebar's own, so one line parts the two. */
+  const sidebarTaken = () => (sidebarSlide.mounted() && !sidebarSlide.leaving() ? sidebarLaidWidth() - DIVIDER_PX : 0);
   const expandedRightWidth = () => Math.max(panelBounds().rightMin, rootSize().width - sidebarTaken());
   const normalRightWidth = () => {
     const b = panelBounds();
@@ -765,11 +759,14 @@ function App() {
     );
   }
   cleanup(disposeKeepAwake);
-  void loadCloseBehavior();
+  let quitOnClose = false;
   if (isAvailable) {
     effect(syncTray);
-    effect(() => {
-      Application.setQuitMode?.(resolveApplicationQuitMode({ behavior: closeBehavior(), trayAvailable: isAvailable }));
+    Application.setQuitMode?.("explicit");
+    void releaseCheckQuitsOnClose().then((quits) => {
+      if (!quits) return;
+      quitOnClose = true;
+      Application.setQuitMode?.("lastWindowClosed");
     });
   }
   return (
@@ -779,13 +776,7 @@ function App() {
         open={mainWindowOpen()}
         onOpenChange={(e) => {
           mainWindowOpen.set(e.open);
-          if (
-            !e.open &&
-            isAvailable &&
-            resolveMainWindowCloseAction({ behavior: closeBehavior(), trayAvailable: isAvailable }) === "quit"
-          ) {
-            Application.quit?.();
-          }
+          if (!e.open && quitOnClose) Application.quit?.();
         }}
         title="Cairn"
         restoreBounds

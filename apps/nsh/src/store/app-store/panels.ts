@@ -4,17 +4,18 @@ import { t } from "../../i18n";
 import { markTodoRead } from "./manual-unread";
 import { showToast } from "../../lib/toast";
 import { batch, computed, signal } from "nsh";
-import { mkdir, writeFile } from "fs/promises";
+import { mkdir, readdir, readFile, rmdir, unlink, writeFile } from "fs/promises";
 import { homedir } from "os";
-import { spawn } from "process";
-import { defaultAppOpenCommand, quickLookCommand } from "../../lib/platform-guards";
+import { run, spawn } from "process";
+import { type DocumentHost, documentPage, isDocumentFile } from "../../lib/document-preview";
+import { defaultAppOpenCommand, documentConvertCommand, quickLookCommand } from "../../lib/platform-guards";
 import { stagePortalOwnsTab } from "../../lib/stage-portal";
 import { markActiveShortcutTarget } from "../../lib/window-shortcuts";
 import { collectOutputs, replyTexts } from "../../lib/outputs";
 import { type Attachment, isMarkdownFile, isPageFile, isTextFile, opensInViewer, textPreviewHtml } from "../../lib/message-attachments";
 import { type ComputerConnectSource, createComputerControlCoordinator, isLeaseRequiredError } from "../../lib/computer-control";
 import { acquireComputerControl, fetchComputers, fetchAttachmentBytes, fetchAttachmentText, openComputerScreen, releaseComputerControl, renewComputerControl } from "../../api/cairn-client";
-import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelMobileDevice, RightPanelTab, RightTabId } from "../../api/types";
+import type { CairnArtifact, CairnTodo, ComputerScreenResponse, HostConfig, OutputPreviewItem, RightPanelTab, RightTabId } from "../../api/types";
 import { hostConfig, bootstrapData, activeView, activeTodos, allTodos, messages, rightOpen, rightExpanded, rightWidth, rightTabs, activeRightTabId, visitedRightTabIds, computerScreenSessions, artifacts, artifactStatus, memories, computers, computersFailed, computersLoading, recentlyClosed, errorText } from "./state";
 import { reportedTaskOf } from "../../lib/reported-tasks";
 import { startedIn } from "../../lib/started-tasks";
@@ -23,6 +24,7 @@ import { loadMemories, loadArtifactsForActiveView } from "./settings";
 import { askBtwForScope, openSideChat } from "./btw-and-recap";
 import { oarRecords } from "./main-task";
 import { disposeTaskThread, ensureTaskThreadLoaded } from "./task-threads";
+import { isReportExpired } from "../../lib/request-error";
 
 export function activeRightTabObj(): RightPanelTab | null {
   const list = rightTabs();
@@ -171,7 +173,7 @@ export function activateRightTab(tabId: string) {
     if (hit.todoId) void ensureTaskThreadLoaded(hit.todoId);
     return;
   }
-  if (hit.kind !== "output-preview" && hit.kind !== "app" && hit.kind !== "computer-live" && hit.kind !== "mobile-live" && hit.kind !== "new-tab") {
+  if (hit.kind !== "output-preview" && hit.kind !== "app" && hit.kind !== "computer-live" && hit.kind !== "new-tab") {
     hydrateRightTabData(hit.kind, { revisit: alreadyVisited });
   }
 }
@@ -360,12 +362,8 @@ export function restoreRightTab() {
     void openArtifact(last.artifact, last.index);
     return;
   }
-  if (last.kind === "mobile-live" && last.mobileDevice) {
-    openMobileLiveTab(last.mobileDevice, { index: last.index });
-    return;
-  }
   const kind =
-    last.kind === "computer-live" || last.kind === "mobile-live"
+    last.kind === "computer-live"
       ? "computers"
       : last.kind === "output-preview"
         ? "outputs"
@@ -390,7 +388,6 @@ export function closeRightTab(tabId: string, opts?: { recordClosed?: boolean }) 
       artifact: closing.outputItem?.artifact,
       todoId: closing.todoId,
       projectId: closing.projectId,
-      mobileDevice: closing.mobileDevice,
     });
   }
   if (recentlyClosed.length > 25) recentlyClosed.shift();
@@ -438,11 +435,43 @@ export function toggleRightExpanded() {
 
 const pageTexts = new Map<string, Promise<string>>();
 
-export function pageHtml(host: HostConfig, attachmentId: string): Promise<string> {
+/** The converter keeps an older page it finds in its folder, so nothing may be left there. */
+async function clearFolder(path: string): Promise<void> {
+  for (const entry of await readdir(path, { withFileTypes: true })) {
+    const inside = `${path}/${entry.name}`;
+    if (!entry.isDirectory()) await unlink(inside);
+    else await clearFolder(inside).then(() => rmdir(inside));
+  }
+}
+
+const documentHost: DocumentHost = {
+  convertCommand: documentConvertCommand,
+  /** Read on use: a browser has no home folder. */
+  get cacheDir() {
+    return `${homedir()}/Library/Caches/dev.cairn.nsh/documents`;
+  },
+  emptyDir: async (path) => {
+    await mkdir(path, { recursive: true });
+    await clearFolder(path);
+  },
+  list: (path) => readdir(path),
+  readBytes: (path) => readFile(path),
+  readText: (path) => readFile(path, "utf8"),
+  run: (command, args, timeoutMs) => run(command, args, { timeoutMs }),
+};
+
+async function documentHtml(host: HostConfig, attachmentId: string, fileName: string): Promise<string> {
+  const path = await localCopyOf(host, { attachmentId, label: fileName, ext: fileName.split(".").at(-1) ?? "" });
+  const html = await documentPage(path, attachmentId, documentHost);
+  if (html === null) throw new Error("no page for this file");
+  return html;
+}
+
+export function pageHtml(host: HostConfig, attachmentId: string, fileName: string): Promise<string> {
   const key = `${host.url}\n${attachmentId}`;
   const known = pageTexts.get(key);
   if (known) return known;
-  const text = fetchAttachmentText(host, attachmentId);
+  const text = isDocumentFile(fileName) ? documentHtml(host, attachmentId, fileName) : fetchAttachmentText(host, attachmentId);
   pageTexts.set(key, text);
   text.catch(() => pageTexts.delete(key));
   return text;
@@ -468,7 +497,7 @@ export async function openArtifact(artifact: CairnArtifact, index?: number) {
   const view = activeView();
   if (!host) return;
   try {
-    const html = await pageHtml(host, artifact.attachmentId);
+    const html = await pageHtml(host, artifact.attachmentId, artifact.fileName);
     if (hostConfig() !== host || activeView() !== view) return;
     openOutputPreview({
       artifact,
@@ -477,8 +506,10 @@ export async function openArtifact(artifact: CairnArtifact, index?: number) {
       subtitle: artifactSubtitle(artifact),
       html,
     }, index);
-  } catch {
-    showToast(t("storePanels.previewFailed"));
+  } catch (err) {
+    if (isReportExpired(err)) showToast(t("storePanels.reportExpired"), { tone: "info" });
+    else if (isDocumentFile(artifact.fileName)) await openDocumentOutside({ artifact });
+    else showToast(t("storePanels.previewFailed"));
   }
 }
 
@@ -504,6 +535,27 @@ export function localCopyOf(host: HostConfig, file: StoredFile): Promise<string>
   return copy;
 }
 
+function openOutside(path: string) {
+  const open = defaultAppOpenCommand(path);
+  if (open) spawn(open.command, open.args);
+}
+
+/** The document's own file: what its default app opens and what a copy is made from. */
+export async function documentFile(item: Pick<OutputPreviewItem, "artifact" | "path">): Promise<string | null> {
+  const host = hostConfig();
+  const { attachmentId, fileName } = item.artifact;
+  return item.path ?? (host ? localCopyOf(host, { attachmentId, label: fileName, ext: fileName.split(".").at(-1) ?? "" }) : null);
+}
+
+export async function openDocumentOutside(item: Pick<OutputPreviewItem, "artifact" | "path">) {
+  try {
+    const path = await documentFile(item);
+    if (path !== null) openOutside(path);
+  } catch {
+    showToast(t("storePanels.openFileFailed"), { tone: "error" });
+  }
+}
+
 export async function openInDefaultApp(item: Attachment) {
   const host = hostConfig();
   if (!host) return;
@@ -522,7 +574,7 @@ export async function openInDefaultApp(item: Attachment) {
 
 export async function openReplyFile(file: { attachmentId: string; label: string; ext: string }) {
   const artifact = { id: file.attachmentId, attachmentId: file.attachmentId, fileName: file.label, seq: 0 };
-  if (isPageFile(file.ext)) {
+  if (isPageFile(file.ext) || (isDocumentFile(file.ext) && !isPhone)) {
     await openArtifact(artifact);
     return;
   }
@@ -611,6 +663,16 @@ export function openDiagram(source: string, html: string) {
 export function openWorkspaceFilePreview(pathKey: string, title: string, subtitle: string, html: string) {
   const id = `file:${pathKey}`;
   openOutputPreview({ artifact: { id, attachmentId: "", fileName: title, seq: 0 }, id, title, subtitle, html });
+}
+
+export async function openWorkspaceDocument(path: string) {
+  const id = `file:${path}`;
+  const title = path.slice(path.lastIndexOf("/") + 1);
+  const view = activeView();
+  const html = await documentPage(path, id, documentHost).catch(() => null);
+  if (activeView() !== view) return;
+  if (html === null) openOutside(path);
+  else openOutputPreview({ artifact: { id, attachmentId: "", fileName: title, seq: 0 }, id, title, subtitle: path, html, path });
 }
 
 export function openWidget(title: string, html: string) {
@@ -770,46 +832,3 @@ export function launchComputerScreen(computerId: string, title: string, control 
   syncRightTabShortcutTarget(next);
 }
 
-export function openMobileLiveTab(
-  device: RightPanelMobileDevice,
-  opts?: { initialControl?: "human" | "agent"; index?: number },
-) {
-  const tabs = rightTabs();
-  const chooser = tabs.find((t) => t.id === activeRightTabId() && t.kind === "new-tab");
-  const existing = tabs.find((t) => t.kind === "mobile-live" && t.mobileDevice?.id === device.id);
-  if (existing) {
-    batch(() => {
-      rightTabs.set(
-        tabs
-          .filter((t) => !chooser || t.id !== chooser.id)
-          .map((t) => (t.id === existing.id ? { ...t, title: device.name, mobileDevice: device } : t)),
-      );
-      if (chooser) forgetRightTabVisited(chooser.id);
-      activeRightTabId.set(existing.id);
-      markRightTabVisited(existing.id);
-      rightOpen.set(true);
-    });
-    syncRightTabShortcutTarget(existing);
-    return;
-  }
-  const next: RightPanelTab = {
-    id: nextRightTabId("mobile"),
-    kind: "mobile-live",
-    title: device.name,
-    mobileDevice: device,
-    mobileInitialControl: opts?.initialControl,
-  };
-  batch(() => {
-    if (chooser && opts?.index === undefined) {
-      rightTabs.set(tabs.map((t) => (t.id === chooser.id ? next : t)));
-      forgetRightTabVisited(chooser.id);
-    } else {
-      const at = opts?.index === undefined ? tabs.length : Math.max(0, Math.min(opts.index, tabs.length));
-      rightTabs.set([...tabs.slice(0, at), next, ...tabs.slice(at)]);
-    }
-    activeRightTabId.set(next.id);
-    markRightTabVisited(next.id);
-    rightOpen.set(true);
-  });
-  syncRightTabShortcutTarget(next);
-}

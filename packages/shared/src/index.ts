@@ -121,7 +121,6 @@ export * from './tools/tool-args-repair.js';
 export * from './tools/tool-call.js';
 export * from './tools/tool-result.js';
 export * from './tools/tool-surface.js';
-export * from './tools/tracing-settings.js';
 export * from './tools/web-search.js';
 export * from './ui-tokens/brand.js';
 export * from './ui-tokens/composer-draft.js';

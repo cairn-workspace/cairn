@@ -36,7 +36,6 @@ sequenceDiagram
 | `apps/server/src/runtime/tasks/task-ship.ts` | 校验精确 `headSha`（漂移时返回 `409 head-moved`）、向所属 Worker 下发仓库自有落地指令并执行重启/停止后的幂等对账（`advanceMergeQueues`） |
 | `apps/server/src/state/projects/main-catch-up.ts` | 当基线分支前进时执行 `testMerge` 预检并回传冲突详情 |
 | `apps/server/src/runtime/tasks/pr-autofix.ts`、`build-pr-probe.ts`、`thread-pr.ts` | 跟踪外部 GitHub PR 状态并仅在客观 `merged: true` 时收敛 `waiting_merge` / `needs_input` 任务 |
-| `apps/server/src/integrations/autonomous-merge.ts` | 仅在项目显式开启时使用的受控自动合并路径 |
 
 ## 不变量
 
@@ -44,4 +43,4 @@ sequenceDiagram
 2. **过期点击不会合错提交**：新提交到达后旧卡片失效，`answerChiefQuestion` 与 `startOarSessionShip` 原子核验 `mergeSessionId` 与精确 commit SHA（不匹配即拒绝 `409 head-moved`）。
 3. **回执优于文本**：交付判断只信任 `apps/daemon/src/oar-git-receipt.ts` 产出的 `GitReceipt` 与代码托管平台的 `merged: true` 客观状态，不解析自然语言。
 4. **重启、停止与归档的幂等对账**：会话停止、归档或释放时触发 `settleStoppedMerge` 与 `advanceMergeQueues`，清理历史遗留的 `queued` 字段并依据客观 Git/PR 状态收敛已停止的 `shipping` 会话。
-5. **TLA+ 形式化背书**：仓库自身的合并门禁模型沉淀在 `docs/tla/merge-gate/`（`MergeGate.tla`、`LocalLanding.tla`），并由 `scripts/ops/landing/land.mjs` 执行。
+5. **TLA+ 形式化背书**：当前 squash 与 PR 落地收敛不变量由 `docs/tla/runtime/SquashAndPrMergeSettle.tla` 建模，合并队列安全由 `scripts/ops/landing/merge-queue-invariants.test.mjs` 守卫；`docs/tla/merge-gate/`（`MergeGate.tla`、`LocalLanding.tla`）为已退役的早期本地门禁历史模型（`coverage.json` 已标记 `retired`）。

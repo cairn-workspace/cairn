@@ -7,9 +7,9 @@ import {
 } from '@cairn/shared';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { machine, project, session, team } from '../db/schema.js';
+import { project, session, team } from '../db/schema.js';
 import { availableRuntimes } from '../runtime/tasks/dispatch-eligibility.js';
-import { coordinatorMachineNames } from './machine-display.js';
+import { coordinatorMachineNames, selectActiveTeamMachines } from './machine-display.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { machineRunningCount } from './machines.js';
 
@@ -59,11 +59,7 @@ export function listMachinesHealth(
     .get();
   const defaultMachineId = teamRow?.defaultMachineId ?? null;
 
-  const rows = db
-    .select()
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-    .all();
+  const rows = selectActiveTeamMachines(db, teamId);
 
   const projectRows = db
     .select({
@@ -172,18 +168,13 @@ export function formatMachinesRoutingPromptSection(db: Db, teamId: string): stri
   );
   if (annotated.length === 0) return '';
   const lines = annotated.map((m) => {
-    const status = !m.online
-      ? 'offline'
-      : m.acceptsAutoDispatch
-        ? 'online'
-        : 'online, auto-dispatch paused';
     const tagPart = m.tags.length > 0 ? ` [${m.tags.join(', ')}]` : '';
     const notePart = m.roleNote !== null && m.roleNote !== '' ? ` — ${m.roleNote}` : '';
-    return `- \`${m.name}\` (${status})${tagPart}${notePart}`;
+    return `- \`${m.name}\`${tagPart}${notePart}`;
   });
   return [
     '## Execution Machines',
-    'Structured runner roles and tags for routing decisions (call `list_machines` for live memory/disk/cached projects):',
+    'Structured runner roles and tags for routing decisions (call `list_machines` for live online status/memory/disk/cached projects):',
     ...lines,
   ].join('\n');
 }

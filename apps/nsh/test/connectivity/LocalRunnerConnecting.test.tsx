@@ -67,10 +67,6 @@ async function openBootHarness(initial: {
         status: 200,
         body: { mode: "off", runnerActive: false, active: false, keepAwake: "system" },
       },
-      [`GET ${BRIDGE}/host/macos-unlock`]: {
-        status: 200,
-        body: { supported: true, enabled: false, username: null, defaultUsername: "ian" },
-      },
       [`GET ${BRIDGE}/host/events`]: { status: 200, body: "" },
       [`POST ${BRIDGE}/host/presence/*`]: { status: 200, body: { ok: true, status: 200 } },
       [`GET ${LOCAL_URL}/api/bootstrap*`]: () => ({
@@ -104,12 +100,6 @@ test("cold boot shows Connecting while local runner is starting and transitions 
     runnerRunning: false,
     trayRunner: null,
   });
-
-  await app.keyboard.press("mod+,");
-  await app.press("settings-nav-general");
-  await app.waitFor("local-host-controls");
-  await app.waitUntil(() => CONNECTING_RE.test(app.texts().join(" ")));
-  expect(app.texts().join(" ")).not.toMatch(DISCONNECTED_RE);
 
   await app.keyboard.press("mod+shift+s");
   await app.waitFor("tray-runner-status");

@@ -23,6 +23,7 @@ import {
 } from '../../db/schema.js';
 import type { VapidKeys } from '../../integrations/notifications/push.js';
 import { nowMs } from '../../lib/ids.js';
+import { readQuotaWhileWaiting } from '../../machines/machine-account-quota-ensure-fresh.js';
 import { machineRowDisplayName } from '../../machines/machine-display.js';
 import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 import {
@@ -733,6 +734,7 @@ export async function sweepQuotaWaitSteps(
   const dispatchDeps = deps.oarWorkers?.();
   reconcileTeamLiveRunnerQuotaStates(deps.db, dispatchDeps?.teamId, now);
   let released = 0;
+  const waitingTeams = new Set<string>();
   const handledSessionIds = new Set<string>();
   for (const row of deps.db
     .select()
@@ -748,6 +750,7 @@ export async function sweepQuotaWaitSteps(
       continue;
     }
     if (control.userOptedOut === true) continue;
+    if (sessionData?.runtime === 'antigravity') waitingTeams.add(control.teamId);
     const dueAt = control.quota.userResumeAt ?? control.quota.probeAt;
     const text = `The ${control.quota.providerId} ${control.quota.kind} wait is over. Resume the work you paused for rate limiting; if it still fails, report the new error honestly.`;
     if (dueAt !== null && dueAt !== undefined && dueAt > now) {
@@ -758,6 +761,11 @@ export async function sweepQuotaWaitSteps(
     }
     if (dueAt === null || dueAt === undefined) continue;
     if (await releaseOne(deps, control, text, 'resumed', now)) released += 1;
+  }
+  for (const teamId of waitingTeams) {
+    if (deps.machineHub !== undefined) {
+      readQuotaWhileWaiting({ db: deps.db, machineHub: deps.machineHub }, teamId, now);
+    }
   }
   if (dispatchDeps !== undefined) {
     const orphanSessions = deps.db

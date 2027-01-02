@@ -1,6 +1,7 @@
 import { expect, test, type StubResponse } from "nsh/test";
 import { open } from "../open-app";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
+import { richTimelineFixture } from "./rich-timeline-fixture";
 
 const say = (id: string, role: string, content: unknown, at: number, origin?: string) => ({
   id,
@@ -63,7 +64,16 @@ const COORD_MESSAGES = [
   made("d2", { id: "t-legacy" }, 1_790_000_004_000),
 ];
 
-function start(platform: "macos" | "ios" = "macos") {
+const LEGACY_MESSAGES = [
+  say("l1", "user", "先定位来源标注漏掉的原因。", 1_790_000_010_000, "task-prompt"),
+  say("l2", "assistant", "已定位到渲染分支缺少来源参数。", 1_790_000_020_000),
+  say("l3", "user", "我自己补一句：保持现有样式不变。", 1_790_000_030_000, "user"),
+  say("l4", "assistant", "收到，完全复用现有组件。", 1_790_000_040_000),
+  say("l5", "user", "Coordinator 转达：顺便确认移动端也一致。", 1_790_000_050_000, "synthetic"),
+  say("l6", "assistant", "已确认桌面与移动端共用组件。", 1_790_000_060_000),
+];
+
+function start(platform: "macos" | "ios" = "macos", legacyMessages: readonly unknown[] = LEGACY_MESSAGES) {
   return open("../../App.tsx", {
     platform,
     width: platform === "ios" ? 393 : 1280,
@@ -109,14 +119,7 @@ function start(platform: "macos" | "ios" = "macos") {
       "GET *api/conversations/build-legacy-1/messages*": {
         status: 200,
         body: {
-          messages: [
-            say("l1", "user", "先定位来源标注漏掉的原因。", 1_790_000_010_000, "task-prompt"),
-            say("l2", "assistant", "已定位到渲染分支缺少来源参数。", 1_790_000_020_000),
-            say("l3", "user", "我自己补一句：保持现有样式不变。", 1_790_000_030_000, "user"),
-            say("l4", "assistant", "收到，完全复用现有组件。", 1_790_000_040_000),
-            say("l5", "user", "Coordinator 转达：顺便确认移动端也一致。", 1_790_000_050_000, "synthetic"),
-            say("l6", "assistant", "已确认桌面与移动端共用组件。", 1_790_000_060_000),
-          ],
+          messages: legacyMessages,
         },
       },
       "GET *api/conversations/*": { status: 200, body: { messages: COORD_MESSAGES } },
@@ -137,7 +140,7 @@ function start(platform: "macos" | "ios" = "macos") {
   });
 }
 
-test("task conversation marks Coordinator-relayed follow-ups with origin link while owner messages carry none", async () => {
+test("a follow-up the Coordinator wrote is one line with its origin, while owner messages carry none", async () => {
   const app = await start("macos");
   await app.waitFor("started-task-t-oar");
 
@@ -146,8 +149,8 @@ test("task conversation marks Coordinator-relayed follow-ups with origin link wh
   await app.waitFor("已补充失败重登测试，全部通过。");
 
   expect(app.count("task-origin-link")).toBe(1);
-  expect(app.count("coordinator-message-origin")).toBe(1);
-  expect(app.shows("来自 Coordinator")).toBe(true);
+  expect(app.count("coordinator-message-origin")).toBe(0);
+  expect(app.texts().some((line) => line.startsWith("来自 Coordinator · Coordinator 转达"))).toBe(true);
   await maybeShoot(app, "coordinator-message-origin-oar");
 
   await app.press("started-task-t-legacy");
@@ -157,4 +160,14 @@ test("task conversation marks Coordinator-relayed follow-ups with origin link wh
   expect(app.count("task-origin-link")).toBe(1);
   expect(app.count("coordinator-message-origin")).toBe(1);
   await maybeShoot(app, "coordinator-message-origin-legacy");
+});
+
+test("a task without a session draws its tool calls and formatted replies in the worker's list", async () => {
+  const app = await start("macos", richTimelineFixture.coordinatorMessages);
+  await app.waitFor("started-task-t-legacy");
+  await app.press("started-task-t-legacy");
+  await app.waitFor("task-thread-tab-t-legacy");
+  await app.waitFor("text:Queued steer bar and AskUserQuestion approval card are active in the Worker timeline.");
+  expect(app.count("trace-turn")).toBeGreaterThan(0);
+  expect(app.shows("Audit complete across Coordinator and Worker timeline surfaces.")).toBe(true);
 });

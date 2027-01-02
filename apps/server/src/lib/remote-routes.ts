@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import type { NetworkInterfaceInfo } from 'node:os';
 import type { RemoteRoute, RemoteRoutesResponse, TailscaleAccess } from '@cairn/shared';
+import { isFakeIpAddress } from '@cairn/shared/private-address';
 import { isLoopbackHost } from '../system/config.js';
 import { resolveTailscaleBinary } from './tailscale-cli.js';
 
@@ -26,7 +27,6 @@ const VIRTUAL_INTERFACE_PATTERNS = [
   /^llw\d*$/i,
   /^ap\d*$/i,
 ];
-const FAKE_IP_PREFIXES = ['198.18.', '198.19.'];
 const TAILSCALE_CGNAT_MIN = 64;
 const TAILSCALE_CGNAT_MAX = 127;
 const TAILSCALE_SERVE_TIMEOUT_MS = 1_500;
@@ -48,7 +48,7 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isFakeIp(address: string): boolean {
-  return FAKE_IP_PREFIXES.some((prefix) => address.startsWith(prefix));
+  return isFakeIpAddress(address);
 }
 
 function isVirtualBridgeAddress(address: string): boolean {

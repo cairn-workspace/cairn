@@ -4,7 +4,6 @@ import {
   machineOarSessionStatusBodySchema,
   machineOarWorkerControlResultBodySchema,
   type OarWarmRetention,
-  SSE_EVENT_TYPES,
   streamCreateSessionResponseSchema,
   streamWriteCheckpointRequestSchema,
   streamWriteCheckpointResponseSchema,
@@ -25,11 +24,6 @@ import {
   hasPendingParkedOarQuestion,
   parkPendingOarQuestionsForSession,
 } from '../../runtime/coordinator/coordinator-question-store.js';
-import {
-  cascadeStopHelpersForParent,
-  notifyHelperSlotChange,
-  promoteNextQueuedHelper,
-} from '../../runtime/oar/hierarchical-workers.js';
 import { resumePrerequisiteDeferredTodos } from '../../runtime/oar/memory-deferred-resume.js';
 import {
   closeOarWorkerCardsForSession,
@@ -160,44 +154,6 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
         });
       }
     };
-    if (row.kind === 'helper') {
-      const helper = await oarStreamStoreOf(ctx).updateSessionStatus({
-        sessionId,
-        status: body.status,
-        ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
-      });
-      recordFailureAndQuotaHold(helper);
-      if (
-        helper.machineId !== null &&
-        [
-          'warm_idle',
-          'needs_attention',
-          'completed',
-          'failed',
-          'interrupted',
-          'disposed',
-          'rate_limited',
-          'parked_offline',
-        ].includes(helper.status)
-      ) {
-        const promoted = promoteNextQueuedHelper(ctx.db, {
-          teamId: helper.teamId,
-          machineId: helper.machineId,
-          ...(ctx.maxRunningHelpers !== undefined
-            ? { maxRunningHelpers: ctx.maxRunningHelpers }
-            : {}),
-        });
-        if (
-          promoted.promotedHelperIds.length > 0 ||
-          promoted.cancelledHelperIds.length > 0 ||
-          row.queuedAt !== null
-        ) {
-          notifyHelperSlotChange(ctx.db, helper.machineId);
-        }
-      }
-      ctx.hub.publish(row.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
-      return c.json(streamCreateSessionResponseSchema.parse({ session: helper }));
-    }
     const streamStore = oarStreamStoreOf(ctx);
     if (row.kind === 'worker' && body.status === 'opening' && row.status !== 'opening') {
       return c.json(
@@ -376,24 +332,6 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
     } else if (updated.kind === 'worker' && body.preparing !== undefined && !preparingUnchanged) {
       publishLinkedTodo(oarWorkerTodoSyncDepsOf(ctx), sessionId);
     }
-    if (
-      updated.kind === 'worker' &&
-      ['failed', 'disposed', 'interrupted'].includes(updated.status) &&
-      cascadeStopHelpersForParent(ctx.db, updated.id).stoppedHelperIds.length > 0
-    ) {
-      if (updated.machineId !== null) {
-        promoteNextQueuedHelper(ctx.db, {
-          teamId: updated.teamId,
-          machineId: updated.machineId,
-          ...(ctx.maxRunningHelpers !== undefined
-            ? { maxRunningHelpers: ctx.maxRunningHelpers }
-            : {}),
-        });
-        notifyHelperSlotChange(ctx.db, updated.machineId);
-      }
-      ctx.hub.publish(updated.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
-    }
-
     if (updated.kind === 'worker') {
       recordFailureAndQuotaHold(updated);
     }

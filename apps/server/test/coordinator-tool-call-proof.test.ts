@@ -7,7 +7,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { team as teamTable } from '../src/db/schema.js';
 import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
-import { TOOL_CALL_VOUCHES_MS } from '../src/runtime/coordinator/oar-coordinator-supervisor/turn-execution.js';
+import { TOOL_CALL_VOUCHES_MS } from '../src/runtime/coordinator/oar-coordinator-supervisor/tool-access-probe.js';
 import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { bootServer, insertMachine } from './helpers.js';

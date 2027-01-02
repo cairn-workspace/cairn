@@ -288,4 +288,16 @@ describe('saving a whiteboard edited in the artifact panel', () => {
       }
     },
   );
+
+  test('GET /api/todos/:id/design returns 404 when the task does not exist', async () => {
+    const s = bootServer();
+    for (const id of [
+      'missing-task-999',
+      encodeURIComponent('../../../etc/passwd'),
+      encodeURIComponent('中文任务ID'),
+    ]) {
+      const res = await s.app.request(`/api/todos/${id}/design`);
+      expect(res.status).toBe(404);
+    }
+  });
 });

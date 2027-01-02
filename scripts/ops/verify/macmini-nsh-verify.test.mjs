@@ -263,6 +263,10 @@ test('remote scripts refresh origin/main, run fresh dev-disk-gc from archive, an
     assert.match(script, /tar -xOf "\$SRC_TAR" \.\/scripts\/ops\/landing\/dev-disk-gc\.mjs/);
     assert.match(script, /GC_SCRIPT=/);
     assert.match(script, /node "\$gc_bin" --apply --cargo-only --repo-root "\$REPO_DIR"/);
+    assert.match(
+      script,
+      /node "\$gc_bin" --apply --cargo-only --build-dir "\$HOME\/\.cargo\/cairn-nsh-build" --repo-root "\$REPO_DIR"/,
+    );
     assert.match(script, /"\$\{GC_SCRIPT:-\}"/);
   }
 

@@ -54,7 +54,6 @@ const start = (network: Record<string, Route>, height = 820) => {
       ...ws.network,
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
-      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       ...network,
     },
@@ -171,38 +170,6 @@ test("an expired cursor reloads the session's records from the server", async ()
   expect(app.shows("旧记录")).toBe(false);
 });
 
-test("an open helper keeps updating, and its status follows the server", async () => {
-  let status = "active";
-  const helper = { id: "agent-123456", parentSessionId: "oar-1", kind: "helper", runtime: "pi" };
-  const app = await start({
-    "GET *api/oar/sessions?kind=helper*": () => ({
-      status: 200,
-      body: { sessions: [{ ...helper, status }] },
-    }),
-    "GET *api/oar/sessions/oar-1/records*": page(rec("oar-1", 1, "assistant", { text: "父任务" })),
-    "GET *api/oar/sessions/oar-1/events*": sse([]),
-    "GET *api/oar/sessions/agent-123456/records*": page(
-      rec(helper.id, 1, "tool", { tool: "bash", callId: "b", stage: "started", command: "pwd" }),
-    ),
-    "GET *api/oar/sessions/agent-123456/events*": () => {
-      status = "completed";
-      return sse([
-        {
-          delay: 200,
-          body: frame(
-            rec(helper.id, 2, "tool", { callId: "b", stage: "ended", result: "ok", content: "/helper" }),
-            rec(helper.id, 3, "assistant", { text: "助手已完成" }),
-            rec(helper.id, 4, "lifecycle", { event: "turn_ended" }),
-          ),
-        },
-      ]);
-    },
-  });
-  await app.waitFor("worker-row-t1");
-  await app.press("worker-row-t1");
-  expect(app.shows("show-helpers")).toBe(false);
-});
-
 test("a message sent to a running worker shows once, before and after the worker echoes it", async () => {
   let clientMessageId = "";
   let streams = 0;
@@ -307,7 +274,7 @@ test("stopping, failing and waiting each settle the live trace without a reload"
   await app.waitFor("命令已停止");
   expect(app.shows("正在运行命令")).toBe(false);
   await app.press("worker-row-t2");
-  await app.waitFor("模型额度用完了");
+  await app.waitFor("额度用完了");
   expect(app.shows("用哪个分支？")).toBe(true);
   expect(app.shows("正在运行命令")).toBe(false);
   await app.press("oar-error-detail-oar-2-1-3");
@@ -592,12 +559,15 @@ test("a turn that could not run says why under the message, and can be retried o
     },
   });
   await app.waitFor("turn-failure");
-  expect(app.texts().join(" ")).toContain("Antigravity 的额度用完了，");
+  expect(app.texts().join(" ")).toContain("额度用完了");
   expect(app.texts().join(" ")).not.toContain("现在要用");
   const at = `${String(back.getHours()).padStart(2, "0")}:${String(back.getMinutes()).padStart(2, "0")} 恢复`;
-  expect(app.texts().some((text) => text.includes(at))).toBe(true);
+  expect(app.texts().some((text) => text.includes(at))).toBe(false);
+  await app.press("turn-failure-detail");
+  await app.waitUntil(() => app.texts().some((text) => text.includes(at)));
   const line = app.layout("turn-failure")!;
-  for (const action of ["turn-failure-swap", "turn-failure-retry"]) {
+  expect(app.shows("turn-failure-swap")).toBe(false);
+  for (const action of ["turn-failure-retry"]) {
     const at = app.layout(action)!;
     expect(at.y >= line.y && at.y + at.height <= line.y + line.height).toBe(true);
   }
@@ -682,7 +652,7 @@ test("a failed turn offers the model list", async () => {
     },
     "GET *api/conversations/*": {
       status: 200,
-      body: { messages: [failedTurn("e1", "Coordinator quota exhausted on every account")] },
+      body: { messages: [failedTurn("e1", "Upstream gateway returned HTTP 502 while streaming response")] },
     },
   });
   await app.press("turn-failure-swap");

@@ -5,7 +5,6 @@ import { chiefThread, computerCall, coordinatorInput, session } from '../db/sche
 import { outsideArchivedProject } from '../state/projects/project-visibility.js';
 
 const ACTIVE_WORKER_STATUSES = ['opening', 'active', 'stopping'] as const;
-const WORKER_KINDS = ['worker', 'helper'] as const;
 
 export function readServerDrainStatus(db: Db): ServerDrainStatus {
   const activeRuns =
@@ -37,7 +36,7 @@ export function readServerDrainStatus(db: Db): ServerDrainStatus {
       .from(session)
       .where(
         and(
-          inArray(session.kind, WORKER_KINDS),
+          eq(session.kind, 'worker'),
           inArray(session.status, ACTIVE_WORKER_STATUSES),
           isNull(session.closedAt),
         ),

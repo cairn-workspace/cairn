@@ -27,7 +27,7 @@ describe('ReplyUi vs HTML/SVG system prompt wiring', () => {
         teamId: s.team.id,
         agentId: null,
         projectId: null,
-        helperPolicy: 'inherit',
+        workerRules: true,
       });
       expect(built.appendSystemPrompt).not.toContain(REPLY_UI_VS_HTML_PROMPT);
       expect(built.appendSystemPrompt).toContain(STEP_DESCRIPTION_PROMPT);

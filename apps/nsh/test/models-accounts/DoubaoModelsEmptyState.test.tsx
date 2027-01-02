@@ -43,7 +43,6 @@ async function openDoubaoModels(
       "GET *api/bootstrap": { status: 200, body: doubaoBootstrap(machineCapabilities) },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *machines/server/accounts": { status: 200, body: { accounts: {} } },
       "POST *accounts/quota/ensure-fresh": { status: 200, body: { ok: true } },
       ...extraNetwork,

@@ -3,10 +3,7 @@ import { eq } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { chiefMessage, notification, project } from '../src/db/schema.js';
-import {
-  buildWorkerHelperInstructions,
-  WORKER_HAND_BACK_INSTRUCTIONS,
-} from '../src/prompts/worker.js';
+import { WORKER_HAND_BACK_INSTRUCTIONS } from '../src/prompts/worker.js';
 import { askQuestionContentOf } from '../src/runtime/coordinator/coordinator-question-store.js';
 import type { AppContext } from '../src/system/context.js';
 import {
@@ -284,8 +281,7 @@ describe('OAR T3.1 live control-plane hooks', () => {
       expect(response.status).toBe(200);
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({
-        helperPolicy: 'inherit',
-        appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${STEP_DESCRIPTION_PROMPT}`,
+        appendSystemPrompt: `${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${STEP_DESCRIPTION_PROMPT}`,
       });
     } finally {
       release();

@@ -36,12 +36,6 @@ import {
   type RawRuntimeContextBreakdown,
   readContextInjectionLedger,
 } from '../../runtime/coordinator/context-inspection.js';
-import {
-  cascadeStopHelpersForParent,
-  notifyHelperSlotChange,
-  promoteNextQueuedHelper,
-  recordHelperReport,
-} from '../../runtime/oar/hierarchical-workers.js';
 import { closeOarWorkerCardsForSession } from '../../runtime/oar/oar-control-plane-hooks.js';
 import { estimateLastTurnCacheUsage } from '../../runtime/oar/oar-handoff-facts.js';
 import {
@@ -120,9 +114,6 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
           teamId: ctx.team.id,
           ...(query.kind !== undefined ? { kind: query.kind } : {}),
           ...(query.status !== undefined ? { status: query.status } : {}),
-          ...(query.parentSessionId !== undefined
-            ? { parentSessionId: query.parentSessionId }
-            : {}),
           ...(query.parentChiefThreadId !== undefined
             ? { parentChiefThreadId: query.parentChiefThreadId }
             : {}),
@@ -169,7 +160,7 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
     })
     .post('/api/oar/sessions/:id/stop', async (c) => {
       const sessionId = c.req.param('id');
-      return c.json(await stopOarSessionByOwner(ctx, sessionId, { allowHelper: true }));
+      return c.json(await stopOarSessionByOwner(ctx, sessionId));
     })
 
     .post('/api/oar/sessions/:id/handoff', async (c) => {
@@ -376,16 +367,11 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
 async function stopOarSessionByOwner(
   ctx: AppContext,
   sessionId: string,
-  options: { allowHelper?: boolean } = {},
 ): Promise<{ ok: true; aborted: boolean; status: string; sent?: boolean }> {
   const row = sessionRow(ctx, sessionId);
   if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
-  const allowed =
-    options.allowHelper === false
-      ? row.kind === 'worker'
-      : row.kind === 'worker' || row.kind === 'helper';
-  if (!allowed) {
-    throw new HttpError(409, 'Only worker or helper sessions can be stopped');
+  if (row.kind !== 'worker') {
+    throw new HttpError(409, 'Only worker sessions can be stopped');
   }
   const settled = new Set([
     'completed',
@@ -425,56 +411,23 @@ async function stopOarSessionByOwner(
   } catch (err) {
     ctx.logger?.warn({ err, sessionId }, 'failed to append owner abort lifecycle record');
   }
-  const stoppedHelpers =
-    row.kind === 'worker'
-      ? cascadeStopHelpersForParent(ctx.db, sessionId, now).stoppedHelperIds.length
-      : 0;
   writeSessionStatus(ctx.db, {
     sessionId,
     teamId: ctx.team.id,
-    status: row.kind === 'helper' ? 'interrupted' : 'failed',
+    status: 'failed',
     closedAt: now,
     updatedAt: now,
     extra: { queuedAt: null },
   });
-  if (row.kind === 'helper' && row.parentSessionId !== null) {
-    recordHelperReport(ctx.db, {
-      teamId: ctx.team.id,
-      helperSessionId: sessionId,
-      parentSessionId: row.parentSessionId,
-      turn: row.runEpoch,
-      outcome: 'aborted',
-      summary: 'Helper stopped by owner.',
-      now,
-    });
+  try {
+    settleOarWorkerTodoStopped(
+      { ...svcOf(ctx), machineHub: ctx.machineHub },
+      { id: sessionId, teamId: ctx.team.id, kind: 'worker' },
+    );
+  } catch (err) {
+    ctx.logger?.warn({ err, sessionId }, 'failed to settle stopped worker todo');
   }
-  if (row.machineId !== null && (row.kind === 'helper' || stoppedHelpers > 0)) {
-    promoteNextQueuedHelper(ctx.db, {
-      teamId: ctx.team.id,
-      machineId: row.machineId,
-      ...(ctx.maxRunningHelpers !== undefined ? { maxRunningHelpers: ctx.maxRunningHelpers } : {}),
-      now,
-    });
-    notifyHelperSlotChange(ctx.db, row.machineId);
-  }
-  if (row.kind === 'worker') {
-    try {
-      settleOarWorkerTodoStopped(
-        { ...svcOf(ctx), machineHub: ctx.machineHub },
-        {
-          id: sessionId,
-          teamId: ctx.team.id,
-          kind: 'worker',
-        },
-      );
-    } catch (err) {
-      ctx.logger?.warn({ err, sessionId }, 'failed to settle stopped worker todo');
-    }
-    endMergeOfStoppedSession(oarWorkerDispatchOf(ctx), sessionId);
-  }
-  if (row.kind === 'helper' || stoppedHelpers > 0) {
-    ctx.hub.publish(ctx.team.id, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
-  }
+  endMergeOfStoppedSession(oarWorkerDispatchOf(ctx), sessionId);
   const fresh = sessionRow(ctx, sessionId);
   return { ok: true, aborted: true, status: fresh?.status ?? 'failed', sent };
 }

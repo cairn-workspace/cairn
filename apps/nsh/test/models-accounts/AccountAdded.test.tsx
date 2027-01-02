@@ -56,7 +56,6 @@ async function signIn(stage: { now: "signed-in" | "listed" | "quota" }, colorSch
       }),
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *machines/server/accounts": { status: 200, body: { accounts: {} } },
       "GET *machines/m1/accounts": () => ({
         status: 200,

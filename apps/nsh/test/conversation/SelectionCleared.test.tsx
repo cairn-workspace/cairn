@@ -40,7 +40,6 @@ test("the reply box stays and takes typing after macOS clears the selection it w
       },
       "POST *api/conversations/*/messages": { status: 201, body: {} },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
     },
   });
 

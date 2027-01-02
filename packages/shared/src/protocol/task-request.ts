@@ -145,7 +145,6 @@ const RESERVED_MARKER_PREFIXES = [
   COORDINATOR_CONTEXT_CLOSE,
   COORDINATOR_BRIEFING_OPEN_PREFIX,
   COORDINATOR_BRIEFING_CLOSE,
-  '[Shared Read-Only Helper Constraint]',
 ] as const;
 
 function sanitizeCoordinatorMarkerLines(text: string): string {
@@ -231,18 +230,9 @@ function stripOwnerAttachmentsMarker(text: string): string {
     .trim();
 }
 
-export const SHARED_HELPER_CONSTRAINT_OPEN = '[Shared Read-Only Helper Constraint]';
-
 function stripInjectedWorkerMarkers(text: string): string {
   let current = text;
   let removed = false;
-  if (current.startsWith(SHARED_HELPER_CONSTRAINT_OPEN)) {
-    const task = current.split('\n').slice(1).join('\n').trim();
-    if (task !== '') {
-      current = task;
-      removed = true;
-    }
-  }
   const withoutContext = stripClosedMarkerBlock(
     current,
     (line) => line.trim() === COORDINATOR_CONTEXT_OPEN,
@@ -292,6 +282,12 @@ export function extractCoordinatorBriefing(prompt: string): string | undefined {
     i = closeIdx;
   }
   return blocks.length > 0 ? blocks.join('\n\n') : undefined;
+}
+
+export function carriesOwnerWords(prompt: string): boolean {
+  const lines = prompt.split('\n');
+  const open = lines.indexOf(FORWARDED_OWNER_OPEN);
+  return open !== -1 && lines.indexOf(FORWARDED_OWNER_CLOSE, open) !== -1;
 }
 
 export function ownerWordsOfWorkerPrompt(prompt: string): string {

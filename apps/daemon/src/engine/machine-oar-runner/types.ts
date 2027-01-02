@@ -8,7 +8,6 @@ import type { DaemonConfig } from '../../machine/config.js';
 import type { DesktopController } from '../../machine/desktop/desktop-stream.js';
 import type { LanDirectServer } from '../../machine/desktop/lan-direct-server.js';
 import type { DaemonLogger } from '../../machine/log.js';
-import type { MobileBridge } from '../../machine/mobile/mobile-bridge.js';
 import type { StatePaths } from '../../machine/state.js';
 import type { CaffeinateSpawn } from '../../machine/task-sleep-prevention.js';
 import type { MachineToolService } from '../../machine/tools/service.js';
@@ -64,7 +63,6 @@ export interface OarMachineRunnerOptions {
   readonly probeCapabilities: () => Promise<OarPresenceCapabilities>;
   readonly machineTools: MachineToolService;
   readonly desktop?: DesktopController;
-  readonly mobileBridge?: MobileBridge;
   readonly bindDesktopStateChange?: (onChange: () => void) => void;
   readonly accounts?: RunnerAccountsManager;
   readonly fetchCredential?: FetchOarWorkerCredential;

@@ -102,7 +102,6 @@ Before the first transcript record arrives, Runners report progress using `OAR_P
 | `thinking_delta` | `text` | Appends incremental reasoning token |
 | `step` | `stepJournalRow` | Updates step status badge and timing |
 | `activity` | `stepActivity` | Updates live tool/activity indicator |
-| `agent_todo` | `agentTodo` | Refreshes inner agent checklist |
 
 ## Related Documents
 

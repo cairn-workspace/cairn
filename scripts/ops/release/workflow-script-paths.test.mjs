@@ -5,7 +5,8 @@ import test from 'node:test';
 
 const ROOT = join(import.meta.dirname, '../../..');
 const WORKFLOWS = join(ROOT, '.github/workflows');
-const SCRIPT_PATH = /(?:apps\/tauri\/)?scripts[\\/][A-Za-z0-9_.\\/-]*\.(?:mjs|sh|ps1)/g;
+const SCRIPT_PATH =
+  /(?:(?:apps|packages)\/[A-Za-z0-9_-]+\/)?scripts[\\/][A-Za-z0-9_.\\/-]*\.(?:mjs|sh|ps1)/g;
 
 test('every script a workflow runs exists at the path the workflow names', () => {
   const missing = [];

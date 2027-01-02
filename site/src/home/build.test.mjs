@@ -309,9 +309,23 @@ test('homepage footer includes architecture links without duplicating sidebar gr
   }
 });
 
-test('docs sidebar collapses non-active groups except the first group', () => {
-  const middleware = readFileSync(join(SITE_ROOT, 'src/lib/manual-sidebar.mjs'), 'utf8');
-  assert.match(middleware, /collapsed:\s*groupIndex\s*!==\s*0\s*&&\s*!mappedEntries\.some/);
+test('docs sidebar opens the first group and the group of the page being read', async () => {
+  const { onRequest } = await import('../lib/manual-sidebar.mjs');
+  const open = async (pathname) => {
+    const starlightRoute = { locale: undefined, head: [] };
+    await onRequest({ locals: { starlightRoute }, url: new URL(pathname, 'https://cairne.org') }, async () => {});
+    return starlightRoute.sidebar;
+  };
+  const groups = await open('/');
+  assert.ok(groups.length > 2);
+  assert.deepEqual(groups.map((group) => group.collapsed), groups.map((_, index) => index !== 0));
+
+  const last = groups.length - 1;
+  const read = await open(groups[last].entries[0].href);
+  assert.deepEqual(
+    read.map((group) => group.collapsed),
+    read.map((_, index) => index !== 0 && index !== last),
+  );
 });
 
 test('EditLink override points English architecture pages to docs/ source files', () => {

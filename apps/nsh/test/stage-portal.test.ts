@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import {
   createInitialStagePortalState,
+  createStageHoverTracker,
   hasStagePinGuard,
   reduceStagePortal,
   resolveStageEscapeAction,
@@ -79,7 +80,7 @@ test("resolveStageSurface activates only on eligible expanded Stage surfaces and
     todoId: null,
   });
 
-  for (const kind of ["computer-live", "browser", "mobile-live"] as const) {
+  for (const kind of ["computer-live", "browser"] as const) {
     const res = resolveStageSurface({
       isPhone: false,
       inWorkspace: true,
@@ -328,4 +329,106 @@ test("random order: the dock opens only on an action of the owner, and never clo
     if (next.tailOpen) expect(next.dock).toBe("full");
     state = next;
   }
+});
+
+function createFakeTimers() {
+  let nextId = 1;
+  const tasks = new Map<number, () => void>();
+  return {
+    schedule: (fn: () => void) => {
+      const id = nextId++;
+      tasks.set(id, fn);
+      return () => {
+        tasks.delete(id);
+      };
+    },
+    flushAll: () => {
+      const entries = [...tasks.entries()];
+      tasks.clear();
+      for (const [, fn] of entries) fn();
+    },
+    pending: () => tasks.size,
+  };
+}
+
+test("createStageHoverTracker keeps hovered across dock-to-question moves and out-of-order events", () => {
+  const timers = createFakeTimers();
+  let enters = 0;
+  let leaves = 0;
+  const tracker = createStageHoverTracker({
+    delayMs: 180,
+    onEnter: () => {
+      enters += 1;
+    },
+    onLeave: () => {
+      leaves += 1;
+    },
+    schedule: timers.schedule,
+  });
+
+  // Normal crossing: leave dock, enter question before delay elapses.
+  tracker.enter("dock");
+  expect(tracker.isHovered()).toBe(true);
+  tracker.leave("dock");
+  expect(timers.pending()).toBe(1);
+  tracker.enter("question");
+  expect(timers.pending()).toBe(0);
+  timers.flushAll();
+  expect(tracker.isHovered()).toBe(true);
+  expect(leaves).toBe(0);
+
+  // Out-of-order crossing: enter question arrives before leave dock.
+  tracker.enter("dock");
+  tracker.enter("question");
+  tracker.leave("dock");
+  expect(timers.pending()).toBe(0);
+  expect(tracker.isHovered()).toBe(true);
+  expect(leaves).toBe(0);
+
+  // Leaving the last active zone schedules onLeave after delay.
+  tracker.leave("question");
+  expect(timers.pending()).toBe(1);
+  expect(leaves).toBe(0);
+  timers.flushAll();
+  expect(tracker.isHovered()).toBe(false);
+  expect(leaves).toBe(1);
+  expect(enters).toBe(4);
+});
+
+test("createStageHoverTracker releases hovered state on drop, cancelLeave, and reset", () => {
+  const timers = createFakeTimers();
+  let leaves = 0;
+  const tracker = createStageHoverTracker({
+    delayMs: 180,
+    onEnter: () => {},
+    onLeave: () => {
+      leaves += 1;
+    },
+    schedule: timers.schedule,
+  });
+
+  // Unmounting QuestionPanel while hovered drops the zone and schedules leave instead of sticking true.
+  tracker.enter("question");
+  expect(tracker.isHovered()).toBe(true);
+  tracker.drop("question");
+  expect(timers.pending()).toBe(1);
+  timers.flushAll();
+  expect(tracker.isHovered()).toBe(false);
+  expect(leaves).toBe(1);
+
+  // cancelLeave clears a pending leave timer without clearing hovered state.
+  tracker.enter("dock");
+  tracker.leave("dock");
+  expect(timers.pending()).toBe(1);
+  tracker.cancelLeave();
+  expect(timers.pending()).toBe(0);
+  expect(tracker.isHovered()).toBe(true);
+
+  // reset clears active zones and pending timers cleanly.
+  tracker.enter("question");
+  tracker.reset();
+  expect(timers.pending()).toBe(0);
+  expect(tracker.isHovered()).toBe(false);
+  timers.flushAll();
+  expect(leaves).toBe(1);
 });

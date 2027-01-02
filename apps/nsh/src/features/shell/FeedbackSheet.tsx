@@ -14,7 +14,7 @@ import {
 import type { ActiveView } from "../../api/types";
 import { isReadyHostConfig } from "../../api/types";
 import { t } from "../../i18n";
-import { getRecentClientLogLines } from "../../lib/client-error-report";
+import { getRecentClientLogLines } from "../../lib/client-log";
 import { platformSystemSummary } from "../../lib/platform";
 import { RequestError } from "../../lib/request-error";
 import { activeView, appReleaseChannel, getAppVersionInfo, hostConfig } from "../../store/app-store";

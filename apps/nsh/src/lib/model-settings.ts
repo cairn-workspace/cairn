@@ -52,7 +52,7 @@ export interface ProjectModelOverrideRow {
   override: CairnModelChoice;
 }
 
-function modelIdentityOf(entry: {
+export function modelIdentityOf(entry: {
   provider?: string | null;
   providerId?: string | null;
   vendor?: string | null;

@@ -56,7 +56,16 @@ function seedCoordinator(s: TestServer, account: MachineAccountEntry): void {
   });
 }
 
-function seedFailedTurn(s: TestServer, threadId: string, failedAt: number): string {
+function seedFailedTurn(
+  s: TestServer,
+  threadId: string,
+  failedAt: number,
+  failure: { message: string; provider: string; model: string } = {
+    message: 'Coordinator quota exhausted on every account',
+    provider: 'antigravity',
+    model: 'gemini-4-hydrogen',
+  },
+): string {
   const chiefRow = ensureChief(s.svc, s.team.id);
   s.db
     .insert(chiefThread)
@@ -107,9 +116,7 @@ function seedFailedTurn(s: TestServer, threadId: string, failedAt: number): stri
       role: 'system',
       content: JSON.stringify({
         kind: CHIEF_TURN_ERROR_KIND,
-        message: 'Coordinator quota exhausted on every account',
-        provider: 'antigravity',
-        model: 'gemini-4-hydrogen',
+        ...failure,
       }),
       createdAt: failedAt,
     })
@@ -152,6 +159,65 @@ describe('the Coordinator resumes by itself once its quota window has reset', ()
     const res = await req(s.app, 'GET', `/api/teams/${s.team.id}/chief?threadId=${threadId}`);
     expect(((await res.json()) as { outage: unknown }).outage).toBeNull();
   });
+
+  test('a plan used up at a provider with a key says so and goes on by itself', async () => {
+    const now = Date.now();
+    const s = bootServer({ authToken: null });
+    onTestFinished(() => s.dispose());
+    seedRoute(s, 'coordinator', { provider: 'minimax-cn', modelId: 'MiniMax-M4' });
+    const threadId = 'thread-plan-used-up';
+    seedFailedTurn(s, threadId, now - 5 * MIN, {
+      message:
+        '429 {"type":"error","error":{"type":"rate_limit_error","message":"已达到 Token Plan 用量上限：请升级 Token Plan 套餐或购买积分补充用量。 (2056)"}}',
+      provider: 'minimax-cn',
+      model: 'MiniMax-M4',
+    });
+
+    const res = await req(s.app, 'GET', `/api/teams/${s.team.id}/chief?threadId=${threadId}`);
+    expect(((await res.json()) as { outage: unknown }).outage).toMatchObject({ reason: 'quota' });
+
+    sweepCoordinatorQuotaRetries(s.svc, now);
+
+    const inputs = s.db
+      .select()
+      .from(coordinatorInput)
+      .where(eq(coordinatorInput.threadId, threadId))
+      .all();
+    expect(inputs.filter((row) => row.state === 'pending')).toHaveLength(1);
+  });
+
+  test.each([
+    [8 * MIN, 7 * MIN, 8 * MIN],
+    [6 * HOUR, 29 * MIN, 30 * MIN],
+  ])(
+    'a chat still for %i ms is tried again after as long, at most half an hour',
+    (still, tooEarly, due) => {
+      const now = Date.now();
+      const s = bootServer({ authToken: null });
+      onTestFinished(() => s.dispose());
+      seedRoute(s, 'coordinator', { provider: 'minimax-cn', modelId: 'MiniMax-M4' });
+      seedFailedTurn(s, 'thread-still', now, {
+        message: '已达到 Token Plan 用量上限',
+        provider: 'minimax-cn',
+        model: 'MiniMax-M4',
+      });
+      s.db
+        .update(chiefMessage)
+        .set({ createdAt: now - still })
+        .where(eq(chiefMessage.id, 'msg-thread-still'))
+        .run();
+      const pending = () =>
+        s.db
+          .select()
+          .from(coordinatorInput)
+          .all()
+          .filter((row) => row.state === 'pending').length;
+      sweepCoordinatorQuotaRetries(s.svc, now + tooEarly);
+      expect(pending()).toBe(0);
+      sweepCoordinatorQuotaRetries(s.svc, now + due);
+      expect(pending()).toBe(1);
+    },
+  );
 
   test('nothing is rerun while the group window is still exhausted', () => {
     const now = Date.now();

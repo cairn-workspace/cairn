@@ -1,16 +1,16 @@
+import { NO_ACTION_REASONS, type NoActionReason } from '@cairn/oar-runtime';
 import { classifyQuietNoop } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import {
   type CoordinatorTurnOutcomeKind,
   coordinatorTurnOutcome,
-  NO_ACTION_REASONS,
-  type NoActionReason,
   type TurnVerificationState,
 } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 
-export type { CoordinatorTurnOutcomeKind, NoActionReason } from '../../db/schema.js';
+export type { NoActionReason } from '@cairn/oar-runtime';
+export type { CoordinatorTurnOutcomeKind } from '../../db/schema.js';
 
 export type CoordinatorTurnOutcomeRow = typeof coordinatorTurnOutcome.$inferSelect;
 

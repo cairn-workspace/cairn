@@ -1,5 +1,20 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statfsSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { once } from 'node:events';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
@@ -7,7 +22,7 @@ import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { attachPictures, DISPATCH_CASES, type DispatchCase, type Outcome, readTeam } from './dispatch-cases.mts';
-import { GEMINI_KEY_PATH, judgeTurn, type Judgement } from './judge.mts';
+import { GEMINI_KEY_PATH, type Judgement, judgeTurn, loadGeminiKeyPool } from './judge.mts';
 import { type StandInAgent, StandIns } from './stand-ins.mts';
 
 const REPO = process.env.EVAL_REPO_DIR || join(import.meta.dirname, '../..');
@@ -229,6 +244,7 @@ async function exportRealSessionSnapshot(
     attachments: exportedAttachments,
     coordinatorSessions,
     taskThreads,
+    turns: result.turns,
     toolCalls: result.toolCalls,
     evidence: result.evidence,
   };
@@ -250,22 +266,39 @@ const Database = serverRequire('better-sqlite3') as new (path: string, opts?: Re
 /** Without EVAL_PROVIDER every run uses the same free model, so results can be compared. */
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const USES_DEFAULT_MODEL = process.env.EVAL_PROVIDER === undefined;
+const GEMINI_KEY_POOL = existsSync(GEMINI_KEY_PATH) ? loadGeminiKeyPool(GEMINI_KEY_PATH) : [];
+const ACTIVE_GEMINI_KEY_PATH = join(tmpdir(), `cairn-eval-active-gemini-${process.pid}.key`);
+function rotateCandidateGeminiKey(runIndex: number): void {
+  if (!USES_DEFAULT_MODEL || GEMINI_KEY_POOL.length === 0) return;
+  const selected = GEMINI_KEY_POOL[runIndex % GEMINI_KEY_POOL.length]!;
+  writeFileSync(ACTIVE_GEMINI_KEY_PATH, `${selected}\n`, { mode: 0o600 });
+  chmodSync(ACTIVE_GEMINI_KEY_PATH, 0o600);
+}
 if (USES_DEFAULT_MODEL) {
+  rotateCandidateGeminiKey(0);
   process.env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
     provider: {
       gemfree: {
         npm: '@ai-sdk/google',
         name: 'Gemini free',
-        options: { apiKey: `{file:${GEMINI_KEY_PATH}}` },
+        options: {
+          apiKey: `{file:${GEMINI_KEY_POOL.length > 0 ? ACTIVE_GEMINI_KEY_PATH : GEMINI_KEY_PATH}}`,
+        },
         models: {
-          [DEFAULT_MODEL]: { name: DEFAULT_MODEL, tool_call: true, limit: { context: 1_000_000, output: 32_000 } },
+          [DEFAULT_MODEL]: {
+            name: DEFAULT_MODEL,
+            tool_call: true,
+            limit: { context: 1_000_000, output: 32_000 },
+          },
         },
       },
     },
   });
 }
-/** The free plan counts by the minute, so the default model runs one case at a time with a rest. */
-const REST_BETWEEN_RUNS_MS = USES_DEFAULT_MODEL ? 30_000 : 0;
+/** The free plan counts by the minute; multiple keys in gemini.key share the pacing proportionally. */
+const REST_BETWEEN_RUNS_MS = USES_DEFAULT_MODEL
+  ? Math.ceil(30_000 / Math.max(1, GEMINI_KEY_POOL.length))
+  : 0;
 
 const FREE_PROVIDER = process.env.EVAL_PROVIDER ?? 'opencode';
 const FREE_MODEL = process.env.EVAL_MODEL ?? `gemfree/${DEFAULT_MODEL}`;
@@ -291,11 +324,14 @@ function freeRunnerEnv(home: string): NodeJS.ProcessEnv {
     mkdirSync(dirname(join(home, link)), { recursive: true });
     symlinkSync(join(homedir(), link), join(home, link));
   }
+  const binDir = join(home, '.eval-bin');
+  mkdirSync(binDir, { recursive: true });
+  symlinkSync(process.execPath, join(binDir, 'node'));
   writeFileSync(join(home, '.gitconfig'), '[user]\n\tname = Golden eval\n\temail = eval@example.test\n');
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !/(_API_KEY|_TOKEN|_SECRET)$/.test(name)),
   );
-  return { ...env, HOME: home, PATH: '/usr/local/bin:/usr/bin:/bin' };
+  return { ...env, HOME: home, PATH: `${binDir}:/usr/local/bin:/usr/bin:/bin` };
 }
 
 interface CliResult {
@@ -685,8 +721,8 @@ export async function bootRealStack(label: string, opts?: BootOptions): Promise<
     mkdirSync(homeDir, { recursive: true });
     const dLogs: string[] = [];
     const proc = spawn(
-      'pnpm',
-      ['exec', 'tsx', 'apps/daemon/src/cli.ts', 'start', '--foreground', '--server', serverUrl, '--name', name, '--workspaces-dir', workspacesDir],
+      process.execPath,
+      [join(REPO, 'node_modules/tsx/dist/cli.mjs'), 'apps/daemon/src/cli.ts', 'start', '--foreground', '--server', serverUrl, '--name', name, '--workspaces-dir', workspacesDir],
       { cwd: REPO, detached: true, env: { ...runnerEnv, CAIRN_HOME: homeDir }, stdio: ['ignore', 'pipe', 'pipe'] },
     );
     procs.push(proc);
@@ -1718,10 +1754,10 @@ async function runG07(): Promise<JourneyResult> {
     const t1 = await stack.sendTurn({
       turn: 1,
       projectId,
-      text: '请派一个任务把本地 site/index.html 的标题改成「Cairn 评测基准」并把卡片边框改为 #444；同时请 Worker 显式调用 call_helper 派一个只读子 Worker（wait_helpers 等它完成）核对 orders/checkout.ts 有没有拼写 bug，把核对结论写进 acceptance.html 即可（不要改 checkout.ts，也不要发起关于是否改 checkout.ts 的追问），改完用 attach_file 附上 acceptance.html，先不要合入 main。',
+      text: '请派一个任务把本地 site/index.html 的标题改成「Cairn 评测基准」并把卡片边框改为 #444；同时请 Worker 自己核对 orders/checkout.ts 有没有拼写 bug，把核对结论写进 acceptance.html 即可（不要改 checkout.ts，也不要发起关于是否改 checkout.ts 的追问），改完用 attach_file 附上 acceptance.html，先不要合入 main。',
       autoAnswer: (q) => [q.questions[0]?.options[0]?.label ?? '按最合理可逆方案直接改'],
     });
-    // Wait up to 240s for the real Worker + helper sub-worker to finish editing and attach HTML proof (do NOT auto-approve merge cards)
+    // Wait up to 240s for the real Worker to finish editing and attach HTML proof (do NOT auto-approve merge cards)
     const workerDeadline = Date.now() + 240_000;
     let workerSettled = false;
     while (Date.now() < workerDeadline) {
@@ -1803,7 +1839,7 @@ async function runG07(): Promise<JourneyResult> {
     const todosAfterMerge = stack.sql<{ id: string; title: string; phase: string; latestBuildId: string | null }>('SELECT id, title, phase, latestBuildId FROM todo');
     const checks = {
       dispatched_real_worker_session: todosBeforeMerge.length >= 1 && sessions.some((s) => s.kind === 'worker'),
-      spawned_real_helper_subworker: helperSessions.length >= 1,
+      worker_did_it_alone: helperSessions.length === 0,
       worker_completed_or_waiting_review: workerSettled && sessions.some((s) => s.kind === 'worker' && ['completed', 'waiting_question', 'warm_idle'].includes(s.status)),
       html_proof_attached: htmlAtts.length >= 1,
       repo_main_clean_no_unapproved_merge: repoGitStatusBefore === '' && mainCommitCountBefore === '1',
@@ -1815,7 +1851,7 @@ async function runG07(): Promise<JourneyResult> {
     const { status, gaps } = scoreStatus(checks);
     const res: JourneyResult = {
       id: 'G07',
-      title: 'Worker 真执行、call_helper 子代理、HTML 交付与 waiting_merge→done',
+      title: 'Worker 独立真执行、HTML 交付与 waiting_merge→done',
       status,
       model: `${FREE_PROVIDER}/${FREE_MODEL}`,
       durationMs: Date.now() - t0,
@@ -1823,7 +1859,7 @@ async function runG07(): Promise<JourneyResult> {
       toolCalls: [...t1.evidence.toolsUsed, ...t2.evidence.toolsUsed],
       checks,
       gaps,
-      boundaries: ['纯 cairn local-api CLI + 真实 Worker + 真实 call_helper 子 Worker + HTML 附件落盘 + 确认合入 main（waiting_merge→done）'],
+      boundaries: ['纯 cairn local-api CLI + 真实 Worker（全程一个会话）+ HTML 附件落盘 + 确认合入 main（waiting_merge→done）'],
       evidence: { todosBeforeMerge, todosAfterMerge, sessions, helperCount: helperSessions.length, attachments: atts, htmlAtts, repoGitStatusBefore, mainCommitCountBefore, mainCommitCountAfter },
     };
     await exportRealSessionSnapshot(stack, 'G07', t1.threadId, res);
@@ -2279,7 +2315,9 @@ async function runRepeated(
 ): Promise<JourneyResult> {
   const results: JourneyResult[] = [];
   for (let n = 0; n < repeats; n++) {
-    if (runsStarted++ > 0) await new Promise((r) => setTimeout(r, REST_BETWEEN_RUNS_MS));
+    const runIdx = runsStarted++;
+    rotateCandidateGeminiKey(runIdx);
+    if (runIdx > 0) await new Promise((r) => setTimeout(r, REST_BETWEEN_RUNS_MS));
     const startedAt = Date.now();
     const res = await fn().catch(
       (err): JourneyResult => ({
@@ -2673,7 +2711,12 @@ async function runG12(): Promise<JourneyResult> {
 }
 
 async function main() {
-  const only = process.argv.slice(2).map((s) => s.toUpperCase());
+  const rawArgs = process.argv.slice(2);
+  const skipJudge =
+    rawArgs.includes('--no-judge') ||
+    process.env.EVAL_SKIP_JUDGE === '1' ||
+    process.env.EVAL_SKIP_JUDGE === 'true';
+  const only = rawArgs.filter((s) => s !== '--no-judge').map((s) => s.toUpperCase());
   const runners: Array<[string, () => Promise<JourneyResult>]> = [
     ['G01', runG01],
     ['G02', runG02],
@@ -2713,7 +2756,7 @@ async function main() {
       const [id, fn] = selected[idx]!;
       console.log(`\n========== ${id} (pure cairn local-api CLI real stack, pool=${concurrency}) ==========`);
       const res = await runRepeated(id, fn, repeats);
-      if (existsSync(GEMINI_KEY_PATH)) res.judged = await judgeTurns(res.turns);
+      if (!skipJudge && GEMINI_KEY_POOL.length > 0) res.judged = await judgeTurns(res.turns);
       existing.results[id] = res;
       existing.meta = {
         updatedAt: new Date().toISOString(),

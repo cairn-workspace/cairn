@@ -19,7 +19,6 @@ import {
 import { createDiagnosticsRoutes, DIAGNOSTICS_ERRORS_PATH } from '../routes/diagnostics.js';
 import { createRoutes } from '../routes/index.js';
 import { createMachineRoutes, registerMachineAuth } from '../routes/machine.js';
-import { createMobileRoutes } from '../routes/mobile.js';
 import { createRemoteRoutes } from '../routes/remote.js';
 import { createRunnerInstallRoutes } from '../routes/runner-install.js';
 import { NotFoundError } from '../runtime/tasks/builds.js';
@@ -35,8 +34,7 @@ export function createApiRoutes(ctx: AppContext, diagnostics?: ErrorDiagnosticsR
     .route('/', createRoutes(ctx))
     .route('/', createDiagnosticsRoutes(ring))
     .route('/', createMachineRoutes(ctx))
-    .route('/', createRemoteRoutes(ctx))
-    .route('/', createMobileRoutes(ctx));
+    .route('/', createRemoteRoutes(ctx));
 }
 
 export type AppType = ReturnType<typeof createApiRoutes>;

@@ -1,9 +1,6 @@
 import {
   isRecord,
   MACHINE_API_ROUTES,
-  machineOarHelperRegisterBodySchema,
-  machineOarHelperWaitSlotRequestSchema,
-  machineOarHelperWaitSlotResponseSchema,
   redactSecrets,
   SSE_EVENT_TYPES,
   streamAppendRequestSchema,
@@ -11,7 +8,6 @@ import {
   streamCreateSessionResponseSchema,
 } from '@cairn/shared';
 import type { Hono } from 'hono';
-import { isTeamAutomaticAccountSwitchingEnabled } from '../../accounts/providers/account-switch-effects.js';
 import {
   holdAccountUntilQuotaReset,
   noteConfirmedQuotaLimitOnAppend,
@@ -30,13 +26,6 @@ import {
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { isModelConfirmationMismatchError } from '../../machines/account-model-ineligibility.js';
 import { publishLinkedTodo } from '../../machines/runner-offline.js';
-import {
-  notifyHelperSlotChange,
-  promoteNextQueuedHelper,
-  registerHelperSession,
-  resolveHelperInheritedAccountId,
-  waitForHelperSlotChange,
-} from '../../runtime/oar/hierarchical-workers.js';
 import {
   clearPendingOarWorkerInput,
   confirmPendingOarWorkerInput,
@@ -73,7 +62,7 @@ export function registerMachineOarSessionStreamRoutes(app: Hono, ctx: AppContext
     const body = parseWith(streamCreateSessionRequestSchema, await jsonBody(c), 'body');
     if (body.teamId !== runner.teamId)
       throw new HttpError(403, 'machine cannot create a session for another team');
-    if (body.kind === 'helper') throw new HttpError(400, 'a helper registers under its worker');
+    if (body.kind === 'helper') throw new HttpError(400, 'helper sessions cannot be created');
     const created = await oarStreamStoreOf(ctx).createSession({
       teamId: runner.teamId,
       kind: body.kind,
@@ -85,112 +74,6 @@ export function registerMachineOarSessionStreamRoutes(app: Hono, ctx: AppContext
       machineId: runner.id,
     });
     return c.json(streamCreateSessionResponseSchema.parse({ session: created }));
-  });
-
-  app.post(MACHINE_API_ROUTES.oarSessionHelpers, async (c) => {
-    const parentSessionId = c.req.param('id');
-    const body = parseWith(machineOarHelperRegisterBodySchema, await jsonBody(c), 'body');
-    const { row: parentRow, runner } = machineSession(ctx, c, parentSessionId);
-    const registered = registerHelperSession(ctx.db, {
-      ...body,
-      parentSessionId,
-      teamId: runner.teamId,
-      machineId: runner.id,
-      maxRunningHelpers: ctx.maxRunningHelpers,
-    });
-    if (registered.created) {
-      const streamStore = oarStreamStoreOf(ctx);
-      const parentAccountId = streamStore.readSessionMetadata(parentSessionId)?.accountId;
-      const helperAccountId = resolveHelperInheritedAccountId({
-        runnerId: runner.id,
-        capabilities: runner.capabilities,
-        parentRuntime: parentRow.runtime,
-        parentAccountId,
-        helperRuntime: registered.session.runtime,
-        switchesAccounts: isTeamAutomaticAccountSwitchingEnabled(ctx, runner.teamId),
-      });
-      if (helperAccountId !== undefined) {
-        const existingMeta = streamStore.readSessionMetadata(registered.session.id);
-        streamStore.writeSessionMetadata(registered.session.id, {
-          ...(existingMeta ?? {}),
-          accountId: helperAccountId,
-        });
-      }
-      ctx.hub.publish(runner.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
-    }
-    return c.json(streamCreateSessionResponseSchema.parse({ session: registered.session }));
-  });
-
-  app.post(MACHINE_API_ROUTES.oarSessionWaitSlot, async (c) => {
-    const sessionId = c.req.param('id');
-    const body = parseWith(
-      machineOarHelperWaitSlotRequestSchema,
-      (await jsonBody(c)) ?? {},
-      'body',
-    );
-    const { row, runner } = machineSession(ctx, c, sessionId);
-    if (row.kind !== 'helper') throw new HttpError(400, 'session is not a helper');
-    const timeoutMs = body.timeoutMs ?? 20_000;
-    const deadline = Date.now() + timeoutMs;
-    const inspect = (current: typeof row) => {
-      if (
-        current.status === 'stopping' ||
-        current.status === 'completed' ||
-        current.status === 'failed' ||
-        current.status === 'interrupted' ||
-        current.status === 'disposed'
-      ) {
-        return machineOarHelperWaitSlotResponseSchema.parse({
-          status: 'cancelled',
-          sessionStatus: current.status,
-        });
-      }
-      if (current.queuedAt === null) {
-        return machineOarHelperWaitSlotResponseSchema.parse({
-          status: 'admitted',
-          sessionStatus: current.status,
-        });
-      }
-      return null;
-    };
-    const immediate = inspect(row);
-    if (immediate !== null) return c.json(immediate);
-    while (!c.req.raw.signal.aborted) {
-      const promoted = promoteNextQueuedHelper(ctx.db, {
-        teamId: runner.teamId,
-        machineId: runner.id,
-        ...(ctx.maxRunningHelpers !== undefined
-          ? { maxRunningHelpers: ctx.maxRunningHelpers }
-          : {}),
-      });
-      if (promoted.promotedHelperIds.length > 0 || promoted.cancelledHelperIds.length > 0) {
-        notifyHelperSlotChange(ctx.db, runner.id);
-        ctx.hub.publish(runner.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
-      }
-      const fresh = sessionRow(ctx, sessionId);
-      if (!fresh) {
-        return c.json(machineOarHelperWaitSlotResponseSchema.parse({ status: 'cancelled' }));
-      }
-      const ready = inspect(fresh);
-      if (ready !== null) return c.json(ready);
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) {
-        return c.json(
-          machineOarHelperWaitSlotResponseSchema.parse({
-            status: 'queued',
-            sessionStatus: fresh.status,
-          }),
-        );
-      }
-      await waitForHelperSlotChange(ctx.db, runner.id, remaining, c.req.raw.signal);
-    }
-    const last = sessionRow(ctx, sessionId);
-    return c.json(
-      machineOarHelperWaitSlotResponseSchema.parse({
-        status: last ? 'queued' : 'cancelled',
-        ...(last ? { sessionStatus: last.status } : {}),
-      }),
-    );
   });
 
   app.post(MACHINE_API_ROUTES.oarSessionAppend, async (c) => {
@@ -221,9 +104,6 @@ export function registerMachineOarSessionStreamRoutes(app: Hono, ctx: AppContext
         }
       }
       const current = acceptedRecords.length > 0 ? sessionRow(ctx, sessionId) : undefined;
-      if (row.kind === 'helper' && current !== undefined && current.status !== row.status) {
-        ctx.hub.publish(row.teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
-      }
       if (
         row.kind === 'worker' &&
         row.status === 'parked_offline' &&

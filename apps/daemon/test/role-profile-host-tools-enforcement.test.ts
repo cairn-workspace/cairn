@@ -1,7 +1,6 @@
 import { DUNE_ROLES } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { createOarHostTools } from '../src/engine/cli-worker-tools.js';
-import type { HelperCrewManager } from '../src/engine/oar/helper-crew.js';
 import type { DaemonConfig } from '../src/machine/config.js';
 import { statePaths } from '../src/machine/state.js';
 import type { MachineToolService } from '../src/machine/tools/service.js';
@@ -37,11 +36,6 @@ const FAKE_MACHINE_TOOLS: Pick<MachineToolService, 'hostTools'> = {
   ],
 };
 
-const FAKE_HELPER_CREW: Pick<HelperCrewManager, 'listHelpers' | 'closeAll'> = {
-  listHelpers: () => [],
-  closeAll: async () => {},
-};
-
 const FAKE_CONNECTORS = [
   {
     name: 'connector_github__get_issue',
@@ -63,7 +57,6 @@ describe('RoleProfile host-tools enforcement (#8542)', () => {
           {
             role,
             connectorTools: FAKE_CONNECTORS,
-            helperCrew: FAKE_HELPER_CREW as HelperCrewManager,
           },
         ).map((t) => t.name),
       ]),
@@ -75,7 +68,7 @@ describe('RoleProfile host-tools enforcement (#8542)', () => {
     expect(byRole.worker).toContain('connector_github__get_issue');
     expect(byRole.worker).toContain('browser_navigate');
     expect(byRole.worker).toContain('get_secret');
-    expect(byRole.worker).toContain('call_helper');
+    expect(byRole.worker?.filter((name) => name.includes('helper'))).toEqual([]);
 
     expect(byRole.coordinator).toContain('ask_user');
     expect(byRole.coordinator).toContain('request_approval');
@@ -83,7 +76,6 @@ describe('RoleProfile host-tools enforcement (#8542)', () => {
     expect(byRole.coordinator).not.toContain('connector_github__get_issue');
     expect(byRole.coordinator).not.toContain('browser_navigate');
     expect(byRole.coordinator).not.toContain('get_secret');
-    expect(byRole.coordinator).not.toContain('call_helper');
 
     for (const restricted of ['side_chat'] as const) {
       expect(byRole[restricted]).toContain('web_search');
@@ -93,7 +85,6 @@ describe('RoleProfile host-tools enforcement (#8542)', () => {
       expect(byRole[restricted]).not.toContain('connector_github__get_issue');
       expect(byRole[restricted]).not.toContain('browser_navigate');
       expect(byRole[restricted]).not.toContain('get_secret');
-      expect(byRole[restricted]).not.toContain('call_helper');
     }
 
     expect(byRole.oneshot).toEqual([]);
@@ -108,7 +99,6 @@ describe('RoleProfile host-tools enforcement (#8542)', () => {
         depth: 1,
         readOnly: true,
         connectorTools: FAKE_CONNECTORS,
-        helperCrew: FAKE_HELPER_CREW as HelperCrewManager,
       },
     ).map((t) => t.name);
     expect(readOnlyChildTools).toContain('web_search');
@@ -119,7 +109,6 @@ describe('RoleProfile host-tools enforcement (#8542)', () => {
     expect(readOnlyChildTools).not.toContain('request_approval');
     expect(readOnlyChildTools).not.toContain('connector_github__get_issue');
     expect(readOnlyChildTools).not.toContain('browser_navigate');
-    expect(readOnlyChildTools).not.toContain('call_helper');
 
     const writableChildTools = createOarHostTools(
       FAKE_CONFIG,
@@ -131,12 +120,10 @@ describe('RoleProfile host-tools enforcement (#8542)', () => {
         depth: 1,
         readOnly: false,
         connectorTools: FAKE_CONNECTORS,
-        helperCrew: FAKE_HELPER_CREW as HelperCrewManager,
       },
     ).map((t) => t.name);
     expect(writableChildTools).toContain('get_secret');
     expect(writableChildTools).toContain('attach_file');
     expect(writableChildTools).not.toContain('ask_user');
-    expect(writableChildTools).not.toContain('call_helper');
   });
 });

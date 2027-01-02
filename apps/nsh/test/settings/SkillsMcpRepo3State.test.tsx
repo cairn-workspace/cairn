@@ -94,60 +94,6 @@ test("ImportSkillSheet and ArchivedSkillRow show inline errors with zero layout 
   await app.waitUntil(() => !app.shows("skill-sheet"));
 });
 
-test("LocalMcpSheet shows inline error on server failure with zero layout shift, dismisses, and recovers", async () => {
-  let attempts = 0;
-  const app = await open("../../App.tsx", {
-    platform: "macos", colorScheme: "light", width: 1280, height: 820,
-    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
-    network: {
-      "GET *api/bootstrap": {
-        status: 200,
-        body: {
-          teamId: "team-demo", user: BASE_USER,
-          projects: [{ id: "p1", name: "cairn", group: "Projects" }],
-          todos: [], machines: [{ id: "m1", name: "studio-mini", kind: "local", online: true }],
-          chiefThreads: [{ id: "coord-1", title: "Coordinator" }], skills: [],
-        },
-      },
-      "GET *api/teams/team-demo/mcp-connectors": { status: 200, body: { connectors: [] } },
-      "POST *api/teams/team-demo/mcp-connectors": () => {
-        attempts += 1;
-        return attempts === 1
-          ? { status: 500, delay: 300, body: { error: "Binary not found on PATH" } }
-          : { status: 200, body: { id: "conn-1" } };
-      },
-      "GET *api/conversations/*": { status: 200, body: { messages: [] } },
-      "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
-    },
-  });
-
-  await openSettingsSection(app, "machines");
-  await app.waitFor("local-mcp-setup-mobile-mcp");
-  await app.press("local-mcp-setup-mobile-mcp");
-  await app.waitFor("local-mcp-sheet");
-  await app.wait(80);
-
-  const idleConfirm = app.layout("local-mcp-sheet-confirm")!;
-  await app.press("local-mcp-sheet-confirm");
-  await expect(app.press("local-mcp-sheet-confirm")).rejects.toThrow(/disabled/);
-  await app.waitUntil(() => attempts === 1);
-  await app.wait(40);
-  expect(attempts).toBe(1);
-  expect(Math.abs(app.layout("local-mcp-sheet-confirm")!.width - idleConfirm.width)).toBeLessThanOrEqual(1);
-
-  await app.waitFor("local-mcp-sheet-error");
-  expect(app.shows("local-mcp-sheet")).toBe(true);
-  expect(app.texts().some((line) => line.includes("Binary not found on PATH"))).toBe(true);
-  expect(Math.abs(app.layout("local-mcp-sheet-confirm")!.y - idleConfirm.y)).toBeLessThanOrEqual(1);
-  await app.screenshot("dist/nsh-screenshots/02-local-mcp-inline-error.png").catch(() => undefined);
-
-  await app.press("local-mcp-sheet-error-dismiss");
-  await app.waitUntil(() => !app.shows("local-mcp-sheet-error"));
-  await app.press("local-mcp-sheet-confirm");
-  await app.waitUntil(() => attempts === 2);
-  await app.waitUntil(() => !app.shows("local-mcp-sheet"));
-});
-
 test("AddRepositorySheet shows inline error on server failure with zero layout shift, dismisses, and recovers", async () => {
   let attempts = 0;
   const app = await open("../../App.tsx", {

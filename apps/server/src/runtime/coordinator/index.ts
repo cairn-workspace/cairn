@@ -1,9 +1,8 @@
 import { join } from 'node:path';
 import { formatAttachmentToken, isChiefSideThreadId, redactSecrets } from '@cairn/shared';
-import {
-  type PromptCacheAuditEntry,
-  type PromptCacheAuditSummary,
-  summarizePromptCacheAudit,
+import type {
+  PromptCacheAuditEntry,
+  PromptCacheAuditSummary,
 } from '@cairn/shared/prompt-cache-audit';
 import { and, desc, eq, inArray, isNull, ne, notLike } from 'drizzle-orm';
 import { ProviderCredentialStateMachine } from '../../accounts/providers/provider-state-machine.js';
@@ -336,16 +335,29 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
           const { answerText: rawAnswerText } = processedReply;
           let answerText = rawAnswerText;
           if (plan.fromClosingTool) {
-            const explicitAttIds = processedReply.attachmentIds ?? [];
-            const wakeAttIds =
-              kind === 'worker_completion' && !hasQuestionCard
-                ? [...renderedWakePrompt.matchAll(/\[attachmentId=([A-Za-z0-9_-]+)\]/g)]
-                    .map((m) => m[1] ?? '')
-                    .filter(Boolean)
-                : [];
-            const candidateIds = [...new Set([...explicitAttIds, ...wakeAttIds])];
+            const asked = [...new Set(processedReply.attachmentIds ?? [])];
+            // The files of a finished task stand in the conversation already (`worker-attach-<id>`).
+            const shown =
+              kind === 'worker_completion' && asked.length > 0
+                ? new Set(
+                    txDeps.db
+                      .select({ id: chiefMessage.id })
+                      .from(chiefMessage)
+                      .where(
+                        and(
+                          eq(chiefMessage.threadId, row.buildId),
+                          inArray(
+                            chiefMessage.id,
+                            asked.map((id) => `worker-attach-${id}`),
+                          ),
+                        ),
+                      )
+                      .all()
+                      .map((found) => found.id),
+                  )
+                : new Set<string>();
+            const candidateIds = asked.filter((id) => !shown.has(`worker-attach-${id}`));
             if (candidateIds.length > 0) {
-              const explicitSet = new Set(explicitAttIds);
               const attRows = txDeps.db
                 .select({
                   id: attachment.id,
@@ -363,13 +375,6 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
               for (const attId of candidateIds) {
                 const attRow = rowById.get(attId);
                 if (!attRow || attRow.teamId !== teamId || attRow.status !== 'ready') continue;
-                if (
-                  !explicitSet.has(attId) &&
-                  attRow.mimeType !== 'text/html' &&
-                  !/\.html?$/i.test(attRow.fileName)
-                ) {
-                  continue;
-                }
                 if (
                   !isThreadAuthorizedAttachment(
                     { db: txDeps.db, teamId, sessionId: '' },
@@ -757,10 +762,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         });
       stopping.add(task);
     },
-    cacheAuditSnapshot: () => ({
-      summary: summarizePromptCacheAudit([]),
-      recent: [],
-    }),
+    cacheAuditSnapshot: (threadId?: string) => supervisor.cacheAuditSnapshot(threadId),
     tick,
     idle: async () => {
       await Promise.resolve();

@@ -20,7 +20,6 @@ test("a press outside closes the reply box, and every new selection opens it wit
             { id: "a1", role: "assistant", content: REPLY_TEXT } ] } },
       "POST *api/conversations/*/messages": { status: 201, body: {} },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
     },
   });
   const box = "selection-comment-input";

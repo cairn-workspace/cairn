@@ -93,7 +93,7 @@ describe('worker relay tools, holding_updates, proactivity, and shared memory', 
       agentId: null,
       projectId: 'proj-p1',
       dataDir,
-      helperPolicy: 'inherit',
+      workerRules: true,
     });
     const prompt = built.appendSystemPrompt ?? '';
     expect(prompt).toContain('TEAM_RULE_CONCISE_ZH');

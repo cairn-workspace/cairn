@@ -20,9 +20,6 @@ export const enUSLibDevicesMcp: Record<keyof typeof zhCNLibDevicesMcp, string> =
   "viewer.unknownRfbPrefix": "Unknown RFB message (",
   "viewer.unknownRfbSuffix": ")",
 
-  "colorScheme.graphite": "Graphite",
-  "colorScheme.ocean": "Ocean",
-  "colorScheme.coral": "Coral",
 
   "deepLink.mcpConnector": "MCP connector",
   "deepLink.modelProvider": "Model provider",

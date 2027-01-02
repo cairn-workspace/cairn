@@ -1516,7 +1516,7 @@ test('launchApp seeds close-on-quit storage.json into isolated profile before sp
     const storageFile = path.join(appData, cfg.id, 'storage.json');
     assert.ok(existsSync(storageFile), `expected pre-launch storage.json at ${storageFile}`);
     const parsed = JSON.parse(readFileSync(storageFile, 'utf8'));
-    assert.equal(parsed['cairn.close-behavior.v1'], 'quit');
+    assert.equal(parsed['cairn.release-check.quit-on-close'], '1');
   } finally {
     await new Promise((resolve) => setTimeout(resolve, 500));
     rmSync(dir, { recursive: true, force: true });

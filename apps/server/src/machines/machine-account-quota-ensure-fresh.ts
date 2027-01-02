@@ -125,6 +125,51 @@ export function ensureFreshAntigravityQuota(
   return { ok: true, dispatched: machineIds.length, machineIds };
 }
 
+const WAITING_READING_MAX_AGE_MS = 10 * 60_000;
+const WAITING_READ_GAP_MS = 60_000;
+const waitingReadAtByDb = new WeakMap<Db, Map<string, number>>();
+
+/**
+ * A provider may give quota back before the time it announced. Runners read Codex and Claude quota by
+ * themselves and Antigravity quota only when asked, so work that waits for it asks here: one account
+ * a minute, the one read longest ago, each at most every ten minutes.
+ */
+export function readQuotaWhileWaiting(
+  ctx: QuotaEnsureContext,
+  teamId: string,
+  now: number = Date.now(),
+): void {
+  const readAtByTeam = waitingReadAtByDb.get(ctx.db) ?? new Map<string, number>();
+  waitingReadAtByDb.set(ctx.db, readAtByTeam);
+  if (now - (readAtByTeam.get(teamId) ?? 0) < WAITING_READ_GAP_MS) return;
+  const due = ctx.db
+    .select({ id: machine.id, capabilities: machine.capabilities })
+    .from(machine)
+    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+    .all()
+    .filter((row) => !isServerHostMachineId(row.id) && ctx.machineHub.isConnected(row.id))
+    .flatMap((row) =>
+      (parseStoredCapabilities(row.capabilities)?.accounts?.antigravity?.accounts ?? [])
+        .filter((entry) => entry.state === 'signed-in' || entry.state === 'limited')
+        .map((entry) => ({
+          machineId: row.id,
+          accountId: entry.id,
+          readAt: Math.max(entry.usage?.updatedAt ?? 0, entry.quotaSync?.lastAttemptAt ?? 0),
+        })),
+    )
+    .filter(({ readAt }) => now - readAt >= WAITING_READING_MAX_AGE_MS)
+    .sort((left, right) => left.readAt - right.readAt)[0];
+  if (due === undefined) return;
+  readAtByTeam.set(teamId, now);
+  ensureFreshAntigravityQuota(ctx, {
+    teamId,
+    machineIds: [due.machineId],
+    accountIds: [due.accountId],
+    vendor: 'antigravity',
+    trigger: 'manual_refresh',
+  });
+}
+
 interface PreParkQuotaProbeResult {
   readonly dispatched: boolean;
   readonly reason?: 'coalesced' | 'no_candidate' | 'not_sent';

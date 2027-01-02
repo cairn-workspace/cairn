@@ -3,7 +3,7 @@ import { withoutMarks } from "../../../../packages/shared/src/protocol/reply-mar
 import { isArchivedSidebarTodo, isCompletedSidebarTodo } from "../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import type { CairnTodo } from "../api/types";
 import { t } from "../i18n";
-import { formatRelativeAge, formatResetMoment, phaseLabel, phaseTone } from "./format";
+import { formatQuotaWaitMoment, formatRelativeAge, formatResetMoment, phaseLabel, phaseTone } from "./format";
 
 export function preparingLabel(preparing?: OarPreparing | null): string {
   switch (preparing?.step) {
@@ -94,16 +94,14 @@ export function quotaResumeTime(
 ): string {
   const wait = todo?.quotaWait;
   if (!wait) return "";
-  return formatResetMoment(wait.userResumeAt ?? wait.probeAt, now);
+  return formatQuotaWaitMoment(wait.userResumeAt ?? wait.probeAt, now);
 }
 
 export function watchStanding(todo: CairnTodo, now = Date.now()): string {
   const watch = todo.waitingOn?.on === "watch" ? todo.waitingOn.watch : undefined;
   if (!watch) return t("standing.watchTimer");
   if (watch.kind === "pr" && watch.prNumber !== undefined) {
-    return todo.phase === "waiting_merge"
-      ? t("standing.watchPrMerge", { number: watch.prNumber })
-      : t("standing.watchPr", { number: watch.prNumber });
+    return t("standing.watchPr", { number: watch.prNumber });
   }
   const time = watch.nextRunAt !== null ? formatResetMoment(watch.nextRunAt, now) : "";
   if (watch.kind === "script") {
@@ -164,4 +162,10 @@ export function rowDetail(todo: CairnTodo, projectName: string): string {
   const ended = completed || todo.section === "failed";
   const parts = [projectName, state, ended ? formatRelativeAge(ageAt) : ""].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : standing;
+}
+
+/** Work has begun and the runner has sent nothing yet. */
+export function awaitsFirstRecord(todo: CairnTodo | null | undefined): boolean {
+  if (!todo) return false;
+  return preparingLabel(todo.execution?.preparing) !== "" || (phaseTone(todo.phase) === "running" && !todo.waitingOn && !todo.quotaWait);
 }

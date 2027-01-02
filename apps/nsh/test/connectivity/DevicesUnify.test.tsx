@@ -1,16 +1,8 @@
 import { expect, test } from "nsh/test";
 import {
-  buildStdioConnectorBody,
   describeBrowserCapability,
   deviceEntryIconName,
-  findConnectedPreset,
-  formatStdioArgs,
-  getLocalMcpPreset,
   isMobileOrSimulatorMachine,
-  LOCAL_MCP_PRESETS,
-  localMcpPresetsForOs,
-  parseConnectedLocalMcps,
-  parseStdioArgs,
 } from "../../src/lib/local-capabilities";
 import { RIGHT_TAB_LABELS } from "../../src/store/app-store";
 import { open } from "../open-app";
@@ -18,77 +10,6 @@ import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 
 test("RIGHT_TAB_LABELS.computers is upgraded to 设备", () => {
   expect(RIGHT_TAB_LABELS.computers).toBe("设备");
-});
-
-test("LOCAL_MCP_PRESETS defines OS-aware Mobile MCP and macOS-only iPhone Use presets", () => {
-  expect(LOCAL_MCP_PRESETS.map((p) => p.id)).toEqual(["mobile-mcp", "iphone-use"]);
-  const mobile = getLocalMcpPreset("mobile-mcp");
-  expect(mobile.command).toBe("npx");
-  expect(mobile.args).toEqual(["-y", "@mobilenext/mobile-mcp@latest"]);
-  expect(mobile.docsUrl).toBe("https://github.com/mobile-next/mobile-mcp");
-
-  const iphone = getLocalMcpPreset("iphone-use");
-  expect(iphone.command).toBe("~/Applications/iPhoneUse.app/Contents/MacOS/iphone-use-mcp");
-  expect(iphone.args).toEqual([]);
-  expect(iphone.docsUrl).toBe("https://github.com/leeguooooo/iphone-use");
-  expect(iphone.installCommand).toBe("curl -fsSL https://raw.githubusercontent.com/leeguooooo/iphone-use/main/install.sh | sh");
-  expect(iphone.description).toContain("USB / Wi-Fi");
-  expect(iphone.hint).toContain("XCTest runner");
-  expect(iphone.hint).not.toContain("WebDriverAgent");
-
-  const macPresets = localMcpPresetsForOs("macos");
-  expect(macPresets.map((p) => p.id)).toEqual(["mobile-mcp", "iphone-use"]);
-  expect(macPresets[0]!.description).toContain("iOS / Android");
-
-  const winPresets = localMcpPresetsForOs("windows");
-  expect(winPresets.map((p) => p.id)).toEqual(["mobile-mcp"]);
-  expect(winPresets[0]!.description).toContain("Android");
-  expect(winPresets[0]!.description).not.toContain("iOS");
-
-  const linuxPresets = localMcpPresetsForOs("linux");
-  expect(linuxPresets.map((p) => p.id)).toEqual(["mobile-mcp"]);
-  expect(linuxPresets[0]!.description).toContain("Android");
-  expect(linuxPresets[0]!.description).not.toContain("iOS");
-});
-
-test("stdio args parsing, formatting, and payload builder handle spaces and quotes", () => {
-  expect(parseStdioArgs("-y @mobilenext/mobile-mcp@latest")).toEqual(["-y", "@mobilenext/mobile-mcp@latest"]);
-  expect(parseStdioArgs('--device "iPhone 16 Pro" --port 8100')).toEqual(["--device", "iPhone 16 Pro", "--port", "8100"]);
-  expect(formatStdioArgs(["--device", "iPhone 16 Pro", "--port", "8100"])).toBe('--device "iPhone 16 Pro" --port 8100');
-
-  const mobile = getLocalMcpPreset("mobile-mcp");
-  expect(
-    buildStdioConnectorBody({
-      slug: mobile.slug,
-      label: "Mobile MCP",
-      command: " npx ",
-      argsText: "-y @mobilenext/mobile-mcp@latest",
-    }),
-  ).toEqual({
-    slug: "mobile-mcp",
-    label: "Mobile MCP",
-    command: "npx",
-    args: ["-y", "@mobilenext/mobile-mcp@latest"],
-  });
-});
-
-test("findConnectedPreset matches by slug or command args", () => {
-  const mobile = getLocalMcpPreset("mobile-mcp");
-  const iphone = getLocalMcpPreset("iphone-use");
-  const parsed = parseConnectedLocalMcps([
-    { id: "c1", slug: "mobile-mcp", label: "Mobile MCP", transport: "stdio", status: "connected" },
-    {
-      id: "c2",
-      slug: "ios-helper",
-      label: "iOS",
-      transport: "stdio",
-      command: "~/Applications/iPhoneUse.app/Contents/MacOS/iphone-use-mcp",
-      args: [],
-      status: "connected",
-    },
-  ]);
-  expect(findConnectedPreset(parsed, mobile)?.id).toBe("c1");
-  expect(findConnectedPreset(parsed, iphone)?.id).toBe("c2");
 });
 
 test("deviceEntryIconName distinguishes desktop machines from mobile and simulator entries", () => {
@@ -123,9 +44,7 @@ test("describeBrowserCapability reflects ownBrowser readiness and active app bro
   expect(pending.activeAppBrowsers).toBe(0);
 });
 
-test("Settings Devices unifies CuaDriver permissions, Browser control, and LocalMcpSheet stdio submit", async () => {
-  const posted: Record<string, unknown>[] = [];
-  const connectors: Record<string, unknown>[] = [];
+test("Settings Devices shows CuaDriver permissions and Browser control, and no phone control", async () => {
   const app = await open("../../App.tsx", {
     platform: "macos",
     colorScheme: "light",
@@ -176,21 +95,7 @@ test("Settings Devices unifies CuaDriver permissions, Browser control, and Local
       "GET *api/oar/sessions*": { status: 200, body: { sessions: [] } },
       "GET *api/teams/team-demo/machines/self": { status: 200, body: { machineId: "m-self" } },
       "GET *api/computers*": { status: 200, body: { computers: [] } },
-      "GET *api/teams/team-demo/mcp-connectors": () => ({ status: 200, body: connectors }),
-      "POST *api/teams/team-demo/mcp-connectors": (req) => {
-        const body = JSON.parse(String(req.body ?? "{}")) as Record<string, unknown>;
-        posted.push(body);
-        connectors.push({
-          id: `mcp-${connectors.length + 1}`,
-          slug: body.slug,
-          label: body.label,
-          transport: "stdio",
-          command: body.command,
-          args: body.args,
-          status: "connected",
-        });
-        return { status: 201, body: connectors[connectors.length - 1] };
-      },
+      "GET *api/teams/team-demo/mcp-connectors": { status: 200, body: [] },
     },
   });
 
@@ -199,11 +104,6 @@ test("Settings Devices unifies CuaDriver permissions, Browser control, and Local
   await app.waitFor("computers-machines-section");
   expect(app.texts().join(" ")).toContain("设备");
   expect(app.shows("computer-machine-m-self")).toBe(true);
-  expect(app.shows("mobile-device-row-m-ios")).toBe(true);
-  expect(app.shows("mobile-device-row-m-android")).toBe(true);
-  expect(app.shows("device-mark-iphone")).toBe(true);
-  expect(app.shows("device-mark-android")).toBe(true);
-  expect(app.shows("device-icon-smartphone-m-ios")).toBe(false);
 
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-nav-machines");
@@ -217,25 +117,7 @@ test("Settings Devices unifies CuaDriver permissions, Browser control, and Local
   await app.waitFor("browser-control-section");
   expect(app.texts().join(" ")).not.toContain("应用浏览器");
   expect(app.texts().join(" ")).toContain("Browser MCP");
-  await app.waitFor("local-mcp-setup-mobile-mcp");
-  await app.waitFor("local-mcp-setup-iphone-use");
   expect(app.shows("cua-grant-screen")).toBe(true);
-
-  await app.press("local-mcp-setup-mobile-mcp");
-  await app.waitFor("local-mcp-sheet");
-  expect(app.shows("local-mcp-github-link")).toBe(true);
-  await app.press("local-mcp-github-link");
-  expect(app.openedUrls()).toEqual([getLocalMcpPreset("mobile-mcp").docsUrl]);
-
-  await app.press("local-mcp-sheet-confirm");
-  await app.waitUntil(() => posted.length === 1);
-  expect(posted[0]).toEqual({
-    kind: "stdio",
-    slug: "mobile-mcp",
-    label: "Mobile MCP",
-    command: "npx",
-    args: ["-y", "@mobilenext/mobile-mcp@latest"],
-  });
-  await app.waitUntil(() => !app.shows("local-mcp-sheet"));
-  await app.waitFor("local-mcp-connected-mobile-mcp");
+  expect(app.texts().join(" ")).not.toContain("Mobile MCP");
+  expect(app.texts().join(" ")).not.toContain("iPhone Use");
 });

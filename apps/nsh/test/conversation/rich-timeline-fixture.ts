@@ -149,7 +149,6 @@ export function createRichTimelineFixture(options: RichTimelineFixtureOptions = 
     },
     "GET *conversations/c1/messages*": { status: 200, body: { messages: coordinatorMessages } },
     "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-    "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
     "GET *oar/sessions/s-worker-1/records*": {
       status: 200,
       body: { session: { id: "s-worker-1", status: "running", queuedInputs: workerQueuedInputs }, records: workerRecords, hasEarlier: false },

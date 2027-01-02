@@ -295,6 +295,7 @@ export interface CairnChiefThread {
   title?: string | null;
   activeRun?: unknown;
   pending?: ChiefPendingMessage[];
+  conversationModel?: CairnConversationModel;
 }
 
 export interface CairnModelChoice {
@@ -460,25 +461,6 @@ export interface CairnBootstrap {
   topModels?: {
     models?: CairnModelChoice[] | null;
     updatedAt?: number | null;
-    autoOrganize?: boolean;
-    lastOrganizedAt?: number | null;
-    activeOrganizeJob?: {
-      jobId: string;
-      status: "running" | "completed" | "failed";
-      trigger: "manual" | "periodic";
-      startedAt: number;
-      finishedAt?: number;
-      count?: number;
-      models?: CairnModelChoice[];
-      updatedAt?: number | null;
-      previousModels?: CairnModelChoice[];
-      unverifiedCount?: number;
-      cacheHits?: number;
-      webLookups?: number;
-      skippedUnchanged?: boolean;
-      error?: string;
-      code?: string;
-    } | null;
   } | null;
   routingSettings?: {
     rules: {
@@ -592,19 +574,8 @@ export type RightPanelTabKind =
   | "output-preview"
   | "app"
   | "computer-live"
-  | "mobile-live"
   | "new-tab"
   | "task-thread";
-
-export interface RightPanelMobileDevice {
-  id: string;
-  name: string;
-  os: "ios" | "android";
-  osVersion?: string;
-  isSimulator: boolean;
-  online: boolean;
-  frameUri?: string | null;
-}
 
 export interface RightPanelTab {
   id: string;
@@ -614,8 +585,6 @@ export interface RightPanelTab {
   outputItem?: OutputPreviewItem;
   computerId?: string;
   initialControl?: boolean;
-  mobileDevice?: RightPanelMobileDevice;
-  mobileInitialControl?: "human" | "agent";
   machineId?: string;
   todoId?: string;
   projectId?: string | null;
@@ -680,7 +649,6 @@ export type SettingsSectionId =
   | "im"
   | "remote"
   | "web-search"
-  | "tracing"
   | "advanced"
   | "secrets";
 
@@ -691,6 +659,8 @@ export interface OutputPreviewItem {
   subtitle: string;
   html: string;
   markdown?: string;
+  /** Where the file lies when it is one of this computer's. */
+  path?: string;
 }
 
 export interface ModelCatalogItem {
@@ -738,8 +708,6 @@ export interface CairnSchedule {
   thread: { title: string; projectName: string } | null;
   webhookUrl?: string | null;
   webhookToken?: string | null;
-  sourceKind?: string | null;
-  sourceFile?: string | null;
   modelChoice?: { provider: string; modelId: string; thinkingLevel: string | null } | null;
   reportThreadId?: string | null;
   maxRunMs?: number | null;

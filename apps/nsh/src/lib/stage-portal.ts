@@ -78,7 +78,7 @@ export type StageEscapeAction =
   | "exit-annotate"
   | "passthrough";
 
-const COMPACT_PANEL_KINDS = new Set<RightPanelTabKind>(["computer-live", "browser", "mobile-live"]);
+const COMPACT_PANEL_KINDS = new Set<RightPanelTabKind>(["computer-live", "browser"]);
 const FULL_PANEL_KINDS = new Set<RightPanelTabKind>(["outputs", "tasks", "memory", "computers"]);
 
 export function stagePortalOwnsTab(kind: RightPanelTabKind): boolean {
@@ -290,6 +290,78 @@ export function registerStagePortalCommands(commands: StagePortalCommands): () =
 
 export function requestStagePortalToggleTail(): void {
   activeCommands?.toggleTail();
+}
+
+export type StageHoverZone = "dock" | "question";
+
+export interface StageHoverTracker {
+  enter: (zone: StageHoverZone) => void;
+  leave: (zone: StageHoverZone) => void;
+  drop: (zone: StageHoverZone) => void;
+  cancelLeave: () => void;
+  reset: () => void;
+  isHovered: () => boolean;
+}
+
+export function createStageHoverTracker(options: {
+  delayMs: number;
+  onEnter: () => void;
+  onLeave: () => void;
+  schedule?: (fn: () => void, ms: number) => () => void;
+}): StageHoverTracker {
+  const schedule =
+    options.schedule ??
+    ((fn, ms) => {
+      const id = setTimeout(fn, ms);
+      return () => clearTimeout(id);
+    });
+  const activeZones = new Set<StageHoverZone>();
+  let hovered = false;
+  let cancelLeaveTimer: (() => void) | undefined;
+
+  const clearLeave = () => {
+    if (cancelLeaveTimer !== undefined) {
+      cancelLeaveTimer();
+      cancelLeaveTimer = undefined;
+    }
+  };
+
+  const scheduleLeaveIfIdle = () => {
+    if (activeZones.size > 0 || !hovered) return;
+    clearLeave();
+    cancelLeaveTimer = schedule(() => {
+      cancelLeaveTimer = undefined;
+      if (activeZones.size > 0 || !hovered) return;
+      hovered = false;
+      options.onLeave();
+    }, options.delayMs);
+  };
+
+  return {
+    enter: (zone) => {
+      clearLeave();
+      activeZones.add(zone);
+      hovered = true;
+      options.onEnter();
+    },
+    leave: (zone) => {
+      activeZones.delete(zone);
+      scheduleLeaveIfIdle();
+    },
+    drop: (zone) => {
+      if (!activeZones.delete(zone)) return;
+      scheduleLeaveIfIdle();
+    },
+    cancelLeave: () => {
+      clearLeave();
+    },
+    reset: () => {
+      clearLeave();
+      activeZones.clear();
+      hovered = false;
+    },
+    isHovered: () => hovered,
+  };
 }
 
 export function tuckStagePortalTail(): void {

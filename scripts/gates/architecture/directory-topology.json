@@ -12,7 +12,7 @@
     "roleSlot": {
       "directory": "packages/shared/src/roles",
       "entry": "RoleProfile",
-      "exactFiles": ["coordinator.ts", "worker.ts", "helper.ts", "side-chat.ts", "oneshot.ts"]
+      "exactFiles": ["coordinator.ts", "worker.ts", "side-chat.ts", "oneshot.ts"]
     },
     "harnessSlot": {
       "directory": "packages/oar-runtime/src/harnesses",

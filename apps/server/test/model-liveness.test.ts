@@ -27,7 +27,11 @@ beforeAll(async () => {
   server = createServer((request, response) => {
     paths.push(request.url ?? '');
     authorizations.push(request.headers.authorization ?? '');
-    if (request.url?.endsWith('/v1/models') || request.url?.endsWith('/v4/models')) {
+    if (
+      request.url?.endsWith('/v1/models') ||
+      request.url?.endsWith('/v4/models') ||
+      request.url?.endsWith('/v1beta/openai/models')
+    ) {
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ data: [{ id: 'listed-model' }] }));
       return;
@@ -50,6 +54,7 @@ describe('refreshRelayCatalog probes the models list under the base URL', () => 
     ['/api/coding/paas/v4', '/api/coding/paas/v4/models'],
     ['', '/v1/models'],
     ['/anthropic', '/anthropic/v1/models'],
+    ['/v1beta/openai', '/v1beta/openai/models'],
   ])('base URL ending %j requests %s', async (suffix, expected) => {
     const s = bootServer();
     try {

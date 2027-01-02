@@ -2,6 +2,7 @@ import {
   assertRoleCapability,
   assertRoleTrustTier,
   CLIENT_ERROR_CODES,
+  looseQuestionFilesRefusal,
   MACHINE_API_ROUTES,
   machineOarWorkerCredentialRequestSchema,
   machineOarWorkerCredentialResponseSchema,
@@ -209,6 +210,16 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
         ? { deliverablesSince: roundSince }
         : { includeSessionDeliverables: true }),
     });
+    const boundFiles = new Set(
+      resolvedAttachments.questions.flatMap((q) =>
+        (q.attachments ?? []).map((a) => a.attachmentId),
+      ),
+    );
+    const refusal = looseQuestionFilesRefusal(
+      resolvedAttachments.questions.length,
+      resolvedAttachments.attachments.filter((a) => !boundFiles.has(a.attachmentId)).length,
+    );
+    if (refusal !== null) throw new HttpError(400, refusal, 'question-files-unbound');
     const forwarded = forwardOarQuestion(controlDeps, {
       teamId: runner.teamId,
       sessionId: bound.id,

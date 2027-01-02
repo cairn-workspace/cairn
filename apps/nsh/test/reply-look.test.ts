@@ -41,7 +41,7 @@ test("reply markdown styles apply rounded 14 hairline frame and horizontal-only 
     fontWeight: "600",
   });
   expect(styles.searchMatch).toEqual({ backgroundColor: "#ffb34059" });
-  expect(styles.code).toEqual({ fontSize: 13 });
+  expect(styles.code).toEqual({ fontFamily: "monospace", fontSize: 13 });
   expect(styles.codeBlockCode).toEqual({ fontSize: 13, lineHeight: 20 });
   expect(styles.heading1).toEqual({ fontSize: 20, lineHeight: 26, letterSpacing: -0.4, marginTop: 22, marginBottom: 8 });
   expect(styles.heading2).toEqual({ fontSize: 17, lineHeight: 23, letterSpacing: -0.25, marginTop: 20, marginBottom: 6 });
