@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>「我的 Chrome」怎么接 · 重新评估（2027-01-02）</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; padding: 32px 20px 64px; background: #f6f7f9; color: #16181d;
+         font: 15px/1.65 -apple-system, "PingFang SC", "Helvetica Neue", Arial, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; background: #fff; border: 1px solid #e3e6ea;
+         border-radius: 14px; padding: 28px 30px 34px; }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  h2 { font-size: 18px; margin: 30px 0 10px; padding-top: 18px; border-top: 1px solid #eceef1; }
+  h3 { font-size: 15px; margin: 18px 0 6px; }
+  p { margin: 8px 0; }
+  .sub { color: #5b6472; font-size: 13px; margin: 0 0 18px; }
+  .tldr { background: #eef6ff; border: 1px solid #cfe3ff; border-radius: 10px; padding: 14px 16px; }
+  .tldr strong { color: #0b4ea8; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 4px; font-size: 13.5px; }
+  th, td { border: 1px solid #e3e6ea; padding: 8px 10px; vertical-align: top; text-align: left; }
+  th { background: #f3f5f8; font-weight: 600; white-space: nowrap; }
+  td:first-child { white-space: nowrap; font-weight: 600; background: #fafbfc; }
+  code { background: #f1f3f6; border-radius: 4px; padding: 1px 5px; font-size: 12.5px;
+         font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  ul, ol { margin: 8px 0; padding-left: 22px; }
+  li { margin: 4px 0; }
+  .risk { background: #fff7ec; border: 1px solid #ffdcae; border-radius: 10px; padding: 12px 16px; }
+  .good { background: #eefaf1; border: 1px solid #c5e8cf; border-radius: 10px; padding: 12px 16px; }
+  .src { font-size: 12.5px; color: #5b6472; }
+  .src a { color: #0b4ea8; }
+  .tag { display: inline-block; font-size: 11.5px; padding: 1px 7px; border-radius: 999px;
+         background: #eef0f4; color: #47505e; margin-left: 6px; }
+  .tag.rec { background: #dff3e6; color: #14663a; }
+  .tag.alt { background: #fff0d8; color: #8a5300; }
+</style>
+</head>
+<body>
+<main>
+  <h1>「我的 Chrome」怎么接 · 重新评估</h1>
+  <p class="sub">2027-01-02 · 结论基于本仓库 main（c56d53f2cc）、本机已装 Cairn（runner 0.2.3）、本机 Browser MCP 守护进程与下列公开文档</p>
+
+  <div class="tldr">
+    <p><strong>一句话：</strong>你的 Browser MCP 装得没错（面板按钮指向的就是商店里那个官方扩展，本机守护进程 2.5.0 正在跑、扩展 2.2.3 已连上）；Cairn 这边接它的代码 12-11 被删了，所以那一行永远「待连接」。</p>
+    <p><strong>重新做的话，我建议不再走 Browser MCP：</strong>用我们已经在用的 agent-browser 直接连你正在跑的 Chrome（CDP + Chrome 144+ 的远程调试授权）。不引入第三方扩展、第三方守护进程、第三方 token，工具面还是我们现有的三件套。Browser MCP 只留作老版本 Chrome 的后备。</p>
+  </div>
+
+  <h2>1. 现在这两个东西差在哪</h2>
+  <table>
+    <tr><th></th><th>Cairn 自带浏览器（侧边栏「浏览器」）</th><th>Browser MCP（我的 Chrome）</th></tr>
+    <tr><td>浏览器进程</td><td>Runner 下载的 Chrome for Testing 158，headless</td><td>你自己的 Chrome 159，真实 profile</td></tr>
+    <tr><td>登录态</td><td>没有；需要你「接管」手动登录 / 2FA</td><td>已有登录态，直接能用</td></tr>
+    <tr><td>profile</td><td>每个会话一个隔离目录 <code>browser-profiles/cairn-&lt;hash&gt;</code></td><td>你的真实 profile（扩展、书签、密码管理器都在）</td></tr>
+    <tr><td>谁看得见</td><td>Cairn 侧边面板实时画面，可接管 / 交还</td><td>你自己的 Chrome 窗口：agent 的标签页在命名的彩色标签组里，工具栏图标计数，popup 里 Stop 一键暂停</td></tr>
+    <tr><td>网络</td><td>走 Runner 的代理（你这台是 <code>127.0.0.1:7890</code>）</td><td>走你 Chrome 自己的网络</td></tr>
+    <tr><td>工具面</td><td><code>browser_navigate</code> / <code>browser_snapshot</code> / <code>browser_act</code> + 登录表单检测 + 密钥脱敏</td><td>一套命令脚本行：<code>goto click fill type press select check wait tab snapshot find get screenshot</code>，另有 <code>scroll hover drag upload download pdf dialog console requests request</code></td></tr>
+    <tr><td>权限边界</td><td>工具调用日志；你接管时 agent 的调用被拒</td><td>扩展 popup 的 Allow / Stop + 六位配对码 + 本机 token</td></tr>
+    <tr><td>依赖</td><td>Runner 自动下载管理</td><td>你要装扩展 + 本机守护进程</td></tr>
+    <tr><td>出错影响</td><td>只影响临时 profile</td><td>agent 能做你能做的任何事（提交表单、购买、发帖）</td></tr>
+  </table>
+
+  <h2>2. 别人是怎么做的</h2>
+  <table>
+    <tr><th>产品</th><th>怎么接「我的浏览器」</th><th>关键点</th></tr>
+    <tr><td>Browser MCP<br><span class="src">browsermcp.io</span></td><td>扩展 + 每用户一个后台守护进程（9010）+ 每个 AI app 一个 thin MCP server</td><td>守护进程持 CDP 连接，扩展用 <code>chrome.debugger</code> 只挂 agent 用的标签页；<code>~/.browsermcp/daemon.json</code>（端口 / pid / token）+ <code>identity.json</code>（配对密钥）；六位配对码双方各加随机数；只听 127.0.0.1 + Origin 校验；Apache-2.0 开源</td></tr>
+    <tr><td>Playwright MCP<br><span class="src">微软</span></td><td>默认自己起浏览器；<code>--extension</code> 装官方 Playwright Extension 连正在跑的 Chrome / Edge</td><td>标签组（<code>--session-name</code> / <code>--session-color</code>）、<code>--background</code> 不抢焦点、<code>--profile-dir-name</code>、<code>--resume-session</code>、<code>--close-tabs-on-disconnect</code>；<code>--cdp-endpoint</code> 还支持 <code>remote-debugging://chrome</code></td></tr>
+    <tr><td>chrome-devtools-mcp<br><span class="src">Chrome 官方</span></td><td>自己起 Chrome；「连正在跑的 Chrome」是高级选项</td><td>面向调试 / 性能，不解决「用我登录态」</td></tr>
+    <tr><td>mcp-chrome<br><span class="src">hangwin</span></td><td>扩展 + native messaging bridge + 本地 streamable HTTP（<code>127.0.0.1:12306</code>）</td><td>扩展要手动加载（不在商店）；README 自带与 Playwright 类方案的对比表</td></tr>
+    <tr><td>agent-browser<br><span class="src">Vercel Labs，我们正在用 0.41.2</span></td><td><code>--cdp &lt;port|url&gt;</code> / <code>connect</code>、<code>--auto-connect</code>、<code>--profile &lt;name|path&gt;</code></td><td><code>--auto-connect</code> 读 Chrome 默认 user-data-dir 的 <code>DevToolsActivePort</code>；<strong>Chrome 144+ 首次连接会弹远程调试授权</strong>，最多等 20s；<code>--pin-tab</code> 让多会话各绑各的标签页；<code>tab keep live</code> 解决后台标签节流</td></tr>
+    <tr><td>Chrome 官方政策</td><td>136 起 <code>--remote-debugging-port</code> 对默认 profile 失效（必须配非标准 <code>--user-data-dir</code>）；144 起提供用户授权的远程调试（<code>chrome://inspect/#remote-debugging</code>，动态端口）</td><td>这就是「重启你的 Chrome 带调试端口」这条老路被堵死、而扩展方案与 144 授权方案成为两条正路的原因</td></tr>
+  </table>
+  <p class="src">读过的页面：browsermcp.io/docs/how-it-works · github.com/microsoft/playwright-mcp · github.com/ChromeDevTools/chrome-devtools-mcp · github.com/hangwin/mcp-chrome · github.com/vercel-labs/agent-browser · agent-browser.dev（cdp-mode / sessions / configuration）· developer.chrome.com/blog/remote-debugging-port</p>
+
+  <h2>3. 你问的「两个方案有什么区别」</h2>
+  <p>两个方案都是接 Browser MCP，区别只在 <strong>Cairn 怎么当「另一个 AI app」</strong>：</p>
+  <table>
+    <tr><th></th><th>A. 复用本机已在跑的守护进程</th><th>B. 捆绑固定版本 <code>@browsermcp/mcp</code></th></tr>
+    <tr><td>Cairn 要做什么</td><td>读 <code>~/.browsermcp/daemon.json</code>（端口 + token），自己实现 thin client 协议连上去</td><td>Runner 依赖 <code>@browsermcp/mcp@2.5.0</code>（+ sha256），用 stdio 起 MCP server；它自己会复用 / 拉起守护进程</td></tr>
+    <tr><td>用户前提</td><td>必须已装扩展并点过 Allow；没装过要先装</td><td>一样要装扩展；但 Cairn 能自己拉起守护进程</td></tr>
+    <tr><td>版本</td><td>跟随本机版本（你这里 2.5.0）</td><td>固定 2.5.0；落后于扩展协议时受限（官方文档：MCP server &lt; 2.4 时一次只能连一个浏览器）</td></tr>
+    <tr><td>供应链</td><td>不引入 npm 依赖，但要自己维护协议实现</td><td>依赖 + 哈希要跟上游更新；离线可用</td></tr>
+    <tr><td>并发</td><td>与 Antigravity 等其它 app 共享同一个守护进程（官方设计如此）</td><td>同上</td></tr>
+    <tr><td>工作量</td><td>中（协议实现 + 状态机）</td><td>中小（加回依赖、校验、发版）</td></tr>
+  </table>
+  <p><strong>别人选哪个：</strong>Browser MCP 官方形态就是「每个 AI app 一个 thin MCP server + 共享守护进程」（也就是 B，版本由用户的 <code>npx @browsermcp/mcp@latest</code> 决定）；Playwright MCP、chrome-devtools-mcp、mcp-chrome 都是「自带 / 自起一个本地 server」，没有「复用别人守护进程」的做法。也就是说 A 是我们独有的省事路子，B 才是通行做法——但两者都要长期依赖一个第三方扩展 + 第三方守护进程。</p>
+
+  <h2>4. 建议：重新做，走 CDP 直连 <span class="tag rec">推荐</span></h2>
+  <div class="good">
+    <ol>
+      <li>我们已经有完整的浏览器栈：agent-browser 0.41.2 + 会话隔离 + 实时画面 + 接管 + 登录检测 + 密钥脱敏 + 动作拒绝。「我的 Chrome」只是换一个连接目标，不是再造一套工具面。</li>
+      <li>不引入第三方扩展 / 守护进程 / token；授权由 Chrome 自己弹（144+ 的远程调试授权），用户看得见、可撤销。</li>
+      <li>你的 Chrome 已经是 159（≥144），具备条件。</li>
+      <li>Browser MCP 的标签组 / Stop 体验更好，但代价是长期依赖一个外部项目——12-11 已经被删过一次。</li>
+    </ol>
+  </div>
+
+  <h3>要验证的风险（第一条我在这台 Mac 上已经观察到）</h3>
+  <div class="risk">
+    <ul>
+      <li><strong>macOS 权限：</strong>我的 shell 读 <code>~/Library/Application Support/Google/Chrome</code> 直接 <code>Operation not permitted</code>（TCC 保护）。<code>--auto-connect</code> 要读默认 profile 里的 <code>DevToolsActivePort</code> → Cairn 可能需要「完全磁盘访问权限」，或换一条发现路径。<strong>要实测。</strong></li>
+      <li><strong>Chrome 侧开关：</strong>需要在 <code>chrome://inspect/#remote-debugging</code> 打开远程调试；首次连接 Chrome 会弹授权，agent-browser 最多等 20s。</li>
+      <li><strong>安全收窄不可用：</strong><code>--allowed-domains</code> 明确拒绝 CDP / auto-connect；<code>--profile</code>、<code>--state</code>、<code>--restore</code> 在附加模式下被忽略或拒绝 → 域名白名单、状态回放这些保护用不上，必须靠我们自己的动作审批（提交 / 购买 / 删除 / 发帖前问人）。</li>
+      <li><strong>没有标签组：</strong>agent 的标签页混在你的真实窗口里；用 <code>--pin-tab</code> 绑住自己的标签页，避免误动你正在看的页；后台标签会被 Chrome 节流（定时器约 1 次/秒），需要 <code>tab keep live</code>。</li>
+      <li><strong>接管语义要重做：</strong>现在的「接管」是「你拿走这个无头浏览器的鼠标键盘」；附加到你自己的 Chrome 时你本来就在用，需要新规则（agent 只碰自己绑定的标签页；你关掉标签页就失败，而不是换页）。</li>
+      <li><strong>实时画面：</strong><code>stream enable</code> 在附加会话上是否可用要实测（文档说 close / --cdp / --auto-connect 会话不带启动设置）。</li>
+    </ul>
+  </div>
+
+  <h3>为什么不选 Playwright MCP 的 <code>--extension</code> <span class="tag alt">备选</span></h3>
+  <p>微软维护、标签组 / 后台体验好，但要引入第二个浏览器栈 + 第二个扩展，和我们已有的 agent-browser 重复（<code>packages/shared/src/tools/mcp-builtin-conflict.ts</code> 里已经有 playwright 的抑制逻辑）。</p>
+
+  <h3>今天的临时绕行（不改代码）</h3>
+  <p>把 Browser MCP 作为 MCP 连接器接入（应用 / MCP，或导入本机 MCP）。但 coordinator 层 <code>allowBrowserMcp: false</code>（<code>packages/shared/src/contracts/mcp-tiering.ts:121</code>），只有 Worker 能用 <code>browser_*</code>；面板仍会显示「待连接」。</p>
+
+  <h2>5. 分阶段</h2>
+  <ol>
+    <li><strong>阶段 0（今天）：</strong>让那一行不再说谎——先下线，或改成中性文案。</li>
+    <li><strong>阶段 1：</strong>真机可行性验证（Chrome 159 + <code>agent-browser --auto-connect</code> + 权限），产出「能不能连、体验如何、风险清单」。</li>
+    <li><strong>阶段 2：</strong>按验证结果写设计文档 + issue，再实现。</li>
+  </ol>
+</main>
+</body>
+</html>
