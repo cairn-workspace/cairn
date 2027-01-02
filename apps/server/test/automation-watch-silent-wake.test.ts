@@ -270,7 +270,7 @@ describe('automation watch silent completion (#9463)', () => {
     ).toHaveLength(0);
   });
 
-  test('owner-started or coordinator-started turn ending with an active watch is still reported and surfaces files as before', async () => {
+  test('owner-started or coordinator-started turn ending with an active watch is still reported, with its files named', async () => {
     const s = bootServer({ authToken: 'tok-owner-watch' });
     disposables.push(() => s.dispose());
     const threadId = 'thread-owner-watch';
@@ -312,12 +312,13 @@ describe('automation watch silent completion (#9463)', () => {
     );
 
     expect(updated?.phase).toBe('waiting_merge');
-    expect(
-      s.db.select().from(coordinatorInput).where(eq(coordinatorInput.threadId, threadId)).all(),
-    ).toHaveLength(1);
-    expect(
-      s.db.select().from(chiefMessage).where(eq(chiefMessage.threadId, threadId)).all().length,
-    ).toBeGreaterThan(0);
+    const wakes = s.db
+      .select()
+      .from(coordinatorInput)
+      .where(eq(coordinatorInput.threadId, threadId))
+      .all();
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]?.content).toContain('they come with your message about this task');
   });
 
   test('automation-started turn wakes Coordinator when the watch is gone, merged, needs owner, or hands work back', async () => {

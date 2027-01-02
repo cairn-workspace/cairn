@@ -123,7 +123,6 @@ function turnRowsSince(stepRow: ImStepRow) {
 function isNonTextAssistantRow(id: string, content: unknown): boolean {
   return (
     id.startsWith('attach-') ||
-    id.startsWith('worker-attach-') ||
     askQuestionContentOf(content) !== null ||
     secretCardOf(content) !== null ||
     codeCardOf(content) !== null ||

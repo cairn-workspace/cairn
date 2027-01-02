@@ -15,10 +15,7 @@ import { shrinkReportImages } from '../../runtime/conversations/report-images.js
 import { resolveOarTargetThread } from '../../runtime/oar/oar-control-plane-hooks.js';
 import { grantWorkerAttachments } from '../../runtime/oar/oar-worker-dispatch.js';
 import { oarStreamStoreOf } from '../../runtime/oar/oar-worker-dispatch-context.js';
-import {
-  surfaceWorkerSessionAttachments,
-  wakeThreadOf,
-} from '../../runtime/oar/oar-worker-todo-sync.js';
+import { shareWorkerFiles, wakeThreadOf } from '../../runtime/oar/oar-worker-todo-sync.js';
 import { getTodo } from '../../runtime/tasks/todo-read.js';
 import type { AppContext } from '../../system/context.js';
 import { jsonBody } from '../helpers.js';
@@ -245,10 +242,9 @@ export function registerMachineOarHostAttachmentRoutes(app: Hono, ctx: AppContex
               sessionId: bound.id,
               parentChiefThreadId: bound.parentChiefThreadId,
             });
-    surfaceWorkerSessionAttachments(controlDeps, {
-      sessionIds: [bound.id],
+    shareWorkerFiles(controlDeps, {
+      sessionId: bound.id,
       teamId: runner.teamId,
-      projectId: target.projectId ?? null,
       threadId: target.id,
     });
     return c.json(attached);

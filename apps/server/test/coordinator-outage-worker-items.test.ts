@@ -282,8 +282,8 @@ function queuedTurns(stack: Stack) {
 describe('worker output survives a Coordinator quota outage', () => {
   test('a quota-reset retry keeps every file, report and card a worker sent, and reruns the failed turn', async () => {
     const stack = bootStack();
-    const image = workerAttaches(stack, 'before-after.png', 'image/png');
-    const report = workerAttaches(stack, 'acceptance-report.html', 'text/html');
+    workerAttaches(stack, 'before-after.png', 'image/png');
+    workerAttaches(stack, 'acceptance-report.html', 'text/html');
     const asked = await workerAsks(stack, 'ask-worker-1');
     const answer = await owner(
       stack,
@@ -300,13 +300,7 @@ describe('worker output survives a Coordinator quota outage', () => {
 
     const ids = await conversationIds(stack);
     expect(ids).toEqual(
-      expect.arrayContaining([
-        stack.ownerMessageId,
-        stack.coordinatorReplyId,
-        `worker-attach-${image}`,
-        `worker-attach-${report}`,
-        'ask-worker-1',
-      ]),
+      expect.arrayContaining([stack.ownerMessageId, stack.coordinatorReplyId, 'ask-worker-1']),
     );
     expect(ids).not.toContain('chief-err-turn-wake');
     expect(queuedTurns(stack).map((row) => row.content)).toEqual([wake]);
@@ -316,8 +310,8 @@ describe('worker output survives a Coordinator quota outage', () => {
     const stack = bootStack();
     const wake = wakeContent(stack.todoId, '修登录页');
     failTurn(stack, 'turn-wake', wake);
-    const image = workerAttaches(stack, 'before-after.png', 'image/png');
-    const report = workerAttaches(stack, 'acceptance-report.html', 'text/html');
+    workerAttaches(stack, 'before-after.png', 'image/png');
+    workerAttaches(stack, 'acceptance-report.html', 'text/html');
     const asked = await workerAsks(stack, 'ask-worker-2');
 
     const answer = await owner(
@@ -341,14 +335,7 @@ describe('worker output survives a Coordinator quota outage', () => {
     });
 
     const ids = await conversationIds(stack);
-    expect(ids).toEqual(
-      expect.arrayContaining([
-        stack.coordinatorReplyId,
-        `worker-attach-${image}`,
-        `worker-attach-${report}`,
-        'ask-worker-2',
-      ]),
-    );
+    expect(ids).toEqual(expect.arrayContaining([stack.coordinatorReplyId, 'ask-worker-2']));
     expect(queuedTurns(stack).map((row) => row.content)).toEqual([wake]);
   });
 

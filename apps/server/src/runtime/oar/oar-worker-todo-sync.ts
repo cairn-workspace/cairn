@@ -1,6 +1,6 @@
 export {
   parkOarWorkerTodoForQuestion,
-  surfaceWorkerSessionAttachments,
+  shareWorkerFiles,
 } from './worker-todo-sync-deliverables.js';
 export {
   reconcileOpeningWorkerSessions,

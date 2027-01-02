@@ -70,7 +70,7 @@ import {
 } from '../../runtime/oar/oar-worker-dispatch-context.js';
 import {
   parkOarWorkerTodoForQuestion,
-  surfaceWorkerSessionAttachments,
+  shareWorkerFiles,
 } from '../../runtime/oar/oar-worker-todo-sync.js';
 import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
 import { formatCrossBoundaryIngress } from '../../runtime/security/ingress-trust.js';
@@ -178,14 +178,11 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
       parentChiefThreadId: bound.parentChiefThreadId,
     });
     const { store } = controlDeps;
-    const surfaced = surfaceWorkerSessionAttachments(controlDeps, {
-      sessionIds: [bound.id],
+    shareWorkerFiles(controlDeps, {
+      sessionId: bound.id,
       teamId: runner.teamId,
-      projectId: targetThread.projectId ?? null,
       threadId: targetThread.id,
     });
-    const cardCreatedAt =
-      surfaced.latestCreatedAt === null ? nowMs() : Math.max(nowMs(), surfaced.latestCreatedAt + 1);
     const linkedTodoId =
       ctx.db
         .select({ id: todo.id })
@@ -224,7 +221,7 @@ export function registerMachineOarHostToolRoutes(app: Hono, ctx: AppContext): vo
       teamId: runner.teamId,
       sessionId: bound.id,
       parentChiefThreadId: bound.parentChiefThreadId,
-      createdAt: cardCreatedAt,
+      createdAt: nowMs(),
       skipSanitize: true,
       record: {
         kind: 'ask_user',

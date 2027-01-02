@@ -367,11 +367,6 @@ export interface SurfacedDeliverable {
   readonly hasEmbeddedVisualMedia?: boolean | null;
 }
 
-export interface SurfacedSessionAttachments {
-  readonly deliverables: SurfacedDeliverable[];
-  readonly latestCreatedAt: number | null;
-}
-
 function isAutomationClientMessageId(clientMessageId: unknown): boolean {
   return (
     typeof clientMessageId === 'string' &&

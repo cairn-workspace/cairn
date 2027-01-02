@@ -453,8 +453,7 @@ function endsLiveTextBuffer(message: TranscriptRow): boolean {
     !isModelCallRow(message.content) &&
     !isQuestionRow(message.content) &&
     !isThinkingOnlyRow(message.content) &&
-    !message.id.startsWith('attach-') &&
-    !message.id.startsWith('worker-attach-')
+    !message.id.startsWith('attach-')
   );
 }
 

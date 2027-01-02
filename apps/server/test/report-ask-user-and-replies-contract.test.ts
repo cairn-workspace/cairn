@@ -321,7 +321,7 @@ describe('issue #9021: unified delivery report, ask_user, suggested replies, and
     }
   });
 
-  test('reply_to_owner delivers authorized attachmentIds, blocks foreign attachments, and never repeats a file the thread already shows', async () => {
+  test('reply_to_owner delivers authorized attachmentIds, blocks foreign attachments, and a wake brings its new file with the answer and repeats none', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     const mId = insertMachine(s, { name: 'runner-reply-att' });
     const threadId = createGlobalThread(s);
@@ -337,6 +337,11 @@ describe('issue #9021: unified delivery report, ask_user, suggested replies, and
       sessionId: workerA.sessionId,
       todoId: workerA.todoId,
       fileName: 'verify-a.html',
+    });
+    const freshReport = seedDeliverable(s, {
+      sessionId: workerA.sessionId,
+      todoId: workerA.todoId,
+      fileName: 'verify-a-round-2.html',
     });
     const foreignAttId = newRecordId();
     s.db
@@ -358,18 +363,6 @@ describe('issue #9021: unified delivery report, ask_user, suggested replies, and
         status: 'ready',
         createdBy: 'session:foreign-sess',
         createdAt: nowMs(),
-      })
-      .run();
-
-    // Surface workerA's deliverable into the thread so it is authorized
-    s.db
-      .insert(chiefMessage)
-      .values({
-        id: `worker-attach-${reportA}`,
-        threadId,
-        role: 'assistant',
-        content: `![verify-a.html](attachment:${s.team.id}/${reportA}.html)`,
-        createdAt: nowMs() - 1000,
       })
       .run();
 
@@ -481,7 +474,7 @@ describe('issue #9021: unified delivery report, ask_user, suggested replies, and
       expect(explicitText).not.toContain(foreignAttId);
 
       stepAuto = enqueueChiefStep({ db: s.db, hub: s.hub, user: s.user }, threadId, {
-        prompt: `Task [Worker A HTML](todo:${workerA.todoId}) (sessionId=${workerA.sessionId}) status=completed.\nThe Worker delivered these files, and the conversation already shows them: verify-a.html (HTML page) [attachmentId=${reportA}].`,
+        prompt: `Task [Worker A HTML](todo:${workerA.todoId}) (sessionId=${workerA.sessionId}) status=completed.\nThe Worker delivered these files; they come with your message about this task: verify-a.html (HTML page) [attachmentId=${reportA}], verify-a-round-2.html (HTML page) [attachmentId=${freshReport}].`,
         ownerMessageIds: [],
         trigger: 'settle',
         provenance: 'runtime_fact',
@@ -494,7 +487,9 @@ describe('issue #9021: unified delivery report, ask_user, suggested replies, and
         .from(chiefMessage)
         .where(eq(chiefMessage.id, `chief-msg-${stepAuto}`))
         .get();
-      expect(JSON.stringify(autoRow?.content)).not.toContain(`${s.team.id}/${reportA}.html`);
+      const autoText = JSON.stringify(autoRow?.content);
+      expect(autoText).not.toContain(`${s.team.id}/${reportA}.html`);
+      expect(autoText).toContain(`${s.team.id}/${freshReport}.html`);
     } finally {
       await coordinator.close();
       s.dispose();
