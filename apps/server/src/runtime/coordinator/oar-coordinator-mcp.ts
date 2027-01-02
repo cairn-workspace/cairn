@@ -261,7 +261,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
               'Optional prerequisite task ID when updating an unstarted Up next task (phase="todo"): once that task finishes, the server automatically launches this task.',
           },
           mergeRequestQuote: { type: 'string', description: MERGE_REQUEST_QUOTE_DESCRIPTION },
-          clientMessageId: { type: 'string' },
+          clientMessageId: {
+            type: 'string',
+            description:
+              'Optional idempotency key; omit to let the server deduplicate repeated forwards automatically.',
+          },
         },
         required: [],
         additionalProperties: false,
@@ -659,7 +663,13 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             invoke: (args: Record<string, unknown>) =>
               dispatchRuntime.dispatchOncePerTurn(args, () => tool.invoke(args)),
           }
-        : tool,
+        : tool.name === 'message_task'
+          ? {
+              ...tool,
+              invoke: (args: Record<string, unknown>) =>
+                dispatchRuntime.messageOncePerTurn(args, () => tool.invoke(args)),
+            }
+          : tool,
     )
     .map(guardTool);
 }
