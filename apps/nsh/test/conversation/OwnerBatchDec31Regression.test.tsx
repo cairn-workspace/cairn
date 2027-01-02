@@ -447,8 +447,8 @@ test("Round 3: settings subpages deduplicate parent label into top-bar breadcrum
   await app.waitFor("inspect-m1");
 });
 
-test("SideChatTab mounts unified ComposerPlusMenu with MCP connector and dragging UserBubble does not open SelectionCommentOverlay", async () => {
-  const USER_TEXT = "这是我自己发出的一条非常长的消息，用来确认拖动选中我的时候不会弹出针对这段话提问浮窗";
+test("SideChatTab mounts unified ComposerPlusMenu with MCP connector and words selected in one's own message open the reply box", async () => {
+  const USER_TEXT = "这是我自己发出的一条非常长的消息，用来确认选中我说过的话也会弹出回复框";
   const app = await open("../../App.tsx", {
     platform: "macos",
     width: 1200,
@@ -483,8 +483,9 @@ test("SideChatTab mounts unified ComposerPlusMenu with MCP connector and draggin
   });
   await app.waitFor(`text:${USER_TEXT}`);
   await app.drag(`text:${USER_TEXT}`, { x: 100 });
-  await app.wait(150);
-  expect(app.shows("selection-comment")).toBe(false);
+  await app.waitFor("selection-comment-input");
+  await app.keyboard.press("Escape");
+  await app.waitUntil(() => !app.shows("selection-comment-input"));
 
   // Open side chat tab via /side-chat command
   await app.type("composer-input", "/side-chat hello");

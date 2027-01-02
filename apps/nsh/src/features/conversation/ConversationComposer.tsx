@@ -1,4 +1,5 @@
 import {
+  batch,
   type Bounds,
   cleanup,
   Clipboard,
@@ -20,6 +21,7 @@ import { ComposerDraftManager, draftScopeForView } from "../../lib/composer-draf
 import { composerNeedsTwoRows } from "../../lib/composer-layout";
 import { composerBottomControlsWidth } from "../../lib/composer-shared-behavior";
 import { defaultEffortFor } from "../../lib/format";
+import { findSelected } from "../../lib/held-selection";
 import { mentionsAsText } from "../../lib/mentions";
 import { answerFor, pendingQuestions } from "../../lib/pending-question";
 import { createVoiceInput } from "../../lib/voice-input";
@@ -500,10 +502,17 @@ export function SelectionCommentOverlay(props: {
 }) {
   const source = () => props.source ?? "main";
   // The box takes the keyboard as it opens, and macOS then clears the selection. So a cleared
-  // selection does not close it: Escape, a press outside and sending do.
+  // selection does not close it: Escape, a press outside and sending do. Until then `mark` shows
+  // the selected words.
   const commentTarget = signal<{ source: string; text: string; pageBounds?: Bounds } | null>(null);
   const sendAction = useFallibleAction({ resetOn: () => commentTarget()?.text ?? "" });
   let writtenFor = "";
+  let mark: Awaited<ReturnType<typeof findSelected>> | undefined;
+  const unmark = () => {
+    mark?.release();
+    mark = undefined;
+  };
+  cleanup(unmark);
   const close = () => {
     commentEditor.setText("");
     hide();
@@ -512,6 +521,7 @@ export function SelectionCommentOverlay(props: {
   const hide = () => {
     writtenFor = untracked(commentTarget)?.text ?? "";
     commentTarget.set(null);
+    unmark();
     if (untracked(selectionQuote)?.source === source()) selectionQuote.set(null);
     sendAction.clearError();
   };
@@ -572,10 +582,15 @@ export function SelectionCommentOverlay(props: {
     const sel = selectionQuote();
     if (sel && sel.source === source()) {
       if (untracked(commentTarget) !== sel) {
-        queueMicrotask(() => {
+        void findSelected(sel).then((found) => {
           if (untracked(selectionQuote) !== sel) return;
           if (sel.text !== writtenFor && !untracked(commentTarget)) commentEditor.setText("");
-          commentTarget.set(sel);
+          unmark();
+          mark = found;
+          batch(() => {
+            found.show();
+            commentTarget.set(sel);
+          });
         });
       }
       cleanup(

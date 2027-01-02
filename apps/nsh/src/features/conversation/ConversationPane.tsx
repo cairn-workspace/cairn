@@ -76,7 +76,7 @@ import {
   registerTranscriptMediaLoad,
 } from "../../lib/transcript-follow";
 import { createTranscriptScroller } from "../../lib/transcript-pane";
-import { TranscriptQuoteContext } from "../../lib/transcript-quote";
+import { createTranscriptQuote, TranscriptQuoteContext } from "../../lib/transcript-quote";
 import { registerTraceScrollHold } from "../../lib/trace-scroll-hold";
 import {
   isStoredCall,
@@ -921,6 +921,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     quotedSnippet.set(snippet);
     focusComposer();
   };
+  const transcriptQuote = createTranscriptQuote(() => "main", handleQuoteSnippet);
 
   cleanup(
     registerShortcutTarget({
@@ -957,7 +958,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   );
 
   return (
-    <TranscriptQuoteContext.Provider value={{ onQuote: handleQuoteSnippet }}>
+    <TranscriptQuoteContext.Provider value={transcriptQuote}>
     <View
       testID="conversation-pane"
       focusable
@@ -1064,7 +1065,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
           taskReplies={taskReplies}
           taskAccount={taskAccount}
           taskRequest={taskRequest}
-          onQuoteSelection={(text) => handleQuoteSnippet({ msgId: "menu", text })}
           onRetryEarlier={() => triggerEarlierLoad(true)}
           onAssistantView={(key, view) => {
             if (view) assistantViews.set(key, view);

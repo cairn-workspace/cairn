@@ -84,7 +84,6 @@ import { AccountSwitchedDivider, CompactionSummaryDivider } from "./QuotaRecapDi
 import { Appear } from "../../ui/appear";
 import { ReplyMediaContext, ReplyWaiting, UiPart } from "./ReplyUi";
 import { coordinatorOriginProps } from "../tasks/TaskOriginLink";
-import type { createSelectionHandlers } from "../../lib/transcript-pane";
 import { FilesChangedCard } from "./TurnSummaryCards";
 import { traceText, WorkTraceDisclosure } from "./WorkTrace";
 import { READING, TEXT_SELECTION_CLASS } from "../../ui/surface-tokens";
@@ -140,7 +139,7 @@ function ReplyText(props: {
       contextMenu={textViewMenu()}
       onContextMenuSelect={(e) => {
         if (e.id === "quote") {
-          const snippet = { msgId: props.msgId, text: withoutMarks(props.text).slice(0, 200) };
+          const snippet = { msgId: props.msgId, text: withoutMarks(props.text) };
           if (quoteHandler) quoteHandler.onQuote(snippet);
           else quotedSnippet.set(snippet);
         }
@@ -327,12 +326,20 @@ function ReplyBody(props: {
 }
 
 export function LiveReply(props: { text: string; onTouch?: () => void; reserveActions?: boolean }) {
+  const quote = TranscriptQuoteContext();
   return (
-    <View testID="live-reply" onTouchStart={() => props.onTouch?.()} class="w-full pr-6 gap-3">
-      <ReplyBody text={props.text} msgId={LIVE_REPLY} streaming onReach={() => props.onTouch?.()} />
-      <If when={props.reserveActions}>
-        <View class="h-6 -ml-1.5 mt-1" />
-      </If>
+    <View
+      selectable={Boolean(quote)}
+      onSelectionChange={quote?.onSelectionChange}
+      contextMenu={quote?.contextMenu}
+      class="w-full"
+    >
+      <View testID="live-reply" onTouchStart={() => props.onTouch?.()} class="w-full pr-6 gap-3">
+        <ReplyBody text={props.text} msgId={LIVE_REPLY} streaming onReach={() => props.onTouch?.()} />
+        <If when={props.reserveActions}>
+          <View class="h-6 -ml-1.5 mt-1" />
+        </If>
+      </View>
     </View>
   );
 }
@@ -370,7 +377,7 @@ export function AssistantReply(props: {
           label: t("convPane.quoteFollowup"),
           symbol: "quote.bubble",
           onSelect: () => {
-            const snippet = { msgId: props.msgId, text: readableReply(props.text).slice(0, 200) };
+            const snippet = { msgId: props.msgId, text: readableReply(props.text) };
             if (quoteHandler) quoteHandler.onQuote(snippet);
             else {
               quotedSnippet.set(snippet);
@@ -384,27 +391,34 @@ export function AssistantReply(props: {
   };
   return (
     <View
-      testID="assistant-bubble"
-      onContextMenu={openReplyMenu}
-      class={`group w-full pr-6 gap-3 ${props.interrupted ? "border-l-2 border-foreground/[0.1] pl-3" : ""}`}
+      selectable={Boolean(quoteHandler) && hasCopyableBody()}
+      onSelectionChange={hasCopyableBody() ? quoteHandler?.onSelectionChange : undefined}
+      contextMenu={hasCopyableBody() ? quoteHandler?.contextMenu : undefined}
+      class="w-full"
     >
-      <ReplyBody text={props.text} msgId={props.msgId} streaming={props.streaming} awaited={props.awaited} drawnPages={props.drawnPages} reports={props.reports} todos={props.todos} preRead={reply()} />
-      <If when={(props.changedFiles?.length ?? 0) > 0}>
-        <View class="-mt-1">
-          <FilesChangedCard files={props.changedFiles!} fresh={props.freshFiles} />
-        </View>
-      </If>
-      <If when={!props.leadsOn && !props.streaming && !props.interrupted && (hasCopyableBody() || Boolean(props.tokenUsage))}>
-        <MessageActions
-          testID="copy-reply"
-          text={() => renderAttachmentTokensToLabels(readableReply(props.text))}
-          label={traceText().copyReply}
-          copiedLabel={traceText().copied}
-          time={formatMessageTime(props.at)}
-          usage={props.tokenUsage ? usageText(props.tokenUsage) : undefined}
-          class="-ml-1.5 mt-1"
-        />
-      </If>
+      <View
+        testID="assistant-bubble"
+        onContextMenu={openReplyMenu}
+        class={`group w-full pr-6 gap-3 ${props.interrupted ? "border-l-2 border-foreground/[0.1] pl-3" : ""}`}
+      >
+        <ReplyBody text={props.text} msgId={props.msgId} streaming={props.streaming} awaited={props.awaited} drawnPages={props.drawnPages} reports={props.reports} todos={props.todos} preRead={reply()} />
+        <If when={(props.changedFiles?.length ?? 0) > 0}>
+          <View class="-mt-1">
+            <FilesChangedCard files={props.changedFiles!} fresh={props.freshFiles} />
+          </View>
+        </If>
+        <If when={!props.leadsOn && !props.streaming && !props.interrupted && (hasCopyableBody() || Boolean(props.tokenUsage))}>
+          <MessageActions
+            testID="copy-reply"
+            text={() => renderAttachmentTokensToLabels(readableReply(props.text))}
+            label={traceText().copyReply}
+            copiedLabel={traceText().copied}
+            time={formatMessageTime(props.at)}
+            usage={props.tokenUsage ? usageText(props.tokenUsage) : undefined}
+            class="-ml-1.5 mt-1"
+          />
+        </If>
+      </View>
     </View>
   );
 }
@@ -512,7 +526,6 @@ export function OarRecordRow(props: {
   coordinatorOrigin?: TaskOrigin | null;
   isFirstOrigin?: boolean;
   groupState?: OarEntryGroupState;
-  selectionHandlers?: ReturnType<typeof createSelectionHandlers>;
   runtime?: string | null;
   machineId?: string | null;
   changedFiles?: ChangedFileEntry[];
@@ -612,14 +625,7 @@ export function OarRecordRow(props: {
       </If>
 
       <If when={it().kind === "assistant"}>
-        <View
-          selectable={Boolean(props.selectionHandlers)}
-          onSelectionChange={props.selectionHandlers?.onSelectionChange}
-          contextMenu={props.selectionHandlers?.contextMenu}
-          class="w-full"
-        >
-          <AssistantReply text={it().text} msgId={it().key} at={it().at} streaming={it().streaming} interrupted={it().state === "stopped"} tokenUsage={props.tokenUsage} drawnPages={props.drawnPages} changedFiles={props.changedFiles} freshFiles={props.freshFiles} />
-        </View>
+        <AssistantReply text={it().text} msgId={it().key} at={it().at} streaming={it().streaming} interrupted={it().state === "stopped"} tokenUsage={props.tokenUsage} drawnPages={props.drawnPages} changedFiles={props.changedFiles} freshFiles={props.freshFiles} />
       </If>
 
       <If when={switchNotice()}>
