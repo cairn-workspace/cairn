@@ -4,19 +4,19 @@ import { isPhone } from "../../lib/phone";
 import { animateLayout } from "../../lib/animate-layout";
 import { t } from "../../i18n";
 import { showToast } from "../../lib/toast";
-import { COLOR_SCHEMES, type ColorSchemeId, colorSchemeTheme } from "../../lib/color-schemes";
+import { appTheme } from "../../lib/app-theme";
 import { appInfo, batch, Notifications, setColorScheme, setTheme, Storage, signal } from "nsh";
 import { isWindowsDesktop, supportsQuitUpdateHandoff } from "../../lib/platform/index";
 import { Application, isAvailable, Window } from "nsh/desktop";
 import { VersionUpdater } from "cairn/native";
 import { checkForUpdate, downloadUpdate, shellInfo } from "nsh/updater";
-import { checkUpdateWithFallback, createAppUpdateController, createUpdateCheckScheduler, DEFAULT_RELAUNCH_WATCHDOG_MS, fetchLatestManifestVersion, fetchReleaseNotesBundleForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, nonEmptyNotes, parseStructuredReleaseNotes, resolveAppUpdateCheckIntervalMs, resolveOnboardingUpdateMode, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, parseAppUpdateOutcome, shouldReportAppUpdateFailure, type AppUpdateApi, type AppUpdateOutcomeSnapshot, type AppUpdateState, type UpdateCheckScheduler, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
+import { checkUpdateWithFallback, createAppUpdateController, createSingleFlightUpdateCheck, createUpdateCheckScheduler, DEFAULT_RELAUNCH_WATCHDOG_MS, fetchLatestManifestVersion, fetchReleaseNotesBundleForVersion, formatUpdatePercent, IDLE_APP_UPDATE, isSignatureVerificationError, nonEmptyNotes, parseStructuredReleaseNotes, resolveAppUpdateCheckIntervalMs, resolveOnboardingUpdateMode, resolveOrderedUpdaterSources, resolveReleaseChannelLabel, resolveReleasePageUrl, parseAppUpdateOutcome, shouldReportAppUpdateFailure, type AppUpdateApi, type AppUpdateOutcomeSnapshot, type AppUpdateState, type UpdateCheckScheduler, type UpdaterConfigLike, type UpdaterSourceSpec } from "../../lib/app-update";
 import nshConfig from "../../../nsh.json";
 import { detachThisComputer } from "../../api/this-computer";
 import { checkMacPermissions, openMacPermissionPane } from "../../api/cairn-client";
-import { sidebarOpen, phoneDrawerOpen, foldedProjects, foldedCoordinator, foldedGroups, settingsOpen, onboardingDue, onboardingOpen, onboardingStep, macPerms, appearanceMode, colorSchemeId, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
+import { sidebarOpen, phoneDrawerOpen, foldedProjects, foldedCoordinator, foldedGroups, settingsOpen, onboardingDue, onboardingOpen, onboardingStep, macPerms, appearanceMode, activeProjects, backgroundNotifications, notificationPermission, appZoom } from "./state";
 import { STORAGE_KEYS } from "../../lib/storage-keys";
-import { notifyClientTechnicalFailure } from "../../lib/client-error-report";
+import { noteClientFailure } from "../../lib/client-log";
 export {
   clearCollapsedQuestion,
   isQuestionCollapsed,
@@ -36,36 +36,20 @@ export function setPhoneRootTab(tab: PhoneRootTab) {
 
 const APPEARANCE_KEY = STORAGE_KEYS.APPEARANCE;
 
-const COLOR_SCHEME_KEY = STORAGE_KEYS.COLOR_SCHEME;
-
 export function applyAppearance(mode: "system" | "light" | "dark") {
   appearanceMode.set(mode);
   setColorScheme(mode);
   void Storage.setItem(APPEARANCE_KEY, mode).catch(() => {});
 }
 
-export function applyColorScheme(id: ColorSchemeId) {
-  colorSchemeId.set(id);
-  setTheme(colorSchemeTheme(id));
-  void Storage.setItem(COLOR_SCHEME_KEY, id).catch(() => {});
-}
-
 export async function loadLook() {
   if (isWindowsDesktop() || isPhone) {
-    setTheme(colorSchemeTheme("graphite"));
+    setTheme(appTheme());
   }
-  const [mode, scheme] = await Promise.all([
-    Storage.getItem(APPEARANCE_KEY).catch(() => null),
-    Storage.getItem(COLOR_SCHEME_KEY).catch(() => null),
-  ]);
+  const mode = await Storage.getItem(APPEARANCE_KEY).catch(() => null);
   if (mode === "light" || mode === "dark") {
     appearanceMode.set(mode);
     setColorScheme(mode);
-  }
-  const known = COLOR_SCHEMES.find((s) => s.id === scheme);
-  if (known && known.id !== "graphite") {
-    colorSchemeId.set(known.id);
-    setTheme(colorSchemeTheme(known.id));
   }
 }
 
@@ -219,7 +203,7 @@ export function getAppVersionInfo() {
   try {
     return shellInfo();
   } catch {
-    return { version: "0.1.0", build: 1, nshVersion: "0.11.1", packages: false };
+    return { version: "0.1.0", build: 1, nshVersion: "0.12.0", packages: false };
   }
 }
 
@@ -336,6 +320,9 @@ let activeUpdateSource: UpdaterSourceSpec | null = null;
 let lastFailedDownloadSourceId: string | null = null;
 let preferredCheckSourceId: string | null = null;
 let activeUpdateCheckManual = false;
+const serializedCheckForUpdate = createSingleFlightUpdateCheck((opts) =>
+  opts?.channel ? checkForUpdate({ channel: opts.channel }) : checkForUpdate(),
+);
 const appUpdateApi: AppUpdateApi = {
     peekLatestVersion: async (signal) => {
       const latest = await fetchLatestManifestVersion(resolveOrderedUpdaterSources(configuredUpdaterConfig()), signal);
@@ -361,10 +348,7 @@ const appUpdateApi: AppUpdateApi = {
                 ...configured.filter((source) => source.id === lastFailedDownloadSourceId),
               ]
             : configured;
-      const res = await checkUpdateWithFallback(
-        (opts) => (opts?.channel ? checkForUpdate({ channel: opts.channel }) : checkForUpdate()),
-        { sources },
-      );
+      const res = await checkUpdateWithFallback(serializedCheckForUpdate, { sources });
       activeUpdateSource = res.source;
       if (res.update && !nonEmptyNotes(res.update.notesZh)) {
         const urls = res.source ? [res.source.url, ...configuredUpdaterManifestUrls()] : configuredUpdaterManifestUrls();
@@ -487,11 +471,7 @@ const appUpdate = createAppUpdateController(
       })
     ) {
       const detail = next.error ?? "unknown update error";
-      void notifyClientTechnicalFailure({
-        source: "update",
-        errorSummary: next.version ? `Update to ${next.version} failed: ${detail}` : `App update failed: ${detail}`,
-        technicalDetail: detail,
-      });
+      noteClientFailure(next.version ? `Update to ${next.version} failed: ${detail}` : `App update failed: ${detail}`);
     }
   },
   { relaunchWatchdogMs: DEFAULT_RELAUNCH_WATCHDOG_MS },

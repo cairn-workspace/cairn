@@ -4,11 +4,11 @@ import { accountVendorSignsInOncePerRunner } from "../../../../../packages/share
 import type { CairnMachine, MachineAccountEntry } from "../../api/types";
 import { t } from "../../i18n";
 import {
+  accountDisplay,
   accountQuotaBodyModel,
   accountTitle,
   canSignIn,
   QUOTA_ROW_HEIGHT_PX,
-  type AccountQuotaSlot,
   type QuotaLine,
   removeAccountDescriptionKey,
   selectAccountDisplayHosts,
@@ -129,63 +129,6 @@ export function AccountStatusTag(props: { label: string; testID?: string }) {
   );
 }
 
-function QuotaSkeletonColumns(props: { barWidth: number }) {
-  return (
-    <View class="shrink-0 flex-row items-center gap-2">
-      <Skeleton width={props.barWidth} height={6} radius={3} />
-      <View class="w-[42px] shrink-0 items-end justify-center">
-        <Skeleton width={24} height={7} radius={3.5} />
-      </View>
-      <View class="w-[54px] shrink-0 items-end justify-center">
-        <Skeleton width={38} height={7} radius={3.5} />
-      </View>
-    </View>
-  );
-}
-
-export function QuotaSyncingBlock(props: {
-  accountId: string;
-  barWidth?: number;
-  gapClass?: string;
-  rows?: number;
-  testID?: string;
-}) {
-  const width = () => props.barWidth ?? 64;
-  const rowIndices = () => Array.from({ length: props.rows ?? 2 }, (_, i) => i);
-  return (
-    <View
-      testID={props.testID ?? `account-quota-syncing-${props.accountId}`}
-      role="status"
-      accessibilityLabel={t("accountParts.quotaSyncing")}
-      class={`flex-col ${props.gapClass ?? ""}`}
-    >
-      <Each of={rowIndices()} key={(r) => r}>
-        {(idx) => (
-          <View class="flex-row shrink-0 items-center gap-2" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
-            <If when={idx() === 0}>
-              <View
-                testID={`account-quota-pending-${props.accountId}`}
-                class="min-w-0 flex-1 flex-row items-center gap-1.5"
-              >
-                <Spinner size={11} />
-                <ShimmerText class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                  {t("accountParts.quotaSyncing")}
-                </ShimmerText>
-              </View>
-            </If>
-            <If when={idx() !== 0}>
-              <View class="min-w-0 flex-1 flex-row items-center">
-                <Skeleton width={34} height={7} radius={3.5} />
-              </View>
-            </If>
-            <QuotaSkeletonColumns barWidth={width()} />
-          </View>
-        )}
-      </Each>
-    </View>
-  );
-}
-
 export function QuotaRow(props: {
   line: QuotaLine;
   barWidth?: number;
@@ -195,7 +138,7 @@ export function QuotaRow(props: {
   const width = () => props.barWidth ?? 64;
   const resetLabel = () => {
     if (props.line.reset) return props.line.reset;
-    return props.line.left >= 100 ? t("accountParts.quotaFull") : "—";
+    return props.line.left >= 100 ? t("accountParts.quotaFull") : "";
   };
   const resetTooltip = () => {
     if (props.line.reset) return props.line.resetTitle;
@@ -239,219 +182,25 @@ export function QuotaRow(props: {
   );
 }
 
-function QuotaPlaceholderRow(props: {
-  label: string;
-  barWidth?: number;
-  labelTestID?: string;
-  valueTestID?: string;
-}) {
-  const width = () => props.barWidth ?? 64;
-  return (
-    <View class="flex-row shrink-0 items-center gap-2" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
-      <Text
-        testID={props.labelTestID}
-        class="min-w-0 flex-1 text-[11px] text-muted-foreground"
-        style={{ numberOfLines: 1 }}
-      >
-        {props.label}
-      </Text>
-      <View class="flex-row shrink-0 items-center gap-2">
-        <View class="h-1.5 shrink-0 rounded-full bg-foreground/[0.09]" style={{ width: width() }} />
-        <Text
-          testID={props.valueTestID}
-          class="w-[42px] shrink-0 text-right font-mono text-[11px] text-muted-foreground"
-          style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}
-        >
-          {"—"}
-        </Text>
-        <View class="w-[54px] shrink-0 items-end justify-center" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
-          <Text class="text-right font-mono text-[11px] text-muted-foreground/60" style={{ numberOfLines: 1 }}>
-            {"—"}
-          </Text>
-        </View>
-      </View>
-    </View>
-  );
-}
-
-function AccountQuotaRowSlot(props: {
-  slot: AccountQuotaSlot;
-  index: number;
-  accountId: string;
-  barWidth?: number;
-}) {
-  const line = () => {
-    const s = props.slot;
-    return s.kind === "line" ? s.line : null;
-  };
-  const placeholderLabel = () => {
-    const s = props.slot;
-    return s.kind === "placeholder" ? s.label : null;
-  };
-  return (
-    <View
-      testID={`account-quota-slot-${props.index}-${props.accountId}`}
-      class="shrink-0"
-      style={{ height: QUOTA_ROW_HEIGHT_PX }}
-    >
-      <If when={line()}>
-        {(l) => (
-          <QuotaRow
-            line={l()}
-            barWidth={props.barWidth}
-            labelTestID={`account-quota-label-${props.index}-${props.accountId}`}
-            valueTestID={`account-quota-value-${props.index}-${props.accountId}`}
-          />
-        )}
-      </If>
-      <If when={placeholderLabel()}>
-        {(label) => (
-          <QuotaPlaceholderRow
-            label={label()}
-            barWidth={props.barWidth}
-            labelTestID={`account-quota-label-${props.index}-${props.accountId}`}
-            valueTestID={`account-quota-value-${props.index}-${props.accountId}`}
-          />
-        )}
-      </If>
-    </View>
-  );
-}
-
-
-export function activeDoubaoWebQuotaLogin(opts: { hostId: string; accountId?: string }) {
-  const current = accountLogin();
-  if (
-    !current ||
-    current.hostId !== opts.hostId ||
-    current.vendor !== "doubao" ||
-    current.mode !== "web_quota"
-  ) {
-    return null;
-  }
-  if (opts.accountId && current.accountId && current.accountId !== opts.accountId) return null;
-  return current;
-}
-
-export async function beginDoubaoWebQuotaSync(opts: {
-  hostId: string;
-  hostName: string;
-  accountId?: string;
-  label?: string;
-  window?: LoginSheetWindow;
-}): Promise<FallibleOutcome> {
-  const window = opts.window ?? "settings";
-  const current = accountLogin();
-  if (
-    current &&
-    current.window === window &&
-    current.hostId === opts.hostId &&
-    current.vendor === "doubao" &&
-    current.mode === "web_quota" &&
-    (current.status.state === "starting" || current.status.state === "scan")
-  ) {
-    return { ok: true };
-  }
-  await beginAccountLogin({
-    hostId: opts.hostId,
-    hostName: opts.hostName,
-    vendor: "doubao",
-    window,
-    mode: "web_quota",
-    ...(opts.accountId !== undefined ? { accountId: opts.accountId } : {}),
-    ...(opts.label !== undefined ? { label: opts.label } : {}),
-  });
-  const after = accountLogin();
-  if (
-    after &&
-    after.hostId === opts.hostId &&
-    after.vendor === "doubao" &&
-    after.mode === "web_quota" &&
-    after.status.state === "failed"
-  ) {
-    return { ok: false, error: after.status.error || t("accountParts.quotaWebFailed") };
-  }
-  return { ok: true };
-}
-
-function extraRowIndices(count: number): number[] {
-  return Array.from({ length: Math.max(0, count) }, (_, i) => i);
-}
-
 export function AccountQuotaBodyContent(props: {
   account: MachineAccountEntry;
-  accountId: string;
   vendor: string;
   hostId: string;
   hostName: string;
-  hostOnline?: boolean;
-  supportsQuota?: boolean;
   barWidth?: number;
+  boxClass?: string;
   gapClass?: string;
   window?: LoginSheetWindow;
 }) {
-  const webLoginAction = useFallibleAction({ resetOn: () => [props.hostId, props.accountId] });
-  const hostOnline = () => {
-    if (props.hostOnline !== undefined) return props.hostOnline;
-    if (props.hostId === SERVER_HOST_ID) return true;
-    const found = bootstrapData()?.machines.find((m) => m.id === props.hostId);
-    return found ? found.online !== false : true;
-  };
-  const doubaoActive = () =>
-    props.vendor === "doubao"
-      ? activeDoubaoWebQuotaLogin({ hostId: props.hostId, accountId: props.accountId })
-      : null;
-  const doubaoState = () => doubaoActive()?.status.state ?? null;
-  const doubaoStarting = () => doubaoState() === "starting";
-  const doubaoScanning = () => doubaoState() === "scan";
-  const doubaoBusy = () => webLoginAction.pending() || doubaoStarting() || doubaoScanning();
-  const doubaoActionLabel = () =>
-    doubaoScanning()
-      ? t("accountParts.quotaWebWaiting")
-      : doubaoBusy()
-        ? t("accountParts.quotaWebFetching")
-        : t("accountParts.quotaWebAction");
-  const startDoubaoWebSync = () => {
-    if (doubaoBusy() || !hostOnline()) return;
-    void webLoginAction.run(
-      () =>
-        beginDoubaoWebQuotaSync({
-          hostId: props.hostId,
-          hostName: props.hostName,
-          accountId: props.accountId,
-          label: accountTitle(props.account),
-          window: props.window ?? "settings",
-        }),
-      { fallbackError: t("accountParts.quotaWebFailed") },
-    );
-  };
-  const model = () =>
-    accountQuotaBodyModel(props.account, props.supportsQuota ?? true, Date.now(), props.vendor);
-  const kind = () => model().kind;
-  const slotItems = () => {
+  const model = () => accountQuotaBodyModel(props.account, accountDisplay(props.account, props.vendor).supportsQuota);
+  const rows = () => {
     const m = model();
-    if (m.kind !== "rows") return [];
-    // Key by fixed semantic slot index, never by line id: rows update in place.
-    return m.slots.map((slot, index) => ({ index, slot }));
-  };
-  const slotCount = () => {
-    const m = model();
-    return m.kind === "rows" ? m.slots.length : m.slotCount;
-  };
-  const noticeText = () => {
-    const m = model();
-    if (m.kind !== "notice") return "";
-    if (m.noticeKind === "cooldown") {
-      return t("accountParts.quotaCooldown", { seconds: m.retryAfterSec ?? 0 });
-    }
-    if (m.noticeKind === "failed") return t("accountParts.quotaSyncFailed");
-    if (m.noticeKind === "webAuth") return t("accountParts.quotaWebAuth");
-    return t("accountParts.quotaIdle");
+    return m.kind === "rows" ? m.rows.map((line, index) => ({ index, line })) : [];
   };
   const tooltipText = () => {
     const m = model();
     if (m.kind !== "rows") return "";
-    return m.allLines
+    return m.all
       .map(
         (l) =>
           `${l.label}: ${t("accountParts.quotaLeft", { left: l.leftText })}${l.reset ? ` · ${l.reset}` : ""}`,
@@ -464,123 +213,49 @@ export function AccountQuotaBodyContent(props: {
       hostName: props.hostName,
       vendor: props.vendor,
       window: props.window ?? "settings",
-      accountId: props.accountId,
+      accountId: props.account.id,
     });
   };
 
   return (
-    <NativeTooltip text={tooltipText()} disabled={tooltipText() === ""}>
-      <View class="flex-col" style={{ height: "100%" }}>
-        <If when={kind() === "rows"}>
+    <If when={model().kind !== "none"}>
+      <View testID={`account-quota-body-${props.account.id}`} class={`flex-col ${props.boxClass ?? ""}`}>
+        <NativeTooltip text={tooltipText()} disabled={tooltipText() === ""}>
           <View class={`flex-col ${props.gapClass ?? ""}`}>
-            <Each of={slotItems()} key={(item) => item.index}>
-              {(item) => (
-                <AccountQuotaRowSlot
-                  slot={item().slot}
-                  index={item().index}
-                  accountId={props.accountId}
-                  barWidth={props.barWidth}
-                />
-              )}
-            </Each>
-          </View>
-        </If>
-        <If when={kind() === "syncing"}>
-          <QuotaSyncingBlock
-            accountId={props.accountId}
-            barWidth={props.barWidth}
-            gapClass={props.gapClass}
-            rows={slotCount()}
-          />
-        </If>
-        <If when={kind() === "notice"}>
-          <View class={`flex-col ${props.gapClass ?? ""}`}>
-            <View
-              class="flex-row shrink-0 items-center justify-between gap-1.5"
-              style={{ height: QUOTA_ROW_HEIGHT_PX }}
-            >
-              <Text
-                testID={`account-quota-notice-${props.accountId}`}
-                class="min-w-0 flex-1 text-[11px] text-muted-foreground"
-                style={{ numberOfLines: 1 }}
-              >
-                {noticeText()}
-              </Text>
-              <If when={props.vendor === "doubao"}>
-                <Button
-                  testID={`account-quota-web-login-${props.accountId}`}
-                  disabled={doubaoBusy() || !hostOnline()}
-                  onPress={startDoubaoWebSync}
-                  class={`shrink-0 flex-row items-center gap-1 rounded-[4px] px-1 ${
-                    doubaoBusy() || !hostOnline() ? "opacity-60" : "hover:bg-foreground/[0.055]"
-                  }`}
+            <Each of={rows()} key={(row) => row.index}>
+              {(row) => (
+                <View
+                  testID={`account-quota-slot-${row().index}-${props.account.id}`}
+                  class="shrink-0"
                   style={{ height: QUOTA_ROW_HEIGHT_PX }}
                 >
-                  <If when={doubaoBusy()}>
-                    <View testID={`account-quota-web-spinner-${props.accountId}`}>
-                      <Spinner size={10} />
-                    </View>
-                  </If>
+                  <QuotaRow
+                    line={row().line}
+                    barWidth={props.barWidth}
+                    labelTestID={`account-quota-label-${row().index}-${props.account.id}`}
+                    valueTestID={`account-quota-value-${row().index}-${props.account.id}`}
+                  />
+                </View>
+              )}
+            </Each>
+            <If when={model().kind === "auth"}>
+              <View class="flex-row shrink-0 items-center" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
+                <Button
+                  testID={`account-quota-relogin-${props.account.id}`}
+                  onPress={relogin}
+                  class="shrink-0 flex-row items-center rounded-[4px] px-1.5 -ml-1.5 hover:bg-foreground/[0.055]"
+                  style={{ height: QUOTA_ROW_HEIGHT_PX }}
+                >
                   <Text class="text-[11px] text-primary" style={{ numberOfLines: 1 }}>
-                    {doubaoActionLabel()}
+                    {t("models.actionRelogin")}
                   </Text>
                 </Button>
-              </If>
-            </View>
-            <If when={props.vendor === "doubao"}>
-              <InlineErrorSlot
-                compact
-                slotHeight={36}
-                slotTestID={`account-quota-web-error-slot-${props.accountId}`}
-                testID={`account-quota-web-error-${props.accountId}`}
-                message={webLoginAction.error()}
-                onRetry={startDoubaoWebSync}
-                onDismiss={webLoginAction.clearError}
-              />
+              </View>
             </If>
-            <Each of={extraRowIndices(Math.max(0, slotCount() - 1))} key={(i) => i}>
-              {() => <View class="shrink-0" style={{ height: QUOTA_ROW_HEIGHT_PX }} />}
-            </Each>
           </View>
-        </If>
-        <If when={kind() === "auth"}>
-          <View class={`flex-col ${props.gapClass ?? ""}`}>
-            <View class="flex-row shrink-0 items-center" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
-              <Button
-                testID={`account-quota-relogin-${props.accountId}`}
-                onPress={relogin}
-                class="shrink-0 flex-row items-center rounded-[4px] px-1.5 -ml-1.5 hover:bg-foreground/[0.055]"
-                style={{ height: QUOTA_ROW_HEIGHT_PX }}
-              >
-                <Text class="text-[11px] text-primary" style={{ numberOfLines: 1 }}>
-                  {t("models.actionRelogin")}
-                </Text>
-              </Button>
-            </View>
-            <View class="flex-row shrink-0 items-center" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
-              <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                {t("accountParts.quotaReauthHint")}
-              </Text>
-            </View>
-            <Each of={extraRowIndices(slotCount() - 2)} key={(i) => i}>
-              {() => <View class="shrink-0" style={{ height: QUOTA_ROW_HEIGHT_PX }} />}
-            </Each>
-          </View>
-        </If>
-        <If when={kind() === "unsupported"}>
-          <View class={`flex-col ${props.gapClass ?? ""}`}>
-            <View class="flex-row shrink-0 items-center" style={{ height: QUOTA_ROW_HEIGHT_PX }}>
-              <Text class="text-[11px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                {t("models.quotaUnsupported")}
-              </Text>
-            </View>
-            <Each of={extraRowIndices(slotCount() - 1)} key={(i) => i}>
-              {() => <View class="shrink-0" style={{ height: QUOTA_ROW_HEIGHT_PX }} />}
-            </Each>
-          </View>
-        </If>
+        </NativeTooltip>
       </View>
-    </NativeTooltip>
+    </If>
   );
 }
 

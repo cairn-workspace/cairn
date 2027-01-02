@@ -10,10 +10,11 @@ import {
   type UserRecord,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { schedule } from '../../db/schema.js';
+import { project, schedule } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { newWebhookToken } from '../../lib/webhook-token.js';
+import { githubRepoOfProject } from '../projects/git.js';
 import {
   assertWorkerScheduleInterval,
   createSchedule,
@@ -23,6 +24,7 @@ import {
   type ScheduleDeps,
   serverTimezone,
 } from './schedules.js';
+import { type ScriptWatchHub, stopScriptWatchOnMachine } from './script-watch.js';
 
 export const COORDINATOR_SEND_LATER_PREFIX = 'coordinator:send-later:';
 export const WORKER_SEND_LATER_PREFIX = 'worker:send-later:';
@@ -87,6 +89,7 @@ export interface SendLaterTargetInput {
   readonly projectId?: string | null | undefined;
   readonly tz?: string | undefined;
   readonly now?: number | undefined;
+  readonly machineHub?: ScriptWatchHub | undefined;
 }
 
 export function resolveSendLaterRunAt(
@@ -134,6 +137,10 @@ export function scheduleSendLater(deps: ScheduleDeps, input: SendLaterTargetInpu
       { kind: 'once', at, tz: tz || serverTimezone(), cron: null },
       fromMs,
     );
+  }
+  if (input.todoId !== undefined && input.machineHub !== undefined) {
+    const existing = deps.db.select().from(schedule).where(eq(schedule.todoId, input.todoId)).get();
+    if (existing !== undefined) stopScriptWatchOnMachine(input.machineHub, existing);
   }
   return createSchedule(deps, {
     teamId: input.teamId,
@@ -186,6 +193,7 @@ export interface SubscribePrInput {
   readonly chiefThreadId?: string | undefined;
   readonly projectId?: string | null | undefined;
   readonly tz?: string | undefined;
+  readonly machineHub?: ScriptWatchHub | undefined;
 }
 
 function normalizePrEvents(
@@ -263,7 +271,12 @@ export function buildPrSubscriptionTriggerSpec(input: {
 }
 
 export function subscribeToPrMerge(deps: ScheduleDeps, input: SubscribePrInput): ScheduleRecord {
-  const repo = input.repo?.trim();
+  let repo = input.repo?.trim() || undefined;
+  if (repo === undefined && input.projectId != null) {
+    const projectRow = deps.db.select().from(project).where(eq(project.id, input.projectId)).get();
+    const ref = githubRepoOfProject(projectRow);
+    if (ref !== null) repo = `${ref.owner}/${ref.repo}`;
+  }
   const events = normalizePrEvents(input.events);
   const label = repo ? `${repo}#${input.prNumber}` : `PR #${input.prNumber}`;
   const defaultNote =
@@ -272,6 +285,10 @@ export function subscribeToPrMerge(deps: ScheduleDeps, input: SubscribePrInput):
       : `Update received on ${label} (${events.join(', ')}). Inspect and respond in this thread.`;
   const prompt = input.note?.trim() || defaultNote;
   const tz = input.tz ?? ownerTimeZone(deps.db, input.teamId);
+  if (input.todoId !== undefined && input.machineHub !== undefined) {
+    const existing = deps.db.select().from(schedule).where(eq(schedule.todoId, input.todoId)).get();
+    if (existing !== undefined) stopScriptWatchOnMachine(input.machineHub, existing);
+  }
   return createSchedule(deps, {
     teamId: input.teamId,
     createdBy: input.createdBy,
@@ -326,6 +343,7 @@ export interface WatchUrlInput {
   readonly projectId?: string | null | undefined;
   readonly tz?: string | undefined;
   readonly origin?: string | undefined;
+  readonly machineHub?: ScriptWatchHub | undefined;
 }
 
 export type WatchUrlResult = ScheduleRecord & {
@@ -358,6 +376,10 @@ export function createWatchUrl(deps: ScheduleDeps, input: WatchUrlInput): WatchU
       : undefined;
   const prompt = input.note?.trim() || DEFAULT_WATCH_URL_NOTE;
   const tz = input.tz ?? ownerTimeZone(deps.db, input.teamId);
+  if (input.todoId !== undefined && input.machineHub !== undefined) {
+    const existing = deps.db.select().from(schedule).where(eq(schedule.todoId, input.todoId)).get();
+    if (existing !== undefined) stopScriptWatchOnMachine(input.machineHub, existing);
+  }
   const webhook = newWebhookToken();
   const record = createSchedule(
     deps,
@@ -390,7 +412,7 @@ export interface CancelWatchInput {
 const WATCH_SCHEDULE_KINDS: readonly string[] = ['once', 'event', 'webhook'];
 
 export function cancelWatch(
-  deps: ScheduleDeps & { user: UserRecord },
+  deps: ScheduleDeps & { user: UserRecord; machineHub?: ScriptWatchHub | undefined },
   input: CancelWatchInput,
 ): { id: string; cancelled: true } {
   const watchId = input.watchId.trim();
@@ -411,6 +433,7 @@ export function cancelWatch(
   ) {
     throw new HttpError(403, 'cannot cancel a watch owned by another thread');
   }
+  stopScriptWatchOnMachine(deps.machineHub, row);
   if (!deleteSchedule(deps, watchId, input.teamId)) {
     throw new HttpError(404, `watch ${watchId} not found`);
   }

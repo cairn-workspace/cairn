@@ -110,11 +110,11 @@ async function openLocalDesktopApp(options: {
   await app.waitFor("settings-window");
   await app.press("settings-nav-advanced");
   await app.press("settings-nav-remote");
-  await app.waitFor("pairing-new");
+  await app.waitFor("remote-add-device-btn");
   return { app, seenAuth };
 }
 
-test("embedded desktop server forwards owner auth token and renders reachable Tailscale/LAN pairing QR instead of 127.0.0.1", async () => {
+test("embedded desktop server forwards owner auth token and renders reachable Tailscale/LAN one-time sign-in code without QR or 127.0.0.1", async () => {
   const tailnetUrl = "http://100.64.0.10:8787";
   const lanUrl = "http://192.168.1.20:8787";
   const { app, seenAuth } = await openLocalDesktopApp({
@@ -141,12 +141,11 @@ test("embedded desktop server forwards owner auth token and renders reachable Ta
   await app.wait(700);
   await app.screenshot(`${shotDir}/remote-section-light.png`).catch(() => undefined);
 
-  // Open PairingSheet and verify QR + copied link + Server URL use the reachable Tailscale URL, never 127.0.0.1.
-  await app.press("pairing-new");
-  await app.chooseMenuItem("配对新设备");
+  // Open PairingSheet and verify no QR image is rendered and copied link + Server URL use Tailscale, never 127.0.0.1.
+  await app.press("remote-add-device-btn");
   await app.waitFor("pairing-sheet");
-  await app.waitFor("pairing-qr");
   await app.waitFor("pairing-code");
+  expect(app.shows("pairing-qr")).toBe(false);
 
   const sheetTexts = app.texts().join(" ");
   expect(sheetTexts).toContain(tailnetUrl);
@@ -181,8 +180,7 @@ test("when no reachable non-loopback route exists, RemoteSection and PairingShee
   await app.waitFor("text:暂未检测到远程地址");
   expect(app.texts().join(" ")).not.toContain("127.0.0.1");
 
-  await app.press("pairing-new");
-  await app.chooseMenuItem("配对新设备");
+  await app.press("remote-add-device-btn");
   await app.waitFor("pairing-sheet");
   await app.waitFor("pairing-code");
 

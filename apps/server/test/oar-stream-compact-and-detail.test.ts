@@ -189,4 +189,51 @@ describe('worker stream tool compaction and single-record detail route', () => {
     };
     expect(compactWorkerStreamRecord(small)).toBe(small);
   });
+
+  test('a folded page shows the question and the answer behind a long thought, and pages on without a gap', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'mini-fold' });
+    const session = await createWorkerSession(s, machineId, machineToken(s, machineId));
+    const turn = (n: number) => [
+      { kind: 'user' as const, payload: { text: `Question ${n}` } },
+      ...Array.from({ length: 400 }, (_, i) => ({
+        kind: 'thinking' as const,
+        payload: { frameType: 'agent_thought_chunk', content: { kind: 'text', text: `${i} ` } },
+      })),
+      {
+        kind: 'assistant' as const,
+        payload: { frameType: 'agent_message_chunk', text: `Answer ${n}` },
+      },
+    ];
+    const records = [1, 2, 3, 4, 5]
+      .flatMap(turn)
+      .map((r, oarSeq) => ({ ...r, oarSeq, at: 1000 + oarSeq }));
+    for (let i = 0; i < records.length; i += 500)
+      await oarStreamStoreOf(s.ctx).append({
+        sessionId: session.id,
+        runEpoch: 1,
+        records: records.slice(i, i + 500),
+      });
+    const read = async (query: string) => {
+      const res = await s.app.request(
+        `/api/oar/sessions/${session.id}/records?viewKind=worker&${query}`,
+        { headers: ownerHeaders() },
+      );
+      expect(res.status).toBe(200);
+      return (await res.json()) as {
+        records: { kind: string; globalSeq: number; lastSeq?: number }[];
+        nextBeforeSeq: number | null;
+      };
+    };
+    expect((await read('limit=200')).records.some((r) => r.kind === 'user')).toBe(false);
+    const newest = await read('limit=5&fold=1');
+    expect(newest.records.map((r) => r.kind)).toEqual(
+      [3, 4, 5].flatMap(() => ['user', 'thinking', 'assistant']),
+    );
+    const earlier = await read(`limit=5&fold=1&beforeSeq=${newest.nextBeforeSeq}`);
+    expect(earlier.records.at(-1)?.globalSeq).toBe((newest.nextBeforeSeq ?? 0) - 1);
+    expect(earlier.records[0]?.globalSeq).toBe(1);
+    expect(earlier.nextBeforeSeq).toBeNull();
+  });
 });

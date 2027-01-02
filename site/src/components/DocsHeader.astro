@@ -13,6 +13,20 @@ const { lang } = Astro.locals.starlightRoute;
       const library=document.querySelector('[data-library]');
       if (!library && !log && !location.pathname.endsWith('/docs/intro/'))return;
       const ink=library? '<path d="M27 16L20 11Q14 11 14 18L11 63Q11 68 17 69L66 72Q73 72 72 65M32 8L80 11Q85 11 85 17L82 60Q82 65 76 65L29 62Q24 62 25 56L27 14Q27 8 32 8ZM37 23L63 24M37 34L58 35M36 46L51 47"/><path stroke="var(--pen)" d="M61 44Q66 47 71 53Q85 33 102 25M94 13L98 6M103 17L110 13"/>' : log ? '<path d="M15 40Q12 33 21 32L35 31Q56 24 76 10L79 58Q60 47 36 48L19 49Q15 48 15 40ZM26 50L32 68L42 66L39 49M35 32L36 47M71 15L74 55"/><path stroke="var(--pen)" d="M87 19L95 10M90 31L104 29M88 44L98 51"/>' : '<path d="M8 17Q25 10 50 19Q69 9 94 16L95 57Q70 51 51 62Q35 54 9 59ZM50 20L51 61M17 29Q26 25 40 30M17 37L40 38M18 45L33 45M60 29L83 26M60 37L75 35"/><path stroke="var(--pen)" d="M73 44L81 51L102 27"/>';
-      top.insertAdjacentHTML('afterend','<svg aria-hidden="true" class="intro-sketch" viewBox="0 0 114 80" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">'+ink+'</svg>');
+      if (library) {
+        const zh = document.documentElement.lang.startsWith('zh');
+        const label = zh ? '基线' : 'Baseline';
+        const tip = zh ? '点击查看基线与演进图' : 'Open baseline & progress chart';
+        top.insertAdjacentHTML(
+          'afterend',
+          '<button type="button" class="intro-sketch-trigger" id="open-baseline-modal" aria-haspopup="dialog" aria-controls="baseline-dialog" title="' + tip + '">' +
+            '<span class="sketch-hint" id="sketch-hint-label">' + label + '</span>' +
+            '<svg class="sketch-pointer" aria-hidden="true" viewBox="0 0 64 26" fill="none" stroke="var(--pen)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 3"><path d="M2 16 C 18 22, 36 8, 56 12"/><path stroke-dasharray="none" d="M50 6 L 59 12 L 51 19"/></svg>' +
+            '<span class="sketch-icon-wrap"><span class="sketch-dot" aria-hidden="true"></span><svg aria-hidden="true" class="intro-sketch" viewBox="0 0 114 80" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">' + ink + '</svg></span>' +
+          '</button>'
+        );
+      } else {
+        top.insertAdjacentHTML('afterend','<svg aria-hidden="true" class="intro-sketch" viewBox="0 0 114 80" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">'+ink+'</svg>');
+      }
     });
 </script>

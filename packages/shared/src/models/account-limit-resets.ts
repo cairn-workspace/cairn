@@ -10,7 +10,6 @@ export type QuotaGroupHold = z.infer<typeof quotaGroupHoldSchema>;
 export const quotaGroupHoldsSchema = z.object({
   gemini: quotaGroupHoldSchema.optional(),
   '3p': quotaGroupHoldSchema.optional(),
-  free: quotaGroupHoldSchema.optional(),
 });
 export type QuotaGroupHolds = z.infer<typeof quotaGroupHoldsSchema>;
 

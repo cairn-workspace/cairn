@@ -122,6 +122,8 @@ function boot(accounts: MachineAccountEntry[], activeAccountId = 'acct-a') {
               body: {
                 type: 'assistant',
                 events: [
+                  { kind: 'tool_call_started', callId: 'tc-1', tool: 'list_tasks', input: {} },
+                  { kind: 'tool_call_ended', callId: 'tc-1', result: { ok: true }, isError: false },
                   { kind: 'text_delta', text: 'done' },
                   { kind: 'turn_ended', outcome: { kind: 'completed' } },
                 ],

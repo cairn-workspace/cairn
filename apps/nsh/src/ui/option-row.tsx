@@ -1,5 +1,5 @@
-import type { Bounds, JSX, LayoutAnimationAnimation, ViewRef } from "nsh";
-import { effect, reduceMotion, signal, Text, View } from "nsh";
+import type { Bounds, JSX } from "nsh";
+import { signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "./icons";
 import { NativeTooltip } from "./native-tooltip";
@@ -84,8 +84,8 @@ export interface SegmentedControlOption {
 }
 
 const SEGMENT_SIZE = {
-  md: { height: "h-8", px: "px-3", rounded: "rounded-[10px]", outerRounded: "rounded-[12px]" },
-  sm: { height: "h-6", px: "px-2.5", rounded: "rounded-[8px]", outerRounded: "rounded-[10px]" },
+  md: { height: "h-8", px: "px-3", rounded: "rounded-[10px]", radius: 10, outerRounded: "rounded-[12px]" },
+  sm: { height: "h-6", px: "px-2.5", rounded: "rounded-[8px]", radius: 8, outerRounded: "rounded-[10px]" },
 } as const;
 
 export function SegmentButton(props: {
@@ -132,7 +132,11 @@ export function SegmentButton(props: {
   );
 }
 
-const SEGMENT_SLIDE: LayoutAnimationAnimation = { type: "bezier", duration: 300, bezier: [0.16, 1, 0.3, 1] };
+const SEGMENT_SLIDE = {
+  transitionProperty: "clip-path",
+  transitionDuration: 300,
+  transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)",
+} as const;
 
 export function SegmentedControl(props: {
   value: string;
@@ -147,52 +151,38 @@ export function SegmentedControl(props: {
 }) {
   const spans = signal<Record<string, { left: number; width: number }>>({});
   const knownSpans: Record<string, { left: number; width: number }> = {};
-  const chosen = () => spans()[props.value];
+  const chosen = () => (trackWidth() > 0 ? spans()[props.value] : undefined);
   const sizeKey = () => props.size ?? "md";
   const shapeKey = () => props.shape ?? "rounded";
   const size = () => SEGMENT_SIZE[sizeKey()];
-  const fillRadius = () => (shapeKey() === "pill" ? "rounded-full" : size().rounded);
+  const fillRadius = () => (shapeKey() === "pill" ? 16 : size().radius);
   const outerRadius = () => (shapeKey() === "pill" ? "rounded-full" : size().outerRounded);
-  let fill: ViewRef | undefined;
-  let prev = props.value;
-  let animatedTo: string | undefined;
-  const slide = () => {
-    if (!reduceMotion()) fill?.animateLayout(SEGMENT_SLIDE);
-  };
+  const trackWidth = signal(0);
+  const placedValue = signal(props.value);
+  const slides = () => !props.fullWidth || props.value !== placedValue();
   const choose = (id: string) => {
-    if (id === props.value) return;
-    animatedTo = id;
-    slide();
-    props.onChange(id);
+    if (id !== props.value) props.onChange(id);
   };
   const drag = (id: string) => {
-    if (id === props.value) return;
-    animatedTo = id;
-    slide();
-    props.onDragOver?.(id);
+    if (id !== props.value) props.onDragOver?.(id);
   };
-  effect(() => {
-    const next = props.value;
-    if (next === prev) return;
-    prev = next;
-    if (animatedTo === next) {
-      animatedTo = undefined;
-      return;
-    }
-    animatedTo = undefined;
-    slide();
-  });
   const track = () => (
-    <View class={`relative ${size().height} flex-row items-center gap-0.5 ${props.fullWidth ? "w-full" : ""}`}>
+    <View
+      class={`relative ${size().height} flex-row items-center gap-0.5 ${props.fullWidth ? "w-full" : ""}`}
+      onLayout={(e) => {
+        placedValue.set(props.value);
+        trackWidth.set(e.bounds.size.width);
+      }}
+    >
       <If when={chosen()}>
         {(span) => (
           <View
-            ref={(ref) => {
-              fill = ref ?? undefined;
-            }}
             testID={props.testIDPrefix ? `${props.testIDPrefix}-fill` : undefined}
-            style={{ position: "absolute", top: 0, left: span().left, width: span().width, borderCurve: "continuous" }}
-            class={`${size().height} ${fillRadius()} ${FILL.selected}`}
+            style={{
+              clipPath: `inset(0px ${Math.max(0, trackWidth() - span().left - span().width)}px 0px ${span().left}px round ${fillRadius()}px)`,
+              ...(slides() ? SEGMENT_SLIDE : {}),
+            }}
+            class={`absolute inset-0 ${FILL.selected}`}
           />
         )}
       </If>

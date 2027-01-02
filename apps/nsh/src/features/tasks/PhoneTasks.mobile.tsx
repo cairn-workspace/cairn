@@ -7,7 +7,7 @@ import { UpdatedNotice } from "../shell/UpdatedNotice";
 import { t } from "../../i18n";
 import { footRoom } from "../../lib/phone";
 import { rowDetail, taskTone, withLatinSpaces } from "../../lib/task-standing";
-import { bootstrapData, openPhoneDrawer, searchOpen, selectView, tasksBySection } from "../../store/app-store";
+import { bootstrapData, openPhoneDrawer, searchOpen, selectView, tasksByGroup } from "../../store/app-store";
 import { GlassFill } from "../../ui/glass-fill";
 import { executionEngineKey } from "../../lib/brand-identity";
 import { EngineMark, hasEngineMark, Icon } from "../../ui/icons";
@@ -18,7 +18,6 @@ import { glassOverPage, SURFACE_PRESETS, surfaceShellClass } from "../../ui/surf
 import { openTask, taskMenuItems } from "../../ui/task-menu";
 import { TopBar, TopBarScroll } from "../../ui/top-bar";
 
-const TASK_SECTIONS = new Set(["failed", "needs_input", "working", "up_next", "resolved", "archived"]);
 const BUTTON_PX = 44;
 const ASK_PX = 52;
 const ASK_GAP_PX = 12;
@@ -69,7 +68,7 @@ export function PhoneSectionHeading(props: { label: string; children?: JSX.Eleme
 export function PhoneTasks(props: { footer?: JSX.Element; bottomInset?: number }) {
   const dark = () => colorScheme() === "dark";
   const projectName = (id?: string | null) => bootstrapData()?.projects.find((p) => p.id === id)?.name ?? "";
-  const sections = () => tasksBySection().filter((section) => TASK_SECTIONS.has(section.id));
+  const sections = () => tasksByGroup();
   const startNewTask = () => {
     selectView({ kind: "coordinator" });
     setTimeout(focusComposer, 400);

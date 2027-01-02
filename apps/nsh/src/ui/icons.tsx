@@ -350,18 +350,21 @@ export function CairnMark(props: { size?: number; tone?: BrandToneKey }) {
   return <Mark src={uri()} style={{ width: s(), height: s() }} />;
 }
 
+export function resolveBrandMarkUri(vendor: string, dark: boolean): string | ImageAsset {
+  const key = normalizeBrandSlug(vendor);
+  const entry = BRAND_REGISTRY[key];
+  if (entry) return dark ? entry.dark : entry.light;
+  const resolved = brandUri(sourceBrand(vendor), dark);
+  if (resolved) return resolved;
+  const mark = BRAND_MARK_URIS[key];
+  if (mark) return dark ? mark.dark : mark.light;
+  const fallback = BRAND_REGISTRY.mcp;
+  return dark ? fallback.dark : fallback.light;
+}
+
 export function BrandMark(props: { vendor: string; size?: number; tone?: BrandToneKey; colored?: boolean }) {
-  const uri = () => {
-    const key = normalizeBrandSlug(props.vendor);
-    const entry = BRAND_REGISTRY[key];
-    if (entry) return colorScheme() === "dark" ? entry.dark : entry.light;
-    const mark = BRAND_MARK_URIS[key];
-    if (mark) return colorScheme() === "dark" ? mark.dark : mark.light;
-    const fallback = BRAND_REGISTRY.mcp;
-    return colorScheme() === "dark" ? fallback.dark : fallback.light;
-  };
   const s = () => props.size ?? 16;
-  return <Mark src={uri()} style={{ width: s(), height: s() }} />;
+  return <Mark src={resolveBrandMarkUri(props.vendor, colorScheme() === "dark")} style={{ width: s(), height: s() }} />;
 }
 
 const failedLogoUrls = new Set<string>();

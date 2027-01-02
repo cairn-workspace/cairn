@@ -3,7 +3,6 @@ import type { ActiveView, RightPanelTabKind } from "../api/types";
 import type { StageScrollSignal } from "./output-preview";
 
 export const STAGE_SCROLL_RETRACT_PX = 14;
-export const STAGE_SCROLL_EXPAND_PX = 44;
 export const STAGE_SWIPE_THRESHOLD_PX = 28;
 
 export type StageSurfaceKind = "html" | "app" | "media" | "panel";
@@ -21,50 +20,43 @@ export interface StageTabLike {
 export interface StageSurface {
   kind: StageSurfaceKind;
   key: string;
-  initialDock: StageDockMode;
   expandOnHover: boolean;
   canScroll: boolean;
   attachmentId: string | null;
   todoId: string | null;
 }
 
+/** What keeps an open dock open. What the Coordinator does, or what is already written, is not here: the pill shows it. */
 export interface StagePinGuards {
   inputFocused: boolean;
-  hasDraft: boolean;
-  hasAttachments: boolean;
-  hasQuote: boolean;
   popoverOpen: boolean;
   hoveringDock: boolean;
   tailOpen: boolean;
   annotating: boolean;
-  running: boolean;
-  needsYou: boolean;
 }
 
 export interface StagePortalState {
   dock: StageDockMode;
   tailOpen: boolean;
-  upAccum: number;
   unreadReply: boolean;
-  userCollapsed?: boolean;
+  userCollapsed: boolean;
 }
 
+/** Only the owner opens the dock: hover, press, swipe, shortcut, or something they put in the message. */
 export type StagePortalAction =
-  | { type: "scroll"; deltaY: number; scrollY: number; atBottom: boolean }
+  | { type: "scroll"; deltaY: number }
   | { type: "hover-enter" }
   | { type: "hover-leave" }
   | { type: "expand-and-focus" }
   | { type: "swipe-collapse" }
   | { type: "swipe-expand" }
-  | { type: "guard-activated" }
+  | { type: "owner-added-content" }
   | { type: "incoming-reply" }
   | { type: "toggle-tail" }
   | { type: "open-tail" }
   | { type: "close-tail" }
   | { type: "canvas-press" }
-  | { type: "reset"; initialDock: StageDockMode }
-  | { type: "retract-to-default"; defaultDock: StageDockMode }
-  | { type: "noop" };
+  | { type: "retract" };
 
 export function decideStageSwipe(
   deltaY: number,
@@ -86,8 +78,12 @@ export type StageEscapeAction =
   | "exit-annotate"
   | "passthrough";
 
-const COMPACT_PANEL_KINDS = new Set<RightPanelTabKind>(["computer-live", "browser", "mobile-live"]);
+const COMPACT_PANEL_KINDS = new Set<RightPanelTabKind>(["computer-live", "browser"]);
 const FULL_PANEL_KINDS = new Set<RightPanelTabKind>(["outputs", "tasks", "memory", "computers"]);
+
+export function stagePortalOwnsTab(kind: RightPanelTabKind): boolean {
+  return kind === "output-preview" || kind === "app" || COMPACT_PANEL_KINDS.has(kind) || FULL_PANEL_KINDS.has(kind);
+}
 
 export function resolveStageSurface(input: {
   isPhone: boolean;
@@ -104,7 +100,6 @@ export function resolveStageSurface(input: {
     return {
       kind: "media",
       key: `media:${input.mediaViewerAttachmentId}`,
-      initialDock: "compact",
       expandOnHover: true,
       canScroll: false,
       attachmentId: input.mediaViewerAttachmentId,
@@ -117,7 +112,6 @@ export function resolveStageSurface(input: {
     return {
       kind: "html",
       key: `tab:${tab.id}`,
-      initialDock: "compact",
       expandOnHover: true,
       canScroll: true,
       attachmentId: tab.outputItem?.artifact.attachmentId ?? null,
@@ -129,7 +123,6 @@ export function resolveStageSurface(input: {
     return {
       kind: "app",
       key: `tab:${tab.id}`,
-      initialDock: "compact",
       expandOnHover: true,
       canScroll: true,
       attachmentId: todoId ? `app:${todoId}` : null,
@@ -140,7 +133,6 @@ export function resolveStageSurface(input: {
     return {
       kind: "panel",
       key: `tab:${tab.id}`,
-      initialDock: "compact",
       expandOnHover: true,
       canScroll: false,
       attachmentId: null,
@@ -151,7 +143,6 @@ export function resolveStageSurface(input: {
     return {
       kind: "panel",
       key: `tab:${tab.id}`,
-      initialDock: "compact",
       expandOnHover: true,
       canScroll: true,
       attachmentId: null,
@@ -174,28 +165,11 @@ export function resolveStageTarget(
 }
 
 export function hasStagePinGuard(guards: StagePinGuards): boolean {
-  return (
-    guards.inputFocused ||
-    guards.hasDraft ||
-    guards.hasAttachments ||
-    guards.hasQuote ||
-    guards.popoverOpen ||
-    guards.hoveringDock ||
-    guards.tailOpen ||
-    guards.annotating ||
-    guards.running ||
-    guards.needsYou
-  );
+  return Object.values(guards).some(Boolean);
 }
 
-export function createInitialStagePortalState(initialDock: StageDockMode = "full"): StagePortalState {
-  return {
-    dock: initialDock,
-    tailOpen: false,
-    upAccum: 0,
-    unreadReply: false,
-    userCollapsed: false,
-  };
+export function createInitialStagePortalState(): StagePortalState {
+  return { dock: "compact", tailOpen: false, unreadReply: false, userCollapsed: false };
 }
 
 export function reduceStagePortal(
@@ -204,125 +178,34 @@ export function reduceStagePortal(
   guards: StagePinGuards,
 ): StagePortalState {
   const pinned = hasStagePinGuard(guards);
+  const open = (): StagePortalState => ({ ...state, dock: "full", userCollapsed: false });
+  const close = (): StagePortalState => ({ ...state, dock: "compact", tailOpen: false });
   switch (action.type) {
-    case "reset":
-      return {
-        dock: pinned ? "full" : action.initialDock,
-        tailOpen: false,
-        upAccum: 0,
-        unreadReply: false,
-        userCollapsed: false,
-      };
     case "swipe-collapse":
-      return {
-        ...state,
-        dock: "compact",
-        tailOpen: false,
-        upAccum: 0,
-        userCollapsed: true,
-      };
+      return { ...close(), userCollapsed: true };
     case "swipe-expand":
     case "expand-and-focus":
-      return {
-        ...state,
-        dock: "full",
-        upAccum: 0,
-        userCollapsed: false,
-      };
+    case "owner-added-content":
+      return open();
     case "hover-enter":
-    case "guard-activated":
-      if (state.userCollapsed) return state;
-      return {
-        ...state,
-        dock: "full",
-        upAccum: 0,
-      };
+      return state.userCollapsed ? state : open();
     case "hover-leave":
-      if (pinned) return state;
-      return {
-        ...state,
-        dock: "compact",
-        tailOpen: false,
-        upAccum: 0,
-      };
+    case "retract":
+      return pinned ? state : close();
     case "incoming-reply":
-      return {
-        ...state,
-        dock: "full",
-        upAccum: 0,
-        unreadReply: state.tailOpen ? false : true,
-      };
-    case "toggle-tail": {
-      const nextOpen = !state.tailOpen;
-      return {
-        ...state,
-        tailOpen: nextOpen,
-        dock: "full",
-        upAccum: 0,
-        unreadReply: nextOpen ? false : state.unreadReply,
-        userCollapsed: false,
-      };
-    }
+      return { ...state, unreadReply: !state.tailOpen };
+    case "toggle-tail":
+      return state.tailOpen ? { ...state, tailOpen: false } : { ...open(), tailOpen: true, unreadReply: false };
     case "open-tail":
-      return {
-        ...state,
-        tailOpen: true,
-        dock: "full",
-        upAccum: 0,
-        unreadReply: false,
-        userCollapsed: false,
-      };
+      return { ...open(), tailOpen: true, unreadReply: false };
     case "close-tail":
-      return {
-        ...state,
-        tailOpen: false,
-      };
+      return { ...state, tailOpen: false };
     case "canvas-press":
-      if (guards.popoverOpen) return state;
-      return state.tailOpen ? { ...state, tailOpen: false } : state;
-    case "scroll": {
-      if (action.atBottom) {
-        return state.dock === "full" && state.upAccum === 0
-          ? state
-          : { ...state, dock: "full", upAccum: 0 };
-      }
-      if (action.deltaY > 0) {
-        if (!pinned && action.deltaY > STAGE_SCROLL_RETRACT_PX) {
-          return {
-            ...state,
-            dock: "compact",
-            tailOpen: false,
-            upAccum: 0,
-          };
-        }
-        const tuckTail = state.tailOpen && !guards.popoverOpen && action.deltaY > STAGE_SCROLL_RETRACT_PX;
-        if (state.upAccum === 0 && !tuckTail && (!pinned || state.dock === "full")) return state;
-        return {
-          ...state,
-          dock: pinned ? "full" : state.dock,
-          tailOpen: tuckTail ? false : state.tailOpen,
-          upAccum: 0,
-        };
-      }
-      if (action.deltaY < 0) {
-        if (state.dock === "compact") {
-          const nextUp = state.upAccum + Math.abs(action.deltaY);
-          if (nextUp > STAGE_SCROLL_EXPAND_PX) {
-            return { ...state, dock: "full", upAccum: 0 };
-          }
-          return { ...state, upAccum: nextUp };
-        }
-        return state.upAccum === 0 ? state : { ...state, upAccum: 0 };
-      }
-      return state;
-    }
-    case "retract-to-default":
-      if (pinned || action.defaultDock !== "compact") return state;
-      return state.dock === "compact" && state.upAccum === 0
-        ? state
-        : { ...state, dock: "compact", upAccum: 0 };
-    case "noop":
-      return !state.userCollapsed && pinned && state.dock !== "full" ? { ...state, dock: "full", upAccum: 0 } : state;
+      return guards.popoverOpen ? state : { ...state, tailOpen: false };
+    case "scroll":
+      if (action.deltaY <= STAGE_SCROLL_RETRACT_PX) return state;
+      if (!pinned) return close();
+      return guards.popoverOpen ? state : { ...state, tailOpen: false };
   }
 }
 

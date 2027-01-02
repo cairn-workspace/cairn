@@ -2,7 +2,6 @@ import { expect, test } from "nsh/test";
 import type { CairnMachine, CairnMessage } from "../../src/api/types";
 import {
   groupModelSwitchMarksByAnchor,
-  resolveComposerPlaceholderKey,
 } from "../../src/features/conversation/conversation-timeline";
 import { machineSpecLine, onlineNote } from "../../src/features/settings/machines-section-helpers";
 import { RIGHT_TAB_DEFS, tabDragOf, tabIconName } from "../../src/features/shell/right-panel-tabs";
@@ -50,7 +49,6 @@ test("right-panel tab definitions, icons, and drag payload guard stay consistent
   expect(RIGHT_TAB_DEFS.map((d) => d.id)).toContain("tasks");
   expect(tabIconName("tasks")).toBe("layers");
   expect(tabIconName("output-preview")).toBe("globe");
-  expect(tabIconName("mobile-live")).toBe("smartphone");
   expect(tabIconName("new-tab")).toBe("plus");
   expect(tabDragOf({ kind: "right-tab", id: "t1" })).toEqual({ kind: "right-tab", id: "t1" });
   expect(tabDragOf({ kind: "other", id: "t1" })).toBeNull();
@@ -75,57 +73,4 @@ test("groupModelSwitchMarksByAnchor anchors noise-following marks to prior visib
   expect(grouped.get(null)?.map((m) => m.id)).toEqual(["s0", "s3"]);
   expect(grouped.get("m1")?.map((m) => m.id)).toEqual(["s1"]);
   expect(grouped.get("m3")?.map((m) => m.id)).toEqual(["s2"]);
-});
-
-test("resolveComposerPlaceholderKey covers talk, voice, worker, and compact modes", () => {
-  expect(
-    resolveComposerPlaceholderKey({
-      talkActive: true,
-      talkPhase: "speaking",
-      talkCanCutIn: true,
-      voiceActive: false,
-      isWorker: false,
-      narrow: false,
-    }),
-  ).toBe("voiceControls.talkCutInPlaceholder");
-  expect(
-    resolveComposerPlaceholderKey({
-      talkActive: true,
-      talkPhase: "speaking",
-      talkCanCutIn: false,
-      voiceActive: false,
-      isWorker: false,
-      narrow: false,
-    }),
-  ).toBe("voiceControls.talkButtonBreakInPlaceholder");
-  expect(
-    resolveComposerPlaceholderKey({
-      talkActive: false,
-      talkPhase: "idle",
-      talkCanCutIn: false,
-      voiceActive: true,
-      isWorker: false,
-      narrow: false,
-    }),
-  ).toBe("convPane.placeholderListening");
-  expect(
-    resolveComposerPlaceholderKey({
-      talkActive: false,
-      talkPhase: "idle",
-      talkCanCutIn: false,
-      voiceActive: false,
-      isWorker: true,
-      narrow: true,
-    }),
-  ).toBe("convPane.placeholderWorkerCompact");
-  expect(
-    resolveComposerPlaceholderKey({
-      talkActive: false,
-      talkPhase: "idle",
-      talkCanCutIn: false,
-      voiceActive: false,
-      isWorker: false,
-      narrow: false,
-    }),
-  ).toBe("convPane.placeholderDefault");
 });

@@ -1,10 +1,6 @@
 export const zhCNOnboarding = {
   "onboarding.models.title": "接入你的模型",
   "onboarding.models.detail": "订阅账号、API Key 或本机 Ollama，任选一种。",
-  "onboarding.models.organizeTitle": "让 AI 帮你挑好常用模型",
-  "onboarding.models.organizeDetail": "后台异步整理，你可以直接点「继续」，完成后会顶部提示并支持撤回。",
-  "onboarding.models.organizeCta": "智能整理常用模型",
-  "onboarding.models.organizing": "后台整理中…",
   "onboarding.tools.title": "接入常用工具",
   "onboarding.tools.detail": "连接后，Cairn 可以在这些应用里查找和操作。以后也能在设置里添加。",
   "onboarding.tools.searchPlaceholder": "搜索应用或 MCP 工具…",
@@ -67,6 +63,8 @@ export const zhCNOnboarding = {
   "signIn.serverUrl": "服务器地址",
   "signIn.method": "登录方式",
   "signIn.deviceName": "这台设备的名称",
+  "signIn.runTasksHereLabel": "同时作为执行机接收任务",
+  "signIn.runTasksHereHint": "登录后自动将本机注册为执行机（Runner）；取消则仅作客户端",
 
   "startPage.greeting": "你好，今天想推进什么？",
   "startPage.projectGreeting": "准备处理",

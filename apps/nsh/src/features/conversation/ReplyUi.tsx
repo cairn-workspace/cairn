@@ -1,4 +1,5 @@
-import { context, createMotion, type JSX, reduceMotion, signal, Text, type TextStyle, View } from "nsh";
+import { context, createMotion, type JSX, reduceMotion, signal, Text, type TextStyle, token, View } from "nsh";
+import { sanitizeMarks, withoutMarks } from "../../../../../packages/shared/src/protocol/reply-mark";
 import { t } from "../../i18n";
 import { Button, Checkbox, Input } from "nsh/base";
 import { parseAttachmentTokenLines } from "../../../../../packages/shared/src/protocol/attachment-token";
@@ -35,11 +36,13 @@ const TONE_FILLS = REPLY_UI_TONE_FILLS;
 const toneOf = replyUiToneOf;
 
 function Words(props: { text: string; inlineUi?: InlineUiBundle; class?: string; style?: TextStyle }) {
-  const doc = () => (props.inlineUi ? markdownDocumentOf(props.text, undefined, props.inlineUi, props.inlineUi.scope) : undefined);
+  const safeText = () => sanitizeMarks(props.text);
+  const doc = () => (props.inlineUi ? markdownDocumentOf(safeText(), undefined, props.inlineUi, props.inlineUi.scope) : undefined);
   return (
     <MarkdownBody
       document={doc()}
-      markdown={doc() ? undefined : props.text}
+      markdown={doc() ? undefined : safeText()}
+      styles={{ highlight: { backgroundColor: token("marker") } }}
       renderCustom={
         props.inlineUi
           ? (node) =>
@@ -125,7 +128,7 @@ const Row: Part = (props) => {
 const Divider: Part = () => <View class="h-px w-full bg-foreground/[0.1]" />;
 
 const Title: Part = (props) => (
-  <Text class={`text-foreground ${props.view.words("size") === "large" ? TYPE.headingLarge : TYPE.heading}`}>{props.view.text()}</Text>
+  <Text class={`text-foreground ${props.view.words("size") === "large" ? TYPE.headingLarge : TYPE.heading}`}>{withoutMarks(props.view.text())}</Text>
 );
 
 const alignOf = (view: UiView) => ({ center: "text-center", right: "text-right", end: "text-right" })[view.words("align")] ?? "";
@@ -138,7 +141,7 @@ const PlainText: Part = (props) => {
   return (
     <If
       when={items().some((item) => item.kind === "text" && item.inlineUi) || items().some((item) => item.kind === "element")}
-      else={<MarkdownBody markdown={props.view.text()} class={textClass()} />}
+      else={<MarkdownBody markdown={sanitizeMarks(props.view.text())} styles={{ highlight: { backgroundColor: token("marker") } }} class={textClass()} />}
     >
       <View class="w-full" style={{ gap: 6 }}>
         <Each of={items()} key={(item) => item.key}>

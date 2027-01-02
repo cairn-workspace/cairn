@@ -1037,4 +1037,107 @@ process.on('SIGTERM', () => {
     expect(afterShutdown).toBe(false);
     expect(spawned).toHaveLength(2);
   });
+
+  test('spawns server, local runner, and remote runner with durable homeDir cwd outside resourcesRoot on darwin and win32', async () => {
+    for (const cfg of [
+      {
+        platform: 'darwin' as const,
+        resourcesRoot: '/Applications/Cairn.app/Contents/Resources/resources',
+        homeDir: '/Users/tester/Library/Application Support/Cairn',
+        remoteHome: '/Users/tester/Library/Application Support/Cairn/remote-runner',
+        nodePath: '/Applications/Cairn.app/Contents/Resources/resources/node',
+        serverEntry: '/Applications/Cairn.app/Contents/Resources/resources/server/dist/index.mjs',
+        runnerEntry: '/Applications/Cairn.app/Contents/Resources/resources/runner/dist/cli.mjs',
+        localMachine: '/Users/tester/Library/Application Support/Cairn/machine.json',
+        localDevice: '/Users/tester/Library/Application Support/Cairn/device.json',
+        remoteMachine: '/Users/tester/Library/Application Support/Cairn/remote-runner/machine.json',
+        remoteDevice: '/Users/tester/Library/Application Support/Cairn/remote-runner/device.json',
+      },
+      {
+        platform: 'win32' as const,
+        resourcesRoot: 'C:\\Program Files\\Cairn\\resources',
+        homeDir: 'C:\\Users\\tester\\AppData\\Roaming\\Cairn',
+        remoteHome: 'C:\\Users\\tester\\AppData\\Roaming\\Cairn\\remote-runner',
+        nodePath: 'C:\\Program Files\\Cairn\\resources\\node.exe',
+        serverEntry: 'C:\\Program Files\\Cairn\\resources\\server\\dist\\index.mjs',
+        runnerEntry: 'C:\\Program Files\\Cairn\\resources\\runner\\dist\\cli.mjs',
+        localMachine: 'C:\\Users\\tester\\AppData\\Roaming\\Cairn\\machine.json',
+        localDevice: 'C:\\Users\\tester\\AppData\\Roaming\\Cairn\\device.json',
+        remoteMachine: 'C:\\Users\\tester\\AppData\\Roaming\\Cairn\\remote-runner\\machine.json',
+        remoteDevice: 'C:\\Users\\tester\\AppData\\Roaming\\Cairn\\remote-runner\\device.json',
+      },
+    ]) {
+      const { fs: memFs } = createMemoryFs({
+        [cfg.nodePath]: 'bin',
+        [cfg.serverEntry]: 'server',
+        [cfg.runnerEntry]: 'runner',
+        [cfg.localMachine]: JSON.stringify({
+          machineId: 'm_local_1',
+          teamId: 't1',
+          serverUrl: 'http://127.0.0.1:45123',
+        }),
+        [cfg.localDevice]: JSON.stringify({ publicKey: 'pk_local' }),
+        [cfg.remoteMachine]: JSON.stringify({
+          machineId: 'm_remote_1',
+          teamId: 't1',
+          serverUrl: 'https://far.example.test',
+        }),
+        [cfg.remoteDevice]: JSON.stringify({ publicKey: 'pk' }),
+      });
+      const spawned: CommandResolution[] = [];
+      const { clock } = createTestClock();
+      const adapters: SidecarAdapters = {
+        fs: memFs,
+        clock,
+        runnerLock: { heldByOther: () => null },
+        http: {
+          fetch: async () =>
+            jsonResponse(200, {
+              version: '1.0.0',
+              machines: [{ id: 'm_local_1' }, { id: 'm_remote_1' }],
+            }),
+        },
+        process: {
+          allocateLoopbackPort: async () => 45123,
+          spawn(command: CommandResolution) {
+            spawned.push(command);
+            return createFakeChild(61000 + spawned.length, command).process;
+          },
+          killProcessGroup() {},
+          isPidAlive: () => true,
+          currentPid: () => 9999,
+        },
+      };
+      const manager = createSidecarLifecycleManager({
+        resourcesRoot: cfg.resourcesRoot,
+        homeDir: cfg.homeDir,
+        platform: cfg.platform,
+        adapters,
+      });
+      await manager.startLocal();
+      await manager.startLocalRunner();
+      expect(spawned).toHaveLength(2);
+      expect(spawned[0]?.cwd).toBe(cfg.homeDir);
+      expect(spawned[1]?.cwd).toBe(cfg.homeDir);
+      expect(spawned[0]?.cwd.startsWith(cfg.resourcesRoot)).toBe(false);
+      expect(spawned[1]?.cwd.startsWith(cfg.resourcesRoot)).toBe(false);
+
+      await manager.shutdownAll();
+
+      const remoteManager = createSidecarLifecycleManager({
+        resourcesRoot: cfg.resourcesRoot,
+        homeDir: cfg.homeDir,
+        platform: cfg.platform,
+        adapters,
+      });
+      await remoteManager.startRemoteRunner({
+        origin: 'https://far.example.test',
+        authToken: 'tok_remote_secret',
+      });
+      expect(spawned).toHaveLength(3);
+      expect(spawned[2]?.cwd).toBe(cfg.remoteHome);
+      expect(spawned[2]?.cwd.startsWith(cfg.resourcesRoot)).toBe(false);
+      await remoteManager.shutdownAll();
+    }
+  });
 });

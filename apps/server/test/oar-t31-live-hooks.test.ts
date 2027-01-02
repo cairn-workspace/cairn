@@ -1,4 +1,4 @@
-import { REPLY_UI_VS_HTML_PROMPT, STEP_DESCRIPTION_PROMPT } from '@cairn/shared';
+import { STEP_DESCRIPTION_PROMPT } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -191,13 +191,7 @@ describe('OAR T3.1 live control-plane hooks', () => {
         .from(notification)
         .where(eq(notification.entityId, session.id))
         .all();
-      expect(notices).toHaveLength(1);
-      expect(notices[0]).toMatchObject({
-        type: terminalStatus === 'completed' ? 'todo_done' : 'todo_failed',
-        readAt: null,
-        // Completion/failure are silent outcomes: recorded in the inbox, never a desktop wake.
-        deliveryStatus: 'none',
-      });
+      expect(notices).toEqual([]);
 
       const repeat = await s.app.request(`/api/machine/oar/sessions/${session.id}/status`, {
         method: 'POST',
@@ -212,7 +206,7 @@ describe('OAR T3.1 live control-plane hooks', () => {
       expect(await repeat.json()).toMatchObject({ code: 'session_closed' });
       expect(
         s.db.select().from(notification).where(eq(notification.entityId, session.id)).all(),
-      ).toHaveLength(1);
+      ).toEqual([]);
     },
   );
 
@@ -291,7 +285,7 @@ describe('OAR T3.1 live control-plane hooks', () => {
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({
         helperPolicy: 'inherit',
-        appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${REPLY_UI_VS_HTML_PROMPT}\n\n${STEP_DESCRIPTION_PROMPT}`,
+        appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${STEP_DESCRIPTION_PROMPT}`,
       });
     } finally {
       release();

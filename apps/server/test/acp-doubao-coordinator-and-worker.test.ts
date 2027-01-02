@@ -96,7 +96,16 @@ function writeFakeAcpAgentScript(dir: string, logPath: string): string {
     '  }',
     '  if (msg.method === "session/prompt") {',
     '    const sid = msg.params?.sessionId;',
-    '    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "reply:" + activeModel } } } });',
+    '    const promptText = Array.isArray(msg.params?.prompt) ? msg.params.prompt.map((b) => b?.text ?? "").join(" ") : "";',
+    '    const text = promptText.includes("TRIGGER_MONTHLY_QUOTA")',
+    '      ? "本月额度已用完。升级到标准套餐畅享更多额度。[升级正式订阅](https://www.doubao.com/member/subscription?source=cli)"',
+    '      : promptText.includes("TRIGGER_FREE_QUOTA")',
+    '        ? "近 7 天免费额度已用完，预计12月5日 04:20 恢复"',
+    '        : promptText.includes("TRIGGER_QUOTA_PROSE")',
+    '          ? "当本月额度已用完时，请检查账号套餐配置。"',
+    '          : "reply:" + activeModel;',
+    '    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "tool_call", toolCallId: "seen", title: "list_tasks", status: "completed" } } });',
+    '    send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } } } });',
     '    send({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });',
     '    return;',
     '  }',
@@ -531,5 +540,51 @@ describe('Doubao ACP catalog, worker dispatch, and Coordinator execution', () =>
       cwd: dir,
     });
     expect(otherAgent.runEpoch).toBeGreaterThan(turn2.runEpoch);
+
+    const quotaThreadId = 'thr-doubao-quota-9168';
+    seedChiefThread(s, quotaThreadId, 'proj-doubao-quota');
+
+    const monthlyTurn = await supervisor.runTurn({
+      teamId: s.team.id,
+      threadId: quotaThreadId,
+      kind: 'user',
+      prompt: 'TRIGGER_MONTHLY_QUOTA',
+      runtime: 'acp',
+      provider: 'acp:doubao',
+      model: 'doubao/doubao-seed-2.0',
+      cwd: dir,
+    });
+    expect(monthlyTurn.status).toBe('failed');
+    expect(monthlyTurn.assistantText).toBe('');
+    expect(monthlyTurn.error).toContain('quota');
+    expect(monthlyTurn.error).toContain('本月额度已用完');
+
+    const freeTurn = await supervisor.runTurn({
+      teamId: s.team.id,
+      threadId: quotaThreadId,
+      kind: 'user',
+      prompt: 'TRIGGER_FREE_QUOTA',
+      runtime: 'acp',
+      provider: 'acp:doubao',
+      model: 'doubao/doubao-seed-2.0',
+      cwd: dir,
+    });
+    expect(freeTurn.status).toBe('failed');
+    expect(freeTurn.assistantText).toBe('');
+    expect(freeTurn.error).toContain('quota');
+    expect(freeTurn.error).toContain('预计12月5日 04:20 恢复');
+
+    const proseTurn = await supervisor.runTurn({
+      teamId: s.team.id,
+      threadId: quotaThreadId,
+      kind: 'user',
+      prompt: 'TRIGGER_QUOTA_PROSE',
+      runtime: 'acp',
+      provider: 'acp:doubao',
+      model: 'doubao/doubao-seed-2.0',
+      cwd: dir,
+    });
+    expect(proseTurn.status).toBe('completed');
+    expect(proseTurn.assistantText).toContain('当本月额度已用完时');
   }, 30_000);
 });

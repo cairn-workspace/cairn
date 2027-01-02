@@ -3,10 +3,6 @@ import type { zhCNOnboarding } from "../zh-CN/onboarding";
 export const enUSOnboarding: Record<keyof typeof zhCNOnboarding, string> = {
   "onboarding.models.title": "Connect your models",
   "onboarding.models.detail": "Choose a subscription account, API key, or local Ollama.",
-  "onboarding.models.organizeTitle": "Let AI pick your favorite models",
-  "onboarding.models.organizeDetail": "Runs in the background so you can press Continue right away, with Undo when done.",
-  "onboarding.models.organizeCta": "Auto-organize favorites",
-  "onboarding.models.organizing": "Organizing in background…",
   "onboarding.tools.title": "Connect everyday tools",
   "onboarding.tools.detail": "Once connected, Cairn can look up and act in these apps. You can add more in Settings anytime.",
   "onboarding.tools.searchPlaceholder": "Search apps or MCP tools…",
@@ -69,6 +65,8 @@ export const enUSOnboarding: Record<keyof typeof zhCNOnboarding, string> = {
   "signIn.serverUrl": "Server URL",
   "signIn.method": "Sign-in method",
   "signIn.deviceName": "This device name",
+  "signIn.runTasksHereLabel": "Also run tasks on this computer",
+  "signIn.runTasksHereHint": "Register this computer as a Runner after sign-in; turn off for client-only access",
 
   "startPage.greeting": "Hi, what would you like to move forward today?",
   "startPage.projectGreeting": "Ready to work on ",

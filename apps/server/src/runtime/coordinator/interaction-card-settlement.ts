@@ -43,13 +43,14 @@ import {
   reopenTodoForFollowup,
 } from '../../runtime/oar/oar-worker-dispatch.js';
 import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
+import { getFollowup } from '../../runtime/oar/worker-dispatch-followup-store.js';
 import {
   formatWorkerQuestionAnswerPrompt,
   maybeAutoApproveMergeQuestionPr,
 } from '../../runtime/tasks/worker-question-answer.js';
 import type { ProjectPatchDeps } from '../../state/projects/project-validation.js';
 import { answerCodeCard } from './code-cards.js';
-import { answerConnectorCard } from './connector-cards.js';
+import { answerConnectorCard, type ConnectorCardAnswerDeps } from './connector-cards.js';
 import {
   askQuestionContentOf,
   cancelQuestion,
@@ -68,7 +69,6 @@ import { answerProjectCreateCard } from './project-create-cards.js';
 import { answerSecretCard } from './secret-cards.js';
 import {
   answerChiefQuestion,
-  type ChiefDeps,
   getChiefThread,
   requireUnarchivedProject,
   requireWritableQuestionTarget,
@@ -77,7 +77,7 @@ import {
 type SecretCardDeps = Parameters<typeof answerSecretCard>[0];
 type ProjectCreateCardDeps = Parameters<typeof answerProjectCreateCard>[0];
 
-export interface SettleInteractionCardDeps extends ChiefDeps {
+export interface SettleInteractionCardDeps extends ConnectorCardAnswerDeps {
   reposDir: string;
   dataDir?: string;
   githubAppTokenSocket?: string | null | undefined;
@@ -247,10 +247,9 @@ async function runSerializedSettlement<T>(
 ): Promise<T> {
   const inFlightSettlements = inFlightMapOf(db);
   const prior = inFlightSettlements.get(key);
-  if (prior !== undefined) {
-    await prior.catch(() => {});
-  }
-  const current = fn();
+  // Queue behind the last waiter, not only behind the running one: otherwise the second and the
+  // third settlement of a card start together.
+  const current = prior === undefined ? fn() : prior.catch(() => {}).then(fn);
   inFlightSettlements.set(key, current);
   try {
     return await current;
@@ -300,6 +299,24 @@ function settleProposalDirect(
       publishQuestion(deps, input.cardRow.threadId, input.cardRow.id);
     }
     dispatchActionWakes(deps);
+  }
+}
+
+/** An answer that never reached the worker must not look answered: put the card back so the owner can try again. */
+async function deliverAnswerOrReopen(
+  deps: SettleInteractionCardDeps,
+  card: { threadId: string; requestId: string; before: AskUserQuestionContent },
+  worker: { sessionId: string; clientMessageId: string },
+  deliver: () => Promise<unknown>,
+): Promise<void> {
+  try {
+    await deliver();
+  } catch (error) {
+    if (getFollowup(deps.db, worker.sessionId, worker.clientMessageId) === undefined) {
+      writeQuestion(deps.db, card.threadId, card.requestId, card.before, Date.now());
+      publishQuestion(deps, card.threadId, card.requestId);
+    }
+    throw error;
   }
 }
 
@@ -473,12 +490,19 @@ async function settleQuestionCard(
       );
       const text = formatWorkerQuestionAnswerPrompt(deps.db, workerRow, answered);
       const ownerAnswerTexts = oarQuestionOwnerAnswerTexts(answered);
-      await deliverParkedQuestionOutcome(requireOarWorkers(deps), {
-        sessionId: workerRow.id,
-        prompt: text,
-        clientMessageId: `${QUESTION_ANSWER_FOLLOWUP_PREFIX}${input.requestId}`,
-        grantAttachmentTexts: ownerAnswerTexts,
-      });
+      const clientMessageId = `${QUESTION_ANSWER_FOLLOWUP_PREFIX}${input.requestId}`;
+      await deliverAnswerOrReopen(
+        deps,
+        { threadId: input.threadId, requestId: input.requestId, before: current },
+        { sessionId: workerRow.id, clientMessageId },
+        () =>
+          deliverParkedQuestionOutcome(requireOarWorkers(deps), {
+            sessionId: workerRow.id,
+            prompt: text,
+            clientMessageId,
+            grantAttachmentTexts: ownerAnswerTexts,
+          }),
+      );
       maybeApproveWorkerMerge(workerRow, answered);
       deps.markNotesSent?.(input.teamId, answerTexts(answered.answers ?? []));
       const result: SettleInteractionCardResult = { kind: 'oar_question', content: answered };
@@ -572,7 +596,13 @@ async function settleQuestionCard(
   }
 
   const mergeRevise = card !== null ? extractMergeRevise(card, answers) : null;
-  if (mergeRevise !== null && mergeRevise.feedback !== null && deps.oarWorkers !== undefined) {
+  if (
+    card !== null &&
+    mergeRevise !== null &&
+    mergeRevise.feedback !== null &&
+    deps.oarWorkers !== undefined
+  ) {
+    const workers = deps.oarWorkers();
     const answered = deps.db.transaction(() =>
       answerQuestion(deps, {
         threadId: input.threadId,
@@ -580,14 +610,21 @@ async function settleQuestionCard(
         answers,
       }),
     );
-    await relayOarWorkerInput(
-      deps.oarWorkers(),
-      mergeRevise.sessionId,
-      {
-        text: mergeRevise.feedback ?? 'Owner requested revisions before merging.',
-        clientMessageId: `merge-revise:${input.requestId}`,
-      },
-      { origin: 'user' },
+    const clientMessageId = `merge-revise:${input.requestId}`;
+    await deliverAnswerOrReopen(
+      deps,
+      { threadId: input.threadId, requestId: input.requestId, before: card },
+      { sessionId: mergeRevise.sessionId, clientMessageId },
+      () =>
+        relayOarWorkerInput(
+          workers,
+          mergeRevise.sessionId,
+          {
+            text: mergeRevise.feedback ?? 'Owner requested revisions before merging.',
+            clientMessageId,
+          },
+          { origin: 'user' },
+        ),
     );
     deps.markNotesSent?.(input.teamId, answerTexts(answers));
     const result: SettleInteractionCardResult = { kind: 'chief_question', content: answered };
@@ -614,24 +651,37 @@ export async function settleInteractionCard(
     return { kind: 'secret', result };
   }
   if (input.kind === 'code') {
-    const card = await answerCodeCard(
-      { ...deps, ...input.projectPatchDeps },
-      input.teamId,
-      input.answer,
-      input.pairedDeviceId,
+    const card = await runSerializedSettlement(deps.db, `code:${input.answer.requestId}`, () =>
+      answerCodeCard(
+        { ...deps, ...input.projectPatchDeps },
+        input.teamId,
+        input.answer,
+        input.pairedDeviceId,
+      ),
     );
     return { kind: 'code', card };
   }
   if (input.kind === 'connector') {
-    const card = answerConnectorCard(deps, input.teamId, input.answer);
-    return { kind: 'connector', card };
+    return runSerializedSettlement(
+      deps.db,
+      `connector:${input.teamId}:${input.answer.requestId}`,
+      async () => {
+        const card = await answerConnectorCard(deps, input.teamId, input.answer);
+        return { kind: 'connector' as const, card };
+      },
+    );
   }
   if (input.kind === 'project_create') {
-    const card = await answerProjectCreateCard(
-      input.projectCreateDeps,
-      input.teamId,
-      input.answer,
-      input.pairedDeviceId,
+    const card = await runSerializedSettlement(
+      deps.db,
+      `project_create:${input.answer.requestId}`,
+      () =>
+        answerProjectCreateCard(
+          input.projectCreateDeps,
+          input.teamId,
+          input.answer,
+          input.pairedDeviceId,
+        ),
     );
     return { kind: 'project_create', card };
   }

@@ -212,12 +212,26 @@ export interface ParsedTaskCliArgs {
   readonly flags: ReadonlyMap<string, string | true>;
 }
 
+function isKnownFlagToken(token: string): boolean {
+  if (token === '--' || BOOLEAN_FLAGS.has(token) || VALUED_FLAGS.has(token)) {
+    return true;
+  }
+  if (token.startsWith('--') && token.includes('=')) {
+    const key = token.slice(0, token.indexOf('='));
+    return VALUED_FLAGS.has(key) || BOOLEAN_FLAGS.has(key);
+  }
+  return false;
+}
+
 export function isTaskCliInvocation(args: readonly string[]): boolean {
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i] ?? '';
     if (arg === '--') return false;
     if (arg === '--home' || arg === '--host') {
-      i += 1;
+      const next = args[i + 1];
+      if (next !== undefined && !isKnownFlagToken(next)) {
+        i += 1;
+      }
       continue;
     }
     if (arg === '--json' || arg.startsWith('--home=') || arg.startsWith('--host=')) {
@@ -277,7 +291,7 @@ export function parseTaskCliArgs(
     }
     if (VALUED_FLAGS.has(raw)) {
       const value = argv[++i];
-      if (value === undefined) {
+      if (value === undefined || isKnownFlagToken(value)) {
         throw new TaskCliError(`${raw} requires a value.`, TASK_CLI_EXIT.usage, 'MISSING_VALUE');
       }
       flags.set(raw, value);

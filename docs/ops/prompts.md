@@ -19,15 +19,7 @@ For any change to text a model reads: `packages/shared/src/prompts/`, `apps/serv
 
 Run the same key requests or Golden Eval cases on a real model with the old text and the new text once, and put both results in the PR. Re-run only when you observe random variance. Shorter is an improvement only when the results hold.
 
-| Text | Suite |
-|---|---|
-| Coordinator protocol, tools | `pnpm cairn eval run --suite coordinator` |
-| Drawings and components (`reply-ui.ts`) | `eval/suites/reply-drawing/runner.ts --prompt-file <candidate.txt>` |
-| Suggested replies | `--suite suggest-replies` |
-| Worker prompts, tools | `--suite worker-tools` |
-| Memory | `--suite memory` |
-
-When no case covers the failure, add one first. `docs/ops/eval-playbook.md` has the run rules.
+When no case covers the failure, add one first. `docs/ops/eval-playbook.md` lists the journeys for each kind of change and how to run them.
 
 ## Land
 

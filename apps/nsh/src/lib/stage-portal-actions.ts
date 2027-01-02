@@ -3,9 +3,7 @@ import { parseSideChatCommand } from "./btw-command";
 import { shouldRestoreClearedQuote, withOptionalQuote } from "./composer-shared-behavior";
 import { consumeDirtyReplyContext } from "./reply-ui/memory";
 import { learnCorrections } from "./voice-vocab";
-import { submitQuestionAnswerWithAttachments } from "./question-answer-attachments";
 import {
-  MAIN_ATTACHMENT_SCOPE,
   activeView,
   openSideChatTab,
   quotedSnippet,
@@ -13,8 +11,6 @@ import {
   sameView,
   selectView,
   submitMessageToTarget,
-  uploadDroppedUris,
-  uploadPastedFiles,
 } from "../store/app-store";
 
 export interface StagePortalQuestionLike {
@@ -63,12 +59,8 @@ async function runSubmitStagePortalDraft(input: {
 }): Promise<boolean> {
   const questionCollapsed = Boolean(input.question?.collapsed?.());
   if (input.question && !questionCollapsed && (!input.quickQuestion || input.canSend)) {
-    submitQuestionAnswerWithAttachments({
-      session: input.question,
-      typed: input.words,
-      scope: MAIN_ATTACHMENT_SCOPE,
-      clearDraft: input.clearDraft,
-    });
+    if (!input.question.submit(input.words)) return false;
+    input.clearDraft();
     return true;
   }
   if (!input.canSend || input.sending) return false;
@@ -111,12 +103,4 @@ export function syncViewForStageTail(targetView: ActiveView): void {
   if (!sameView(targetView, activeView())) {
     selectView(targetView);
   }
-}
-
-export function uploadStagePastedFiles(paste: Parameters<typeof uploadPastedFiles>[0]): void {
-  void uploadPastedFiles(paste);
-}
-
-export function uploadStageDroppedUris(uris: readonly string[]): void {
-  void uploadDroppedUris(uris);
 }

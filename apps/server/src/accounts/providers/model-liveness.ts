@@ -111,7 +111,7 @@ export async function refreshRelayCatalog(
   }
   const token = generationToken(teamId, cacheKey);
   const root = baseUrl.replace(/(?<!\/)\/+$/, '');
-  const url = /\/v\d+$/.test(root) ? `${root}/models` : `${root}/v1/models`;
+  const url = /\/(?:v\d+|openai)$/i.test(root) ? `${root}/models` : `${root}/v1/models`;
   const run = (async (): Promise<void> => {
     try {
       const res = await fetch(url, {

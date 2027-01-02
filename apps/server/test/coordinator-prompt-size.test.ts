@@ -3,7 +3,7 @@ import { COORDINATOR_PROTOCOL_PROMPT } from '../src/prompts/coordinator.js';
 import { defaultAppendSystemPromptLoader } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
 import { bootServer } from './helpers.js';
 
-const SIZE = { protocol: 1305, whole: 10402 };
+const SIZE = { protocol: 1201, whole: 10402 };
 
 const grown = (name: keyof typeof SIZE, length: number) =>
   `The Coordinator ${name} prompt grew to ${length} characters (recorded: ${SIZE[name]}). Work the rule into the line it belongs to and cut what is said twice. If an important rule still needs the room, keep the rule and raise SIZE.${name} in this change, with the real-model result before and after in the PR. See docs/ops/prompts.md.`;
@@ -26,8 +26,6 @@ describe('Coordinator prompt size', () => {
   });
 
   it('keeps the reminder rule in the protocol', () => {
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain(
-      'Reminders/cron: `automations`, never own `schedule`.',
-    );
+    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('Reminders and repeated checks: `automations`.');
   });
 });

@@ -34,11 +34,11 @@ export function sharedCooldownKey(input: {
   readonly quotaGroup: QuotaGroup | null;
 }): string {
   const normalized = normalizeAccountIdentity(input.identity);
-  const groupKey = input.quotaGroup ?? '*';
+  const scopeKey = input.quotaGroup ?? '*';
   if (normalized !== null) {
-    return `id:${input.vendor}:${normalized}:${groupKey}`;
+    return `id:${input.vendor}:${normalized}:${scopeKey}`;
   }
-  return `acct:${input.vendor}:${input.machineId}:${input.accountId}:${groupKey}`;
+  return `acct:${input.vendor}:${input.machineId}:${input.accountId}:${scopeKey}`;
 }
 
 export function applyQuotaHoldToAccount(

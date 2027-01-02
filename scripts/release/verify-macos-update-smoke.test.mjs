@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   buildIsolatedMacosEnv,
   compareHashMaps,
@@ -13,9 +14,13 @@ import {
   parseHttpRange,
   parseInfoPlistVersion,
   parseSmokeArgs,
+  QUIT_ON_CLOSE_STORAGE,
   rewriteInfoPlistVersion,
   rewriteUpdaterConfigForLocalManifest,
 } from './verify-macos-update-smoke.mjs';
+import * as windowsSmoke from './verify-windows-update-smoke.mjs';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 test('parseInfoPlistVersion and rewriteInfoPlistVersion handle CFBundleShortVersionString', () => {
   const xml = `<?xml version="1.0"?><plist><dict><key>CFBundleShortVersionString</key><string>0.1.10591</string><key>CFBundleVersion</key><string>10591</string></dict></plist>`;
@@ -172,4 +177,34 @@ test('workflows set MACOS_SELF_UPDATE_FLOOR to at least 0.1.10605 (first build w
       );
     }
   }
+});
+
+/** Each workflow step that checks out a few files into .ci-release-tools, and the files it names. */
+function releaseToolCheckouts() {
+  const dir = path.join(REPO_ROOT, '.github/workflows');
+  return fs.readdirSync(dir).flatMap((name) => {
+    const text = fs.readFileSync(path.join(dir, name), 'utf8').replace(/\r\n/g, '\n');
+    const lists = text.matchAll(
+      /path: \.ci-release-tools\n\s+sparse-checkout: \|\n((?:\s+[\w./-]+\n)+?)\s+sparse-checkout-cone-mode/g,
+    );
+    return [...lists].map((match) => ({ name, files: match[1].trim().split(/\s+/) }));
+  });
+}
+
+test('every script a release job checks out comes with the repository files it imports', () => {
+  const checkouts = releaseToolCheckouts();
+  assert.ok(checkouts.length >= 6, `found ${checkouts.length} checkouts`);
+  for (const { name, files } of checkouts) {
+    for (const file of files.filter((entry) => entry.endsWith('.mjs'))) {
+      const source = fs.readFileSync(path.join(REPO_ROOT, file), 'utf8');
+      for (const [, target] of source.matchAll(/(?:from|import\()\s*'(\.{1,2}\/[^']+)'/g)) {
+        const needed = path.posix.join(path.posix.dirname(file), target);
+        assert.ok(files.includes(needed), `${name} checks out ${file} without ${needed}`);
+      }
+    }
+  }
+});
+
+test('macOS and Windows ask the app under test to quit with the same keys', () => {
+  assert.deepEqual(QUIT_ON_CLOSE_STORAGE, windowsSmoke.QUIT_ON_CLOSE_STORAGE);
 });

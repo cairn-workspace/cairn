@@ -32,6 +32,13 @@ import {
   type DoubaoMcpFallbackInfo,
   sendAcpSessionOpenWithDoubaoFallback,
 } from './doubao-mcp-diagnostics.js';
+import {
+  cleanupDoubaoProbeSession,
+  formatDoubaoStorageOverflowHint,
+  isDoubaoAcpAgent,
+  isDoubaoStorageOverflowError,
+  pruneDoubaoAcpStorageIfNeeded,
+} from './doubao-storage-hygiene.js';
 import { ACP_RPC_ERROR_CODE, AcpProcess, AcpRequestRejectError, acpChildEnv } from './process.js';
 import {
   type AcpPermissionPolicy,
@@ -149,6 +156,7 @@ interface SharedSessionState {
   turnInFlight: boolean;
   disposed: boolean;
   sawTurnUsageTokens: boolean;
+  resetQuotaTurn?: () => void;
 }
 
 function connectAcpAgent(args: {
@@ -169,6 +177,7 @@ function connectAcpAgent(args: {
   const quotaTurnNormalizer = createQuotaSignalTurnNormalizer({
     vendor: args.agent.id,
   });
+  args.shared.resetQuotaTurn = () => quotaTurnNormalizer.resetTurn();
   return new AcpProcess(
     {
       command: writeSandboxProfile !== null ? '/usr/bin/sandbox-exec' : args.agent.command,
@@ -292,8 +301,15 @@ export async function probeAcpAgent(
   const timeoutMs = options?.timeoutMs ?? ACP_PROBE_TIMEOUT_MS;
   const now = options?.now ?? Date.now;
   const trackAntigravityBrain = isAntigravityAgyCommand(agent.command);
-  const probeEnv = trackAntigravityBrain ? acpChildEnv(agent.env) : undefined;
-  const brainBefore = probeEnv !== undefined ? snapshotAntigravityBrainDirs(probeEnv) : undefined;
+  const isDoubao = isDoubaoAcpAgent(agent.id, agent.command);
+  const probeEnv = trackAntigravityBrain || isDoubao ? acpChildEnv(agent.env) : undefined;
+  const brainBefore =
+    trackAntigravityBrain && probeEnv !== undefined
+      ? snapshotAntigravityBrainDirs(probeEnv)
+      : undefined;
+  if (isDoubao && probeEnv !== undefined) {
+    pruneDoubaoAcpStorageIfNeeded({ env: probeEnv });
+  }
   let proc: AcpProcess | undefined;
   let initInfo: Awaited<ReturnType<typeof initializeAcpProcess>> | undefined;
   let openedSessionId: string | undefined;
@@ -337,10 +353,14 @@ export async function probeAcpAgent(
     });
     const version = initInfo?.agentInfo?.version?.trim().slice(0, 64);
     const detail = messageOf(error);
-    const errorText =
+    const baseErrorText =
       stderrTail.trim() !== '' && !detail.includes(stderrTail.trim())
         ? `${detail} (${stderrTail.trim().slice(0, 200)})`
         : detail;
+    const errorText =
+      isDoubao && isDoubaoStorageOverflowError(error)
+        ? `${baseErrorText} [${formatDoubaoStorageOverflowHint({ env: probeEnv })}]`
+        : baseErrorText;
     return {
       status: 'unavailable',
       agentId: agent.id,
@@ -375,6 +395,9 @@ export async function probeAcpAgent(
       cleanupNewEmptyAntigravityBrainDirs(probeEnv, brainBefore, {
         ...(openedSessionId !== undefined ? { sessionId: openedSessionId } : {}),
       });
+    }
+    if (isDoubao && openedSessionId !== undefined && probeEnv !== undefined) {
+      cleanupDoubaoProbeSession({ sessionId: openedSessionId, env: probeEnv });
     }
   }
 }
@@ -580,6 +603,7 @@ class AcpLiveSession implements AcpRuntimeSession {
     }
     this.shared.turnInFlight = true;
     this.shared.sawTurnUsageTokens = false;
+    this.shared.resetQuotaTurn?.();
     try {
       const prompt = toPromptContentBlocks(input, images);
       const result = await this.proc.sendRequest(ACP_METHOD.sessionPrompt, {
@@ -697,6 +721,15 @@ async function openAcpLiveSession(args: {
   readonly onRecord: (part: AcpStreamRecordPart) => void;
   readonly toolPermissionPolicy?: AcpToolPermissionPolicy;
 }): Promise<AcpLiveSession> {
+  if (isDoubaoAcpAgent(args.agent.id, args.agent.command)) {
+    const liveEnv = acpChildEnv(mergeAgentEnv(args.agent.env, args.env));
+    pruneDoubaoAcpStorageIfNeeded({
+      env: liveEnv,
+      ...(args.resume !== undefined && args.resume.trim() !== ''
+        ? { preserveSessionIds: new Set([args.resume.trim()]) }
+        : {}),
+    });
+  }
   const shared: SharedSessionState = {
     sessionId: undefined,
     currentModeId: undefined,

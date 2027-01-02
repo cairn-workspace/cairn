@@ -1,30 +1,30 @@
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cairn-wordmark-dark.svg">
-    <img src="docs/assets/readme/cairn-wordmark-light.svg" alt="Cairn" height="84">
+    <img src="docs/assets/readme/cairn-wordmark-light.svg" alt="Cairn" width="232">
   </picture>
 
-  <p>One assistant. All your agents.</p>
+  <p><strong>One coordinator for your coding agents.</strong></p>
 
   <p>
     <a href="https://cairne.org"><b>Website</b></a> ·
     <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-stable"><b>Download</b></a> ·
     <a href="https://cairne.org/changelog/"><b>Changelog</b></a> ·
     <a href="./docs/getting-started.md">Docs</a> ·
-    <b>English</b> | <a href="./README.zh.md">简体中文</a>
+    <a href="./README.zh.md">简体中文</a>
   </p>
-
-  <br>
 
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-en-dark.webp">
-    <img alt="Cairn native macOS desktop app in English showing Coordinator chat with inline charts and cards, parallel tasks, and the right-hand Tasks panel" src="docs/assets/readme/hero-en-light.webp" width="100%">
+    <img alt="Cairn desktop app showing a Coordinator conversation and separate tasks for website analytics, travel, customer feedback and a weekly report" src="docs/assets/readme/hero-en-light.webp" width="100%">
   </picture>
 </div>
 
-<br>
+Give Cairn a goal. The **Coordinator** assigns tasks to your agents so they can work in parallel. It remembers your decisions and brings the results back to you.
 
-Talk to one assistant instead of switching between coding agents and accounts. Cairn is open source, and that assistant is the **Coordinator**: describe the outcome, and it splits the work into isolated tasks for the agents you already use. They run on your own **Mac, Windows PC, or Linux server**, with the AI subscriptions you already pay for. It stops to ask only when you need to decide, or before anything irreversible.
+Your agents run on your own **Mac, Windows PC, or Linux server** with your existing AI subscriptions. The Coordinator asks before merging code, sending messages or deleting files.
+
+Think of Cairn as an open-source alternative to [Claude Projects](https://code.claude.com/docs/en/claude-projects), with the freedom to choose your agents, models, and machines.
 
 ## Install
 
@@ -95,7 +95,7 @@ See [docs/getting-started.md](./docs/getting-started.md) for Linux service setup
 
 | Capability | What it means day to day |
 |---|---|
-| **One assistant to talk to** | Say what you want once. The Coordinator splits it into tasks and picks the agent for each. Routine choices stay with it, and only real decisions come back to you. <!-- claim: one-assistant --> |
+| **One assistant to talk to** | Give the Coordinator a few jobs. It assigns each to an agent, collects their results and brings decisions back to you. <!-- claim: one-assistant --> |
 | **Approval gates** | Merges, external sends, deletions, and credential changes wait for your explicit yes. <!-- claim: irreversible-approval --> |
 | **Your machines, your subscriptions** | One Runner per machine executes threads in isolated git worktrees using your existing ChatGPT / Codex, Claude Code, OpenCode, Devin, Antigravity, Pi, or API key. Cairn resells no compute, and code and credentials stay on your hardware. <!-- claim: own-machines --> |
 | **Research, then build** | Before it changes anything, a thread reads how strong open-source projects solved the problem, then decides the implementation details itself. <!-- claim: research-first --> |

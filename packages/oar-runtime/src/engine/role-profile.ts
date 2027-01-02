@@ -1,3 +1,4 @@
+import type { SessionOptions } from '@botiverse/oar';
 import {
   assertRoleCapability,
   assertRoleTrustTier,
@@ -15,7 +16,11 @@ import {
   WORKER_MAX_SUBWORKER_DEPTH,
 } from '@cairn/shared';
 import { verifierDisallowedToolsForRuntime } from './adapter-helpers.js';
-import { ownedDisallowedToolsForRuntime } from './owned-capabilities.js';
+import {
+  ownedDisallowedToolsForRuntime,
+  ownedPromptGuidanceForRuntime,
+} from './owned-capabilities.js';
+import { type OarSessionOpenInput, oarSessionOptions } from './session-options.js';
 
 export const AGENT_ROLES = DUNE_ROLES;
 export type AgentRole = DuneRole;
@@ -208,6 +213,22 @@ export function resolveRuntimeToolPolicy(
       allowRefusedDisallowedTools: true,
     };
   }
+  if (profile.toolTier === 'none') {
+    const explicit =
+      extraDisallowedTools !== undefined && extraDisallowedTools.length > 0
+        ? [...new Set(extraDisallowedTools)]
+        : undefined;
+    return {
+      role: profile.role,
+      runtime,
+      toolTier: profile.toolTier,
+      readOnly: false,
+      permissions: profile.permissions,
+      disallowedTools: explicit ?? [],
+      sessionDisallowedTools: explicit,
+      allowRefusedDisallowedTools: false,
+    };
+  }
   const ownedOnly = new Set(
     ownedDisallowedToolsForRuntime(runtime, undefined, useBuiltInRuntime) ?? [],
   );
@@ -228,6 +249,67 @@ export function resolveRuntimeToolPolicy(
     sessionDisallowedTools: effective,
     allowRefusedDisallowedTools:
       useBuiltInRuntime && !hasExplicitCustomExtra && effective !== undefined,
+  };
+}
+
+export interface PrepareRoleSessionOpenInput {
+  readonly runtime: HarnessRuntime;
+  readonly role: AgentRole;
+  readonly roleOptions?: GetRoleProfileOptions;
+  readonly sessionInput: Omit<OarSessionOpenInput, 'runtime' | 'ownedPromptGuidance'>;
+  readonly mcpServers?: SessionOptions['mcpServers'];
+  readonly useBuiltInRuntime?: boolean;
+  readonly readOnly?: boolean;
+}
+
+export interface PreparedRoleSessionOpen {
+  readonly roleProfile: RoleProfile;
+  readonly toolPolicy: ResolvedRuntimeToolPolicy;
+  readonly effectiveMcpServers: SessionOptions['mcpServers'];
+  readonly sessionOptions: SessionOptions;
+  readonly allowRefusedDisallowedTools: boolean;
+}
+
+export function prepareRoleSessionOpen(
+  input: PrepareRoleSessionOpenInput,
+): PreparedRoleSessionOpen {
+  const useBuiltInRuntime = input.useBuiltInRuntime ?? true;
+  const roleProfile = getRoleProfile(input.role, input.roleOptions);
+  const toolPolicy = resolveRuntimeToolPolicy(
+    input.runtime,
+    roleProfile,
+    input.sessionInput.disallowedTools,
+    useBuiltInRuntime,
+    input.readOnly !== undefined ? { readOnly: input.readOnly } : undefined,
+  );
+  const effectiveDisallowed =
+    toolPolicy.sessionDisallowedTools !== undefined
+      ? [...toolPolicy.sessionDisallowedTools]
+      : undefined;
+  const effectiveMcpServers = roleProfile.supportsHostTools ? input.mcpServers : [];
+  const ownedPromptGuidance = roleProfile.supportsHostTools
+    ? ownedPromptGuidanceForRuntime(
+        input.runtime,
+        input.sessionInput.appendSystemPrompt,
+        useBuiltInRuntime,
+      )
+    : undefined;
+  const { disallowedTools: _rawDisallowedTools, ...sessionWithoutDisallowed } = input.sessionInput;
+  const sessionOptions = oarSessionOptions(
+    {
+      ...sessionWithoutDisallowed,
+      runtime: input.runtime,
+      ...(ownedPromptGuidance !== undefined ? { ownedPromptGuidance } : {}),
+      ...(effectiveDisallowed !== undefined ? { disallowedTools: effectiveDisallowed } : {}),
+    },
+    effectiveMcpServers,
+  );
+  return {
+    roleProfile,
+    toolPolicy,
+    effectiveMcpServers,
+    sessionOptions,
+    allowRefusedDisallowedTools: toolPolicy.allowRefusedDisallowedTools,
   };
 }
 

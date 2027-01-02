@@ -349,6 +349,28 @@ describe('Issue #6838: Runtime approval choices and answering', () => {
     ) as Record<string, unknown>;
     expect(settledCard.status).toBe('answered');
 
+    const nextFromRunner = () =>
+      s.app.request(`/api/machine/oar/sessions/${sessionId}/append`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${machineToken}` },
+        body: JSON.stringify({
+          sessionId,
+          runEpoch: 1,
+          records: [{ oarSeq: 1, at: now + 1, kind: 'assistant', payload: { text: 'migrated' } }],
+        }),
+      });
+    expect((await nextFromRunner()).status).toBe(200);
+    expect(await (await nextFromRunner()).json()).toMatchObject({ accepted: 0, duplicates: 1 });
+    expect(
+      oarStreamStoreOf(s.ctx)
+        .readAll(sessionId)
+        .map((r) => [r.oarSeq, r.kind]),
+    ).toEqual([
+      [0, 'approval'],
+      [1, 'approval'],
+      [2, 'assistant'],
+    ]);
+
     const dupRes = await s.app.request(`/api/oar/sessions/${sessionId}/approvals/ap-1`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

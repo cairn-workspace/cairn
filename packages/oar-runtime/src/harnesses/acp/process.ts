@@ -1,7 +1,12 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { createInterface, type Interface } from 'node:readline';
 import { StringDecoder } from 'node:string_decoder';
-import { augmentPathEnv, resolveAcpSpawnCommand, terminateChildProcessTree } from './platform.js';
+import {
+  augmentPathEnv,
+  resolveAcpSpawnCommand,
+  terminateChildProcessTree,
+  terminatePosixProcessGroupIfAlive,
+} from './platform.js';
 
 export const ACP_RPC_ERROR_CODE = {
   methodNotFound: -32601,
@@ -386,9 +391,14 @@ export class AcpProcess {
   }
 
   async dispose(graceMs = 3000): Promise<AcpExitInfo> {
-    if (this.exitResolved) return this.exitInfo ?? { code: null, signal: null };
     if (this.disposePromise !== undefined) return this.disposePromise;
     this.disposePromise = (async () => {
+      if (this.exitResolved) {
+        if (process.platform !== 'win32' && this.pid !== undefined && this.pid > 0) {
+          await terminatePosixProcessGroupIfAlive(this.pid, graceMs);
+        }
+        return this.exitInfo ?? { code: null, signal: null };
+      }
       await terminateChildProcessTree(this.child, graceMs, {
         isExited: () => this.exitResolved,
         onExited: this.exitPromise,
@@ -404,6 +414,9 @@ export class AcpProcess {
             signal: this.child.signalCode ?? null,
           },
         );
+      }
+      if (process.platform !== 'win32' && this.pid !== undefined && this.pid > 0) {
+        await terminatePosixProcessGroupIfAlive(this.pid, graceMs);
       }
       return this.exitInfo ?? { code: null, signal: null };
     })();

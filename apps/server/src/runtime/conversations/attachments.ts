@@ -4,6 +4,7 @@ import {
   ATTACHMENT_MAX_BYTES,
   attachmentExtOf,
   isValidFileName,
+  REPORT_EXPIRED,
   resolveAttachmentMime,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
@@ -19,7 +20,11 @@ import {
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import type { KeySecretBox } from '../../lib/secret-box.js';
-import { TEAM_ATTACHMENTS_QUOTA_BYTES, teamAttachmentBytes } from './attachment-gc.js';
+import {
+  REPORT_RETENTION_DAYS,
+  TEAM_ATTACHMENTS_QUOTA_BYTES,
+  teamAttachmentBytes,
+} from './attachment-gc.js';
 
 const MAX_BYTES = ATTACHMENT_MAX_BYTES;
 
@@ -272,8 +277,16 @@ export interface AttachmentRow {
   sizeBytes: number;
   storageKey: string;
   scope: 'spec' | 'message' | 'deliverable' | 'design';
-  status: 'pending' | 'received' | 'ready' | 'failed';
+  status: 'pending' | 'received' | 'ready' | 'failed' | 'expired';
   createdAt: number;
+}
+
+export function expiredReport(fileName: string): HttpError {
+  return new HttpError(
+    410,
+    `${fileName} was removed ${REPORT_RETENTION_DAYS} days after its task was archived`,
+    REPORT_EXPIRED,
+  );
 }
 
 export function requireAttachmentRow(db: Db, teamId: string, attachmentId: string): AttachmentRow {
@@ -283,6 +296,7 @@ export function requireAttachmentRow(db: Db, teamId: string, attachmentId: strin
     .where(and(eq(attachment.id, attachmentId), eq(attachment.teamId, teamId)))
     .get();
   if (!row) throw new HttpError(404, `attachment ${attachmentId}`);
+  if (row.status === 'expired') throw expiredReport(row.fileName);
   if (row.status !== 'ready') {
     throw new HttpError(409, `attachment ${attachmentId} not ready (${row.status})`);
   }

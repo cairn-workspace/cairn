@@ -24,7 +24,6 @@ import {
   type TeamRoutingSnapshot,
 } from '../accounts/providers/routing-rules.js';
 import { readTopModels } from '../accounts/providers/top-models.js';
-import { getActiveTopModelsOrganizeJob } from '../accounts/providers/top-models-organize-jobs.js';
 import type { Db } from '../db/client.js';
 import {
   machine,
@@ -48,7 +47,10 @@ import { getTeamDesiredHarnessVersions } from '../machines/desired-harness-versi
 import { selectActiveTeamMachines } from '../machines/machine-display.js';
 import { machineRunningCounts, toMachineRecord } from '../machines/machines.js';
 import { svcOf } from '../routes/helpers.js';
-import { bootstrapChiefEnvelopes } from '../runtime/coordinator/coordinator-envelope.js';
+import {
+  bootstrapChiefEnvelopes,
+  withThreadModel,
+} from '../runtime/coordinator/coordinator-envelope.js';
 import { listChiefThreads } from '../runtime/coordinator/service.js';
 import { includingArchived } from '../runtime/tasks/active-records.js';
 import { listTasks } from '../runtime/tasks/tasks.js';
@@ -448,7 +450,9 @@ export async function buildBootstrapPayload(
     archivedTodos: responseArchivedTodos,
     tasks: responseTasks,
     chief,
-    chiefThreads,
+    chiefThreads: chiefThreads.map((thread) =>
+      withThreadModel(svc, teamId, thread, routingSnapshot),
+    ),
     coordinatorChief,
     machines: responseMachines,
     providers: {
@@ -465,10 +469,7 @@ export async function buildBootstrapPayload(
       providers: teamProviders,
     }),
     routingSettings: readTeamRoutingSettings(ctx, teamId, routingSnapshot),
-    topModels: {
-      ...readTopModels(ctx.db, teamId, ctx.logger),
-      activeOrganizeJob: getActiveTopModelsOrganizeJob(ctx.db, teamId),
-    },
+    topModels: readTopModels(ctx.db, teamId, ctx.logger),
     skills: listTeamSkills(ctx, teamId),
     claudeSubscriptions: [],
     devinSubscriptions: [],

@@ -108,10 +108,6 @@ export function usesAppleKeyboardSymbols(os: string = platform.os): boolean {
   return os === "macos";
 }
 
-export function supportsLocalHostUnlock(os: string = platform.os): boolean {
-  return os === "macos";
-}
-
 export function defaultDeviceName(os: string = platform.os): string {
   if (os === "macos") return "Cairn macOS";
   if (os === "windows") return "Cairn Windows";
@@ -133,4 +129,26 @@ export function platformSystemSummary(
   return [platformDisplayName(os), normalizeOsVersion(os, version), arch]
     .filter(Boolean)
     .join(" ");
+}
+
+export type GlassMaterial = "liquid" | "blur" | "opaque";
+
+export function resolveGlassMaterial(
+  os: string = platform.os,
+  version: string = platform.version,
+): GlassMaterial {
+  const major = Number.parseInt(version, 10);
+  if (os === "macos" || os === "ios") {
+    return Number.isNaN(major) || major <= 0 || major >= 26 ? "liquid" : "blur";
+  }
+  if (os === "android") {
+    if (Number.isNaN(major)) return "opaque";
+    return major >= 33 ? "liquid" : major >= 31 ? "blur" : "opaque";
+  }
+  if (os === "linux") return "opaque";
+  return "blur";
+}
+
+export function blurFillAlpha(base: number, os: string = platform.os): number {
+  return os === "windows" ? 0.96 : base;
 }

@@ -31,6 +31,11 @@ describe('isTaskCliInvocation', () => {
     expect(isTaskCliInvocation(['--host', '127.0.0.1:8787'])).toBe(false);
     expect(isTaskCliInvocation(['--json'])).toBe(false);
   });
+  test('still recognizes task CLI invocation when --home or --host omits its value before another flag', () => {
+    expect(isTaskCliInvocation(['--home', '--host', '127.0.0.1:8787', 'ls'])).toBe(true);
+    expect(isTaskCliInvocation(['--home', '--host=127.0.0.1:8787', 'ls'])).toBe(true);
+    expect(isTaskCliInvocation(['--home', '--json', 'ls'])).toBe(true);
+  });
 });
 
 describe('parseTaskCliArgs', () => {
@@ -74,6 +79,43 @@ describe('parseTaskCliArgs', () => {
       expect((err as TaskCliError).exitCode).toBe(TASK_CLI_EXIT.usage);
       expect((err as TaskCliError).code).toBe('MISSING_VALUE');
     }
+  });
+  test('throws MISSING_VALUE instead of swallowing a following known flag token', () => {
+    const cases: Array<readonly [readonly string[], string]> = [
+      [['ls', '--section', '--json'], '--section'],
+      [['ls', '--section', '--help'], '--section'],
+      [['ls', '--section', '-h'], '--section'],
+      [['ls', '--section', '--'], '--section'],
+      [['run', '--model', '--wait', 'hello'], '--model'],
+      [['--home', '--host', '127.0.0.1:8787', 'ls'], '--home'],
+      [['--home', '--host=127.0.0.1:8787', 'ls'], '--home'],
+      [['skills', 'ls', '--data', '--json'], '--data'],
+    ];
+    for (const [argv, flag] of cases) {
+      try {
+        parseTaskCliArgs(argv);
+        expect.unreachable(`expected MISSING_VALUE for ${argv.join(' ')}`);
+      } catch (err) {
+        expect(err).toBeInstanceOf(TaskCliError);
+        expect((err as TaskCliError).exitCode).toBe(TASK_CLI_EXIT.usage);
+        expect((err as TaskCliError).code).toBe('MISSING_VALUE');
+        expect((err as TaskCliError).message).toContain(flag);
+      }
+    }
+  });
+
+  test('preserves dash stdin, negative numbers, empty values, and explicit equals syntax for valued flags', () => {
+    const stdinData = parseTaskCliArgs(['api', 'POST', '/api/todos', '--data', '-']);
+    expect(flagStr(stdinData.flags, '--data')).toBe('-');
+
+    const negativeTail = parseTaskCliArgs(['logs', 't1', '--tail', '-5']);
+    expect(flagStr(negativeTail.flags, '--tail')).toBe('-5');
+
+    const emptyHome = parseTaskCliArgs(['ls', '--home', '']);
+    expect(flagStr(emptyHome.flags, '--home')).toBe('');
+
+    const explicitFlagLikeTitle = parseTaskCliArgs(['run', '--title=--wait', 'hello']);
+    expect(flagStr(explicitFlagLikeTitle.flags, '--title')).toBe('--wait');
   });
 });
 

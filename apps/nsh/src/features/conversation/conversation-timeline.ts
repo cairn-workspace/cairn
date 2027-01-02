@@ -277,30 +277,3 @@ export function coalesceChiefAttachmentMessages(
   }
   return out;
 }
-
-export function resolveComposerPlaceholderKey(input: {
-  talkActive: boolean;
-  talkPhase: string;
-  talkCanCutIn: boolean;
-  voiceActive: boolean;
-  isWorker: boolean;
-  narrow: boolean;
-}):
-  | "voiceControls.talkCutInPlaceholder"
-  | "voiceControls.talkButtonBreakInPlaceholder"
-  | "convPane.placeholderListening"
-  | "convPane.placeholderWorkerCompact"
-  | "convPane.placeholderWorker"
-  | "convPane.placeholderCompact"
-  | "convPane.placeholderDefault"
-  | null {
-  if (input.talkActive) {
-    if (input.talkPhase === "speaking") {
-      return input.talkCanCutIn ? "voiceControls.talkCutInPlaceholder" : "voiceControls.talkButtonBreakInPlaceholder";
-    }
-    return input.talkPhase === "listening" && input.voiceActive ? "convPane.placeholderListening" : null;
-  }
-  if (input.voiceActive) return "convPane.placeholderListening";
-  if (input.isWorker) return input.narrow ? "convPane.placeholderWorkerCompact" : "convPane.placeholderWorker";
-  return input.narrow ? "convPane.placeholderCompact" : "convPane.placeholderDefault";
-}

@@ -478,7 +478,6 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   await app.press("model-provider-opencode-go");
   await app.press("model-option-deepseek-v4.1-flash");
   await app.waitFor("DeepSeek V4.1 Flash");
-  await app.press("route-model");
   await app.waitFor("effort-option-max");
   await app.press("effort-option-max");
   await app.waitUntil(() => app.requests().filter((r) => r.url.endsWith("/routing-rules/coordinator")).length === 2);
@@ -501,7 +500,7 @@ test("full backend contract wiring: chief messages, OAR worker records, context 
   expect(app.shows("machine-detail-m1")).toBe(false);
 });
 
-test("narrow dark window: offline machine, exhausted account and unavailable route", async () => {
+test("narrow dark window: offline machine, exhausted account and a default model without a provider", async () => {
   const app = await open("../../App.tsx", {
     platform: "macos",
     width: 960,
@@ -554,7 +553,7 @@ test("narrow dark window: offline machine, exhausted account and unavailable rou
   await app.waitFor("成果没有加载出来");
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-models");
-  expect(app.texts().join(" ")).toContain("当前不可用，请更换");
+  expect(app.texts().join(" ")).not.toContain("不可用");
   await app.press("route-model");
   await app.waitFor("default-model-picker");
   await app.press("model-provider-antigravity");
@@ -996,8 +995,8 @@ test("the sidebar lists only tasks that are running or waiting for the owner; th
   expect(app.count("text:\u200e原生 macOS 客户端骨架")).toBe(0);
   expect(app.count("text:构建失败的任务")).toBe(1);
   await app.press("right-toggle-btn");
-  expect(app.layout("tasks-section-failed")!.y < app.layout("tasks-section-needs_input")!.y).toBe(true);
-  await app.press("tasks-section-resolved");
+  expect(app.layout("tasks-section-needs_you")!.y < app.layout("tasks-section-completed")!.y).toBe(true);
+  await app.press("tasks-section-completed");
   await app.waitFor("text:\u200e原生 macOS 客户端骨架");
 });
 
@@ -1118,8 +1117,6 @@ test("the model picker lists only usable providers, puts recently used models on
   await app.waitFor("text:已切换到 DeepSeek V4.1 Flash");
   expect(app.layout("text:已切换到 DeepSeek V4.1 Flash")!.y > app.layout("text:帮我看看今天的任务")!.y).toBe(true);
 
-  await app.press("model-picker-trigger");
-  await app.waitFor("model-option-deepseek-v4.1-flash");
   await app.press("effort-option-max");
   await app.waitFor("text:Max");
   await app.type("model-picker-search", "helium");
@@ -1731,10 +1728,9 @@ test("tray deduplicates subscription vendors, hides empty queue label, copy butt
   expect(app.texts().join(" ")).not.toContain("排队");
   await app.press("machines-add-btn");
   await app.waitFor("add-machine-sheet");
+  await app.waitFor("tailnet-peer-peer-1");
   await app.waitFor("desktop-server-url");
   expect(app.texts().join(" ")).toContain("https://mac-mini.tail-demo.ts.net");
-  await app.press("add-machine-tab-tailnet");
-  await app.waitFor("tailnet-peer-peer-1");
   await app.press("add-machine-tab-cli");
   await app.waitFor("cli-install-cmd");
   expect(app.texts().join(" ")).toContain("https://mac-mini.tail-demo.ts.net/install-runner.sh");

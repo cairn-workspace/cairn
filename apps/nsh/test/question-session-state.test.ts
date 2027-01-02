@@ -239,11 +239,11 @@ test("multi-question dismiss skips only the current question and cancels only wh
   expect(cancelled).toBe(0);
   expect(delivered.length).toBe(0);
   expect(session.step()).toBe(2);
-  expect(session.skippedSteps().has(1)).toBe(true);
+  expect(session.skippedStep(1)).toBe(true);
 
   // Go back to Q2 and confirm skipped state persists until answered
   session.goTo(1);
-  expect(session.skippedSteps().has(1)).toBe(true);
+  expect(session.skippedStep(1)).toBe(true);
   expect(session.answeredStep(1)).toBe(false);
 
   // Move to Q3 and answer -> submits Q1 + skipped Q2 + Q3 without calling cancel
@@ -340,5 +340,30 @@ test("prev/next preserves typed drafts, picked option badges, and parseWorkerQue
     ],
   });
   expect(parseWorkerQuestionAnswer("普通用户消息，不应解析为 Q/A")).toBeNull();
+  resetQuestionSessionStore();
+});
+
+test("a card that is drawn again shows the ticks of an answered step, and no revision that was sent", async () => {
+  resetQuestionSessionStore();
+  const card = makeCard({
+    requestId: "ask-drawn-again",
+    questions: [
+      { header: "范围", question: "做哪些？", options: [{ label: "A" }, { label: "B" }], multiSelect: true },
+      { header: "时间", question: "何时？", options: [{ label: "今天" }, { label: "明天" }], multiSelect: false },
+    ],
+  });
+  const draw = () => createQuestionSession(card, async () => {});
+  const first = draw();
+  first.submit();
+  first.goTo(0);
+  expect(first.checked()).toEqual(["A"]);
+  expect(draw().checked()).toEqual(["A"]);
+
+  const revised = draw();
+  revised.startRevise("修改");
+  revised.submit("换一种说法");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  revised.move(1);
+  expect(draw().reviseLabel()).toBe(null);
   resetQuestionSessionStore();
 });

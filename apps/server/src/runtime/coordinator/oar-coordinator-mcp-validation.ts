@@ -43,6 +43,7 @@ import {
 import { liveCoordinatorInputs } from './coordinator-inputs.js';
 import { askQuestionContentOf } from './coordinator-question-store.js';
 import { ownerSaidText } from './owner-messages.js';
+import { scopeOwnerSegments } from './owner-quotes.js';
 
 export interface MemorySearchInput {
   readonly teamId: string;
@@ -491,7 +492,7 @@ interface ResolvedOwnerMessageEntry {
   readonly attachmentTokens: Map<string, string>;
 }
 
-function resolveOwnerMessages(
+export function resolveOwnerMessages(
   deps: CoordinatorMcpDeps,
   ownerIds: readonly string[],
   strict: boolean,
@@ -657,7 +658,15 @@ export function resolveSteerOwnerAttachments(
   text: string,
   targetSessionId: string,
   explicitOwnerMessageIds?: readonly string[],
-): { readonly text: string; readonly grantAttachmentIds: readonly string[] } {
+  scopeQuotes?: readonly string[],
+): {
+  readonly text: string;
+  readonly grantAttachmentIds: readonly string[];
+  /** Every file named in the owner's words that go along, also one the task already has. */
+  readonly ownerAttachmentIds: readonly string[];
+  /** The owner message(s) of this turn go along complete. */
+  readonly wholeTurn: boolean;
+} {
   const threadId = deps.threadId;
   if (!threadId) {
     if (explicitOwnerMessageIds !== undefined && explicitOwnerMessageIds.length > 0) {
@@ -666,6 +675,8 @@ export function resolveSteerOwnerAttachments(
     return {
       text: renderForwardedSteerText({ ownerMessages: [], coordinatorNote: text }),
       grantAttachmentIds: [],
+      ownerAttachmentIds: [],
+      wholeTurn: false,
     };
   }
   const alreadyGranted = new Set<string>(
@@ -678,11 +689,26 @@ export function resolveSteerOwnerAttachments(
       : currentTurnOwnerMessageIds(deps, threadId);
   const missingTokens: string[] = [];
   const forwardedOwnerTexts: string[] = [];
-  const resolvedEntries = resolveOwnerMessages(
-    deps,
-    ownerIds,
-    explicitOwnerMessageIds !== undefined,
-  );
+  const ownerMessages = resolveOwnerMessages(deps, ownerIds, explicitOwnerMessageIds !== undefined);
+  if (scopeQuotes === undefined && explicitOwnerMessageIds === undefined) {
+    if (ownerMessages.length > 0 && text.trim() !== '') {
+      throw new HttpError(
+        400,
+        "Not sent. Which of the owner's words are about this task? Copy them into scopeQuotes next to text, or omit text to forward the whole message. If none of them are, this task needs no message: an answer to its question has already reached it.",
+      );
+    }
+  }
+  const resolvedEntries =
+    scopeQuotes === undefined
+      ? ownerMessages
+      : scopeOwnerSegments(
+          ownerMessages.map((entry) => entry.segment),
+          scopeQuotes,
+        ).map((segment) => ({
+          segment,
+          displayText: segment.text,
+          attachmentTokens: attachmentTokenByIdInOwnerText(segment.text, deps.teamId),
+        }));
   for (const entry of resolvedEntries) {
     const alreadyGrantedTokens: string[] = [];
     for (const [id, token] of entry.attachmentTokens) {
@@ -707,7 +733,15 @@ export function resolveSteerOwnerAttachments(
   if (unincludedTokens.length > 0) {
     relayedText = `${relayedText.trimEnd()}\n\n${unincludedTokens.join('\n')}`;
   }
-  return { text: relayedText, grantAttachmentIds: [...granted] };
+  return {
+    text: relayedText,
+    grantAttachmentIds: [...granted],
+    ownerAttachmentIds: resolvedEntries.flatMap((entry) => [...entry.attachmentTokens.keys()]),
+    wholeTurn:
+      scopeQuotes === undefined &&
+      explicitOwnerMessageIds === undefined &&
+      ownerMessages.length > 0,
+  };
 }
 
 export function resolveTeamTodoRow(db: Db, teamId: string, ref: string) {

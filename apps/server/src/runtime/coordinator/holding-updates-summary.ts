@@ -12,7 +12,9 @@ import type { Db } from '../../db/client.js';
 import { databaseIdentity } from '../../db/identity.js';
 import { chief, chiefMessage, project, session, todo } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import { readActiveTodoWatches } from '../../state/schedules/todo-watch-state.js';
 import type { ConversationStreamHub } from '../../system/events.js';
+import { restsOnResult } from '../tasks/phase.js';
 import { upsertChiefMessage } from './coordinator-store.js';
 
 export interface HeldWakeItem {
@@ -33,6 +35,13 @@ export interface BatchSummaryItem {
   readonly detail?: string;
 }
 
+const GROUP_STATE: Record<BatchSummaryItem['group'], string> = {
+  needs_you: 'needs the owner',
+  failed: 'failed',
+  done: 'done',
+  still_working: 'still working, needs nothing',
+};
+
 const GROUP_PRIORITY: Record<BatchSummaryItem['group'], number> = {
   needs_you: 0,
   failed: 1,
@@ -51,7 +60,9 @@ export function formatHeldUpdatesSummary(input: {
   const failed = ordered.filter((i) => i.group === 'failed').length;
   const working = ordered.filter((i) => i.group === 'still_working').length;
   const needsYou = ordered.filter((i) => i.group === 'needs_you').length;
-  const refs = ordered.map((item) => `[${item.title}](todo:${item.todoId})`).join(', ');
+  const refs = ordered
+    .map((item) => `[${item.title}](todo:${item.todoId}): ${GROUP_STATE[item.group]}`)
+    .join(', ');
   const refClause = refs ? ` (${refs})` : '';
   const markClause =
     needsYou > 0
@@ -173,13 +184,14 @@ export function classifyBatchItemsFromDb(
   const allTodoIds = [...new Set([...entries.map((e) => e.todoId), ...watchedTodoIds])];
   const todosById = new Map<
     string,
-    { id: string; title: string; phase: string; latestBuildId: string | null }
+    { id: string; title: string; mode: string; phase: string; latestBuildId: string | null }
   >();
   if (allTodoIds.length > 0) {
     for (const row of root
       .select({
         id: todo.id,
         title: todo.title,
+        mode: todo.mode,
         phase: todo.phase,
         latestBuildId: todo.latestBuildId,
         archivedAt: todo.archivedAt,
@@ -199,6 +211,7 @@ export function classifyBatchItemsFromDb(
       todosById.set(row.id, {
         id: row.id,
         title: row.title,
+        mode: row.mode,
         phase: row.phase,
         latestBuildId: row.latestBuildId,
       });
@@ -219,6 +232,11 @@ export function classifyBatchItemsFromDb(
           .map((s) => s.id),
   );
 
+  const selfWatching = readActiveTodoWatches(root, [...todosById.keys()]);
+  const needsOwner = (row: { id: string; mode: string; phase: string }): boolean =>
+    (row.phase === 'needs_input' && !restsOnResult(row)) ||
+    (row.phase === 'waiting_merge' && !selfWatching.has(row.id));
+
   const items: BatchSummaryItem[] = [];
   const seen = new Set<string>();
   for (const entry of entries) {
@@ -228,8 +246,10 @@ export function classifyBatchItemsFromDb(
     const title = row.title ?? entry.title ?? entry.todoId;
     const phase = row.phase;
     let group: BatchSummaryItem['group'];
-    if (phase === 'needs_input' || phase === 'waiting_merge') {
+    if (needsOwner(row)) {
       group = 'needs_you';
+    } else if (phase === 'waiting_merge') {
+      group = 'still_working';
     } else if (entry.status === 'failed' || entry.status === 'stopped' || phase === 'failed') {
       group = 'failed';
     } else {
@@ -247,7 +267,7 @@ export function classifyBatchItemsFromDb(
     if (seen.has(watchedId)) continue;
     const row = todosById.get(watchedId);
     if (row === undefined || row.phase === 'stopped') continue;
-    if (row.phase === 'needs_input' || row.phase === 'waiting_merge') {
+    if (needsOwner(row)) {
       items.push({
         todoId: row.id,
         title: row.title,
@@ -257,6 +277,7 @@ export function classifyBatchItemsFromDb(
     } else if (
       row.phase === 'building' ||
       row.phase === 'queued' ||
+      row.phase === 'waiting_merge' ||
       (row.latestBuildId !== null && liveSessions.has(row.latestBuildId))
     ) {
       items.push({

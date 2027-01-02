@@ -392,6 +392,94 @@ describe('dispatch_task scopeQuotes verbatim slicing, attachment binding & anti-
     expect(specB).not.toContain('att-feedback-1.png');
   });
 
+  test('names each picture of the message that went to no task, until it went to one', async () => {
+    const { s } = createRig();
+    const threadId = 'chief-scope-left';
+    const token = (name: string) => `![${name}.png](attachment:${s.team.id}/att-${name}-1.png)`;
+    const [login, export_, chart] = ['login', 'export', 'chart'].map(token) as [
+      string,
+      string,
+      string,
+    ];
+    seedOwnerTurn(
+      s,
+      threadId,
+      'msg-left',
+      `登录页的按钮偏了\n导出没有反应\n${login}\n${export_}\n${chart}`,
+    );
+    const deps = depsOf(s, threadId, ['msg-left'], 'turn-left');
+    const runtime = createCoordinatorDispatchRuntime(deps);
+    const dispatch = async (title: string, scopeQuotes: string[]) =>
+      (await handleDispatchTask(deps, runtime, { title, scopeQuotes })) as Record<string, unknown>;
+
+    const first = await dispatch('修复登录按钮', ['登录页的按钮偏了']);
+    expect(first.ownerFilesNotSent).toEqual([login, export_, chart]);
+    expect(first.ownerFilesNote).toContain('read_attachment');
+
+    const second = (await handleMessageTask(deps, runtime, {
+      taskId: String(first.todoId),
+      scopeQuotes: [login],
+    })) as Record<string, unknown>;
+    expect(second.ownerFilesNotSent).toEqual([export_, chart]);
+
+    const third = await dispatch('修复导出', ['导出没有反应', export_, chart]);
+    expect(third).not.toHaveProperty('ownerFilesNotSent');
+  });
+
+  test('knows a picture by its id or its name, however the rest of its line was copied', async () => {
+    const { s } = createRig();
+    const threadId = 'chief-scope-miscopied';
+    const token = (name: string) => `![${name}.png](attachment:${s.team.id}/att-${name}-2.png)`;
+    const [login, price, chart] = ['login', 'price', 'chart'].map(token) as [
+      string,
+      string,
+      string,
+    ];
+    seedOwnerTurn(
+      s,
+      threadId,
+      'msg-miscopied',
+      `登录页的按钮偏了。价格页也修一下\n${login}\n${price}\n${chart}`,
+    );
+    const deps = depsOf(s, threadId, ['msg-miscopied'], 'turn-miscopied');
+    const runtime = createCoordinatorDispatchRuntime(deps);
+    const dispatch = async (args: Record<string, unknown>) =>
+      (await handleDispatchTask(deps, runtime, args)) as Record<string, unknown>;
+
+    const first = await dispatch({
+      title: '修复登录按钮',
+      scopeQuotes: ['登录页的按钮偏了。', login.replace('.png)', ')')],
+    });
+    expect(first.ownerFilesNotSent).toEqual([price, chart]);
+
+    const second = await dispatch({
+      title: '修复价格页',
+      scopeQuotes: [`价格页也修一下\nprice.png`],
+      ownerMessageIds: ['msg-miscopied'],
+    });
+    expect(second.ownerFilesNotSent).toEqual([chart]);
+
+    await expect(dispatch({ title: '别的', scopeQuotes: ['other.png'] })).rejects.toThrow(
+      /copied verbatim/,
+    );
+  });
+
+  test('says nothing about files when the whole message goes to one task', async () => {
+    const { s } = createRig();
+    const threadId = 'chief-scope-whole';
+    seedOwnerTurn(
+      s,
+      threadId,
+      'msg-whole',
+      `看看这张图\n![a.png](attachment:${s.team.id}/att-whole-1.png)`,
+    );
+    const deps = depsOf(s, threadId, ['msg-whole'], 'turn-whole');
+    const result = (await handleDispatchTask(deps, createCoordinatorDispatchRuntime(deps), {
+      title: '查看截图里的问题',
+    })) as Record<string, unknown>;
+    expect(result).not.toHaveProperty('ownerFilesNotSent');
+  });
+
   test('rejects a 2nd unscoped new dispatch in the same turn to prevent cloning the full prompt', async () => {
     const { s } = createRig();
     const threadId = 'chief-scope-anticlone';
@@ -605,9 +693,33 @@ describe('dispatch_task scopeQuotes verbatim slicing, attachment binding & anti-
     await expect(
       handleMessageTask(deps, runtime, { taskId: liveTodoId, text: '看 attachment:t/x.png' }),
     ).rejects.toThrow(/attachment tokens/i);
+    await expect(handleMessageTask(deps, runtime, { taskId: liveTodoId })).rejects.toThrow(
+      /already went to task "订单导出"/,
+    );
     const steered = (await handleMessageTask(deps, runtime, {
       taskId: liveTodoId,
+      scopeQuotes: [USER_TEXT.split('\n')[0]],
     })) as Record<string, unknown>;
     expect(steered.ok).toBe(true);
+  });
+
+  test('a whole owner message sent to a running task is not dispatched whole as well', async () => {
+    const { s, runnerId } = createRig();
+    const threadId = 'chief-scope-steer-first';
+    seedOwnerTurn(s, threadId, 'msg-steer-first', USER_TEXT);
+    const deps = depsOf(s, threadId, ['msg-steer-first'], 'turn-steer-first');
+    const runtime = createCoordinatorDispatchRuntime(deps);
+    const liveTodoId = seedSessionAndTodo(s, runnerId, {
+      todoId: 'todo-steer-first',
+      sessionId: 'sess-steer-first',
+      title: 'Live task',
+      archived: false,
+      phase: 'building',
+      sessionStatus: 'opening',
+    });
+    await handleMessageTask(deps, runtime, { taskId: liveTodoId });
+    await expect(handleDispatchTask(deps, runtime, { title: '订单导出' })).rejects.toThrow(
+      /scopeQuotes/,
+    );
   });
 });

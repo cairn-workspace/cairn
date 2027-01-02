@@ -348,20 +348,41 @@ describe('EventQuotaRefresher narrow event gate', () => {
     ).toEqual(['a1']);
     await h.refresher.whenIdle();
     expect(usageFn).toHaveBeenCalledTimes(5);
-    // Success resets failure backoff to the 10m success cooldown.
+    // Success ends the failure backoff; window focus then waits for the 10m cooldown.
     const afterSuccess = h.refresher.getQuotaSync('antigravity', 'a1');
     expect(afterSuccess.lastError).toBeUndefined();
     await h.advance(60_001);
     expect(
-      h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).scheduled,
+      h.refresher.ensureFresh({ trigger: 'workbench_visible', accountIds: ['a1'] }).scheduled,
     ).toEqual([]);
     await h.advance(10 * 60_000);
     expect(
-      h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).scheduled,
+      h.refresher.ensureFresh({ trigger: 'workbench_visible', accountIds: ['a1'] }).scheduled,
     ).toEqual(['a1']);
     await h.refresher.whenIdle();
     h.refresher.dispose();
   });
+
+  test.each(['panel_open', 'tray_open', 'manual_refresh'] as const)(
+    '%s reads again once the last read is a minute old, and not before',
+    async (trigger) => {
+      const usageFn = vi.fn(async () => ({
+        kind: 'available',
+        rateLimited: false,
+        windows: [{ id: 'w', name: 'w', usedPercent: 55 }],
+      }));
+      const h = createHarness({ accountIds: ['a1'], accountUsage: usageFn });
+      h.refresher.ensureFresh({ trigger, accountIds: ['a1'] });
+      await h.refresher.whenIdle();
+      await h.advance(59_000);
+      expect(h.refresher.ensureFresh({ trigger, accountIds: ['a1'] }).scheduled).toEqual([]);
+      await h.advance(1_001);
+      expect(h.refresher.ensureFresh({ trigger, accountIds: ['a1'] }).scheduled).toEqual(['a1']);
+      await h.refresher.whenIdle();
+      expect(usageFn).toHaveBeenCalledTimes(2);
+      h.refresher.dispose();
+    },
+  );
 
   test('settled exhausted window reset bypasses 10m cooldown only after 30s settle buffer', async () => {
     const resetMs = T0 + 120_000;
@@ -379,17 +400,21 @@ describe('EventQuotaRefresher narrow event gate', () => {
       ],
     }));
     const h = createHarness({ accountIds: ['a1'], accountUsage: usageFn });
-    h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] });
+    h.refresher.ensureFresh({ trigger: 'workbench_visible', accountIds: ['a1'] });
     await h.refresher.whenIdle();
 
     // Before reset: cooldown.
     await h.advance(60_000);
-    expect(h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).skipped).toEqual({
+    expect(
+      h.refresher.ensureFresh({ trigger: 'workbench_visible', accountIds: ['a1'] }).skipped,
+    ).toEqual({
       'antigravity:a1': 'cooldown',
     });
     // Reset just happened (<30s settle): still cooldown.
     await h.advance(60_000 + 10_000);
-    expect(h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).skipped).toEqual({
+    expect(
+      h.refresher.ensureFresh({ trigger: 'workbench_visible', accountIds: ['a1'] }).skipped,
+    ).toEqual({
       'antigravity:a1': 'cooldown',
     });
     // Reset + 31s (still within 10m attempt cooldown): allowed bypass.

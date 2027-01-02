@@ -125,7 +125,13 @@ test("moving takes this computer's content to the server and keeps this computer
   expect(far.moves).toEqual([
     {
       url: `${local.origin}/api/server/host-migration/move`,
-      body: { targetOrigin: FAR, targetAuthToken: "far", enrollLocalRunner: true },
+      body: {
+        targetOrigin: FAR,
+        targetAuthToken: "far",
+        enrollLocalRunner: true,
+        enrollTargetRunner: true,
+        repointOtherRunners: true,
+      },
     },
   ]);
   expect(far.runners[0]).toEqual({ origin: FAR, token: "far" });
@@ -179,9 +185,6 @@ test("after moving, the next launch runs tasks here again", async () => {
   const { app, far, host } = await openHere({ ...DONE, ...moved });
   await app.waitUntil(() => far.runners.length === 1);
   await app.waitFor("project-open-p1");
-  await app.keyboard.press("mod+,");
-  await app.press("settings-nav-general");
-  expect(app.shows("本机执行任务")).toBe(true);
   expect(host.stops).toBe(0);
 });
 
@@ -231,9 +234,11 @@ test("a server that ended is started again and its new address is used", async (
   expect(local.asked.at(-1)).toBe("http://127.0.0.1:5002/api/bootstrap");
 });
 
-test("signing in to another server stops this computer's own", async () => {
+test("signing in to another server as client-only stops this computer's own", async () => {
   const { app, host } = await openHere(DONE);
   await app.press("pairing-use-server-btn");
+  await app.waitFor("sign-in-run-tasks-here");
+  await app.nativeEvent("sign-in-run-tasks-here", "change", { checked: false });
   await signInFar(app);
   await app.waitFor("project-open-p1");
   expect(host.starts).toBe(0);
@@ -279,15 +284,11 @@ test("the first message on a new server asks for a model, then opens the Coordin
   expect(app.shows("梳理今日待办")).toBe(true);
 });
 
-test("the account shows the GitHub name, picture and login once GitHub is connected", async () => {
+test("the sidebar shows the GitHub name and picture once GitHub is connected", async () => {
   const { app } = await openHere(SAVED);
   await app.waitFor("project-open-p1");
   expect(app.shows("Ada Lovelace")).toBe(true);
   expect(app.shows("account-picture")).toBe(true);
-  await app.keyboard.press("mod+,");
-  await app.press("settings-nav-general");
-  await app.waitFor("account-name");
-  expect(app.shows("GitHub · octocat")).toBe(true);
   expect(app.texts().join(" ")).not.toContain("Cairn 账号");
 });
 
@@ -387,4 +388,29 @@ test("shows non-blocking backend update banner when busy sidecar defers restart 
   await app.waitUntil(() => starts >= 1);
   expect(app.shows("backend-update-notice")).toBe(false);
   expect(stops).toBe(0);
+});
+
+test("desktop sign-in defaults runsTasksHere=true and turning toggle off signs in as client-only", async () => {
+  const { app: defaultApp } = await openHere(DONE, { bundled: true });
+  await defaultApp.waitFor("pairing-use-server-btn");
+  await defaultApp.press("pairing-use-server-btn");
+  await defaultApp.waitFor("sign-in-run-tasks-here");
+  await signInFar(defaultApp);
+  await defaultApp.waitUntil(() => {
+    const raw = defaultApp.storage()[STORAGE_KEYS.HOST];
+    return Boolean(raw && JSON.parse(raw).url === FAR);
+  });
+  expect(JSON.parse(defaultApp.storage()[STORAGE_KEYS.HOST]).runsTasksHere).toBe(true);
+
+  const { app: clientOnlyApp } = await openHere(DONE, { bundled: true });
+  await clientOnlyApp.waitFor("pairing-use-server-btn");
+  await clientOnlyApp.press("pairing-use-server-btn");
+  await clientOnlyApp.waitFor("sign-in-run-tasks-here");
+  await clientOnlyApp.nativeEvent("sign-in-run-tasks-here", "change", { checked: false });
+  await signInFar(clientOnlyApp);
+  await clientOnlyApp.waitUntil(() => {
+    const raw = clientOnlyApp.storage()[STORAGE_KEYS.HOST];
+    return Boolean(raw && JSON.parse(raw).url === FAR);
+  });
+  expect(JSON.parse(clientOnlyApp.storage()[STORAGE_KEYS.HOST]).runsTasksHere).toBeUndefined();
 });

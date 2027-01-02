@@ -153,3 +153,43 @@ test("seeded randomized interleaving preserves frozen anchor keys for all prior 
     }
   }
 });
+
+test("defers earlier-page HTML artifacts while hasEarlier is true and while recordsLoading is true", () => {
+  const recentOnly: TraceItem[] = [
+    item("user", 4, 2000, "Follow up"),
+    item("work", 5, 2010),
+    item("assistant", 6, 2200, "Second turn"),
+  ];
+  const a1 = art("earlier-1", 1, 1050);
+  const a2 = art("earlier-2", 2, 1150);
+  const a3 = art("later-1", 3, 2050);
+
+  const whileLoading = anchorTaskArtifacts([], [a1, a2, a3], [], { recordsLoading: true });
+  expect(whileLoading.byItemKey.size).toBe(0);
+  expect(whileLoading.unanchored).toEqual([]);
+
+  const initialTail = anchorTaskArtifacts(recentOnly, [a1, a2, a3], ["Second turn"], {
+    hasEarlier: true,
+    recordsLoading: false,
+  });
+  expect(initialTail.unanchored).toEqual([]);
+  expect(initialTail.byItemKey.get("oar-1-1-6")?.map((f) => f.attachmentId)).toEqual(["later-1"]);
+
+  const withEarlier: TraceItem[] = [
+    item("user", 1, 1000, "Initial request"),
+    item("work", 2, 1010),
+    item("assistant", 3, 1200, "First turn"),
+    ...recentOnly,
+  ];
+  const afterScrollUp = anchorTaskArtifacts(
+    withEarlier,
+    [a1, a2, a3],
+    ["First turn", "Second turn"],
+    { hasEarlier: false, recordsLoading: false },
+  );
+  expect(afterScrollUp.byItemKey.get("oar-1-1-3")?.map((f) => f.attachmentId)).toEqual([
+    "earlier-1",
+    "earlier-2",
+  ]);
+  expect(afterScrollUp.byItemKey.get("oar-1-1-6")?.map((f) => f.attachmentId)).toEqual(["later-1"]);
+});

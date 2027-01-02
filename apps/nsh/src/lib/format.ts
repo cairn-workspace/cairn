@@ -63,13 +63,13 @@ export function phaseLabel(phase?: string | null): string {
   if (p === "confirm") return t("format.phase.confirm");
   if (p === "needs_input") return t("format.phase.needsInput");
   if (p === "waiting_merge") return t("format.phase.waitingMerge");
-  if (p === "closed") return t("format.phase.closed");
+  if (p === "closed") return t("format.phase.done");
   if (p.includes("run") || p.includes("work") || p.includes("build")) return t("format.phase.running");
   if (p.includes("plan")) return t("format.phase.planning");
   if (p.includes("wait") || p.includes("ask") || p.includes("need")) return t("format.phase.awaitingYou");
   if (p.includes("review")) return t("format.phase.review");
   if (p.includes("fail") || p.includes("error")) return t("format.phase.failed");
-  if (p.includes("stop") || p.includes("cancel")) return t("format.phase.stopped");
+  if (p.includes("stop") || p.includes("cancel")) return t("format.phase.done");
   if (p.includes("done") || p.includes("complete") || p.includes("merged") || p.includes("landed"))
     return t("format.phase.done");
   return phase ?? t("format.phase.standby");
@@ -505,6 +505,28 @@ export function formatResetMoment(ts?: string | number | null, now: number = Dat
   if (!ts || !time) return "";
   const d = new Date(ts);
   return d.toDateString() === new Date(now).toDateString() ? time : `${d.getMonth() + 1}/${d.getDate()} ${time}`;
+}
+
+export function formatQuotaWaitMoment(ts?: string | number | null, now: number = Date.now()): string {
+  if (ts === undefined || ts === null || ts === "") return "";
+  const ms = typeof ts === "number" ? ts : new Date(ts).getTime();
+  if (!Number.isFinite(ms) || ms <= 0) return "";
+  const time = formatTimeShort(ms);
+  if (!time) return "";
+  const at = new Date(ms);
+  const dayDiff = Math.round((startOfDay(at) - startOfDay(new Date(now))) / DAY_MS);
+  const dayLabel =
+    dayDiff <= 0
+      ? t("cadence.today")
+      : dayDiff === 1
+        ? t("cadence.tomorrow")
+        : dayDiff <= 6
+          ? t(WEEKDAY_KEYS[at.getDay()]!)
+          : formatMonthDay(at);
+  const moment = `${dayLabel} ${time}`;
+  if (ms <= now) return moment;
+  const remaining = formatQuotaResetCountdown(at.toISOString(), now);
+  return remaining ? t("format.waitMomentWithRemaining", { moment, remaining }) : moment;
 }
 
 export function formatQuotaPercent(value: number): string {

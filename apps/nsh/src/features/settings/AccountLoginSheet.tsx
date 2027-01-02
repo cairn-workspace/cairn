@@ -9,11 +9,9 @@ import {
   accountLogin,
   beginAccountLogin,
   type LoginSheetWindow,
-  organizingTopModels,
   renameMachineAccount,
   sendAccountLoginCode,
   stopAccountLogin,
-  triggerOrganizeFavoriteModels,
 } from "../../store/app-store";
 import { CopyButton } from "../../ui/copy-button";
 import { EngineMark, Icon } from "../../ui/icons";
@@ -21,7 +19,7 @@ import { Spinner } from "../../ui/loading";
 import { SHEET_INPUT } from "../../ui/fields";
 import { MacButton } from "../../ui/primitives";
 import { FormSheet, SheetCard, SheetRow } from "../../ui/settings-parts";
-import { accountVendorReportsQuota, isAccountVendor } from "../../../../../packages/shared/src/models/runner-accounts";
+import { accountVendorShowsQuota, isAccountVendor } from "../../../../../packages/shared/src/models/runner-accounts";
 
 const WAITING: Record<"starting" | "open-url" | "enter-code" | "scan" | "completed" | "failed" | "cancelled", I18nKey | null> = {
   starting: "accountLogin.state.starting",
@@ -53,21 +51,20 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
   const checking = () => login()?.checkingCode === true;
   const asksCode = () => state() === "enter-code";
   const failed = () => state() === "failed";
-  const isWebQuota = () => login()?.mode === "web_quota";
   const qrScanned = () =>
     state() === "scan" && (status()?.identity === "qr:scanned" || status()?.identity === "scanned");
   const spins = () =>
     !outcome() && !failed() && (checking() || state() === "starting" || state() === "open-url" || state() === "scan");
   const quotaFollows = () => {
     const key = vendor();
-    return outcome()?.kind !== "already-there" && (!isAccountVendor(key) || accountVendorReportsQuota(key));
+    return outcome()?.kind !== "already-there" && (!isAccountVendor(key) || accountVendorShowsQuota(key));
   };
   const repeated = () => outcome()?.kind === "already-there";
   const parsedError = () => (failed() ? parseAccountLoginError(status()?.error ?? "") : null);
+
   const line = () => {
     const result = outcome();
     if (result) {
-      if (isWebQuota()) return t("accountLogin.webQuotaOutcome");
       return t(OUTCOME[result.kind], { name: result.name ?? t("accountLogin.unnamed", { provider: providerName(vendor()) }) });
     }
     if (failed()) {
@@ -76,7 +73,6 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
       return t("accountLogin.failed", { error: parsed?.summary ?? status()?.error ?? "" });
     }
     if (qrScanned()) return t("accountLogin.state.scanned");
-    if (state() === "scan" && isWebQuota()) return t("accountLogin.state.webQuotaScan");
     const key = WAITING[state()];
     return checking() ? t("accountLogin.checking") : key ? t(key) : "";
   };
@@ -106,12 +102,10 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
       testID="account-login-sheet"
       open={login() !== null}
       icon={<EngineMark runtime={vendor()} size={22} />}
-      title={isWebQuota()
-        ? t("accountLogin.webQuotaTitle", { provider: providerName(vendor()) })
-        : t("accountLogin.title", {
-            action: login()?.accountId ? t("accountLogin.actionRelogin") : t("accountLogin.actionAdd"),
-            provider: providerName(vendor()),
-          })}
+      title={t("accountLogin.title", {
+        action: login()?.accountId ? t("accountLogin.actionRelogin") : t("accountLogin.actionAdd"),
+        provider: providerName(vendor()),
+      })}
       confirm={outcome() ? t("accountLogin.confirmDone") : failed() ? t("accountLogin.confirmRetry") : t("accountLogin.confirmContinue")}
       busy={checking() || state() === "starting"}
       disabled={!outcome() && !failed() && !(asksCode() && code().trim().length > 0)}
@@ -123,18 +117,16 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
         <SheetRow label={t("accountLogin.savedOn")}>
           <Text class="text-[13px] text-muted-foreground">{login()?.hostName ?? ""}</Text>
         </SheetRow>
-        <If when={!isWebQuota()}>
-          <SheetRow label={t("accountLogin.aliasLabel")} hint={t("accountLogin.aliasHint")}>
-            <Input
-              testID="account-login-label"
-              value={customLabel()}
-              onChange={(e) => customLabel.set(e.value)}
-              placeholder={t("accountLogin.aliasPlaceholder")}
-              class={SHEET_INPUT}
-              style={{ width: fieldWidth(210) }}
-            />
-          </SheetRow>
-        </If>
+        <SheetRow label={t("accountLogin.aliasLabel")} hint={t("accountLogin.aliasHint")}>
+          <Input
+            testID="account-login-label"
+            value={customLabel()}
+            onChange={(e) => customLabel.set(e.value)}
+            placeholder={t("accountLogin.aliasPlaceholder")}
+            class={SHEET_INPUT}
+            style={{ width: fieldWidth(210) }}
+          />
+        </SheetRow>
         <View class="gap-3 py-3" style={{ minHeight: 140 }}>
           <View class="min-h-[19px] flex-row items-center gap-2">
             <If when={spins()}>
@@ -199,27 +191,6 @@ export function AccountLoginSheet(props: { window: LoginSheetWindow }) {
             <Text testID="account-login-quota-note" class="pl-6 text-[12px] text-muted-foreground">
               {t("accountLogin.quotaPending")}
             </Text>
-          </If>
-          <If when={outcome()?.kind === "added" && !isWebQuota()}>
-            <View
-              testID="account-login-organize-row"
-              class="flex-row items-center justify-between gap-2.5 rounded-[10px] border-[0.5px] border-hairline bg-background px-3 py-2"
-              style={{ borderCurve: "continuous" }}
-            >
-              <Text class="min-w-0 flex-1 text-[12px] leading-[17px] text-muted-foreground">
-                {t("accountLogin.organizeHint")}
-              </Text>
-              <MacButton
-                testID="account-login-organize-favorites"
-                busy={organizingTopModels()}
-                disabled={organizingTopModels()}
-                label={organizingTopModels() ? t("models.organizing") : t("accountLogin.organizeCta")}
-                onPress={() => {
-                  void triggerOrganizeFavoriteModels();
-                  close();
-                }}
-              />
-            </View>
           </If>
           <If when={status()?.userCode}>
             {(userCode) => (

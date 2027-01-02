@@ -1015,17 +1015,10 @@ test('OAR vNext single-task lifecycle survives warm-idle dispose, epoch re-entry
       runtimeSessionId: NATIVE_SESSION_ID,
     });
 
-    const completionNotice = first.db
-      .select()
-      .from(notification)
-      .where(eq(notification.entityId, workerSessionId))
-      .all();
-    expect(completionNotice).toHaveLength(1);
-    expect(completionNotice[0]).toMatchObject({
-      type: 'todo_done',
-      readAt: null,
-      deliveryStatus: 'none',
-    });
+    // The Coordinator tells the owner; the Worker's own end writes no notification.
+    expect(
+      first.db.select().from(notification).where(eq(notification.entityId, workerSessionId)).all(),
+    ).toEqual([]);
 
     finalReadback = await readOwnerRecords(first.url, workerSessionId);
     assertContiguousUnique(finalReadback.records);

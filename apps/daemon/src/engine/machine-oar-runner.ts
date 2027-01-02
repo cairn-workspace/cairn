@@ -21,8 +21,7 @@ import { loadOptionalRunnerCapabilities } from '../inventory/capabilities/runner
 import { probeDarwinMemoryPressureLevel } from '../inventory/memory-probe.js';
 import { startLocalSessionAutoIndex } from '../inventory/sessions/local-session-auto-index.js';
 import { startOutsideUsageReports } from '../inventory/usage/outside-usage-reports.js';
-import { createMobileBridge } from '../machine/mobile/mobile-bridge.js';
-import { mobileRuntime } from '../machine/mobile/mobile-runtime-adapters.js';
+import { ScriptWatches } from '../machine/script-watches.js';
 import { TaskApps } from '../machine/task-apps.js';
 import { createTaskSleepPrevention } from '../machine/task-sleep-prevention.js';
 import {
@@ -73,6 +72,7 @@ import {
   SCRATCH_NO_REPO_WORKER_NOTE,
 } from './machine-oar-runner/types.js';
 import { createWorkspaceReclaimer } from './machine-oar-runner/workspace-reclaim.js';
+import { createOarLifecycleStore } from './oar/lifecycle-store.js';
 import { isRunnerAccountVendor, RunnerAccountsManager } from './oar/runner-accounts.js';
 import {
   type OarWorkerAdapterOptions,
@@ -124,6 +124,12 @@ export async function connectOarMachineRunner(
     log: (line) => options.logger.machine(line),
     signal: options.signal,
   });
+  const scriptWatches = new ScriptWatches({
+    home: options.paths.home,
+    report: (body) => authenticated.client.reportScriptWatchEvent(body, options.signal),
+    log: (line) => options.logger.machine(line),
+    signal: options.signal,
+  });
   let isServerShutdown = () => false;
   const { reclaimFinishedWorkspaces, diskGuard } = createWorkspaceReclaimer({
     workspaces,
@@ -135,6 +141,7 @@ export async function connectOarMachineRunner(
     activeSessionIds,
     portAllocator,
     taskApps,
+    scriptWatches,
     isServerShutdown: () => isServerShutdown(),
     ...(options.measureDisk !== undefined ? { measureDisk: options.measureDisk } : {}),
     ...(options.diskFloorMb !== undefined ? { diskFloorMb: options.diskFloorMb } : {}),
@@ -144,9 +151,6 @@ export async function connectOarMachineRunner(
   const { desktop, speech } = await loadOptionalRunnerCapabilities(options, () =>
     triggerPresenceIfConnected(),
   );
-  const mobileBridge =
-    options.mobileBridge ??
-    createMobileBridge({ adapters: mobileRuntime.createDefaultMobileAdapters() });
   options.bindDesktopStateChange?.(() => triggerPresenceIfConnected());
 
   const accounts =
@@ -189,6 +193,7 @@ export async function connectOarMachineRunner(
   isServerShutdown = () => presence.isServerShutdown();
   triggerPresenceIfConnected = () => presence.triggerPresenceIfConnected();
 
+  let repointStream = () => {};
   const handlers = createRunnerStreamHandlers({
     paths: options.paths,
     logger: options.logger,
@@ -199,6 +204,7 @@ export async function connectOarMachineRunner(
     client: authenticated.client,
     desktop,
     taskApps,
+    scriptWatches,
     machineTools: options.machineTools,
     accounts,
     accountProber,
@@ -210,6 +216,7 @@ export async function connectOarMachineRunner(
     portAllocator,
     workspaces,
     ...(options.worker?.adapter !== undefined ? { workerAdapter: options.worker.adapter } : {}),
+    onRepoint: () => repointStream(),
   });
   const unwatchAccounts = accounts.watch((change) => {
     if (change?.kind === 'progressive') {
@@ -323,6 +330,10 @@ export async function connectOarMachineRunner(
     };
     let sawFirstRecord = false;
     let initialNextOarSeq = 0;
+    // The checkout is already on record, and the spool may hold records that come next.
+    const continuesEpoch =
+      createOarLifecycleStore(options.paths.home).persistedStateFor(event.sessionId)?.runEpoch ===
+      event.runEpoch;
     const observedVendor =
       event.runtime !== undefined && isRunnerAccountVendor(event.runtime) ? event.runtime : null;
     const observedCtx: typeof ctx = {
@@ -453,21 +464,23 @@ export async function connectOarMachineRunner(
             await preparing.flush();
             return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
           }
-          initialNextOarSeq = await appendAtNextOarSeq(ctx.append, {
-            sessionId: event.sessionId,
-            runEpoch: event.runEpoch,
-            record: {
-              at: Date.now(),
-              kind: 'tool',
-              payload: workspaceCheckoutStreamPayload({
-                branch: prepared.branch,
-                baseBranch: prepared.defaultBranch ?? null,
-                cwd: prepared.cwd,
-                status: 'ok',
-                reason: null,
-              }),
-            },
-          });
+          if (!continuesEpoch) {
+            initialNextOarSeq = await appendAtNextOarSeq(ctx.append, {
+              sessionId: event.sessionId,
+              runEpoch: event.runEpoch,
+              record: {
+                at: Date.now(),
+                kind: 'tool',
+                payload: workspaceCheckoutStreamPayload({
+                  branch: prepared.branch,
+                  baseBranch: prepared.defaultBranch ?? null,
+                  cwd: prepared.cwd,
+                  status: 'ok',
+                  reason: null,
+                }),
+              },
+            });
+          }
           const extra = await prepareAdditionalWorkspaces({
             workspaces,
             workspacesRoot: options.paths.workspacesDir,
@@ -757,6 +770,9 @@ export async function connectOarMachineRunner(
       ? { maxBackoffMs: options.worker.maxBackoffMs }
       : {}),
   });
+  repointStream = () => {
+    void stream.dispose();
+  };
   presence.setDispatcher({
     abort: (ev) => stream.dispatcher.abort(ev),
     heldSessions: () =>
@@ -792,8 +808,8 @@ export async function connectOarMachineRunner(
     keepAwakeStop: () => keepAwake.stop(),
     ptySessions: handlers.ptySessions,
     taskApps,
+    scriptWatches,
     desktop,
-    mobileBridge,
     machineTools: options.machineTools,
     ...(options.selfUpdate !== undefined ? { selfUpdate: options.selfUpdate } : {}),
     isRelaysIdle: handlers.isRelaysIdle,

@@ -67,11 +67,11 @@ async function openRemoteSettings(options: {
   await app.waitFor("settings-window");
   await app.press("settings-nav-advanced");
   await app.press("settings-nav-remote");
-  await app.waitFor("pairing-new");
+  await app.waitFor("remote-add-device-btn");
   return app;
 }
 
-test("native RemoteSection and PairingSheet render reachable Tailscale/LAN QR and route switcher without 127.0.0.1", async () => {
+test("native RemoteSection and PairingSheet render reachable Tailscale/LAN route switcher without QR or 127.0.0.1", async () => {
   const tailnetUrl = "http://100.64.0.10:8787";
   const lanUrl = "http://192.168.1.20:8787";
   const app = await openRemoteSettings({
@@ -89,11 +89,10 @@ test("native RemoteSection and PairingSheet render reachable Tailscale/LAN QR an
   await app.wait(900);
   await app.screenshot(`${shotDir}/01-remote-section-light.png`).catch(() => undefined);
 
-  await app.press("pairing-new");
-  await app.chooseMenuItem("配对新设备");
+  await app.press("remote-add-device-btn");
   await app.waitFor("pairing-sheet");
-  await app.waitFor("pairing-qr");
   await app.waitFor("pairing-code");
+  expect(app.shows("pairing-qr")).toBe(false);
   expect(app.texts().join(" ")).toContain(tailnetUrl);
   expect(app.texts().filter((line) => line !== LOCAL_SERVER).join(" ")).not.toContain("127.0.0.1");
   await app.wait(1100);
@@ -117,8 +116,7 @@ test("native RemoteSection and PairingSheet hide QR and never show 127.0.0.1 whe
   await app.waitFor("text:暂未检测到远程地址");
   expect(app.texts().filter((line) => line !== LOCAL_SERVER).join(" ")).not.toContain("127.0.0.1");
 
-  await app.press("pairing-new");
-  await app.chooseMenuItem("配对新设备");
+  await app.press("remote-add-device-btn");
   await app.waitFor("pairing-sheet");
   await app.waitFor("pairing-code");
   expect(app.shows("pairing-qr")).toBe(false);

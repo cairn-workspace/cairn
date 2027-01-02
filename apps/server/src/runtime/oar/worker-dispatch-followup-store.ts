@@ -2,11 +2,13 @@ import {
   ASK_USER_QUESTION_KIND,
   buildQuestionAnswerRecordPayload,
   type InputOrigin,
+  isMainCatchUpClientMessageId,
   LIVE_OR_WARM_OAR_SESSION_STATUSES,
   machineOarWorkerDisposeEventSchema,
   type OarWorkerShipSpec,
   type QuestionAnswerRecordPayload,
   type StreamRecord,
+  SYSTEM_INPUT,
   shipClientMessageId,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
@@ -45,6 +47,8 @@ type PendingOarInput = {
   machineId: string;
   clientMessageId: string;
   text: string;
+  origin?: InputOrigin | undefined;
+  interrupt?: boolean | undefined;
   sentAt: number;
   outcome?: 'landed' | 'queued' | 'rejected';
   confirmedAt?: number;
@@ -90,12 +94,14 @@ export function clearPendingOarWorkerInput(
 export function listUnconfirmedOarWorkerInputsForMachine(
   machineId: string,
   now = nowMs(),
+  options?: { minAgeMs?: number },
 ): PendingOarInput[] {
+  const minAgeMs = options?.minAgeMs ?? OAR_INPUT_DELIVERY_TIMEOUT_MS;
   const out: PendingOarInput[] = [];
   for (const item of pendingOarInputs.values()) {
     if (item.machineId !== machineId) continue;
     if (item.confirmedAt !== undefined) continue;
-    if (now - item.sentAt < OAR_INPUT_DELIVERY_TIMEOUT_MS) continue;
+    if (now - item.sentAt < minAgeMs) continue;
     out.push(item);
   }
   return out;
@@ -132,6 +138,8 @@ const SETTLED_OAR_FOLLOWUP_STATUSES = new Set<string>([
 ]);
 
 const OFFLINE_FOLLOWUP_REASON = 'Runner is offline; queued to run as soon as it reconnects.';
+const NO_ACCOUNT_FOLLOWUP_REASON =
+  'No account can run this now; queued to run as soon as one has quota again.';
 
 export function isLiveOarInputStatus(status: string): status is LiveOarInputStatus {
   return (LIVE_OR_WARM_OAR_SESSION_STATUSES as readonly string[]).includes(status);
@@ -745,8 +753,7 @@ function isCoordinatorFollowup(
   if (followup.origin === 'user' || followup.origin === 'system') return false;
   if (
     followup.clientMessageId?.startsWith('steer-followup-') ||
-    followup.clientMessageId?.startsWith('ship-') ||
-    followup.clientMessageId?.startsWith('main-catch-up-')
+    followup.clientMessageId?.startsWith('ship-')
   ) {
     return true;
   }
@@ -769,6 +776,12 @@ export function resolveFollowupInputOrigin(
   sessionId: string,
   followup: FollowupRow,
 ): InputOrigin {
+  if (
+    followup.clientMessageId !== undefined &&
+    isMainCatchUpClientMessageId(followup.clientMessageId)
+  ) {
+    return SYSTEM_INPUT.mainCatchUp;
+  }
   if (followup.origin === 'system' || followup.clientMessageId?.startsWith('schedule-')) {
     return { kind: 'automation', source: 'schedule' };
   }
@@ -844,14 +857,13 @@ export function enrichLegacyUserRecordOrigin(
   if (followup !== undefined) {
     return { ...withQa, origin: resolveFollowupInputOrigin(db, sessionId, followup) };
   }
+  if (isMainCatchUpClientMessageId(clientMessageId)) {
+    return { ...withQa, origin: SYSTEM_INPUT.mainCatchUp };
+  }
   if (clientMessageId.startsWith('schedule-')) {
     return { ...withQa, origin: { kind: 'automation', source: 'schedule' } };
   }
-  if (
-    clientMessageId.startsWith('steer-followup-') ||
-    clientMessageId.startsWith('ship-') ||
-    clientMessageId.startsWith('main-catch-up-')
-  ) {
+  if (clientMessageId.startsWith('steer-followup-') || clientMessageId.startsWith('ship-')) {
     return { ...withQa, origin: { kind: 'user', source: 'coordinator' } };
   }
   return withQa;
@@ -864,11 +876,13 @@ function followupUserRecordBatch(
 ) {
   const questionAnswer = questionAnswerPayloadForClientMessage(db, followup.clientMessageId);
   const origin =
-    followup.origin === 'system' || followup.clientMessageId?.startsWith('schedule-')
-      ? ('system' as const)
-      : coordinatorOrigin
-        ? ('coordinator' as const)
-        : ('user' as const);
+    followup.clientMessageId !== undefined && isMainCatchUpClientMessageId(followup.clientMessageId)
+      ? SYSTEM_INPUT.mainCatchUp
+      : followup.origin === 'system' || followup.clientMessageId?.startsWith('schedule-')
+        ? ('system' as const)
+        : coordinatorOrigin
+          ? ('coordinator' as const)
+          : ('user' as const);
   return [
     {
       kind: 'user' as const,
@@ -911,7 +925,7 @@ function appendFollowupUserRecordToSupersededEpochSync(
 }
 
 async function appendFollowupWaitingRecord(
-  deps: Pick<OarWorkerDispatchDeps, 'store'>,
+  deps: Pick<OarWorkerDispatchDeps, 'store' | 'machineHub'>,
   row: SessionRow,
   followup: FollowupRow,
 ): Promise<void> {
@@ -925,7 +939,10 @@ async function appendFollowupWaitingRecord(
           event: 'followup_waiting_for_runner',
           machineId: row.machineId,
           ...(followup.clientMessageId ? { clientMessageId: followup.clientMessageId } : {}),
-          reason: OFFLINE_FOLLOWUP_REASON,
+          reason:
+            row.machineId !== null && deps.machineHub.isConnected(row.machineId)
+              ? NO_ACCOUNT_FOLLOWUP_REASON
+              : OFFLINE_FOLLOWUP_REASON,
         },
       },
     ],

@@ -8,74 +8,50 @@ import {
   View,
   type ViewRef,
 } from "nsh";
-import { openMacPermissionPane } from "../../api/auth-and-machines";
 import { t } from "../../i18n";
 import { parseSideChatCommand } from "../../lib/btw-command";
-import { hasMarkdownList } from "../../lib/composer-doc";
 import { draftScopeForView } from "../../lib/composer-drafts";
-import { composerNeedsTwoRows } from "../../lib/composer-layout";
 import {
-  composerBottomControlsWidth,
   quotedComposerBody,
   shouldRestoreClearedQuote,
   shouldRestoreDraftText,
   withOptionalQuote,
 } from "../../lib/composer-shared-behavior";
-import { defaultEffortFor } from "../../lib/format";
-import { mentionsAsText } from "../../lib/mentions";
 import { drawnPagesOf } from "../../lib/message-attachments";
 import {
   createTranscriptScrollState,
 } from "../../lib/transcript-follow";
 import {
-  createSelectionHandlers,
   createTranscriptScroller,
   usePaneArea,
 } from "../../lib/transcript-pane";
-import { TranscriptQuoteContext } from "../../lib/transcript-quote";
+import { createTranscriptQuote, TranscriptQuoteContext } from "../../lib/transcript-quote";
 import { createScopedComposer } from "../../lib/use-scoped-composer";
-import { createVoiceInput } from "../../lib/voice-input";
-import {
-  createVoiceConversation,
-  resolveVoiceHost,
-  unspokenMessageKey,
-} from "../../lib/voice-conversation";
-import { createVoiceSounds } from "../../lib/voice-sounds";
-import { markActiveShortcutTarget, registerShortcutTarget } from "../../lib/window-shortcuts";
+import { markActiveShortcutTarget } from "../../lib/window-shortcuts";
 import {
   activeView,
   askBtwForScope,
-  bootstrapData,
   btwCardFor,
   coordinatorModelChoice,
-  hostConfig,
   mediaViewer,
   modelMetaOf,
   onboardingOpen,
   searchOpen,
   selectedModelChoice,
-  selectionQuote,
   settingsOpen,
-  showToast,
   sideChatAttachmentScope,
   sideChatModelOverrideOf,
   taskModelChoiceOf,
-  uploadPastedFiles,
 } from "../../store/app-store";
 import { createComposerEditor } from "../../ui/composer-editor";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { TEXT_SELECTION_CLASS } from "../../ui/surface-tokens";
-import {
-  ComposerQuoteChip,
-  SelectionCommentOverlay,
-  SideChatModelPicker,
-} from "./ConversationComposer";
+import { SelectionCommentOverlay, SideChatModelPicker } from "./ConversationComposer";
 import { ComposerPlusMenu } from "./ConversationMenus";
 import { FileDropOverlay } from "./FileDropOverlay";
-import { PendingAttachments } from "./MessageAttachments";
 import { SideChatTranscriptBody, TranscriptList } from "./TranscriptList";
-import { SharedComposerShell } from "./SharedComposerShell";
+import { createMessageBox, MessageBox, type QuotedWords } from "./message-box";
 import { SubDialogComposerDock } from "./TranscriptOverlays";
 
 export function SideChatTab(props: { scope?: string; active?: boolean }) {
@@ -88,11 +64,9 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
   const turns = () => entry()?.turns ?? [];
   const loading = () => Boolean(entry()?.loading);
   const pane = usePaneArea(336);
-  const composerWidth = signal(312);
   const composerHeight = signal(72);
-  const quoted = signal<{ msgId: string; text: string } | null>(null);
+  const quoted = signal<QuotedWords | null>(null);
   const farFromLatest = signal(false);
-  let composerBarRef: ViewRef | undefined;
   let scrollRef: ScrollRef | undefined;
   const replyViews = new Map<string, ViewRef>();
   const scrollCtrl = createTranscriptScrollState("top-of-reply");
@@ -176,58 +150,42 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
     return ok;
   };
 
-  const composer = createComposerEditor(
-    () => {
-      if (untracked(talk.active)) talk.saidIt();
-      else if (untracked(voice.active)) voice.finish();
-      else void sendDraft();
+  const box = createMessageBox({
+    startWidth: 312,
+    ids: {
+      bar: "side-chat-composer-bar",
+      input: "side-chat-composer-input",
+      buttons: "side-chat",
+      attachments: `side-chat-pending-attachments-${untracked(scope)}`,
     },
-    undefined,
-    undefined,
-    () => {
-      const last = untracked(turns).findLast((turn) => turn.question.trim().length > 0)?.question;
-      if (last) composer.setText(last);
-    },
-  );
-
-  const voice = createVoiceInput({
-    editor: composer.editor,
-    host: () => hostConfig(),
-    teamId: () => bootstrapData()?.teamId,
-    machines: () => bootstrapData()?.machines ?? [],
-    onProblem: (problem) =>
-      showToast(problem.message, {
-        tone: "warn",
-        action: problem.settings
-          ? {
-              label: t("convPane.openSettings"),
-              testID: "side-chat-voice-open-settings",
-              onPress: () => void openMacPermissionPane("privacy"),
-            }
-          : undefined,
+    shortcuts: { id: shortcutTargetId, kind: "side-chat" },
+    scope,
+    editor: (keys) =>
+      createComposerEditor(keys.submit, undefined, undefined, () => {
+        const last = untracked(turns).findLast((turn) => turn.question.trim().length > 0)?.question;
+        if (last) composer.setText(last);
       }),
-  });
-  cleanup(voice.leave);
-  const talk = createVoiceConversation({
-    voice,
-    words: composer.text,
-    send: () => sendDraft(),
-    stop: async () => {},
-    sending: () => sendAction.pending(),
+    files: scopedComposer,
+    quoted,
+    selectionSource,
+    model: () => ({
+      label: activeModelChoice()?.label || t("composer.selectModel"),
+      chosen: Boolean(activeModelChoice()),
+      thinkingLevels: modelMetaOf(activeModelChoice())?.thinkingLevels,
+    }),
+    placeholder: () => t("btw.placeholder"),
+    covered: () =>
+      Boolean(props.active === false || settingsOpen() || searchOpen() || mediaViewer() || onboardingOpen()),
     running: loading,
-    reply: () => {
+    sending: () => loading() || sendAction.pending(),
+    send: () => sendDraft(),
+    spoken: () => {
       const last = turns().findLast((turn) => Boolean(turn.answer?.trim()));
       return last && last.answer ? { id: String(last.id), text: last.answer } : null;
     },
-    writing: () => {
-      if (!loading()) return "";
-      return turns().at(-1)?.answer ?? "";
-    },
-    host: () => resolveVoiceHost(hostConfig, () => bootstrapData()?.teamId),
-    onUnspoken: (why) => showToast(t(unspokenMessageKey(why)), { tone: "warn" }),
+    writing: () => (loading() ? (turns().at(-1)?.answer ?? "") : ""),
   });
-  createVoiceSounds({ talking: talk.active, hearing: voice.active });
-  cleanup(talk.end);
+  const { composer, voice } = box;
 
   const scroller = createTranscriptScroller({
     ctrl: scrollCtrl,
@@ -254,68 +212,6 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
     drawnPagesOf(turns().flatMap((turn) => [turn.question, ...(turn.answer ? [turn.answer] : [])])),
   );
 
-  const canTalk = () => !loading() && !canSend() && voice.available();
-  const placeholder = () => {
-    if (talk.active()) {
-      if (talk.phase() === "speaking") {
-        return talk.canCutIn()
-          ? t("voiceControls.talkCutInPlaceholder")
-          : t("voiceControls.talkButtonBreakInPlaceholder");
-      }
-      return talk.phase() === "listening" && voice.active() ? t("convPane.placeholderListening") : "";
-    }
-    return voice.active() ? t("convPane.placeholderListening") : t("btw.placeholder");
-  };
-  const modelMeta = () => modelMetaOf(activeModelChoice());
-  const composerSingleRow = () =>
-    !composerNeedsTwoRows({
-      draft: mentionsAsText(composer.text()),
-      placeholder: placeholder(),
-      composerWidth: composerWidth(),
-      controlsWidth: composerBottomControlsWidth({
-        hasContextRing: false,
-        hasVoiceButton: voice.available(),
-        question: null,
-        modelLabel: activeModelChoice()?.label || t("composer.selectModel"),
-        hasModelChoice: Boolean(activeModelChoice()),
-        thinkingLevel:
-          activeModelChoice()?.thinkingLevel ??
-          defaultEffortFor(modelMeta()?.thinkingLevels, modelMeta()?.thinkingDefault),
-      }),
-      attachments: scopedComposer.attachmentsCount() + (quoted() ? 1 : 0),
-      voiceActive: voice.active(),
-    });
-
-  const canSend = () => scopedComposer.canSend(composer.text());
-  const overlayOpen = () =>
-    Boolean(props.active === false || settingsOpen() || searchOpen() || mediaViewer() || onboardingOpen());
-  const focusSideChatComposer = () => composer.editor.focus();
-  const appendSideChatComposer = (text: string) => {
-    if (!text) return;
-    const existing = untracked(composer.text);
-    const sep = existing.length > 0 && !existing.endsWith("\n") && hasMarkdownList(text) ? "\n" : "";
-    composer.setText(`${existing}${sep}${text}`);
-    composer.editor.focus();
-  };
-  effect(() => {
-    const id = shortcutTargetId();
-    cleanup(
-      registerShortcutTarget({
-        id,
-        kind: "side-chat",
-        isOverlayOpen: overlayOpen,
-        hasTextSelection: () => selectionQuote()?.source === selectionSource(),
-        clearTextSelection: () => {
-          if (selectionQuote()?.source === selectionSource()) selectionQuote.set(null);
-        },
-        isComposerFocused: () => composer.editor.isFocused,
-        focusComposer: focusSideChatComposer,
-        appendText: appendSideChatComposer,
-        pasteFiles: (paste) => uploadPastedFiles(paste, attachmentScope()),
-        activeQuestion: () => null,
-      }),
-    );
-  });
   let wasActive = false;
   effect(() => {
     const isActive = props.active === true;
@@ -325,18 +221,10 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
     }
     wasActive = isActive;
   });
-  const handleQuote = (snippet: { msgId: string; text: string }) => {
-    quoted.set(snippet);
-    composer.editor.focus();
-  };
-  const selectionHandlers = createSelectionHandlers(
-    selectionSource,
-    (text) => handleQuote({ msgId: "menu", text }),
-    () => void pane.refresh(),
-  );
+  const transcriptQuote = createTranscriptQuote(selectionSource, box.quote, () => void pane.refresh());
 
   return (
-    <TranscriptQuoteContext.Provider value={{ onQuote: handleQuote }}>
+    <TranscriptQuoteContext.Provider value={transcriptQuote}>
       <View
         testID="side-chat-tab"
         focusable
@@ -344,7 +232,7 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
         onTouchStartCapture={() => markActiveShortcutTarget(shortcutTargetId())}
         onFileDragEnter={scopedComposer.onFileDragEnter}
         onFileDragLeave={scopedComposer.onFileDragLeave}
-        onFileDrop={scopedComposer.onFileDrop}
+        onFileDrop={box.onFileDrop}
         ref={(ref) => {
           pane.setRef(ref);
         }}
@@ -369,7 +257,6 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
           <SideChatTranscriptBody
             turns={turns}
             drawnPages={turnPages}
-            selectionHandlers={selectionHandlers}
             onReplyView={(key, el) => {
               if (el) replyViews.set(key, el);
               else replyViews.delete(key);
@@ -388,7 +275,7 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
         <SubDialogComposerDock
           farFromLatest={farFromLatest}
           composerHeight={composerHeight}
-          composerWidth={composerWidth}
+          composerWidth={box.width}
           onJumpToLatest={scroller.jumpToLatest}
           voice={voice}
         >
@@ -404,41 +291,13 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
                 sendAction.clearError();
               }}
             />
-            <SharedComposerShell
-              testID="side-chat-composer-bar"
-              inputTestID="side-chat-composer-input"
-              sendTestID="side-chat-send-btn"
-              micTestID="side-chat-mic-btn"
-              talkTestID="side-chat-talk-btn"
-              surfaceRef={(r) => {
-                composerBarRef = r;
-              }}
-              session={composer}
-              placeholder={placeholder()}
-              onPasteFiles={scopedComposer.onPasteFiles}
-              voice={voice}
-              talk={talk}
-              canTalk={canTalk()}
-              canSend={canSend()}
-              busy={loading()}
-              singleRow={composerSingleRow()}
-              header={
-                <>
-                  <ComposerQuoteChip quote={quoted} onClear={() => quoted.set(null)} />
-                  <If when={scopedComposer.attachmentsCount() > 0}>
-                    <PendingAttachments
-                      files={scopedComposer.attachments()}
-                      scope={attachmentScope()}
-                      testID={`side-chat-pending-attachments-${scope()}`}
-                    />
-                  </If>
-                </>
-              }
+            <MessageBox
+              box={box}
               leading={
                 <ComposerPlusMenu
                   quiet={false}
-                  popupWidth={composerWidth()}
-                  composer={() => composerBarRef}
+                  popupWidth={box.width()}
+                  composer={box.bar}
                   popoverTestID="side-chat-plus-popover"
                   triggerTestID="side-chat-plus-btn"
                   onPickFiles={scopedComposer.pickFiles}
@@ -446,7 +305,6 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
                 />
               }
               controls={<SideChatModelPicker scope={scope} />}
-              onSend={() => void sendDraft()}
             />
           </>
         </SubDialogComposerDock>

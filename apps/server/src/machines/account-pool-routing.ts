@@ -70,6 +70,7 @@ export function acquireAccountDispatchReservation(input: {
   readonly vendor: AccountVendor;
   readonly accountId: string;
   readonly now?: number | undefined;
+  readonly ttlMs?: number | undefined;
 }): () => void {
   const now = input.now ?? Date.now();
   const key = reservationKey(input.teamId, input.machineId, input.vendor, input.accountId);
@@ -81,7 +82,7 @@ export function acquireAccountDispatchReservation(input: {
     input.accountId,
     now,
   );
-  alive.push({ id, expiresAt: now + DISPATCH_RESERVATION_TTL_MS });
+  alive.push({ id, expiresAt: now + (input.ttlMs ?? DISPATCH_RESERVATION_TTL_MS) });
   dispatchReservations.set(key, alive);
   let released = false;
   return () => {

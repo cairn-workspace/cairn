@@ -7,7 +7,6 @@ import {
   type NotificationRecord,
   type NotificationType,
   OAR_TASK_ENDED_REASON,
-  REPLY_UI_VS_HTML_PROMPT,
   redactSecrets,
   STEP_DESCRIPTION_PROMPT,
   sanitizeAskUserQuestions,
@@ -17,11 +16,8 @@ import {
 import { and, eq, isNull } from 'drizzle-orm';
 import { formatTopModelsPromptSection } from '../../accounts/providers/top-models.js';
 import type { Db } from '../../db/client.js';
-import { chief, chiefMessage, chiefThread, notification, session, todo } from '../../db/schema.js';
-import {
-  type NotificationDeps,
-  notifyTodo,
-} from '../../integrations/notifications/notifications.js';
+import { chiefMessage, chiefThread, session, todo } from '../../db/schema.js';
+import type { NotificationDeps } from '../../integrations/notifications/notifications.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import * as workerPrompts from '../../prompts/worker.js';
@@ -47,6 +43,7 @@ import {
   validateAnswers,
 } from '../coordinator/coordinator-questions.js';
 import { coordinatorThreadRow, ensureChief } from '../coordinator/coordinator-store.js';
+import { isLiveChiefThread, isTodoWatched } from '../coordinator/watched-todo.js';
 import { buildForwardApprovalCardFields } from './oar-approval-fields.js';
 import {
   isReservedCardMarker,
@@ -318,7 +315,7 @@ export interface OarLifecycleDelivery {
 export interface OarLifecycleRouteResult {
   notificationType: NotificationType;
   decision: PresenceRoutingDecision;
-  notification: NotificationRecord;
+  notification: NotificationRecord | null;
   delivery: OarLifecycleDelivery;
 }
 
@@ -326,33 +323,13 @@ export function isCoordinatorWatchedWorker(
   db: Db,
   input: { sessionId: string; teamId: string; parentChiefThreadId?: string | null },
 ): boolean {
-  const isLiveThread = (threadId: string) => {
-    const row = db
-      .select({ id: chiefThread.id, archivedAt: chiefThread.archivedAt })
-      .from(chiefThread)
-      .where(eq(chiefThread.id, threadId))
-      .get();
-    return row !== undefined && row.archivedAt === null;
-  };
   const linked = db
     .select({ id: todo.id })
     .from(todo)
     .where(and(eq(todo.latestBuildId, input.sessionId), eq(todo.teamId, input.teamId)))
     .get();
-  if (linked !== undefined) {
-    for (const chiefRow of db
-      .select({ watches: chief.watches })
-      .from(chief)
-      .where(eq(chief.teamId, input.teamId))
-      .all()) {
-      for (const watch of chiefRow.watches) {
-        if (watch.todoId === linked.id && isLiveThread(watch.threadId)) {
-          return true;
-        }
-      }
-    }
-  }
-  return input.parentChiefThreadId != null && isLiveThread(input.parentChiefThreadId);
+  if (linked !== undefined && isTodoWatched(db, input.teamId, linked.id)) return true;
+  return input.parentChiefThreadId != null && isLiveChiefThread(db, input.parentChiefThreadId);
 }
 
 /**
@@ -392,27 +369,16 @@ export function routeOarLifecycleOutcome(
   target: OarLifecycleTarget,
   outcome: OarLifecycleOutcome,
   now = nowMs(),
-  snippetOverride?: string | null,
+  _snippetOverride?: string | null,
 ): OarLifecycleRouteResult {
   const notificationType = OAR_LIFECYCLE_NOTIFICATION_TYPE[outcome];
   const decision = evaluatePresenceRouting(deps.db, deps.user.id, target.id, now);
-  const notificationRecord = notifyTodo(
-    deps,
-    target,
+  return {
     notificationType,
-    null,
-    snippetOverride ?? null,
-  );
-  const delivery = deps.db
-    .select({
-      status: notification.deliveryStatus,
-      target: notification.deliveryTarget,
-      dueAt: notification.deliveryDueAt,
-    })
-    .from(notification)
-    .where(eq(notification.id, notificationRecord.id))
-    .get() ?? { status: 'none' as const, target: null, dueAt: null };
-  return { notificationType, decision, notification: notificationRecord, delivery };
+    decision,
+    notification: null,
+    delivery: { status: 'none', target: null, dueAt: null },
+  };
 }
 
 export function oarQuestionRefOf(content: AskUserQuestionContent): { sessionId: string } | null {
@@ -764,7 +730,6 @@ export function buildOarAppendSystemPrompt(
     existing,
     hasPolicy ? workerPrompts.buildWorkerHelperInstructions(helperPolicy) : '',
     hasPolicy ? workerPrompts.WORKER_HAND_BACK_INSTRUCTIONS : '',
-    hasPolicy ? REPLY_UI_VS_HTML_PROMPT : '',
     hasPolicy ? STEP_DESCRIPTION_PROMPT : '',
     traced?.text ?? '',
     hasPolicy && helperPolicy !== 'none'

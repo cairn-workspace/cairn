@@ -55,9 +55,9 @@ describe('coordinator compaction rerouting', () => {
   test('keeps native compaction when current account is healthy', () => {
     const pool: MachineVendorAccounts = {
       activeAccountId: 'a1',
-      routingMode: 'order',
+      routingMode: 'balanced',
       accounts: [
-        makeAccount('a1', { usage: makeUsage(40) }),
+        makeAccount('a1', { usage: makeUsage(30) }),
         makeAccount('a2', { usage: makeUsage(20) }),
       ],
     };
@@ -74,7 +74,7 @@ describe('coordinator compaction rerouting', () => {
   test('forces handoff when stressed >= 90%, paused/cooled, or skewed behind weight pool', () => {
     const stressedPool: MachineVendorAccounts = {
       activeAccountId: 'a1',
-      routingMode: 'order',
+      routingMode: 'balanced',
       accounts: [
         makeAccount('a1', { usage: makeUsage(92) }),
         makeAccount('a2', { usage: makeUsage(15) }),
@@ -91,7 +91,7 @@ describe('coordinator compaction rerouting', () => {
 
     const pausedPool: MachineVendorAccounts = {
       activeAccountId: 'a1',
-      routingMode: 'order',
+      routingMode: 'balanced',
       accounts: [makeAccount('a1', { paused: true }), makeAccount('a2', { usage: makeUsage(10) })],
     };
     expect(
@@ -205,7 +205,7 @@ describe('unified worker handoff brief with git diff --stat and dual-account rec
             throw new Error('compaction model unavailable');
           },
         },
-        { sessionId: 's-handoff' },
+        { sessionId: 's-handoff', reason: 'rate_limited' },
       );
       expect(res.summaryKind).toBe('deterministic');
       expect(res.diffStat).toContain('app.ts');

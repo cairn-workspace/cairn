@@ -236,6 +236,26 @@ test('cairn docs-search rejects unknown options and invalid --lang or --limit va
   const literalFlag = captureCommand(['docs-search', '--', '--rotate']);
   expect(literalFlag.code, literalFlag.err).toBe(0);
   expect(Array.isArray(JSON.parse(literalFlag.out))).toBe(true);
+
+  const equalsValid = captureCommand(['docs-search', '--lang=en', '--limit=2', 'cairn']);
+  expect(equalsValid.code, equalsValid.err).toBe(0);
+  expect(equalsValid.err).toBe('');
+  const equalsParsed = JSON.parse(equalsValid.out) as unknown[];
+  expect(Array.isArray(equalsParsed)).toBe(true);
+  expect(equalsParsed.length).toBeLessThanOrEqual(2);
+
+  for (const args of [
+    ['docs-search', '--lang=', 'cairn'],
+    ['docs-search', '--lang=fr', 'cairn'],
+    ['docs-search', '--limit=', 'cairn'],
+    ['docs-search', '--limit=0', 'cairn'],
+    ['docs-search', '--limit=abc', 'cairn'],
+  ]) {
+    const res = captureCommand(args);
+    expect(res.code, `args=${args.join(' ')}`).toBe(1);
+    expect(res.out, `args=${args.join(' ')}`).toBe('');
+    expect(res.err, `args=${args.join(' ')}`).toContain('Usage: cairn docs-search');
+  }
 });
 
 test('cairn password --show via server binary exits 1 without creating password state', async () => {

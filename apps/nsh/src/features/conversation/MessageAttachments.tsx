@@ -3,6 +3,7 @@ import { cleanup, Clipboard, computed, createMotion, Easing, effect, Image, keym
 import { Button } from "nsh/base";
 import { attachmentSource } from "../../api/cairn-client";
 import { prefetchAttachmentSource } from "../../api/projects-and-conversations";
+import { evalReadOnly } from "../../lib/eval-readonly";
 import type { PendingAttachment } from "../../api/types"; import { t } from "../../i18n";
 import type { OutboxItemStatus } from "../../lib/offline-outbox";
 import { formatMessageTime } from "../../lib/format";
@@ -379,7 +380,7 @@ export function AttachmentStack(props: {
         />
         <Each of={props.items} key={(item) => item.key}>
           {(item, index) => {
-            const pose = () => cardPose(index());
+            const pose = computed(() => cardPose(index()));
             const interactive = () => spread() || index() < FAN.length;
             return (
               <View
@@ -450,6 +451,11 @@ function PendingTile(props: { file: PendingAttachment; scope?: string }) {
     return attachmentId ? { kind: "file", key: attachmentId, attachmentId, label: fileName, ext: ext() } : null;
   };
   const note = () => (props.file.note ? { ...props.file, note: props.file.note } : null);
+  const copyableImage = () =>
+    image() ??
+    (props.file.note && props.file.attachmentId && !failed()
+      ? { attachmentId: props.file.attachmentId, label: props.file.note.body, mime: props.file.mimeType || "image/png" }
+      : null);
   const press = () => {
     if (failed()) return void retryPendingAttachment(props.file.id, props.scope);
     if (props.file.note) return openPendingNote(props.file);
@@ -463,6 +469,10 @@ function PendingTile(props: { file: PendingAttachment; scope?: string }) {
           testID={`pending-${props.file.id}`}
           accessibilityLabel={`${failed() ? t("attachments.reupload") : t("attachments.view")} ${props.file.fileName}`}
           onPress={press}
+          onContextMenu={(e) => {
+            const value = copyableImage();
+            if (value) openImageContextMenu(value, e);
+          }}
           style={{
             height: TILE,
             borderRadius: 12,
@@ -655,7 +665,12 @@ export function AttachmentRun(props: {
   maxWidth?: number;
   allowPageCard?: boolean;
   drawnPages?: ReadonlySet<string>;
+  compact?: boolean;
+  maxCompactItems?: number;
 }) {
+  const compactLimit = () => Math.max(1, props.maxCompactItems ?? 3);
+  const compactShown = () => props.items.slice(0, compactLimit());
+  const compactOverflow = () => Math.max(0, props.items.length - compactShown().length);
   const first = () => (props.items.length === 1 ? props.items[0]! : null);
   const page = () => {
     const item = first();
@@ -674,14 +689,59 @@ export function AttachmentRun(props: {
   const gallery = () => props.among ?? props.items;
   const isDrawn = (id: string) => (props.drawnPages ?? drawnPages()).has(id);
   return (
-    <>
-      <If when={image()}>{(value) => <AttachmentImage image={value()} maxWidth={props.maxWidth} align={props.align} among={gallery()} />}</If>
-      <If when={page()}>{(value) => <PageCard part={value()} drawn={isDrawn(value().attachmentId)} align={props.align} maxWidth={props.maxWidth} />}</If>
-      <If when={file()}>{(value) => <ReplyFile part={value()} align={props.align} />}</If>
-      <If when={props.items.length > 1}>
-        <AttachmentStack items={props.items} align={props.align} maxWidth={props.maxWidth} among={gallery()} />
+    <If
+      when={Boolean(props.compact)}
+      else={
+        <>
+          <If when={image()}>{(value) => <AttachmentImage image={value()} maxWidth={props.maxWidth} align={props.align} among={gallery()} />}</If>
+          <If when={page()}>{(value) => <PageCard part={value()} drawn={isDrawn(value().attachmentId)} align={props.align} maxWidth={props.maxWidth} />}</If>
+          <If when={file()}>{(value) => <ReplyFile part={value()} align={props.align} />}</If>
+          <If when={props.items.length > 1}>
+            <AttachmentStack items={props.items} align={props.align} maxWidth={props.maxWidth} among={gallery()} />
+          </If>
+        </>
+      }
+    >
+      <If when={props.items.length > 0}>
+        <View testID="attachment-compact-run" class="flex-row items-center gap-1">
+          <Each of={compactShown()} key={(item) => item.key}>
+            {(item) => {
+              const img = () => (item().kind === "image" ? item() as Extract<Attachment, { kind: "image" }> : null);
+              const fil = () => (item().kind === "file" ? item() as MessageFile : null);
+              return (
+                <NativeTooltip text={item().label}>
+                  <Button
+                    testID={`${img() ? "compact-attachment-image" : "compact-attachment-file"}-${item().attachmentId}`}
+                    accessibilityLabel={img() ? t("attachments.viewNamed", { label: item().label }) : t("attachments.openNamed", { label: item().label })}
+                    onPress={() => void openAttachment(item(), gallery())}
+                    onContextMenu={(e) => {
+                      const v = img();
+                      if (v) openImageContextMenu(v, e);
+                    }}
+                    style={{ width: 22, height: 22, borderRadius: 5, borderCurve: "continuous", cursor: INTERACTION_CURSOR.media }}
+                    class="shrink-0 overflow-hidden items-center justify-center bg-foreground/[0.07] hover:opacity-85 transition-opacity duration-150"
+                  >
+                    <If when={img()}>{(value) => <LoadedImage outlined cursor={INTERACTION_CURSOR.media} image={value()} radius={5} box={() => ({ width: 22, height: 22 })} />}</If>
+                    <If when={fil()}>{(value) => <DocumentShape height={16} ext={value().ext} />}</If>
+                  </Button>
+                </NativeTooltip>
+              );
+            }}
+          </Each>
+          <If when={compactOverflow() > 0}>
+            <View
+              testID="attachment-compact-overflow"
+              style={{ borderCurve: "continuous" }}
+              class="h-[22px] min-w-[22px] shrink-0 items-center justify-center rounded-[5px] bg-foreground/[0.08] px-1"
+            >
+              <Text class="text-[10px] font-medium text-muted-foreground" style={{ fontVariant: ["tabular-nums"] }}>
+                {`+${compactOverflow()}`}
+              </Text>
+            </View>
+          </If>
+        </View>
       </If>
-    </>
+    </If>
   );
 }
 
@@ -706,10 +766,14 @@ export function UserBubble(props: {
   onRetry?: () => void;
   onWithdraw?: () => void;
 }) {
-  const split = () => splitMessageAttachments(props.text);
-  const notes = () => splitNotes(split().attachments).notes;
-  const parts = () => ({ text: split().text, attachments: splitNotes(split().attachments).rest });
-  const quoted = () => splitQuote(parts().text);
+  const text = computed(() => props.text);
+  const parts = computed(() => {
+    const split = splitMessageAttachments(text());
+    const { notes, rest } = splitNotes(split.attachments);
+    return { text: split.text, attachments: rest, notes };
+  });
+  const notes = () => parts().notes;
+  const quoted = computed(() => splitQuote(parts().text));
   const quoteHandler = TranscriptQuoteContext();
   const width = signal(520);
   const hasBriefing = () => Boolean(props.briefing && props.briefing.trim().length > 0);
@@ -737,7 +801,7 @@ export function UserBubble(props: {
           label: t("convPane.quoteFollowup"),
           symbol: "quote.bubble",
           onSelect: () => {
-            const snippet = { msgId: props.findKey ?? "user", text: payload.slice(0, 200) };
+            const snippet = { msgId: props.findKey ?? "user", text: payload };
             if (quoteHandler) quoteHandler.onQuote(snippet);
             else quotedSnippet.set(snippet);
           },
@@ -821,7 +885,12 @@ export function UserBubble(props: {
             <SentNotes notes={notes()} onOpen={(note) => void openAttachment(note, notes())} />
           </If>
           <If when={quoted().body.length > 0 || (!quoted().quote && notes().length === 0)}>
-            <View selectable onContextMenu={openBubbleMenu} class="min-w-0 max-w-full">
+            <View
+              selectable
+              onSelectionChange={quoteHandler?.onSelectionChange}
+              onContextMenu={openBubbleMenu}
+              class="min-w-0 max-w-full"
+            >
               <FindableText
                 findKey={props.findKey}
                 plain={wordsOf(quoted().body || (hasBriefing() ? props.briefing!.trim() : ""))}
@@ -1075,18 +1144,20 @@ export function MediaViewer(props: { width: number; height: number }) {
             </If>
           </View>
           <View class="flex-row items-center gap-2.5" style={{ position: "absolute", top: 16 + barTop(), right: isPhone ? 16 : 20 }}>
-            <If when={!isPhone}>
+            <If when={!isPhone && !evalReadOnly()}>
               <ViewerAnnotate attachmentId={item().attachmentId} />
             </If>
-            <Button
-              testID="media-viewer-open"
-              onPress={() => void openInDefaultApp(item())}
-              style={VIEWER_CONTROL.style}
-              class={`h-9 flex-row items-center gap-1.5 rounded-full px-4 ${VIEWER_CONTROL.class}`}
-            >
-              <Icon name="external-link" size={15} tone="viewer" />
-              <Text class="text-[13px] font-medium text-white">{isPhone ? t("phone.share") : t("attachments.openDefault")}</Text>
-            </Button>
+            <If when={!evalReadOnly()}>
+              <Button
+                testID="media-viewer-open"
+                onPress={() => void openInDefaultApp(item())}
+                style={VIEWER_CONTROL.style}
+                class={`h-9 flex-row items-center gap-1.5 rounded-full px-4 ${VIEWER_CONTROL.class}`}
+              >
+                <Icon name="external-link" size={15} tone="viewer" />
+                <Text class="text-[13px] font-medium text-white">{isPhone ? t("phone.share") : t("attachments.openDefault")}</Text>
+              </Button>
+            </If>
             <Button
               testID="media-viewer-close"
               accessibilityLabel={t("attachments.close")}

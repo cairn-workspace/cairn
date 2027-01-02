@@ -352,7 +352,7 @@ describe('attachment gc -- pending items', () => {
 });
 
 describe('attachment gc -- quota (R4: admission gate, referenced items not deleted)', () => {
-  test('grant -> 400 when team usage is at 1GiB; old items unaffected', async () => {
+  test('grant -> 400 when team usage is at the limit; old items unaffected', async () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     s.db
@@ -532,7 +532,7 @@ describe('attachment gc -- corpus, batches, upload parts & step sessions', () =>
       .run();
     const second = gen.next();
     expect(second.done).toBe(true);
-    expect(second.value).toEqual({ pending: 0, orphan: 0, reclaimedBytes: 0 });
+    expect(second.value).toEqual({ pending: 0, orphan: 0, expired: 0, reclaimedBytes: 0 });
     expect(rowOf(s, orphanDeferred.id)).toBeTruthy();
     expect(log.infos.some((m) => m.includes('deferred'))).toBe(true);
   });

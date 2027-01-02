@@ -105,6 +105,8 @@ test("one-click cloud migration sheet forwards bootstrap/cleanup/litestream opti
   await app.press("move-to-server-btn");
   await app.waitFor("cloud-migration-options");
 
+  await app.press("migration-cloud-options-toggle");
+  await app.waitFor("migration-bootstrap-toggle");
   await app.nativeEvent("migration-bootstrap-toggle", "change", { checked: true });
   await app.waitFor("migration-ssh-target-input");
   await app.type("migration-ssh-target-input", "cairn-vps");
@@ -129,6 +131,8 @@ test("one-click cloud migration sheet forwards bootstrap/cleanup/litestream opti
     targetOrigin: CLOUD_SERVER,
     targetAuthToken: CLOUD_TOKEN,
     enrollLocalRunner: true,
+    enrollTargetRunner: true,
+    repointOtherRunners: true,
     compactLocalBackup: true,
     deleteLocalAfterVerified: true,
     bootstrapTarget: {

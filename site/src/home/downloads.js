@@ -8,6 +8,11 @@ import {
   selectChannelRelease,
 } from '../lib/desktop-releases.mjs';
 
+export function packageFocus(platform, arch, chosen) {
+  if (chosen) return chosen.system;
+  return platform === 'mac' && !arch ? 'mac' : '';
+}
+
 export function formatTerminalCommands(channel = 'stable') {
   const id = normalizeChannel(channel);
   return { ...CHANNEL_META[id].commands };
@@ -15,6 +20,7 @@ export function formatTerminalCommands(channel = 'stable') {
 
 export function createDownloadController({
   platform = '',
+  initialChannel,
   initialReleases = {},
   fetchImpl = globalThis.fetch,
   onChange = () => {},
@@ -27,7 +33,7 @@ export function createDownloadController({
     stable: false,
     canary: false,
   };
-  let channel = platform === 'win' ? 'canary' : 'stable';
+  let channel = ['stable', 'canary'].includes(initialChannel) ? initialChannel : platform === 'win' ? 'canary' : 'stable';
   let status = releases[channel].available ? 'ready' : 'idle';
   let error = null;
   let seq = 0;
@@ -161,7 +167,10 @@ export function renderStatusHtml({ status, meta, release, platform, L }) {
   const title = L(`Couldn’t load ${channel} downloads`, `暂时无法获取 ${channel} 安装包`);
   const hint = L('Check the release page for your installer or try again here.', '你可以到发布页查找安装包，或在这里重试。');
   const device = deviceSketch(platform === 'win' ? 'win-x64' : 'mac-arm64');
-  return `<div class="release-help">${device}<div><strong>${escapeHtml(title)}</strong><p>${escapeHtml(hint)}</p><div>${link}${retry}</div></div></div>`;
+  const alternate = meta === CHANNEL_META.canary
+    ? `<button type="button" data-switch-channel="stable">${L('Show Stable downloads','查看 Stable 下载')}</button>`
+    : '';
+  return `<div class="release-help">${device}<div><strong>${escapeHtml(title)}</strong><p>${escapeHtml(hint)}</p><div>${alternate}${retry}${link}</div></div></div>`;
 }
 
 export const INSTALL_INSTRUCTIONS = {

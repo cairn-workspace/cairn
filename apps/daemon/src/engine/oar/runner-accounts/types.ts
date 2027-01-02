@@ -85,7 +85,7 @@ export interface RunnerAccountsManagerOptions {
   readonly log?: (line: string) => void;
   readonly catalogCache?: ProviderCatalogCache;
   readonly doubaoUsageDeps?: DoubaoUsageDeps;
-  readonly doubaoWebPollIntervalMs?: number;
+  readonly doubaoWebLoginTimeoutMs?: number;
 }
 
 export const DEFAULT_USAGE_PROBE_TIMEOUT_MS = 45_000;

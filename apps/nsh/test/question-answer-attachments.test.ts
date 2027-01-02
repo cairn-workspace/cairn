@@ -1,6 +1,10 @@
 import { expect, test } from "nsh/test";
-import { submitQuestionAnswerWithAttachments } from "../src/lib/question-answer-attachments";
-import { pendingAttachmentsFor, setPendingAttachmentsFor } from "../src/store/app-store";
+import { submitStagePortalDraft } from "../src/lib/stage-portal-actions";
+import {
+  MAIN_ATTACHMENT_SCOPE,
+  pendingAttachmentsFor,
+  setPendingAttachmentsFor,
+} from "../src/store/app-store";
 import { createQuestionSession, resetQuestionSessionStore } from "../src/features/conversation/QuestionPanel";
 import {
   answerFor,
@@ -141,30 +145,47 @@ test("sameQuestionCard compares answer attachments and createQuestionSession for
 });
 
 
-test("submitQuestionAnswerWithAttachments blocks while uploading/errored and clears scope on success", () => {
-  const scope = "test:ask-user-attachments";
-  setPendingAttachmentsFor(scope, [
-    { id: "a1", fileName: "shot.png", mimeType: "image/png", sizeBytes: 120, uploading: true },
+test("submitStagePortalDraft never steals or clears MAIN_ATTACHMENT_SCOPE when answering AskUser", async () => {
+  setPendingAttachmentsFor(MAIN_ATTACHMENT_SCOPE, [
+    {
+      id: "main-shot",
+      fileName: "main-shot.png",
+      mimeType: "image/png",
+      sizeBytes: 240,
+      uploading: false,
+      token: IMG_TOKEN_2,
+    },
   ]);
   const calls: Array<{ typed: string; attachments?: readonly string[] }> = [];
   let clearedDraft = 0;
   const session = {
+    collapsed: () => false,
     submit: (typed: string, attachments?: readonly string[]) => {
       calls.push({ typed, attachments });
       return true;
     },
   };
-  expect(submitQuestionAnswerWithAttachments({ session, typed: "", scope, clearDraft: () => { clearedDraft += 1; } })).toBe(false);
-  expect(calls).toEqual([]);
-  expect(pendingAttachmentsFor(scope).length).toBe(1);
-
-  setPendingAttachmentsFor(scope, [
-    { id: "a1", fileName: "shot.png", mimeType: "image/png", sizeBytes: 120, uploading: false, token: IMG_TOKEN },
-  ]);
-  expect(submitQuestionAnswerWithAttachments({ session, typed: "See screenshot", scope, clearDraft: () => { clearedDraft += 1; } })).toBe(true);
-  expect(calls).toEqual([{ typed: "See screenshot", attachments: [IMG_TOKEN] }]);
+  const ok = await submitStagePortalDraft({
+    targetView: { kind: "coordinator" },
+    draftScope: "coordinator",
+    words: "合并到主干",
+    canSend: true,
+    running: false,
+    sending: false,
+    question: session,
+    quickQuestion: true,
+    quote: null,
+    voice: { consumeLastVoiceText: () => null },
+    clearDraft: () => {
+      clearedDraft += 1;
+    },
+    sendAndEmpty: async () => false,
+  });
+  expect(ok).toBe(true);
+  expect(calls).toEqual([{ typed: "合并到主干", attachments: undefined }]);
   expect(clearedDraft).toBe(1);
-  expect(pendingAttachmentsFor(scope)).toEqual([]);
+  expect(pendingAttachmentsFor(MAIN_ATTACHMENT_SCOPE).map((a) => a.id)).toEqual(["main-shot"]);
+  setPendingAttachmentsFor(MAIN_ATTACHMENT_SCOPE, []);
 });
 
 test("decoupled AskUser step attachment scopes never pollute main composer and survive prev/next until final submit", async () => {

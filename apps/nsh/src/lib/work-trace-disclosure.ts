@@ -20,6 +20,7 @@ export interface WorkTraceDisclosureUiState {
   userExpanded: boolean;
   flat: boolean;
   peeking: boolean;
+  peekingKeys?: readonly string[];
   userToggled: boolean;
 }
 
@@ -46,6 +47,7 @@ export const INITIAL_WORK_TRACE_UI_STATE: WorkTraceDisclosureUiState = {
   userExpanded: false,
   flat: false,
   peeking: false,
+  peekingKeys: [],
   userToggled: false,
 };
 
@@ -61,7 +63,8 @@ export function deriveWorkTraceDisclosure(
     stopped ||
     inputs.singleQuietStep ||
     (inputs.state !== "failed" && inputs.stepCount > 0 && !inputs.didWork);
-  const open = pinned || ui.peeking || ui.userExpanded;
+  const peeking = ui.peeking || (ui.peekingKeys?.length ?? 0) > 0;
+  const open = pinned || peeking || ui.userExpanded;
   const reveal = !pinned && (ui.userToggled || everActive);
   const fadeTrigger = !pinned && everActive && !ui.userToggled;
   return {
@@ -70,8 +73,16 @@ export function deriveWorkTraceDisclosure(
     open,
     reveal,
     fadeTrigger,
-    flat: ui.flat && !active,
+    flat: ui.flat && (!active || ui.userExpanded),
   };
+}
+
+export function shouldAnimateWorkTraceSettle(
+  inputs: WorkTraceDisclosureInputs,
+  ui: WorkTraceDisclosureUiState,
+): boolean {
+  const view = deriveWorkTraceDisclosure({ ...inputs, everActive: true }, ui);
+  return !view.pinned && !view.open;
 }
 
 export function toggleWorkTraceTurn(currentlyOpen: boolean): WorkTraceDisclosureUiState {
@@ -79,6 +90,7 @@ export function toggleWorkTraceTurn(currentlyOpen: boolean): WorkTraceDisclosure
     userExpanded: !currentlyOpen,
     flat: true,
     peeking: false,
+    peekingKeys: [],
     userToggled: true,
   };
 }
@@ -86,15 +98,30 @@ export function toggleWorkTraceTurn(currentlyOpen: boolean): WorkTraceDisclosure
 export function setWorkTracePeeking(
   ui: WorkTraceDisclosureUiState,
   open: boolean,
+  key = "__default__",
 ): WorkTraceDisclosureUiState {
-  return { ...ui, peeking: open };
+  const prev = ui.peekingKeys ?? (ui.peeking ? ["__default__"] : []);
+  const nextKeys = open
+    ? prev.includes(key)
+      ? [...prev]
+      : [...prev, key]
+    : prev.filter((existing) => existing !== key && !existing.startsWith(`${key}/`));
+  return { ...ui, peekingKeys: nextKeys, peeking: nextKeys.length > 0 };
+}
+
+export function settleWorkTrace(ui: WorkTraceDisclosureUiState): WorkTraceDisclosureUiState {
+  const peeking = ui.peeking || (ui.peekingKeys?.length ?? 0) > 0;
+  if (!peeking || ui.userExpanded) return ui;
+  return {
+    ...ui,
+    userExpanded: true,
+  };
 }
 
 export function reactivateWorkTrace(ui: WorkTraceDisclosureUiState): WorkTraceDisclosureUiState {
   if (ui.userExpanded) return ui;
   return {
     ...ui,
-    userExpanded: false,
     flat: false,
     userToggled: false,
   };

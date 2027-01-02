@@ -18,7 +18,6 @@ import type {
   GithubReposResponse,
   PatchProjectInput,
   DailyUsageResponse,
-  HoldingUpdatesState,
   HostConfig,
   MessageArrival,
   ProjectBranchesResponse,
@@ -35,29 +34,15 @@ export async function fetchMessages(
 ): Promise<{
   messages: CairnMessage[];
   activeRun?: unknown;
-  holdingUpdates?: HoldingUpdatesState | null;
 }> {
   const data = await nshApiClient(host).conversations.messages<{
     messages?: CairnMessage[];
     activeRun?: unknown;
-    holdingUpdates?: HoldingUpdatesState | null;
   }>(conversationId, limit);
   return {
     messages: Array.isArray(data.messages) ? data.messages : [],
     activeRun: data.activeRun,
-    holdingUpdates: data.holdingUpdates ?? null,
   };
-}
-
-export function flushHoldingUpdates(
-  host: HostConfig,
-  teamId: string,
-  threadId: string,
-): Promise<{ ok: boolean; flushed: boolean }> {
-  return nshApiClient(host).chief.flushHolding<{ ok: boolean; flushed: boolean }>(
-    teamId,
-    threadId,
-  );
 }
 
 export interface ClientPresenceBody {
@@ -90,8 +75,12 @@ export function reportNotificationDeliveryFailed(
   return nshApiClient(host).chief.notificationDeliveryFailed<{ ok: boolean }>(teamId, entityId, deliveryId);
 }
 
-export function retryFailedTurns(host: HostConfig, teamId: string, threadId: string): Promise<unknown> {
-  return nshApiClient(host).chief.retry(teamId, threadId);
+export function retryFailedTurns(
+  host: HostConfig,
+  teamId: string,
+  threadId: string,
+): Promise<{ clearedMessageIds?: string[] }> {
+  return nshApiClient(host).chief.retry<{ clearedMessageIds?: string[] }>(teamId, threadId);
 }
 
 interface OutgoingMessage {
@@ -314,6 +303,23 @@ function touchAttachmentSourceCache(key: string, entry: { attachmentId: string; 
   }
 }
 
+export function seedAttachmentSourceCache(
+  host: HostConfig,
+  attachmentId: string,
+  fallbackMime: string,
+  uri: string,
+): void {
+  if (!attachmentId || !uri) return;
+  touchAttachmentSourceCache(attachmentSourceCacheKey(host, attachmentId, fallbackMime), {
+    attachmentId,
+    uri,
+  });
+  touchAttachmentSourceCache(attachmentSourceCacheKey(host, attachmentId, ""), {
+    attachmentId,
+    uri,
+  });
+}
+
 export function getCachedAttachmentSource(
   attachmentId: string,
   host?: HostConfig | null,
@@ -389,7 +395,7 @@ async function fetchAttachment(host: HostConfig, attachmentId: string): Promise<
     headers: { Authorization: `Bearer ${host.token}` },
     redirect: "error",
   });
-  if (!res.ok) throw requestError(res.status, "");
+  if (!res.ok) throw requestError(res.status, await res.text());
   return res;
 }
 

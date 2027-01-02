@@ -33,12 +33,6 @@ import {
   readSoakHistory,
   soakSection,
 } from './self-use-soak-section.mjs';
-import { DEFAULT_LEDGER_PATH } from './unknown-bugs-runner.mjs';
-import {
-  formatUnknownBugsSection,
-  readUnknownBugLedger,
-  summarizeUnknownBugsSources,
-} from './unknown-bugs-sources.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const DEFAULT_TEAM = 'eKKX4acGL6e4fAmOb-42E';
@@ -493,9 +487,6 @@ export function printHuman(s) {
   if (s.failureIntake) {
     for (const line of formatFailureIntakeLines(s.failureIntake)) console.log(line);
   }
-  if (s.unknownBugs) {
-    for (const line of formatUnknownBugsSection(s.unknownBugs)) console.log(line);
-  }
   if (s.placement) {
     for (const line of formatPlacementSection(s.placement)) console.log(line);
   }
@@ -528,7 +519,6 @@ async function main() {
         readProbeHistory(opts.probe).runs,
         coreSummary.taskRuns.successRateExcludingStops,
       ),
-      unknownBugs: summarizeUnknownBugsSources(readUnknownBugLedger(DEFAULT_LEDGER_PATH)),
       placement: summarizePlacementMetrics(
         process.env.PLACEMENT_METRICS_PATH ?? DEFAULT_PLACEMENT_METRICS_PATH,
         opts.untilMs - DAY_MS,

@@ -57,6 +57,7 @@ export const zhCN = {
   "feedback.messagePlaceholder": "说说遇到的问题或改进建议…",
   "feedback.preview": "预览",
   "feedback.backToEdit": "返回修改",
+  "evalSession.loading": "正在加载真实评测会话 {caseId}…",
   "feedback.uploading": "上传中…",
   "feedback.uploadFailedRetry": "上传失败 · 点此重试",
   "feedback.logsTitle": "最近运行日志",

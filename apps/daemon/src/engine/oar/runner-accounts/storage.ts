@@ -131,7 +131,7 @@ export function patchedQuotaHolds(
   const apply = (current: number | undefined, incoming: number | null | undefined) =>
     incoming === null ? undefined : (incoming ?? current);
   const group = patch.quotaGroup;
-  const target = group === undefined ? existing : (existing.groupHolds?.[group] ?? {});
+  const target = group !== undefined ? (existing.groupHolds?.[group] ?? {}) : existing;
   const limitedUntil = apply(target.limitedUntil, patch.limitedUntil);
   const cooldownUntil = apply(target.cooldownUntil, patch.cooldownUntil);
   const setsHold =

@@ -2,6 +2,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { type CreateProjectBody, isTaskAppLive, type ProjectRepository } from '@cairn/shared';
 import { eq, inArray, or, sql } from 'drizzle-orm';
+import { cancelQuotaWaitControl } from '../../accounts/providers/quota-classifier.js';
 import { sqliteClientOf } from '../../db/client.js';
 import {
   agentMemory,
@@ -30,6 +31,7 @@ import { clearCjkDualFts } from '../../memory/cjk-fts5.js';
 import { dropHeldUpdatesForTodos } from '../../runtime/coordinator/holding-updates.js';
 import { removeChiefWatchesForProject } from '../../runtime/coordinator/watch-store.js';
 import { cancelPendingOarSessionFollowups } from '../../runtime/oar/oar-worker-dispatch.js';
+import { closeSessionCardsForCleanup } from '../../runtime/tasks/todo-archive-cleanup.js';
 import { deleteTodosByIds } from '../../runtime/tasks/todo-writers.js';
 import { isGithubRepoRef, type RepoCtx } from './git.js';
 import { dispatchHostedCleanup, enqueueHostedCleanup } from './hosted-cleanup.js';
@@ -210,7 +212,15 @@ export function deleteProjectInTx(
     ]),
   ];
   if (followupSessionIds.length > 0) {
+    const cancelAt = nowMs();
+    for (const sessionId of followupSessionIds) {
+      cancelQuotaWaitControl(tx, sessionId, cancelAt);
+    }
     cancelPendingOarSessionFollowups(deps.db, followupSessionIds);
+    closeSessionCardsForCleanup(
+      { db: deps.db, ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}) },
+      followupSessionIds,
+    );
   }
   const liveApps: LiveProjectTaskApp[] = [];
   for (const r of todoRows) {

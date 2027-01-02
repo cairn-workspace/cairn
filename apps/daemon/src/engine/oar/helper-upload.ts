@@ -479,6 +479,7 @@ export function uploadHelperSession(options: HelperUploadOptions): HelperUpload 
 
   const stopRecords = session.rawEvents(
     (record) => {
+      if (closed) return;
       try {
         const parts = mapOarRawEvent(record);
         if (parts.length === 0) return;

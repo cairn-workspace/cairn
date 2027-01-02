@@ -76,6 +76,7 @@ function makeHangingSpeech(): {
 
 async function openVoiceApp() {
   const app = await open("../App.tsx", {
+    clock: {},
     platform: "macos",
     width: 1280,
     height: 820,
@@ -107,14 +108,20 @@ async function openVoiceApp() {
 
 test("rapidly clicking mic button 10 times never freezes voice input or hides composer buttons", async () => {
   const app = await openVoiceApp();
+  // With the clock stopped a press does not wait for the moving level bars, so the clicks are rapid.
+  app.clock!.pause();
+  let started = 0;
   for (let i = 0; i < 10; i += 1) {
     await app.press("id:composer-mic-btn");
-    await wait(15);
+    await app.clock!.runFor(15);
     if (app.shows("id:voice-done")) {
+      started += 1;
       await app.press("id:voice-done");
-      await wait(15);
+      await app.clock!.runFor(15);
     }
   }
+  app.clock!.resume();
+  expect(started).toBeGreaterThan(0);
   await app.waitUntil(() => !app.shows("id:voice-controls"), { timeout: 4000 });
   await app.waitFor("id:composer-mic-btn", { timeout: 3000 });
   await app.press("id:composer-mic-btn");

@@ -1,12 +1,21 @@
 import { isPhone } from "../lib/phone";
-import { hasDesktopWindowMaterial, isApplePlatform, usesMacWindowChrome } from "../lib/platform/index";
+import {
+  blurFillAlpha,
+  type GlassMaterial,
+  hasDesktopWindowMaterial,
+  resolveGlassMaterial,
+  usesMacWindowChrome,
+} from "../lib/platform/index";
 import type { ToastTone } from "../lib/toast";
 import { colorScheme, token, type ViewStyle } from "nsh";
 import type { Backdrop } from "nsh/desktop";
 import { TYPE } from "./typography-tokens";
 
+export { type GlassMaterial, resolveGlassMaterial };
+
 const isMac = usesMacWindowChrome();
-const hasGlass = isApplePlatform();
+export const glassMaterial: GlassMaterial = resolveGlassMaterial();
+const hasGlass = glassMaterial === "liquid";
 
 export const OPTION_ROW = {
   heightPx: isPhone ? 44 : 36,
@@ -87,35 +96,6 @@ export const TAKEOVER_COLORS = {
 } as const;
 export const DOT_VIEWPORT_GROUND = "#484a4d";
 export const DOT_VIEWPORT_SHADOW = "0 1px 2px #0f172a0a, 0 8px 24px #0f172a12";
-export const MOBILE_BEZEL_COLORS = {
-  chassisTop: "#52535a",
-  chassisMid: "#2c2d33",
-  chassisBottom: "#1b1c20",
-  rimLight: "#ffffff54",
-  rimMid: "#ffffff20",
-  rimDark: "#00000070",
-  innerBezel: "#09090b",
-  innerRing: "#ffffff12",
-  antenna: "#ffffff24",
-  buttonTop: "#5b5c63",
-  buttonBottom: "#2b2c32",
-  buttonRim: "#ffffff38",
-  screenGround: "#0a0b0e",
-  screenGlowTop: "#1c2230",
-  screenGlowBottom: "#090a0d",
-  screenPillBg: "#ffffff14",
-  screenPillBorder: "#ffffff1f",
-  cutoutFill: "#040406",
-  cutoutBorder: "#ffffff14",
-  lensOuter: "#141a29",
-  lensCore: "#28406e",
-  lensGlint: "#93c5fd66",
-  statusInk: "#ffffff",
-  statusMuted: "#ffffff88",
-  statusSubtle: "#ffffff5c",
-  batteryFill: "#34d399",
-  homeIndicator: "#ffffff88",
-} as const;
 export type NoticeTone = ToastTone;
 
 const NOTICE_INK: Record<NoticeTone, { glow: string; light: string; dark: string }> = {
@@ -141,8 +121,92 @@ const GLASS: ViewStyle = hasGlass
   ? { glassEffect: "regular interactive", backdropFilter: BEHIND_GLASS, borderCurve: "continuous" }
   : {};
 
-export const glassOverPage = (): ViewStyle =>
-  hasGlass ? { glassEffect: "clear interactive", borderCurve: "continuous" } : {};
+export const glassOverPage = (material: GlassMaterial = glassMaterial): ViewStyle =>
+  material === "liquid"
+    ? {
+        glassEffect: "regular interactive",
+        backgroundColor: "transparent",
+        borderWidth: 0,
+        borderCurve: "continuous",
+      }
+    : {};
+
+export const popoverGlassStyle = (
+  dark: boolean = colorScheme() === "dark",
+  material: GlassMaterial = glassMaterial,
+  os?: string,
+): ViewStyle => {
+  switch (material) {
+    case "liquid":
+      return {
+        backgroundColor: "transparent",
+        borderWidth: 0,
+      };
+    case "blur": {
+      const alpha = blurFillAlpha(0.78, os);
+      return {
+        backgroundColor: dark ? `rgba(37, 37, 39, ${alpha})` : `rgba(255, 255, 255, ${alpha})`,
+        borderWidth: 0,
+        backdropFilter: "blur(24px) saturate(1.6)",
+      };
+    }
+    case "opaque":
+      return {
+        backgroundColor: dark ? "#252527" : "#ffffff",
+        borderWidth: 0,
+      };
+  }
+};
+
+export const mediaOverlayGlassStyle = (
+  dark: boolean = colorScheme() === "dark",
+  material: GlassMaterial = glassMaterial,
+  os?: string,
+): ViewStyle => {
+  switch (material) {
+    case "liquid":
+      return {
+        glassEffect: "regular interactive",
+        backgroundColor: "transparent",
+        borderWidth: 0,
+        glassTintColor: dark ? "rgba(24, 24, 27, 0.28)" : "rgba(255, 255, 255, 0.24)",
+        borderCurve: "continuous",
+      };
+    case "blur": {
+      const alpha = blurFillAlpha(0.78, os);
+      return {
+        backgroundColor: dark ? `rgba(28, 28, 30, ${alpha})` : `rgba(255, 255, 255, ${alpha})`,
+        borderWidth: 0,
+        backdropFilter: "blur(24px) saturate(1.6)",
+        borderCurve: "continuous",
+      };
+    }
+    case "opaque":
+      return {
+        backgroundColor: dark ? "#1c1c1e" : "#ffffff",
+        borderWidth: 0,
+        borderCurve: "continuous",
+      };
+  }
+};
+
+export function phoneSheetPopupStyle(opts: {
+  fullHeight: boolean;
+  dark: boolean;
+  hasCustomSurface: boolean;
+  material?: GlassMaterial;
+}): ViewStyle {
+  if (opts.hasCustomSurface) return {};
+  const material = opts.material ?? glassMaterial;
+  if (material === "liquid" && !opts.fullHeight) {
+    return {
+      backgroundColor: opts.dark ? "rgba(28, 28, 30, 0.60)" : "rgba(255, 255, 255, 0.50)",
+    };
+  }
+  return {
+    backgroundColor: opts.dark ? PHONE_HIG_DARK.card : "#ffffff",
+  };
+}
 
 export const GLASS_PANE: { system: boolean; edge: string; frosted: ViewStyle; scrim: ViewStyle; lens: Record<"light" | "dark", Record<string, number | string>> } = {
   system: hasGlass,
@@ -169,14 +233,15 @@ export const SURFACE_PRESETS: Record<SurfacePreset, ViewStyle> = {
   menu: { ...GLASS, borderRadius: 14 },
   bar: { ...GLASS, borderRadius: 999 },
   composer: { ...GLASS, borderRadius: 18, boxShadow: COMPOSER_SHADOW },
-  question: { ...GLASS, borderRadius: 20 },
+  // Interactive glass keeps or loses its system edge by chance when it arrives in motion, so this one is still and `surfaceShellClass` draws the edge.
+  question: { ...GLASS, ...(hasGlass ? { glassEffect: "regular" as const } : {}), borderRadius: 20 },
   sheet: { ...GLASS, borderRadius: 22 },
   card: { borderRadius: 16, borderCurve: "continuous" },
   control: { borderRadius: 9, borderCurve: "continuous" },
   capsule: { ...GLASS, borderRadius: 999 },
   track: { borderRadius: 999 },
   thumb: hasGlass
-    ? { glassEffect: "clear interactive", borderRadius: 999 }
+    ? { glassEffect: "regular interactive", borderRadius: 999 }
     : { borderRadius: 999, boxShadow: THUMB_SHADOW },
 };
 
@@ -197,9 +262,10 @@ export function surfaceShellClass(preset: SurfacePreset): string {
     case "notice":
     case "pill":
     case "composer":
-    case "question":
     case "capsule":
       return "";
+    case "question":
+      return hasGlass ? "border-[0.5px] border-foreground/[0.14]" : "";
     case "bar":
       return ELEVATION.floating;
     case "card":

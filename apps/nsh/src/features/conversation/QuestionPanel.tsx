@@ -1,10 +1,10 @@
-import { cleanup, createMotion, effect, keymap, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, createMotion, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../../i18n";
+import { evalReadOnly } from "../../lib/eval-readonly";
 import type { CairnTodo } from "../../api/types";
 import { mentionsAsText } from "../../lib/mentions";
 import {
-  answerFor,
   answerText,
   askAttachmentScope,
   asksApproval,
@@ -23,6 +23,24 @@ import {
   reviseOptionOf,
   splitTaskHeading,
 } from "../../lib/pending-question";
+import {
+  type Answering,
+  answered,
+  answerNow,
+  chosen,
+  currentStep,
+  finalAnswers,
+  fitted,
+  highlightedAt,
+  moved,
+  nextOpenStep,
+  NOTHING_ANSWERED,
+  revising,
+  skipped,
+  toggled,
+  typed,
+  wentTo,
+} from "../../lib/question-answering";
 import { takeQuestionAttachmentsForScope } from "../../lib/question-answer-attachments";
 import {
   allTodos,
@@ -53,25 +71,15 @@ import { SheetButton } from "../../ui/settings-parts";
 import { SentMention } from "../../ui/mention-chip";
 import { ReplyChips } from "../../ui/reply-chips";
 import { Reveal, SmoothDockSwitch } from "../../ui/reveal";
-import { FILL, glassOverPage, OPTION_ROW } from "../../ui/surface-tokens";
-import { withLatinSpaces } from "../../lib/task-standing";
+import { FILL, OPTION_ROW } from "../../ui/surface-tokens";
+import { questionWords, withLatinSpaces } from "../../lib/task-standing";
 import {
   isOptionVisuallyHighlighted,
   resolveActiveShortcutTarget,
   type WindowShortcutTarget,
 } from "../../lib/window-shortcuts";
 
-interface StoredQuestionSession {
-  step: number;
-  drafts: string[];
-  answers: (QuestionAnswer | undefined)[];
-  checkedByStep: string[][];
-  highlightedByStep: number[];
-  pickedOptionByStep: (number | null)[];
-  reviseLabel: string | null;
-}
-
-const questionSessionStore = new Map<string, StoredQuestionSession>();
+const questionSessionStore = new Map<string, Answering>();
 
 export function resetQuestionSessionStore(): void {
   questionSessionStore.clear();
@@ -95,7 +103,7 @@ export interface QuestionSession {
   clearDraft: () => void;
   highlighted: () => number;
   checked: () => readonly string[];
-  skippedSteps: () => ReadonlySet<number>;
+  skippedStep: (index: number) => boolean;
   pickedOption: () => number | null;
   answeredStep: (index: number) => boolean;
   reviseLabel: () => string | null;
@@ -116,12 +124,6 @@ export interface QuestionSessionHooks {
   takeAttachments?: () => { ok: true; tokens: string[]; clear: () => void } | { ok: false };
 }
 
-function resizeArray<T>(arr: T[], length: number, fill: () => T): T[] {
-  const next = arr.slice(0, length);
-  while (next.length < length) next.push(fill());
-  return next;
-}
-
 export function createQuestionSession(
   cardSource: QuestionCard | (() => QuestionCard),
   deliver?: (answers: readonly QuestionAnswer[]) => Promise<unknown>,
@@ -131,129 +133,51 @@ export function createQuestionSession(
   const readCard = typeof cardSource === "function" ? cardSource : () => cardSource;
   const initial = untracked(readCard);
   const requestId = initial.requestId;
-  const totalInit = initial.questions.length;
   const sendAnswers = deliver ?? ((answers: readonly QuestionAnswer[]) => answerQuestion(readCard().requestId, answers));
   const sendCancel = cancel ?? (() => dismissQuestion(readCard().requestId));
 
-  const saved = initial.status === "pending" ? questionSessionStore.get(requestId) : undefined;
-  const state: StoredQuestionSession = saved
-    ? {
-        step: Math.max(0, Math.min(saved.step, Math.max(0, totalInit - 1))),
-        drafts: resizeArray(saved.drafts, totalInit, () => ""),
-        answers: resizeArray(saved.answers, totalInit, () => undefined),
-        checkedByStep: resizeArray(saved.checkedByStep.map((row) => [...row]), totalInit, () => []),
-        highlightedByStep: resizeArray(saved.highlightedByStep, totalInit, () => 0),
-        pickedOptionByStep: resizeArray(saved.pickedOptionByStep, totalInit, () => null),
-        reviseLabel: saved.reviseLabel,
-      }
-    : {
-        step: 0,
-        drafts: Array.from({ length: totalInit }, () => ""),
-        answers: Array.from({ length: totalInit }, () => undefined),
-        checkedByStep: Array.from({ length: totalInit }, () => []),
-        highlightedByStep: Array.from({ length: totalInit }, () => 0),
-        pickedOptionByStep: Array.from({ length: totalInit }, () => null),
-        reviseLabel: null,
-      };
+  const prompts = () => readCard().questions;
+  const stored = signal<Answering>((initial.status === "pending" && questionSessionStore.get(requestId)) || NOTHING_ANSWERED);
   if (initial.status !== "pending") questionSessionStore.delete(requestId);
-
-  const ensureCapacity = (total: number) => {
-    state.drafts = resizeArray(state.drafts, total, () => "");
-    state.answers = resizeArray(state.answers, total, () => undefined);
-    state.checkedByStep = resizeArray(state.checkedByStep, total, () => []);
-    state.highlightedByStep = resizeArray(state.highlightedByStep, total, () => 0);
-    state.pickedOptionByStep = resizeArray(state.pickedOptionByStep, total, () => null);
-  };
-  const persistState = () => {
-    if (readCard().status === "pending") {
-      questionSessionStore.set(requestId, state);
-    }
-  };
+  const state = computed(() => fitted(stored(), prompts().length));
+  const change = (act: (now: Answering) => Answering) =>
+    untracked(() => {
+      const next = act(state());
+      stored.set(next);
+      if (readCard().status === "pending") questionSessionStore.set(requestId, next);
+    });
+  const prompt = () => prompts()[state().step]!;
   const clearAllPersisted = () => {
-    const total = readCard().questions.length;
     questionSessionStore.delete(requestId);
     clearCollapsedQuestion(requestId);
-    if (!hooks?.takeAttachments) clearStepAttachmentScopes(requestId, total);
+    if (!hooks?.takeAttachments) clearStepAttachmentScopes(requestId, prompts().length);
   };
 
-  const step = signal(state.step);
   const busy = signal(false);
   const collapsed = () => isQuestionCollapsed(readCard().requestId);
   const setCollapsed = (next: boolean) => setQuestionCollapsed(readCard().requestId, next);
-  const draft = signal(state.drafts[state.step] ?? "");
-  const highlighted = signal(state.highlightedByStep[state.step] ?? 0);
-  const checked = signal<readonly string[]>(state.checkedByStep[state.step] ?? []);
-  const skippedSteps = signal<ReadonlySet<number>>(
-    new Set(state.answers.flatMap((ans, i) => (ans?.skipped ? [i] : []))),
-  );
-  const pickedOption = signal<number | null>(state.pickedOptionByStep[state.step] ?? null);
-  const answersTick = signal(0);
-  const reviseLabel = signal<string | null>(state.reviseLabel);
-
-  const currentIdx = () => Math.min(step(), Math.max(0, readCard().questions.length - 1));
-  const prompt = () => readCard().questions[currentIdx()]!;
-  const nextMissingIndex = (fromStep: number, total: number): number => {
-    for (let offset = 1; offset <= total; offset += 1) {
-      const idx = (fromStep + offset) % total;
-      if (state.answers[idx] === undefined) return idx;
-    }
-    return -1;
-  };
+  const step = computed(() => state().step);
+  const draft = computed(() => currentStep(state()).draft);
+  const highlighted = computed(() => currentStep(state()).highlighted);
+  const checked = computed(() => currentStep(state()).checked);
+  const pickedOption = computed(() => currentStep(state()).picked);
+  const reviseLabel = computed(() => state().reviseLabel);
   const canDismiss = () => !needsListedChoice(prompt());
-
-  const saveCurrentStep = () => {
-    const total = readCard().questions.length;
-    ensureCapacity(total);
-    const idx = Math.min(step(), Math.max(0, total - 1));
-    state.step = idx;
-    state.drafts[idx] = untracked(draft);
-    state.checkedByStep[idx] = [...untracked(checked)];
-    state.highlightedByStep[idx] = untracked(highlighted);
-    state.pickedOptionByStep[idx] = untracked(pickedOption);
-    state.reviseLabel = untracked(reviseLabel);
-    persistState();
-  };
-
-  const goTo = (next: number, opts?: { skipSave?: boolean }) => {
-    const questions = readCard().questions;
-    const total = questions.length;
-    if (total === 0) return;
-    if (!opts?.skipSave) saveCurrentStep();
-    const to = Math.max(0, Math.min(total - 1, next));
-    const targetPrompt = questions[to]!;
-    const earlierChoices = state.answers[to]?.choices ?? [];
-    const savedChecked = state.checkedByStep[to] ?? [];
-    const savedDraft = state.drafts[to] ?? "";
-    const restoredPicked = state.pickedOptionByStep[to] ?? null;
-    const restoredHighlight =
-      restoredPicked !== null
-        ? restoredPicked
-        : earlierChoices.length > 0
-          ? Math.max(0, targetPrompt.options.findIndex((o) => earlierChoices.includes(o.label)))
-          : (state.highlightedByStep[to] ?? 0);
-    state.step = to;
-    step.set(to);
-    draft.set(savedDraft);
-    checked.set(targetPrompt.multiSelect ? (savedChecked.length > 0 ? [...savedChecked] : [...earlierChoices]) : []);
-    highlighted.set(restoredHighlight);
-    pickedOption.set(restoredPicked);
-    persistState();
-  };
 
   const readStepAttachments = (idx: number): { ok: true; tokens: string[]; clear: () => void } | { ok: false } => {
     if (hooks?.takeAttachments) return hooks.takeAttachments();
     return takeQuestionAttachmentsForScope(askAttachmentScope(readCard().requestId, idx));
   };
 
-  const collectAllStepAttachments = (total: number): { ok: true; tokensByStep: string[][] } | { ok: false } => {
-    if (hooks?.takeAttachments) return { ok: true, tokensByStep: [] };
+  const collectAllStepAttachments = (): string[][] | null => {
+    if (hooks?.takeAttachments) return [];
     const tokensByStep: string[][] = [];
-    for (let i = 0; i < total; i += 1) {
-      const checkedStep = takeQuestionAttachmentsForScope(askAttachmentScope(readCard().requestId, i));
-      if (!checkedStep.ok) return { ok: false };
-      tokensByStep.push(checkedStep.tokens);
+    for (let i = 0; i < prompts().length; i += 1) {
+      const taken = takeQuestionAttachmentsForScope(askAttachmentScope(readCard().requestId, i));
+      if (!taken.ok) return null;
+      tokensByStep.push(taken.tokens);
     }
-    return { ok: true, tokensByStep };
+    return tokensByStep;
   };
 
   const deliverAnswers = (payload: readonly QuestionAnswer[], hookClear?: () => void) => {
@@ -266,105 +190,46 @@ export function createQuestionSession(
       })
       .finally(() => {
         busy.set(false);
-        reviseLabel.set(null);
+        stored.update((now) => revising(now, null));
       });
   };
+  const deliverRevise = (label: string, text: string, attachments?: readonly string[], clear?: () => void) => {
+    deliverAnswers([formatReviseFeedbackAnswer(prompt().header, label, text, attachments)], clear);
+    change((now) => typed(now, prompt(), ""));
+  };
   const startRevise = (label: string) => {
-    reviseLabel.set(label);
-    state.reviseLabel = label;
-    persistState();
+    change((now) => revising(now, label));
     hooks?.onStartRevise?.(label);
   };
-  const cancelRevise = () => {
-    reviseLabel.set(null);
-    state.reviseLabel = null;
-    persistState();
-  };
+  const cancelRevise = () => change((now) => revising(now, null));
   const submitPlainRevise = () => {
     const label = reviseLabel();
     if (!label || busy()) return;
     deliverAnswers([formatReviseFeedbackAnswer(prompt().header, label, "")]);
   };
-  const submit = (typed?: string, attachments?: readonly string[]): boolean => {
+  const submit = (written?: string, attachments?: readonly string[]): boolean => {
     if (busy()) return false;
-    const total = readCard().questions.length;
-    ensureCapacity(total);
-    const idx = Math.min(step(), Math.max(0, total - 1));
-    const currentPrompt = readCard().questions[idx]!;
-    const text = typed ?? draft();
-    const taken = attachments === undefined ? readStepAttachments(idx) : undefined;
+    const text = written ?? draft();
+    const taken = attachments === undefined ? readStepAttachments(step()) : undefined;
     if (taken && !taken.ok) return false;
-    const attTokens = attachments ?? taken?.tokens;
-    const revising = reviseLabel();
-    if (revising !== null) {
-      deliverAnswers([formatReviseFeedbackAnswer(currentPrompt.header, revising, text, attTokens)], taken?.clear);
-      draft.set("");
-      state.drafts[idx] = "";
+    const tokens = attachments ?? taken?.tokens;
+    const label = reviseLabel();
+    if (label !== null) {
+      deliverRevise(label, text, tokens, taken?.clear);
       return true;
     }
-    const answer = answerFor(currentPrompt, {
-      typed: text,
-      checked: checked(),
-      highlighted: highlighted(),
-      attachments: attTokens,
-    });
-    if (!answer) {
-      if ((text.trim() || (attTokens?.length ?? 0) > 0) && needsListedChoice(currentPrompt)) showToast(t("question.needsChoice"));
-      return false;
-    }
-    state.answers[idx] = answer;
-    if (skippedSteps().has(idx)) {
-      skippedSteps.update((prev) => {
-        const next = new Set(prev);
-        next.delete(idx);
-        return next;
-      });
-    }
-    state.drafts[idx] = text;
-    draft.set(text);
-    if (currentPrompt.multiSelect) {
-      state.checkedByStep[idx] = [...checked()];
-      state.pickedOptionByStep[idx] = null;
-      pickedOption.set(null);
-    } else {
-      const matchedOptIdx =
-        answer.choices?.length === 1
-          ? currentPrompt.options.findIndex((o) => o.label === answer.choices![0])
-          : -1;
-      const nextPicked = matchedOptIdx >= 0 ? matchedOptIdx : null;
-      state.pickedOptionByStep[idx] = nextPicked;
-      pickedOption.set(nextPicked);
-      if (nextPicked !== null) {
-        state.highlightedByStep[idx] = nextPicked;
-        highlighted.set(nextPicked);
-      }
-    }
-    answersTick.update((v) => v + 1);
-    persistState();
-    const missing = nextMissingIndex(idx, total);
-    if (missing >= 0) {
-      goTo(missing, { skipSave: true });
+    const answer = answerNow(state(), prompt(), text, tokens);
+    if (answer === "needs-choice") showToast(t("question.needsChoice"));
+    if (answer === null || answer === "needs-choice") return false;
+    change((now) => answered(now, prompt(), answer, text));
+    const open = nextOpenStep(state());
+    if (open !== null) {
+      change((now) => wentTo(now, prompts(), open));
       return true;
     }
-    if (!hooks?.takeAttachments && attachments === undefined) {
-      const allSteps = collectAllStepAttachments(total);
-      if (!allSteps.ok) return false;
-      const finalAnswers = state.answers.map((ans, stepIndex) => {
-        if (!ans || ans.skipped) return ans;
-        const stepAtts = allSteps.tokensByStep[stepIndex] ?? [];
-        if (stepAtts.length === 0) return ans;
-        const built = answerFor(readCard().questions[stepIndex]!, {
-          typed: state.drafts[stepIndex] ?? "",
-          checked: state.checkedByStep[stepIndex] ?? [],
-          highlighted: state.highlightedByStep[stepIndex] ?? 0,
-          attachments: stepAtts,
-        });
-        return built ?? ans;
-      });
-      deliverAnswers(finalAnswers as QuestionAnswer[]);
-      return true;
-    }
-    deliverAnswers(state.answers as QuestionAnswer[], taken?.clear);
+    const byStep = attachments === undefined ? collectAllStepAttachments() : [];
+    if (!byStep) return false;
+    deliverAnswers(finalAnswers(state(), prompts(), byStep), hooks?.takeAttachments ? taken?.clear : undefined);
     return true;
   };
   return {
@@ -376,79 +241,37 @@ export function createQuestionSession(
     collapsed,
     setCollapsed,
     draft,
-    setDraft: (next) => {
-      draft.set(next);
-      ensureCapacity(readCard().questions.length);
-      state.drafts[currentIdx()] = next;
-      if (next.trim().length > 0 && !prompt().multiSelect) {
-        state.pickedOptionByStep[currentIdx()] = null;
-        pickedOption.set(null);
-      }
-      persistState();
-    },
-    clearDraft: () => {
-      draft.set("");
-      ensureCapacity(readCard().questions.length);
-      state.drafts[currentIdx()] = "";
-      persistState();
-    },
+    setDraft: (next) => change((now) => typed(now, prompt(), next)),
+    clearDraft: () => change((now) => typed(now, prompt(), "")),
     highlighted,
     checked,
-    skippedSteps,
+    skippedStep: (index) => state().steps[index]?.answer?.skipped === true,
     pickedOption,
-    answeredStep: (index: number) => {
-      void answersTick();
-      return state.answers[index] !== undefined && state.answers[index]?.skipped !== true;
+    answeredStep: (index) => {
+      const answer = state().steps[index]?.answer;
+      return answer !== undefined && answer.skipped !== true;
     },
     reviseLabel,
-    goTo,
-    move: (by) => {
-      const count = prompt().options.length;
-      if (count > 0) {
-        const nextIdx = (highlighted() + by + count) % count;
-        highlighted.set(nextIdx);
-        ensureCapacity(readCard().questions.length);
-        state.highlightedByStep[currentIdx()] = nextIdx;
-        persistState();
-      }
-    },
+    goTo: (next) => change((now) => wentTo(now, prompts(), next)),
+    move: (by) => change((now) => moved(now, prompt(), by)),
     pick: (index) => {
-      const currentPrompt = prompt();
-      const option = currentPrompt.options[index];
+      const option = prompt().options[index];
       if (!option || busy()) return;
-      highlighted.set(index);
-      ensureCapacity(readCard().questions.length);
-      state.highlightedByStep[currentIdx()] = index;
-      const reviseOpt = reviseOptionOf(readCard());
-      if (reviseOpt && option.label === reviseOpt.label) {
-        const currentDraft = draft().trim() || (hooks?.readDraft?.().trim() ?? "");
-        const taken = readStepAttachments(currentIdx());
-        if (taken && !taken.ok) return;
-        const attTokens = taken?.tokens ?? [];
-        if (currentDraft.length > 0 || attTokens.length > 0) {
-          deliverAnswers([formatReviseFeedbackAnswer(currentPrompt.header, option.label, currentDraft, attTokens)], taken?.clear);
-          draft.set("");
-          state.drafts[currentIdx()] = "";
-        } else {
-          startRevise(option.label);
-        }
+      if (reviseOptionOf(readCard())?.label === option.label) {
+        change((now) => highlightedAt(now, index));
+        const text = draft().trim() || (hooks?.readDraft?.().trim() ?? "");
+        const taken = readStepAttachments(step());
+        if (!taken.ok) return;
+        if (text.length > 0 || taken.tokens.length > 0) deliverRevise(option.label, text, taken.tokens, taken.clear);
+        else startRevise(option.label);
         return;
       }
-      if (!currentPrompt.multiSelect) {
-        draft.set("");
-        state.drafts[currentIdx()] = "";
-        state.pickedOptionByStep[currentIdx()] = index;
-        pickedOption.set(index);
-        persistState();
-        submit("");
+      if (prompt().multiSelect) {
+        change((now) => toggled(now, prompt(), index));
         return;
       }
-      const nextChecked = checked().includes(option.label)
-        ? checked().filter((c) => c !== option.label)
-        : [...checked(), option.label];
-      checked.set(nextChecked);
-      state.checkedByStep[currentIdx()] = [...nextChecked];
-      persistState();
+      change((now) => chosen(now, index));
+      submit("");
     },
     submit,
     startRevise,
@@ -462,50 +285,16 @@ export function createQuestionSession(
         return;
       }
       if (!canDismiss()) return;
-      const total = readCard().questions.length;
-      if (total > 1) {
-        ensureCapacity(total);
-        const idx = Math.min(step(), Math.max(0, total - 1));
-        state.answers[idx] = { header: prompt().header, skipped: true };
-        state.drafts[idx] = "";
-        state.checkedByStep[idx] = [];
-        state.pickedOptionByStep[idx] = null;
-        draft.set("");
-        checked.set([]);
-        pickedOption.set(null);
-        skippedSteps.update((prev) => {
-          const next = new Set(prev);
-          next.add(idx);
-          return next;
-        });
-        answersTick.update((v) => v + 1);
-        persistState();
-        const missing = nextMissingIndex(idx, total);
-        if (missing >= 0) {
-          goTo(missing, { skipSave: true });
+      if (prompts().length > 1) {
+        change((now) => skipped(now, prompt()));
+        const open = nextOpenStep(state());
+        if (open !== null) {
+          change((now) => wentTo(now, prompts(), open));
           return;
         }
-        const resolved = state.answers as QuestionAnswer[];
-        if (resolved.some((item) => item.skipped !== true)) {
-          if (!hooks?.takeAttachments) {
-            const allSteps = collectAllStepAttachments(total);
-            if (!allSteps.ok) return;
-            const finalAnswers = state.answers.map((ans, stepIndex) => {
-              if (!ans || ans.skipped) return ans;
-              const stepAtts = allSteps.tokensByStep[stepIndex] ?? [];
-              if (stepAtts.length === 0) return ans;
-              const built = answerFor(readCard().questions[stepIndex]!, {
-                typed: state.drafts[stepIndex] ?? "",
-                checked: state.checkedByStep[stepIndex] ?? [],
-                highlighted: state.highlightedByStep[stepIndex] ?? 0,
-                attachments: stepAtts,
-              });
-              return built ?? ans;
-            });
-            deliverAnswers(finalAnswers as QuestionAnswer[]);
-            return;
-          }
-          deliverAnswers(resolved);
+        if (state().steps.some(({ answer }) => answer?.skipped !== true)) {
+          const byStep = collectAllStepAttachments();
+          if (byStep) deliverAnswers(finalAnswers(state(), prompts(), byStep));
           return;
         }
       }
@@ -633,7 +422,6 @@ export function QuestionPanel(props: {
   live: boolean;
   composerFocused?: boolean;
   inTaskView?: boolean;
-  overPage?: boolean;
   chatHasDraft?: boolean;
   hasQuestionDraft?: boolean;
   shortcutTargetKind?: WindowShortcutTarget["kind"];
@@ -738,7 +526,6 @@ export function QuestionPanel(props: {
               <FloatingSurface
                 preset="pill"
                 testID="question-panel"
-                style={props.overPage ? glassOverPage() : undefined}
                 class="max-w-[380px]"
               >
                 <Button
@@ -753,7 +540,7 @@ export function QuestionPanel(props: {
                     class="min-w-0 shrink text-[12px] font-medium text-foreground"
                     style={{ numberOfLines: 1, maxWidth: 180 }}
                   >
-                    {withLatinSpaces(mentionsAsText(prompt().question))}
+                    {questionWords(mentionsAsText(prompt().question))}
                   </Text>
                   <If when={total() > 1}>
                     <Text
@@ -800,7 +587,6 @@ export function QuestionPanel(props: {
         <FloatingSurface
           preset="question"
           testID="question-panel"
-          style={props.overPage ? glassOverPage() : undefined}
           class="w-full px-2 pb-1.5 pt-2"
         >
       <If when={props.live && open()}>
@@ -872,7 +658,7 @@ export function QuestionPanel(props: {
           </NativeTooltip>
         </If>
         <If when={total() > 1}>
-          <If when={props.session.skippedSteps().has(props.session.step())}>
+          <If when={props.session.skippedStep(props.session.step())}>
             <Tag testID="question-step-skipped" label={t("question.skippedBadge")} />
           </If>
           <PagerButton testID="question-prev" icon="chevron-left" label={t("question.prev")} disabled={props.session.step() === 0} onPress={() => props.session.goTo(props.session.step() - 1)} />
@@ -900,7 +686,7 @@ export function QuestionPanel(props: {
         <AppScroll testID="question-body-scroll" fadeEdges style={{ maxHeight: 200 }}>
         <View testID="question-text" class="px-2 pb-2 pt-1.5">
           <FindableText
-            plain={withLatinSpaces(prompt().question)}
+            plain={questionWords(prompt().question)}
             attachments={promptAttachmentPool()}
             trailingAttachments={trailingAttachments()}
             class="text-[14px] leading-[23px] text-foreground"
@@ -1058,8 +844,8 @@ function SuggestedAnswers(props: { card: QuestionCard; session: QuestionSession 
       itemID="suggested-answer"
       label={t("question.suggested")}
       replies={answers().map((answer) => answer.label)}
-      disabled={!props.session || props.session.busy()}
-      keyed={!props.typing}
+      disabled={evalReadOnly() || !props.session || props.session.busy()}
+      keyed={!evalReadOnly() && !props.typing}
       onPick={(index) => props.session?.pick(answers()[index]?.index ?? 0)}
     />
   );
@@ -1142,7 +928,7 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
               <View testID="suggested-question" class="min-w-0 shrink">
                 <FindableText
                   findKey={`question-${props.card.requestId}-${index()}`}
-                  plain={withLatinSpaces(question().question)}
+                  plain={questionWords(question().question)}
                   attachments={poolFor(question().attachments)}
                   trailingAttachments={trailingFor(index())}
                   class="text-[14px] leading-[23px] font-medium text-foreground"

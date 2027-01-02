@@ -46,7 +46,7 @@ export interface Feature {
   code: readonly string[];
 }
 
-const ADVANCED_SETTINGS_SECTIONS = new Set(["web-search", "im", "secrets", "voice", "automations", "tracing", "git"]);
+const ADVANCED_SETTINGS_SECTIONS = new Set(["web-search", "im", "secrets", "voice", "automations", "git"]);
 
 const settings = (section: string, title: string, shows: string, use: string, code: readonly string[], also: readonly string[] = []): Feature => ({
   id: `settings-${section}`, title: `设置 → ${title}`, after: "settings", window: "settings",
@@ -81,7 +81,7 @@ export const FEATURES: readonly Feature[] = [
     id: "coordinator", title: "Coordinator 对话", enter: [{ press: "nav-coordinator" }], shows: "assistant-bubble",
     also: ["conversation-pane", "user-bubble", "task-group", "sidebar"],
     use: "Type in `composer-input`, ↩ sends, ⇧↩ starts a line. Tasks it starts appear as `started-task-<id>` rows; pressing one opens the task. ⌘N starts a new conversation.",
-    code: ["src/features/conversation/ConversationPane.tsx", "src/features/conversation/ConversationSurface.tsx", "src/features/conversation/conversation-timeline.ts", "src/features/conversation/ConversationMessageParts.tsx", "src/features/conversation/HoldingUpdatesIndicator.tsx", "src/features/conversation/SharedComposerShell.tsx", "src/features/tasks/TaskGroup.tsx", "src/features/tasks/ReportedTaskGroup.tsx", "src/features/tasks/TaskOriginLink.tsx", "src/features/conversation/WorkTrace.tsx", "src/lib/reported-tasks.ts", "src/lib/task-origin.ts", "src/features/conversation/MessageAttachments.tsx", "src/features/conversation/ConversationComposer.tsx", "src/features/shell/Sidebar.tsx", "src/features/shell/SidebarProjectsSection.tsx", "src/lib/manual-unread.ts"],
+    code: ["src/features/conversation/ConversationPane.tsx", "src/features/conversation/ConversationSurface.tsx", "src/features/conversation/conversation-timeline.ts", "src/features/conversation/ConversationMessageParts.tsx", "src/features/conversation/SharedComposerShell.tsx", "src/features/tasks/TaskGroup.tsx", "src/features/tasks/ReportedTaskGroup.tsx", "src/features/tasks/TaskOriginLink.tsx", "src/features/conversation/WorkTrace.tsx", "src/lib/reported-tasks.ts", "src/lib/task-origin.ts", "src/features/conversation/MessageAttachments.tsx", "src/features/conversation/ConversationComposer.tsx", "src/features/shell/Sidebar.tsx", "src/features/shell/SidebarProjectsSection.tsx", "src/lib/manual-unread.ts"],
   },
   {
     id: "composer-add", title: "输入框的 + 菜单", after: "coordinator", enter: [{ press: "composer-plus-btn" }], shows: "composer-plus-popover-body",
@@ -163,7 +163,7 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "task", title: "右侧面板 → 任务标签页", enter: [{ press: "worker-row-t-merge" }], shows: "oar-work-group", optional: ["helper-inspector"],
     use: "A tab in the right panel, one per task, beside the conversation. A message sent here goes to that agent; `task-thread-menu-btn` renames, copies the link, archives.",
-    code: ["src/features/tasks/TaskThreadTab.tsx", "src/features/conversation/ConversationSurface.tsx", "src/features/conversation/conversation-timeline.ts", "src/lib/task-artifact-anchors.ts", "src/features/tasks/TaskThreadBanners.tsx", "src/features/conversation/SharedComposerShell.tsx", "src/ui/task-menu.ts"],
+    code: ["src/features/tasks/TaskThreadTab.tsx", "src/features/conversation/ConversationSurface.tsx", "src/features/conversation/conversation-timeline.ts", "src/lib/task-artifact-anchors.ts", "src/features/shell/MachineHandoffBanner.tsx", "src/features/conversation/SharedComposerShell.tsx", "src/ui/task-menu.ts"],
   },
   {
     id: "task-steps", title: "任务的每一步", after: "task", enter: [{ scroll: "task-thread-scroll-t-merge", by: -500 }, { press: "trace-turn" }, { press: "work-tool-row >> nth=0" }], shows: "work-tool-card",
@@ -190,7 +190,7 @@ export const FEATURES: readonly Feature[] = [
     use: "Before the first record: state, model and computer, one per line. The link `cairn://todo/<id>` opens any task too.", code: ["src/features/tasks/TaskBeforeLog.tsx"],
   },
   {
-    id: "task-archived", title: "已归档任务", given: "task-archived", after: "panel-tasks", enter: [{ press: "tasks-section-archived" }, { press: "task-row-t-arch" }], shows: "task-archived-overlay", also: ["task-archived-restore-btn"],
+    id: "task-archived", title: "已归档任务", given: "task-archived", after: "panel-tasks", enter: [{ press: "tasks-section-completed" }, { press: "task-row-t-arch" }], shows: "task-archived-overlay", also: ["task-archived-restore-btn"],
     use: "Archived tasks open read-only with a frosted restore overlay over the composer; `task-archived-restore-btn` restores the task so it can continue.", code: ["src/features/tasks/TaskThreadTab.tsx", "src/features/shell/RightPanel.tsx", "src/features/tasks/TaskSelectionBar.tsx"],
   },
   {
@@ -248,7 +248,7 @@ export const FEATURES: readonly Feature[] = [
     use: "Untick what to keep; ⌘↩ clears the rest and reports what was freed.", code: ["src/features/settings/DiskCleanupSheet.tsx"],
   },
   {
-    id: "panel-tasks", title: "右侧面板 → 任务", enter: [{ key: "alt+shift+mod+t" }], shows: "tasks-section-needs_input", also: ["right-panel"],
+    id: "panel-tasks", title: "右侧面板 → 任务", enter: [{ key: "alt+shift+mod+t" }], shows: "tasks-section-needs_you", also: ["right-panel"],
     use: "Every task by state. ⌘. shows or hides the panel, ⌘W closes the tab, ⌘1–9 picks a tab.", code: ["src/features/shell/RightPanel.tsx"],
   },
   {
@@ -268,11 +268,6 @@ export const FEATURES: readonly Feature[] = [
     id: "computer-live", title: "看着 Cairn 操作一台电脑", enter: [{ key: "alt+shift+mod+b" }], shows: "computer-live-switch", also: ["computer-live-takeover-overlay"], optional: ["browser-blank-overlay"],
     use: "The picture is live and shows where Cairn acts. Clicking the picture or pressing Escape hands the mouse and keyboard to the user and back; the single glass machine capsule at the foot switches browser hosts.",
     code: ["src/features/preview/ComputerLive.tsx", "src/lib/desktop-screen-script.ts", "src/lib/cairn-pointer.ts"],
-  },
-  {
-    id: "mobile-live", title: "手机与模拟器实时画面", after: "panel-computers", enter: [{ press: "mobile-device-row-m-ios-sim" }], shows: "mobile-live-view", also: ["mobile-bezel-canvas", "mobile-live-switch", "mobile-live-takeover-overlay"],
-    use: "Ultra-thin 2D phone bezel viewport for iOS and Android devices with quiet Back/Home/Screenshot actions and Cairn's shared Cairn/你 takeover switch below the frame.",
-    code: ["src/features/preview/MobileLiveView.tsx", "src/lib/mobile-bezel.ts", "src/lib/mobile-device.ts", "src/ui/takeover-seat.tsx"],
   },
   {
     id: "panel-terminal", title: "右侧面板 → 终端", enter: [{ key: "ctrl+shift+`" }], shows: "terminal-pane",
@@ -311,7 +306,7 @@ export const FEATURES: readonly Feature[] = [
     id: "settings", title: "设置", enter: [{ key: "mod+," }], window: "settings", shows: "settings-window", also: ["settings-page"],
     use: "A window of its own. `settings-global-search` filters the pages.", code: ["src/features/settings/SettingsWindow.tsx", "src/ui/settings-parts.tsx"],
   },
-  settings("general", "通用", "check-update-btn", "Server and account, run tasks on this computer, updates, appearance, notifications, keep awake.", ["src/features/settings/SettingsWindow.tsx"], ["awake-mode-picker"]),
+  settings("general", "通用", "check-update-btn", "Name and sign out, theme, language, background notifications and updates.", ["src/features/settings/SettingsWindow.tsx"]),
   {
     id: "settings-update", title: "应用更新", after: "settings-general", window: "settings", enter: [{ press: "check-update-btn" }], shows: "settings-update-popover",
     use: "Compact update popover with channel badge, single status line, progress bar when downloading, and one action button.", code: ["src/features/settings/SettingsWindow.tsx", "src/lib/app-update.ts"],
@@ -319,10 +314,6 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "switch-server", title: "切换服务器", after: "settings-remote", window: "settings", enter: [{ press: "switch-server-btn" }], shows: "server-sheet",
     use: "Saved servers and the sign-in form for another one.", code: ["src/features/settings/SettingsWindow.tsx", "src/features/shell/SignInForm.tsx"],
-  },
-  {
-    id: "unlock-this-mac", title: "锁屏时解锁这台 Mac", given: "desktop-app", after: "settings-general", window: "settings", enter: [{ press: "macos-unlock-save-btn" }], shows: "macos-unlock-sheet",
-    use: "Name and password, kept in the keychain of this Mac, so agents can use the desktop while it is locked.", code: ["src/features/settings/SettingsWindow.tsx"],
   },
   settings("usage", "用量", "usage-chart-card", "Tokens and cost by day, model, project and computer. The share button makes a picture.", ["src/features/settings/UsageSection.tsx", "src/lib/usage-model.ts", "src/lib/usage-share-card.ts"], ["settings-usage-section"]),
   {
@@ -378,7 +369,7 @@ export const FEATURES: readonly Feature[] = [
     use: "How many limit resets this account has and when the nearest one ends. `limit-reset-use-<id>` asks each time, then spends the one that ends first.",
     code: ["src/features/settings/LimitResetRow.tsx", "src/features/settings/ModelsSection.tsx"],
   },
-  settings("machines", "设备", "settings-machines-section", "Connected devices plus unified local capabilities: CuaDriver desktop permissions, Browser / Browser MCP control, and Mobile MCP / iPhone Use stdio presets.", ["src/features/settings/MachinesSection.tsx", "src/ui/cua-permissions-card.tsx", "src/lib/local-capabilities.ts"]),
+  settings("machines", "设备", "settings-machines-section", "Connected devices plus unified local capabilities: CuaDriver desktop permissions and Browser / Browser MCP control.", ["src/features/settings/MachinesSection.tsx", "src/ui/cua-permissions-card.tsx", "src/lib/local-capabilities.ts"]),
   {
     id: "runtime-list-updates", title: "设备 → 运行环境更新与补齐弹窗", given: "runtime-tells-more", after: "settings-machines", window: "settings", enter: [{ press: "runtime-list-update-trigger" }], shows: "runtime-list-update-popover",
     use: "Compact glass popover matching General updates: lists available runtime updates and cross-machine union gaps with muted missing entries, unified 3px progress bar, and one-click sync/update actions.",
@@ -403,12 +394,8 @@ export const FEATURES: readonly Feature[] = [
     use: "Same name as in 模型与账号.", code: ["src/features/settings/MachinesSection.tsx"],
   },
   {
-    id: "add-machine", title: "添加电脑", after: "settings-machines", window: "settings", enter: [{ press: "machines-add-btn" }], shows: "add-machine-sheet",
-    use: "Desktop app, command line or a computer found on Tailscale.", code: ["src/features/settings/MachinesSection.tsx"],
-  },
-  {
-    id: "local-mcp", title: "接入本机设备 MCP", after: "settings-machines", window: "settings", enter: [{ press: "local-mcp-setup-mobile-mcp" }], shows: "local-mcp-sheet",
-    use: "Pre-filled stdio command and args for Mobile MCP or iPhone Use, submitting a team stdio MCP connector.", code: ["src/features/settings/MachinesSection.tsx", "src/lib/local-capabilities.ts"],
+    id: "add-machine", title: "添加执行机", after: "settings-machines", window: "settings", enter: [{ press: "machines-add-btn" }], shows: "add-machine-sheet",
+    use: "Top Tailscale auto-discovery with one-click connect, shared server URL picker, and two manual tabs (desktop computer or headless CLI).", code: ["src/features/settings/AddRunnerSheet.tsx", "src/features/settings/MachinesSection.tsx"],
   },
   settings("web-search", "联网搜索", "web-search-section", "Which search engine tasks use, and the engines with their keys.", ["src/features/settings/WebSearchSection.tsx"]),
   {
@@ -416,24 +403,19 @@ export const FEATURES: readonly Feature[] = [
     use: "Key or address, a connection test, and whether it takes part.", code: ["src/features/settings/WebSearchSection.tsx"],
   },
   settings("advanced", "高级", "advanced-section", "Lists the advanced pages; `settings-nav-<page>` opens one, `settings-title-advanced` or Back returns.", ["src/features/settings/AdvancedSection.tsx", "src/lib/settings-nav.ts"]),
-  settings("tracing", "追踪", "tracing-section", "Where conversations and tasks are traced (Langfuse or any OTLP address), the switch, the last delivery and what is sent.", ["src/features/settings/TracingSection.tsx", "src/lib/tracing.ts", "src/store/tracing.ts"]),
-  {
-    id: "tracing-connection", title: "连接追踪服务", after: "settings-tracing", window: "settings", enter: [{ press: "tracing-connect" }], shows: "tracing-sheet",
-    use: "Service, address and keys, a connection test, and removal.", code: ["src/features/settings/TracingSection.tsx"],
-  },
   settings("voice", "语音", "voice-settings-section", "Engine, language, microphone trigger and vocabulary.", ["src/features/settings/VoiceSection.tsx", "src/features/conversation/VoiceControls.tsx", "src/lib/voice-prefs.ts", "src/features/settings/SpeakerSettings.tsx"]),
   {
     id: "speaker-service", title: "设置朗读服务", after: "settings-voice", window: "settings", enter: [{ press: "speaker-config-gemini" }], shows: "speaker-sheet",
     use: "API key, voice picker, key refusal check, and removal.", code: ["src/features/settings/SpeakerSettings.tsx", "src/lib/reply-speaker.ts"],
   },
-  settings("automations", "自动化", "settings-automations-section", "Scheduled messages. `automation-new` or a template opens the form.", ["src/features/settings/AutomationsSection.tsx", "src/features/settings/AutomationLedgerPanel.tsx", "src/lib/automation-ledger.ts", "src/lib/automation-templates.ts"]),
+  settings("automations", "自动化", "settings-automations-section", "Scheduled messages. `automation-new` or a template opens the form.", ["src/features/settings/AutomationsSection.tsx", "src/lib/automation-templates.ts"]),
   {
-    id: "automations-ledger", title: "自动化运行台账", after: "settings-automations", window: "settings", enter: [{ press: "automations-tab-ledger" }], shows: "automations-ledger-panel",
-    use: "Inspect recent automation runs and webhook deliveries, expand failure reasons and payload summaries, and retry.", code: ["src/features/settings/AutomationLedgerPanel.tsx", "src/lib/automation-ledger.ts"],
+    id: "automation-runs", title: "一个自动化的运行记录", after: "settings-automations", window: "settings", enter: [{ press: "automation-open-auto-1" }, { press: "automation-page-runs" }], shows: "automation-runs",
+    use: "Open one automation to change it and read when it ran, how each run ended and why a run failed.", code: ["src/features/settings/AutomationRuns.tsx"],
   },
   {
     id: "new-automation", title: "新建自动化", after: "settings-automations", window: "settings", enter: [{ press: "automation-new" }, { choose: "手动创建" }], shows: "automation-sheet",
-    use: "What to do, where and when. The summary line says the next run.", code: ["src/features/settings/AutomationsSection.tsx", "src/lib/automation-cadence.ts"],
+    use: "What to do, where and when.", code: ["src/features/settings/AutomationsSection.tsx", "src/lib/automation-cadence.ts"],
   },
   settings("skills", "技能", "settings-skills-section", "Skills by source, each can be switched off, and the instructions given to every agent.", ["src/features/settings/SkillsSection.tsx"]),
   {
@@ -479,13 +461,13 @@ export const FEATURES: readonly Feature[] = [
     id: "connect-wechat", title: "连接微信", given: "nothing-connected", after: "settings-im", window: "settings", enter: [{ press: "im-connect-wechat" }], shows: "wechat-sheet",
     use: "Scan the code with WeChat; an expired one is replaced with a button.", code: ["src/features/settings/ConnectSheets.tsx"],
   },
-  settings("remote", "连接与迁移", "pairing-new", "Unified server connection, migration wizard with target discovery, reachable addresses, and paired devices.", ["src/features/settings/RemoteSection.tsx", "src/features/settings/ServerConnectionSheet.tsx", "src/lib/paired-devices.ts"]),
+  settings("remote", "连接与迁移", "remote-add-device-btn", "Unified server connection, migration wizard with target discovery, reachable addresses, and paired devices.", ["src/features/settings/RemoteSection.tsx", "src/features/settings/ServerConnectionSheet.tsx", "src/lib/paired-devices.ts"]),
   {
-    id: "pair-device", title: "配对新设备", after: "settings-remote", window: "settings", enter: [{ press: "pairing-new" }, { choose: "配对新设备" }], shows: "pairing-sheet",
-    use: "A one-time code for the other device.", code: ["src/features/settings/ConnectSheets.tsx"],
+    id: "pair-device", title: "一次性登录码", after: "settings-remote", window: "settings", enter: [{ press: "remote-add-device-btn" }], shows: "pairing-sheet",
+    use: "A one-time code or QR for pairing a client phone or view/chat-only desktop.", code: ["src/features/settings/ConnectSheets.tsx"],
   },
   {
-    id: "self-host-relay", title: "远程接入方式", after: "settings-remote", window: "settings", enter: [{ press: "pairing-new" }, { choose: "远程接入方式…" }], shows: "relay-guide-sheet",
+    id: "self-host-relay", title: "远程接入方式", after: "settings-remote", window: "settings", enter: [{ press: "remote-access-guide-btn" }], shows: "relay-guide-sheet",
     use: "Top SegmentedControl switcher for 4 remote access paths (Tailscale, NAT VPS frp relay, SSH reverse tunnel, Cloudflare Workers E2EE relay), per-tab Copy for AI prompt, and docs link.", code: ["src/features/settings/SettingsWindow.tsx", "src/features/settings/RemoteAccessGuideSheet.tsx"],
   },
   settings("secrets", "密钥", "secret-row-sec-1", "Names of the secrets agents may use; values are never shown.", ["src/features/settings/SettingsWindow.tsx"]),
@@ -553,9 +535,9 @@ export const FEATURES: readonly Feature[] = [
       "stage-portal-composer",
       "stage-portal-tail-popover",
       "stage-plus-popover",
-      "stage-portal-whisper",
+      "stage-portal-needs-you-dot",
     ],
-    use: "Liquid Glass Coordinator dock over expanded HTML previews, TaskApp tabs, and MediaViewer. Starts as a compact glass pill (`stage-portal-compact-pill`); hover, click, scroll up, or `⌘L` expands it to `stage-portal-composer`. `stage-portal-history-btn` or `⇧⌘L` toggles the floating conversation tail, and `Esc` dismisses layers in LIFO order.",
+    use: "Liquid Glass Coordinator dock over expanded HTML previews, TaskApp tabs, and MediaViewer. Always starts as a compact glass pill (`stage-portal-compact-pill`), also while the Coordinator works, asks (`stage-portal-needs-you-dot`) or has replied; only hover, click, swipe, `⌘L`, or a new attachment or quote opens `stage-portal-composer`. `stage-portal-history-btn` or `⇧⌘L` toggles the floating conversation tail, and `Esc` dismisses layers in LIFO order.",
     code: [
       "src/features/shell/StageCoordinatorPortal.tsx",
       "src/lib/stage-portal.ts",

@@ -3,13 +3,14 @@ import type { CairnTodo } from "../src/api/types";
 import { mergeState, rowDetail, taskStanding, taskTone } from "../src/lib/task-standing";
 import { signOf } from "../src/ui/state-sign";
 import { bootstrapData } from "../src/store/app-store/state";
-import { tasksBySection } from "../src/store/app-store/projects";
+import { tasksByGroup, tasksUnderWay } from "../src/store/app-store/projects";
 
 const todo = (over: Partial<CairnTodo>): CairnTodo => ({ id: "t", title: "修复登录", ...over }) as CairnTodo;
 
 test("each thing the owner has to do has its own words", () => {
   expect(taskStanding(todo({ phase: "needs_input", section: "needs_input" }))).toBe("待回答");
   expect(taskStanding(todo({ phase: "confirm", section: "needs_input" }))).toBe("待确认");
+  expect(taskStanding(todo({ mode: "lookup", phase: "needs_input", section: "needs_input" }))).toBe("结论待看");
   expect(taskStanding(todo({ phase: "waiting_merge", section: "needs_input", hasChanges: true }))).toBe("待合并");
 });
 
@@ -24,9 +25,51 @@ test("a row in the task list names its project and leaves out what its heading a
   expect(rowDetail(todo({ phase: "waiting_merge", section: "needs_input" }), "cairn")).toBe("cairn · 待合并");
   expect(rowDetail(todo({ phase: "building", section: "working" }), "cairn")).toBe("cairn");
   expect(rowDetail(todo({ phase: "planning", section: "working" }), "cairn")).toBe("cairn · 规划中");
-  expect(rowDetail(todo({ phase: "failed", section: "failed", lastRunAt: hourAgo }), "cairn")).toBe("cairn · 1 小时前");
+  expect(rowDetail(todo({ phase: "failed", section: "failed", lastRunAt: hourAgo }), "cairn")).toBe("cairn · 失败 · 1 小时前");
   expect(rowDetail(todo({ phase: "done", section: "resolved", lastRunAt: hourAgo }), "")).toBe("1 小时前");
   expect(rowDetail(todo({ phase: "building", section: "working" }), "")).toBe("运行中");
+  expect(rowDetail(todo({ phase: "done", section: "resolved", hasChanges: true, lastRunAt: hourAgo }), "cairn")).toBe("cairn · 有改动 · 1 小时前");
+  expect(rowDetail(todo({ phase: "stopped", section: "stopped", lastRunAt: hourAgo }), "cairn")).toBe("cairn · 1 小时前");
+});
+
+test("waiting_merge renders git-merge sign, stuck conflict renders x-circle, and every task is in one of three groups", () => {
+  expect(signOf(todo({ phase: "waiting_merge", section: "needs_input" }))).toEqual({ state: "git-merge", tone: "waiting" });
+  expect(signOf(todo({ phase: "needs_input", section: "needs_input" }))).toEqual({ state: "help", tone: "waiting" });
+  expect(signOf(todo({ mode: "lookup", phase: "needs_input", section: "needs_input" }))).toEqual({ state: "check-circle", tone: "waiting" });
+  expect(signOf(todo({ phase: "waiting_merge", section: "needs_input", ship: { state: "shipping", at: 1 } }))).toEqual({ state: "turning", tone: "muted" });
+  expect(signOf(todo({ phase: "waiting_merge", section: "needs_input", mergeConflict: { state: "stuck", files: [], reason: "conflict" } }))).toEqual({ state: "x-circle", tone: "error" });
+
+  const counts = tasksUnderWay([
+    todo({ id: "w1", phase: "building", section: "working" }),
+    todo({ id: "n1", phase: "needs_input", section: "needs_input" }),
+    todo({ id: "f1", phase: "failed", section: "failed" }),
+    todo({ id: "u1", phase: "todo", section: "up_next" }),
+  ]);
+  expect(counts).toEqual({ working: 1, waiting: 1, failed: 1, upNext: 1 });
+
+  const prev = bootstrapData();
+  try {
+    bootstrapData.set({
+      projects: [],
+      todos: [
+        todo({ id: "ask-1", phase: "needs_input", section: "needs_input", lastRunAt: 100 }),
+        todo({ id: "fail-1", phase: "failed", section: "failed", lastRunAt: 400 }),
+        todo({ id: "next-1", phase: "todo", section: "up_next" }),
+        todo({ id: "work-1", phase: "building", section: "working", lastRunAt: 100 }),
+        todo({ id: "done-1", phase: "done", section: "resolved", lastRunAt: 200 }),
+        todo({ id: "stop-1", phase: "stopped", section: "stopped", lastRunAt: 300 }),
+      ],
+      archivedTodos: [todo({ id: "arch-1", phase: "done", archivedAt: 900 })],
+    } as never);
+    const sections = tasksByGroup();
+    expect(sections.map((group) => [group.id, group.items.map((x) => x.id)])).toEqual([
+      ["needs_you", ["fail-1", "ask-1"]],
+      ["in_progress", ["work-1", "next-1"]],
+      ["completed", ["stop-1", "done-1", "arch-1"]],
+    ]);
+  } finally {
+    bootstrapData.set(prev);
+  }
 });
 
 test("archived todos use done tone, closed standing, omit redundant standing, and age from archivedAt", () => {
@@ -41,7 +84,7 @@ test("archived todos use done tone, closed standing, omit redundant standing, an
   });
   expect(taskTone(archivedFromWorking)).toBe("done");
   expect(taskTone(todo({ phase: "failed", section: "failed", archivedAt: twoHoursAgo }))).toBe("done");
-  expect(taskStanding(archivedFromWorking)).toBe("已归档");
+  expect(taskStanding(archivedFromWorking)).toBe("已完成");
   expect(rowDetail(archivedFromWorking, "cairn")).toBe("cairn · 2 小时前");
   expect(rowDetail(archivedFromWorking, "")).toBe("2 小时前");
 
@@ -64,7 +107,7 @@ test("archived todos use done tone, closed standing, omit redundant standing, an
   expect(rowDetail(fallbackToPhaseAt, "")).toBe("2 小时前");
 });
 
-test("tasksBySection sorts archived tasks by archivedAt descending before lastRunAt", () => {
+test("tasksByGroup sorts archived tasks by archivedAt descending before lastRunAt", () => {
   const prev = bootstrapData();
   try {
     bootstrapData.set({
@@ -83,7 +126,7 @@ test("tasksBySection sorts archived tasks by archivedAt descending before lastRu
         }),
       ],
     } as never);
-    const archivedSection = tasksBySection().find((s) => s.id === "archived");
+    const archivedSection = tasksByGroup().find((s) => s.id === "completed");
     expect(archivedSection?.items.map((item) => item.id)).toEqual([
       "newer-archive-older-run",
       "older-archive-newer-run",
@@ -102,7 +145,7 @@ test("retired queued ship state is ignored while shipping and failed remain acti
   expect(mergeState(legacyQueued)).toBe(null);
   expect(taskTone(legacyQueued)).toBe("waiting");
   expect(taskStanding(legacyQueued)).toBe("待合并");
-  expect(signOf(legacyQueued)).toEqual({ state: "help", tone: "waiting" });
+  expect(signOf(legacyQueued)).toEqual({ state: "git-merge", tone: "waiting" });
 
   const shipping = todo({
     phase: "waiting_merge",

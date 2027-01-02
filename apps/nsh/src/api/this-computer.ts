@@ -29,13 +29,6 @@ export interface HostAwakeStatus {
   keepAwake: string;
 }
 
-export interface MacosUnlockStatus {
-  supported: boolean;
-  enabled: boolean;
-  username: string | null;
-  defaultUsername: string | null;
-}
-
 export interface DesktopPresenceState {
   clientId?: string;
   mainWindowOpen: boolean;
@@ -159,15 +152,6 @@ export const fetchHostAwake = (): Promise<HostAwakeStatus> => requestBridge<Host
 
 export const setHostAwake = (input: { mode?: LocalAwakeMode; enabled?: boolean }): Promise<HostAwakeStatus> =>
   requestBridge<HostAwakeStatus>("POST", "/host/awake", input);
-
-export const fetchMacosUnlockStatus = (): Promise<MacosUnlockStatus> =>
-  requestBridge<MacosUnlockStatus>("GET", "/host/macos-unlock");
-
-export const saveMacosUnlock = (input: { username?: string; password: string }): Promise<MacosUnlockStatus> =>
-  requestBridge<MacosUnlockStatus>("POST", "/host/macos-unlock", input);
-
-export const clearMacosUnlock = (): Promise<MacosUnlockStatus> =>
-  requestBridge<MacosUnlockStatus>("DELETE", "/host/macos-unlock");
 
 export const updateHostPresenceWindow = (patch: Partial<DesktopPresenceState>): Promise<DesktopPresenceState> =>
   requestBridge<DesktopPresenceState>("POST", "/host/presence/window", patch);

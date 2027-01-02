@@ -5,7 +5,7 @@ import {
   type PromptCacheAuditSummary,
   summarizePromptCacheAudit,
 } from '@cairn/shared/prompt-cache-audit';
-import { and, desc, eq, inArray, isNull, notLike } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, notLike } from 'drizzle-orm';
 import { ProviderCredentialStateMachine } from '../../accounts/providers/provider-state-machine.js';
 import {
   attachment,
@@ -393,6 +393,63 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
               }
             }
           }
+          const referencedTodoIds = [
+            ...new Set(
+              [...answerText.matchAll(/\(todo:([^)\s]+)\)/g)]
+                .map((m) => m[1] ?? '')
+                .filter(Boolean),
+            ),
+          ];
+          const needsInputTodos =
+            referencedTodoIds.length > 0
+              ? txDeps.db
+                  .select({ id: todo.id, latestBuildId: todo.latestBuildId })
+                  .from(todo)
+                  .where(
+                    and(
+                      inArray(todo.id, referencedTodoIds),
+                      eq(todo.phase, 'needs_input'),
+                      ne(todo.mode, 'lookup'),
+                    ),
+                  )
+                  .all()
+              : [];
+          const needsInputSessionIds = needsInputTodos
+            .map((item) => item.latestBuildId)
+            .filter((id): id is string => typeof id === 'string' && id.length > 0);
+          const relaysNeedsInputDecision =
+            needsInputTodos.length > 0 &&
+            (() => {
+              if (
+                needsInputSessionIds.length > 0 &&
+                hasPendingTaskCardInThread(txDeps.db, row.buildId, needsInputSessionIds)
+              ) {
+                return true;
+              }
+              const needIds = new Set(needsInputTodos.map((t) => t.id));
+              return txDeps.db
+                .select({ content: chiefMessage.content })
+                .from(chiefMessage)
+                .where(
+                  and(eq(chiefMessage.threadId, row.buildId), eq(chiefMessage.role, 'assistant')),
+                )
+                .all()
+                .some((msgRow) => {
+                  const card = askQuestionContentOf(msgRow.content);
+                  if (card === null || card.status !== 'pending') return false;
+                  return (
+                    (card.todoId !== undefined && needIds.has(card.todoId)) ||
+                    (card.origin?.kind === 'worker' && needIds.has(card.origin.todoId))
+                  );
+                });
+            })();
+          const allowQuickReplies =
+            !explicitNotifyOnly &&
+            !hasQuestionCard &&
+            !plan.fallbackFailClosed &&
+            !relaysNeedsInputDecision;
+          const finalizedReply = processedReply.finalize(answerText, allowQuickReplies);
+          answerText = finalizedReply.answerText;
           combinedAssistantText =
             plan.fromClosingTool || plan.fallbackFailClosed || sealedSegments.length === 0
               ? answerText
@@ -431,57 +488,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             scopeProjectId,
             fileSource,
           });
-          const referencedTodoIds = [
-            ...new Set(
-              [...answerText.matchAll(/\(todo:([^)\s]+)\)/g)]
-                .map((m) => m[1] ?? '')
-                .filter(Boolean),
-            ),
-          ];
-          const needsInputTodos =
-            referencedTodoIds.length > 0
-              ? txDeps.db
-                  .select({ id: todo.id, latestBuildId: todo.latestBuildId })
-                  .from(todo)
-                  .where(and(inArray(todo.id, referencedTodoIds), eq(todo.phase, 'needs_input')))
-                  .all()
-              : [];
-          const needsInputSessionIds = needsInputTodos
-            .map((item) => item.latestBuildId)
-            .filter((id): id is string => typeof id === 'string' && id.length > 0);
-          const relaysNeedsInputDecision =
-            needsInputTodos.length > 0 &&
-            (() => {
-              if (
-                needsInputSessionIds.length > 0 &&
-                hasPendingTaskCardInThread(txDeps.db, row.buildId, needsInputSessionIds)
-              ) {
-                return true;
-              }
-              const needIds = new Set(needsInputTodos.map((t) => t.id));
-              return txDeps.db
-                .select({ content: chiefMessage.content })
-                .from(chiefMessage)
-                .where(
-                  and(eq(chiefMessage.threadId, row.buildId), eq(chiefMessage.role, 'assistant')),
-                )
-                .all()
-                .some((msgRow) => {
-                  const card = askQuestionContentOf(msgRow.content);
-                  if (card === null || card.status !== 'pending') return false;
-                  return (
-                    (card.todoId !== undefined && needIds.has(card.todoId)) ||
-                    (card.origin?.kind === 'worker' && needIds.has(card.origin.todoId))
-                  );
-                });
-            })();
-          processedReply.persistQuickReplies(
-            replyCreatedAt,
-            !explicitNotifyOnly &&
-              !hasQuestionCard &&
-              !plan.fallbackFailClosed &&
-              !relaysNeedsInputDecision,
-          );
+          finalizedReply.persistQuickReplies(replyCreatedAt);
         }
         const block =
           result.status === 'failed'

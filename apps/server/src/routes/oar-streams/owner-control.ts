@@ -18,7 +18,10 @@ import {
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { withOarSessionAccount } from '../../accounts/providers/automatic-account-switch.js';
+import {
+  isSessionSwitchingAccount,
+  withOarSessionAccount,
+} from '../../accounts/providers/automatic-account-switch.js';
 import { todo } from '../../db/schema.js';
 import { HttpError, notFound, parseWith } from '../../lib/errors.js';
 import { switchOarSessionAccount } from '../../machines/machine-accounts.js';
@@ -64,6 +67,7 @@ import {
   settleOarWorkerTodoStopped,
 } from '../../runtime/oar/oar-worker-todo-sync.js';
 import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
+import { appendServerOarRecords } from '../../runtime/oar/worker-dispatch-followup-store.js';
 import { sendOarWorkerControl } from '../../runtime/tasks/queued-send.js';
 import { endMergeOfStoppedSession } from '../../runtime/tasks/task-ship.js';
 import { markArtifactNotesSent } from '../../state/artifacts/artifact-notes.js';
@@ -78,17 +82,28 @@ import {
 } from './schemas.js';
 import { dispatchOarWorkerControlWithResult, oarControlPlaneDepsOf, sessionRow } from './shared.js';
 
-function withOarSessionMetadata<T extends { id: string; runtime: HarnessRuntime }>(
-  store: ReturnType<typeof oarStreamStoreOf>,
-  row: T,
-) {
+function withOarSessionMetadata<
+  T extends { id: string; runtime: HarnessRuntime; runEpoch?: number },
+>(store: ReturnType<typeof oarStreamStoreOf>, row: T) {
   const meta = store.readSessionMetadata(row.id);
   const withAccount = withOarSessionAccount(store, row, meta);
-  if (meta?.serviceTier === undefined) return withAccount;
+  const model =
+    typeof meta?.model === 'string' && meta.model.trim() !== '' ? meta.model.trim() : undefined;
+  const switchingAccount =
+    typeof row.runEpoch === 'number' && isSessionSwitchingAccount(row.id, row.runEpoch);
+  if (meta?.serviceTier === undefined && model === undefined && !switchingAccount) {
+    return withAccount;
+  }
   return {
     ...withAccount,
-    serviceTier: meta.serviceTier,
-    fastMode: meta.fastMode ?? isFastModeServiceTier(meta.serviceTier),
+    ...(model !== undefined ? { model } : {}),
+    ...(switchingAccount ? { switchingAccount: true } : {}),
+    ...(meta?.serviceTier !== undefined
+      ? {
+          serviceTier: meta.serviceTier,
+          fastMode: meta.fastMode ?? isFastModeServiceTier(meta.serviceTier),
+        }
+      : {}),
   };
 }
 
@@ -402,23 +417,10 @@ async function stopOarSessionByOwner(
   }
   const now = Date.now();
   try {
-    const store = oarStreamStoreOf(ctx);
-    const epochRecords = store
-      .readAll(sessionId)
-      .filter((record) => record.runEpoch === row.runEpoch);
-    const last = epochRecords[epochRecords.length - 1];
-    const oarSeq = (last?.oarSeq ?? -1) + 1;
-    await store.append({
+    await appendServerOarRecords(oarStreamStoreOf(ctx), {
       sessionId,
       runEpoch: row.runEpoch,
-      records: [
-        {
-          oarSeq,
-          at: now,
-          kind: 'lifecycle',
-          payload: { event: 'turn_aborted', reason: 'owner_abort' },
-        },
-      ],
+      records: [{ kind: 'lifecycle', payload: { event: 'turn_aborted', reason: 'owner_abort' } }],
     });
   } catch (err) {
     ctx.logger?.warn({ err, sessionId }, 'failed to append owner abort lifecycle record');
@@ -457,11 +459,14 @@ async function stopOarSessionByOwner(
   }
   if (row.kind === 'worker') {
     try {
-      settleOarWorkerTodoStopped(svcOf(ctx), {
-        id: sessionId,
-        teamId: ctx.team.id,
-        kind: 'worker',
-      });
+      settleOarWorkerTodoStopped(
+        { ...svcOf(ctx), machineHub: ctx.machineHub },
+        {
+          id: sessionId,
+          teamId: ctx.team.id,
+          kind: 'worker',
+        },
+      );
     } catch (err) {
       ctx.logger?.warn({ err, sessionId }, 'failed to settle stopped worker todo');
     }

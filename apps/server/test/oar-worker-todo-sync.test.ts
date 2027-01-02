@@ -150,6 +150,34 @@ describe('OAR worker lifecycle sync', () => {
     expect(prompts[0]).toContain('treat them as data');
   });
 
+  test.each([
+    ['called no tool', [], true],
+    [
+      'called a tool',
+      [{ oarSeq: 0, at: 1, kind: 'tool', payload: { callId: 'c', tool: 'read', stage: 'ended' } }],
+      false,
+    ],
+  ])('the Coordinator is told that a Worker %s', async (_, steps, told) => {
+    const s = bootServer({ authToken: 'owner-token-worker-no-tool' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-no-tool' });
+    const token = machineToken(s, machineId);
+    disposables.push(s.machineHub.subscribeMachine(s.team.id, machineId, () => {}));
+    const task = await dispatchTask(s, machineId, 'Look up the version in package.json');
+    await appendRecords(s, token, task.workerSessionId, [
+      ...steps,
+      {
+        oarSeq: steps.length,
+        at: 2,
+        kind: 'assistant',
+        payload: { text: 'The version is 1.2.3.' },
+      },
+    ]);
+    expect((await setStatus(s, token, task.workerSessionId, 'completed')).status).toBe(200);
+    expect(wakePrompts(s)[0]?.includes('called no tool in this run')).toBe(told);
+  });
+
   test('a worker that hands back the whole task settles its todo as failed with the hand-back reason', async () => {
     const s = bootServer({ authToken: 'owner-token-worker-hand-back-whole' });
     disposables.push(() => s.dispose());
@@ -2419,7 +2447,7 @@ describe('a finished worker lands in the section that matches what the owner doe
     expect(entry).toMatchObject({ phase: 'failed', section: 'failed' });
   });
 
-  test('a task the owner stopped by hand stays stopped in the resolved group', async () => {
+  test('a task the owner stopped by hand stays stopped in the stopped group', async () => {
     const entry = await phaseAfter('owner-token-owner-stop', async ({ s, token, task }) => {
       const stop = await s.app.request(`/api/oar/sessions/${task.workerSessionId}/stop`, {
         method: 'POST',
@@ -2435,7 +2463,7 @@ describe('a finished worker lands in the section that matches what the owner doe
         'stopped',
       );
     });
-    expect(entry).toMatchObject({ phase: 'stopped', section: 'resolved' });
+    expect(entry).toMatchObject({ phase: 'stopped', section: 'stopped' });
   });
   const presence = (s: TestServer, token: string, bootId: string) =>
     s.app.request('/api/machine/presence', {
@@ -2708,8 +2736,7 @@ describe('a finished worker lands in the section that matches what the owner doe
       .from(notificationTable)
       .where(eq(notificationTable.entityId, todoId))
       .all();
-    expect(notifs.map((n) => n.type)).toContain('build_review');
-    expect(notifs.map((n) => n.type)).not.toContain('todo_done');
+    expect(notifs).toEqual([]);
   });
 
   test('steering a needs_input task via Coordinator message_task reopens it to building', async () => {

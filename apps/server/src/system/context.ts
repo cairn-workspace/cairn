@@ -23,7 +23,6 @@ import type { EnrollmentEntry } from '../machines/machine-enrollment.js';
 import type { MachineWakeHub } from '../machines/machine-wake-hub.js';
 import type { ManualShellGateway } from '../machines/manual-shell-gateway.js';
 import type { DiscoveredLanHost } from '../machines/mdns.js';
-import type { MobileBridgeService } from '../machines/mobile-bridge-service.js';
 import type { RunnerBootstrap } from '../machines/runner-bootstrap.js';
 import type { ServerAccountsManager } from '../machines/server-host-accounts.js';
 import type { BtwIsolatedAnswerFn } from '../runtime/btw/btw-side-question.js';
@@ -67,7 +66,6 @@ export interface AppContext {
   db: Db;
   hub: TeamStreamHub;
   machineHub: MachineWakeHub;
-  mobileBridge?: MobileBridgeService;
   proxyRemoteTaskApp?: RemoteTaskAppProxy;
   relayBridge?: E2eeRelayBridge;
   convHub?: ConversationStreamHub;

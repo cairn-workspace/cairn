@@ -27,7 +27,7 @@ import {
   createCoordinatorLifecycleStore,
   createCoordinatorRuntimeRegistry,
 } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
-import { isShortNonSubstantiveOpeningDraft } from '../src/runtime/coordinator/oar-coordinator-supervisor/turn-execution.js';
+import { isShortNonSubstantiveOpeningDraft } from '../src/runtime/coordinator/oar-coordinator-supervisor/opening-draft.js';
 import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { listTasks } from '../src/runtime/tasks/tasks.js';

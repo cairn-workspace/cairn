@@ -1,4 +1,6 @@
 import { LITERAL_TEXT } from "../../ui/literal-text";
+import { canUseThisComputer } from "../../api/this-computer";
+import { isPhone } from "../../lib/phone";
 import { defaultDeviceName } from "../../lib/platform/index";
 import { effect, type InputRef, type JSX, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
@@ -9,7 +11,7 @@ import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { SHEET_INPUT } from "../../ui/fields";
 import { MacButton, SegmentedControl } from "../../ui/primitives";
-import { SheetCard, SheetFooter, SheetRow } from "../../ui/settings-parts";
+import { SheetCard, SheetFooter, SheetRow, ToggleSwitch } from "../../ui/settings-parts";
 
 const ROW_INPUT_WIDTH = 260;
 const DEFAULT_DEVICE_NAME = defaultDeviceName();
@@ -50,6 +52,8 @@ export function SignInForm(props: {
   onUrlChange?: (url: string) => void;
   label: string;
   buttonClass?: string;
+  showRunTasksHere?: boolean;
+  defaultRunTasksHere?: boolean;
   onSubmit: (signIn: SignIn) => Promise<boolean>;
   onCancel?: () => void;
 }) {
@@ -67,6 +71,8 @@ export function SignInForm(props: {
   const secret = () => secrets()[wayId()];
   const setSecret = (value: string) => secrets.update((all) => ({ ...all, [wayId()]: value }));
   const deviceName = signal(DEFAULT_DEVICE_NAME);
+  const showRunTasksHere = () => props.showRunTasksHere ?? (canUseThisComputer() && !isPhone);
+  const runTasksHere = signal(props.defaultRunTasksHere ?? true);
   const submitAction = useFallibleAction({ resetOn: () => wayId() });
   const busy = () => pairingBusy() || submitAction.pending();
   const errorMessage = () => connectionError() ?? submitAction.error();
@@ -78,7 +84,13 @@ export function SignInForm(props: {
     if (busy()) return;
     if (!server().trim()) return serverField?.focus();
     if (!ready()) return secretField?.focus();
-    const signIn = { way: wayId(), url: server(), secret: secret(), deviceName: deviceName().trim() || DEFAULT_DEVICE_NAME };
+    const signIn: SignIn = {
+      way: wayId(),
+      url: server(),
+      secret: secret(),
+      deviceName: deviceName().trim() || DEFAULT_DEVICE_NAME,
+      ...(showRunTasksHere() ? { runTasksHere: runTasksHere() } : {}),
+    };
     let signedIn = false;
     await submitAction.run(async () => {
       signedIn = await props.onSubmit(signIn);
@@ -161,6 +173,16 @@ export function SignInForm(props: {
           <If when={wayId() !== "token"}>
             <SheetRow label={t("signIn.deviceName")}>{deviceInput()}</SheetRow>
           </If>
+          <If when={showRunTasksHere()}>
+            <SheetRow label={t("signIn.runTasksHereLabel")} hint={t("signIn.runTasksHereHint")}>
+              <ToggleSwitch
+                testID="sign-in-run-tasks-here"
+                accessibilityLabel={t("signIn.runTasksHereLabel")}
+                checked={runTasksHere()}
+                onChange={(on) => runTasksHere.set(on)}
+              />
+            </SheetRow>
+          </If>
         </SheetCard>
         <SheetFooter
           testID="pairing"
@@ -183,6 +205,20 @@ export function SignInForm(props: {
             <Field label={t("signIn.deviceName")}>{deviceInput()}</Field>
           </If>
           <Field label={way().secret}>{secretInput()}</Field>
+          <If when={showRunTasksHere()}>
+            <View class="flex-row items-center justify-between gap-3 rounded-[10px] border-[0.5px] border-hairline bg-card px-3 py-2.5">
+              <View class="flex-1 min-w-0 gap-0.5">
+                <Text class="text-[13px] font-medium text-foreground">{t("signIn.runTasksHereLabel")}</Text>
+                <Text class="text-[11px] text-muted-foreground">{t("signIn.runTasksHereHint")}</Text>
+              </View>
+              <ToggleSwitch
+                testID="sign-in-run-tasks-here"
+                accessibilityLabel={t("signIn.runTasksHereLabel")}
+                checked={runTasksHere()}
+                onChange={(on) => runTasksHere.set(on)}
+              />
+            </View>
+          </If>
         </View>
         <View class="min-h-[28px] justify-center py-1.5">{problem()}</View>
         <MacButton

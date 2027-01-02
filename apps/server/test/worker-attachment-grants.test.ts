@@ -229,10 +229,11 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
         text: `用户转发了截图 ![wrong-card.png](attachment:${ownerKey})，也顺带看下 attachment:${spoofKey}`,
       }),
     ).rejects.toThrow(/attachment tokens/i);
-    await steer({
+    const delivered = (await steer({
       taskId: todoId,
       ownerMessageIds: ['msg-owner-1'],
-    });
+    })) as { summary: string };
+    expect(delivered.summary).toContain("The owner's attachment went with it.");
 
     expect((await readWorkerAttachment(s, runner.token, sessionId, 'owner-shot-001')).status).toBe(
       200,
@@ -303,7 +304,7 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     );
   });
 
-  test('message_task forwards and grants current-turn owner screenshot even when coordinator omits token in text', async () => {
+  test('message_task grants the screenshot of a fully quoted owner message even when the quote omits its token', async () => {
     const s = bootServer();
     const runner = seedMachine(s, 'mac-steer-omit');
     const events: Array<Record<string, unknown>> = [];
@@ -347,7 +348,8 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     });
     await steer({
       taskId: todoId,
-      text: '用户刚发了截图，请排查卡片误显示问题',
+      scopeQuotes: ['转给这个任务看看'],
+      text: '请排查卡片误显示问题',
     });
 
     const inputEvent = events.find((ev) => ev.type === 'oar.worker.input');
@@ -859,10 +861,7 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
       ])
       .run();
 
-    await steer({
-      taskId: todoId,
-      text: '用户两张图都发了，请一起看',
-    });
+    await steer({ taskId: todoId });
 
     expect((await readWorkerAttachment(s, runner.token, sessionId, 'active-init-att')).status).toBe(
       200,
@@ -919,7 +918,6 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     });
     await steerFirst({
       taskId: todoId,
-      text: '先看第一张截图',
     });
 
     const firstInput = events.filter((ev) => ev.type === 'oar.worker.input').at(-1);
@@ -932,6 +930,7 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     });
     await steerSameAgain({
       taskId: todoId,
+      scopeQuotes: ['先修第一处'],
       text: '同一轮追问，不带新图',
     });
 
@@ -946,7 +945,6 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     });
     await steerWithNew({
       taskId: todoId,
-      text: '老板新发了一张图',
     });
 
     const thirdInput = events.filter((ev) => ev.type === 'oar.worker.input').at(-1);
@@ -1170,7 +1168,7 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
       threadId,
       turnOwnerMessageIds: () => ['req-answered-relay-1'],
     });
-    await steer({ taskId: todoId, text: 'Forward this answered screenshot to the running task' });
+    await steer({ taskId: todoId });
 
     const steerEv = events.find((ev) => ev.type === 'oar.worker.input');
     expect(String(steerEv?.text ?? '')).toContain(`![owner-ans.png](attachment:${ownerAnsKey})`);

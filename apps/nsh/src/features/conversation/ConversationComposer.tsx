@@ -1,4 +1,5 @@
 import {
+  batch,
   type Bounds,
   cleanup,
   Clipboard,
@@ -17,10 +18,8 @@ import { openMacPermissionPane } from "../../api/auth-and-machines";
 import { fetchComposerDraft, saveComposerDraft } from "../../api/cairn-client";
 import { hasMarkdownList } from "../../lib/composer-doc";
 import { ComposerDraftManager, draftScopeForView } from "../../lib/composer-drafts";
-import { composerNeedsTwoRows } from "../../lib/composer-layout";
-import { composerBottomControlsWidth } from "../../lib/composer-shared-behavior";
 import { defaultEffortFor } from "../../lib/format";
-import { mentionsAsText } from "../../lib/mentions";
+import { findSelected } from "../../lib/held-selection";
 import { answerFor, pendingQuestions } from "../../lib/pending-question";
 import { createVoiceInput } from "../../lib/voice-input";
 import type { WindowQuestionControls } from "../../lib/window-shortcuts";
@@ -34,7 +33,6 @@ import {
   chooseTaskServiceTier,
   chooseTaskThinkingLevel,
   chooseThinkingLevel,
-  conversationContext,
   coordinatorDraft,
   coordinatorModelChoice,
   currentModelMeta,
@@ -42,7 +40,6 @@ import {
   messages,
   modelMetaOf,
   openSettings,
-  pendingAttachments,
   quotedSnippet,
   selectedModelChoice,
   selectedModelLabel,
@@ -81,7 +78,7 @@ let stageComposerControl: StageComposerControl | null = null;
 let sharedDraftManager: ComposerDraftManager | null = null;
 let sharedDraftRefCount = 0;
 
-export function acquireSharedDraftManager(): {
+function acquireSharedDraftManager(): {
   manager: ComposerDraftManager;
   release: () => void;
 } {
@@ -147,31 +144,6 @@ export function toWindowQuestionControls(
       session.pick(idx);
     },
   };
-}
-
-export function isMainComposerSingleRow(input: {
-  draft: string;
-  placeholder: string;
-  composerWidth: number;
-  voiceAvailable: boolean;
-  voiceActive: boolean;
-  question: QuestionSession | null;
-}): boolean {
-  return !composerNeedsTwoRows({
-    draft: mentionsAsText(input.draft),
-    placeholder: input.placeholder,
-    composerWidth: input.composerWidth,
-    controlsWidth: composerBottomControlsWidth({
-      hasContextRing: Boolean(conversationContext()),
-      hasVoiceButton: input.voiceAvailable,
-      question: input.question,
-      modelLabel: selectedModelLabel() || t("modelPicker.emptyDefault"),
-      hasModelChoice: Boolean(selectedModelChoice()),
-      thinkingLevel: selectedThinkingLevel() ?? currentModelMeta()?.thinkingDefault ?? null,
-    }),
-    attachments: pendingAttachments().length + (quotedSnippet() ? 1 : 0),
-    voiceActive: input.voiceActive,
-  });
 }
 
 export function registerStageComposer(control: StageComposerControl): () => void {
@@ -499,25 +471,27 @@ export function SelectionCommentOverlay(props: {
   testID?: string;
 }) {
   const source = () => props.source ?? "main";
+  // The box takes the keyboard as it opens, and macOS then clears the selection. So a cleared
+  // selection does not close it: Escape, a press outside and sending do. Until then `mark` shows
+  // the selected words.
   const commentTarget = signal<{ source: string; text: string; pageBounds?: Bounds } | null>(null);
-  const commentFocused = signal(false);
-  const pointerInside = signal(false);
-  const interacting = signal(false);
-  let interactTimer: ReturnType<typeof setTimeout> | undefined;
-  cleanup(() => clearTimeout(interactTimer));
-  const markInteracting = () => {
-    interacting.set(true);
-    clearTimeout(interactTimer);
-    interactTimer = setTimeout(() => interacting.set(false), 320);
-  };
   const sendAction = useFallibleAction({ resetOn: () => commentTarget()?.text ?? "" });
+  let writtenFor = "";
+  let mark: Awaited<ReturnType<typeof findSelected>> | undefined;
+  const unmark = () => {
+    mark?.release();
+    mark = undefined;
+  };
+  cleanup(unmark);
   const close = () => {
-    clearTimeout(interactTimer);
     commentEditor.setText("");
-    commentFocused.set(false);
-    pointerInside.set(false);
-    interacting.set(false);
+    hide();
+  };
+  // Words already written come back when the same text is selected again.
+  const hide = () => {
+    writtenFor = untracked(commentTarget)?.text ?? "";
     commentTarget.set(null);
+    unmark();
     if (untracked(selectionQuote)?.source === source()) selectionQuote.set(null);
     sendAction.clearError();
   };
@@ -578,8 +552,15 @@ export function SelectionCommentOverlay(props: {
     const sel = selectionQuote();
     if (sel && sel.source === source()) {
       if (untracked(commentTarget) !== sel) {
-        queueMicrotask(() => {
-          if (untracked(selectionQuote) === sel) commentTarget.set(sel);
+        void findSelected(sel).then((found) => {
+          if (untracked(selectionQuote) !== sel) return;
+          if (sel.text !== writtenFor && !untracked(commentTarget)) commentEditor.setText("");
+          unmark();
+          mark = found;
+          batch(() => {
+            found.show();
+            commentTarget.set(sel);
+          });
         });
       }
       cleanup(
@@ -591,19 +572,6 @@ export function SelectionCommentOverlay(props: {
           { when: "always", passThrough: true },
         ),
       );
-      return;
-    }
-    const keptAlive = () =>
-      untracked(commentFocused) ||
-      untracked(pointerInside) ||
-      untracked(interacting) ||
-      untracked(note).trim().length > 0;
-    if (!keptAlive() && untracked(commentTarget) !== null) {
-      queueMicrotask(() => {
-        if (!keptAlive() && untracked(selectionQuote)?.source !== source()) {
-          commentTarget.set(null);
-        }
-      });
     }
   });
 
@@ -617,21 +585,12 @@ export function SelectionCommentOverlay(props: {
             at={sel().pageBounds!}
             area={props.area}
             placement="top"
-            autoFocus={false}
-            onPointerEnter={() => pointerInside.set(true)}
-            onPointerLeave={() => pointerInside.set(false)}
-            onInteractStart={markInteracting}
-            onFocusIn={() => {
-              clearTimeout(interactTimer);
-              interacting.set(false);
-              commentFocused.set(true);
-            }}
-            onFocusOut={() => commentFocused.set(false)}
             placeholder={voice.active() ? t("convPane.placeholderListening") : t("composer.quotePlaceholder")}
             busy={(props.busy ? props.busy() : sendingMessage()) || sendAction.pending()}
             voice={voice}
             onSend={() => void sendSelectionComment()}
             onClose={close}
+            onPressOutside={hide}
           />
           <View style={{ position: "absolute", left: props.area.left, width: props.area.width, bottom: 16, pointerEvents: "box-none" }} class="items-center px-4">
             <InlineErrorSlot

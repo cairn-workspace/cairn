@@ -9,6 +9,7 @@ import {
 } from '../../db/schema.js';
 import { notFound } from '../../lib/errors.js';
 import type { OarStreamStore } from '../../runtime/oar/oar-stream-store.js';
+import { restsOnResult } from './phase.js';
 
 export interface TaskThreadRecap {
   readonly todoId: string;
@@ -409,19 +410,28 @@ export function getTaskThreadRecap(
 
   const goal =
     cleanTitle || firstUser || cleanSpec || (locale === 'zh' ? '任务线程' : 'Task thread');
-  const baseState = statePhrase(phase, sessionStatus, locale);
+  const resultReady = restsOnResult(todoRow);
+  const baseState = resultReady
+    ? locale === 'zh'
+      ? '调研已有结论'
+      : 'The research has its result'
+    : statePhrase(phase, sessionStatus, locale);
   const assistantClause = lastAssistant ? firstClause(lastAssistant, 14) : '';
   const state =
     assistantClause && Array.from(assistantClause).length > 1
       ? `${baseState} — ${assistantClause}`
       : baseState;
-  const nextStep = nextStepPhrase(
-    phase,
-    sessionStatus,
-    Boolean(sessRow?.mergeConflict),
-    Boolean(todoRow.hasChanges),
-    locale,
-  );
+  const nextStep = resultReady
+    ? locale === 'zh'
+      ? '下一步：看结论，继续追问或归档。'
+      : 'Next: read the result, then ask more or archive.'
+    : nextStepPhrase(
+        phase,
+        sessionStatus,
+        Boolean(sessRow?.mergeConflict),
+        Boolean(todoRow.hasChanges),
+        locale,
+      );
   const summary = composeSummary(goal, state, nextStep, locale);
   const recap: Omit<TaskThreadRecap, 'cached'> = {
     todoId,

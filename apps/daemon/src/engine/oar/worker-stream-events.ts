@@ -120,6 +120,12 @@ export interface OarWorkerStreamCallbackOptions {
   readonly onAppOutput?: (
     event: Extract<MachineStreamEvent, { type: 'machine.app.output' }>,
   ) => void | Promise<void>;
+  readonly onScriptWatchStart?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.watch.script.start' }>,
+  ) => void | Promise<void>;
+  readonly onScriptWatchStop?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.watch.script.stop' }>,
+  ) => void | Promise<void>;
   readonly onAccountSetActive?: (
     event: Extract<MachineStreamEvent, { type: 'machine.account.set_active' }>,
   ) => void | Promise<void>;
@@ -145,6 +151,9 @@ export interface OarWorkerStreamCallbackOptions {
   readonly onAccountSync?: (event: MachineAccountSyncStreamEvent) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
+  readonly onRepoint?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.repoint' }>,
+  ) => void | Promise<void>;
 }
 
 export interface OarWorkerStreamEventHandlerOptions extends OarWorkerStreamCallbackOptions {
@@ -179,6 +188,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'shutdown':
         options.onShutdown?.();
+        return;
+      case 'machine.repoint':
+        runAsync(() => options.onRepoint?.(event));
         return;
       case 'computer': {
         const call = normalizeOarComputerCall(event.call);
@@ -281,6 +293,12 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.app.output':
         runAsync(() => options.onAppOutput?.(event));
+        return;
+      case 'machine.watch.script.start':
+        runAsync(() => options.onScriptWatchStart?.(event));
+        return;
+      case 'machine.watch.script.stop':
+        runAsync(() => options.onScriptWatchStop?.(event));
         return;
       case 'machine.account.set_active':
         runAsync(() => options.onAccountSetActive?.(event));

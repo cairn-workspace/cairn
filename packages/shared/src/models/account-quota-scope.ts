@@ -33,18 +33,20 @@ export function quotaWindowMetersModel(
   return modelGroup === null || windowGroup === null || modelGroup === windowGroup;
 }
 
-const CODEBUDDY_FREE_MODEL_ID = /(?:^|\/)[^/]+-free$/i;
+/** CodeBuddy limits single models while the account keeps its credits, so its own answer to a turn is the only signal. */
+export function quotaGatesDispatch(vendor: AccountVendor): boolean {
+  return vendor !== 'codebuddy';
+}
 
 export function quotaGroupOfModel(
   vendor: AccountVendor,
   model: string | undefined,
 ): QuotaGroup | null {
   if (vendor === 'antigravity') return antigravityQuotaGroupOfModel(model);
-  if (vendor === 'codebuddy' && CODEBUDDY_FREE_MODEL_ID.test(model?.trim() ?? '')) return 'free';
   return null;
 }
 
-/** Quota windows that gate a model with no scope of its own; the free pool never gates a paid model. */
+/** Quota windows that gate a model with no scope of its own. */
 export const MODEL_FAMILY_QUOTA_GROUPS = ['gemini', '3p'] as const;
 export type ModelFamilyQuotaGroup = (typeof MODEL_FAMILY_QUOTA_GROUPS)[number];
 

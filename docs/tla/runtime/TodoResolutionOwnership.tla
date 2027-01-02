@@ -7,7 +7,9 @@ CONSTANTS
   AllowClosePlanWithoutQuote,
   AllowDoneWhileUnmerged,
   AllowDoneWithPendingCard,
-  AllowUnwatchedZeroDiffStuckBuilding
+  AllowUnwatchedZeroDiffStuckBuilding,
+  AllowLookupZeroDiffStuckBuilding,
+  AllowIdleDisposeStopsCompleted
 
 VARIABLES
   phase,
@@ -52,7 +54,8 @@ WorkerFinishZeroDiff ==
   /\ workerFinished' = TRUE
   /\ IF AllowWorkerAutoDoneZeroDiff
      THEN phase' = "done"
-     ELSE IF Mode = "plan" \/ (~watched /\ ~AllowUnwatchedZeroDiffStuckBuilding)
+     ELSE IF Mode = "plan" \/ (Mode = "lookup" /\ ~AllowLookupZeroDiffStuckBuilding)
+             \/ (~watched /\ ~AllowUnwatchedZeroDiffStuckBuilding)
           THEN phase' = "confirm"
           ELSE phase' = "building"
   /\ UNCHANGED <<hasChanges, merged, pendingCard, ownerQuoteVerified, wakeOutcome, wakeFailed, watched>>
@@ -102,7 +105,7 @@ CoordCompleteTask ==
   /\ phase \in {"building", "confirm", "waiting_merge", "needs_input"}
   /\ (AllowDoneWithPendingCard \/ ~pendingCard)
   /\ (AllowDoneWhileUnmerged \/ ~hasChanges \/ merged)
-  /\ (AllowClosePlanWithoutQuote \/ Mode /= "plan" \/ ownerQuoteVerified)
+  /\ (AllowClosePlanWithoutQuote \/ Mode \notin {"plan", "lookup"} \/ ownerQuoteVerified)
   /\ phase' = "done"
   /\ UNCHANGED <<hasChanges, merged, pendingCard, ownerQuoteVerified, wakeOutcome, wakeFailed, watched, workerFinished>>
 
@@ -116,6 +119,13 @@ WakeFails ==
   /\ wakeFailed' = TRUE
   /\ UNCHANGED <<phase, hasChanges, merged, pendingCard, ownerQuoteVerified, wakeOutcome, watched, workerFinished>>
 
+WorkerIdleDispose ==
+  /\ workerFinished
+  /\ phase = "building"
+  /\ AllowIdleDisposeStopsCompleted
+  /\ phase' = "stopped"
+  /\ UNCHANGED <<hasChanges, merged, pendingCard, ownerQuoteVerified, wakeOutcome, wakeFailed, watched, workerFinished>>
+
 Next ==
   \/ WorkerFinishZeroDiff
   \/ WorkerFinishWithDiff
@@ -127,6 +137,7 @@ Next ==
   \/ CoordCompleteTask
   \/ WakeOutcomeSet
   \/ WakeFails
+  \/ WorkerIdleDispose
 
 Spec == Init /\ [][Next]_vars
 
@@ -146,11 +157,20 @@ NoWorkerAutoDoneZeroDiff ==
   (phase = "done" /\ wakeOutcome = "pending" /\ ~wakeFailed) =>
     ((~hasChanges => FALSE) /\ (Mode = "plan" => ownerQuoteVerified))
 
+LookupResultWaitsForOwner ==
+  (Mode = "lookup" /\ workerFinished /\ ~hasChanges /\ ~pendingCard) =>
+    (phase = "confirm" \/ (phase = "done" /\ ownerQuoteVerified))
+
+IdleDisposeNeverStopsCompleted ==
+  workerFinished => phase /= "stopped"
+
 Safety ==
   /\ TypeOK
   /\ NoDoneWhileUnmerged
   /\ NoDoneWithPendingCard
   /\ PlanDoneRequiresQuote
   /\ UnwatchedZeroDiffNotStuckBuilding
+  /\ LookupResultWaitsForOwner
+  /\ IdleDisposeNeverStopsCompleted
 
 =============================================================================

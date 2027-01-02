@@ -179,3 +179,111 @@ test("shows account MenuButton for 2+ spares and opens macOS-style model picker 
   await new Promise((r) => setTimeout(r, 600));
   await maybeShoot(app, "03-model-picker-weekly-quota");
 });
+
+test("explains when automaticAccountSwitching is disabled while a healthy spare is available", async () => {
+  const boot = {
+    ...workerBootstrap({ phase: "waiting" }),
+    teams: [{ id: "team-demo", name: "Cairn", automaticAccountSwitching: false }],
+  };
+  const app = await openWorkerTask(boot, {
+    ...RATE_LIMITED_SESSION,
+    "PUT *oar/sessions/sess-1/account": {
+      status: 200,
+      body: {
+        ok: true,
+        restarted: true,
+        session: { id: "sess-1", runtime: "claude", status: "opening", runEpoch: 2, machineId: "m1", account: { vendor: "claude", accountId: "acc-2" } },
+      },
+    },
+  });
+  await app.waitFor("task-account-limit-notice");
+  await app.waitFor("task-account-limit-switch-acc-2");
+  expect(app.texts().join(" ")).toContain("已关闭自动换号");
+  await app.press("task-account-limit-switch-acc-2");
+  await app.waitUntil(() => sent(app, "PUT", "/api/oar/sessions/sess-1/account").length === 1);
+  await app.waitUntil(() => !app.shows("task-account-limit-notice"));
+});
+
+test("signed-in single-account CodeBuddy with a per-model hold hides sign-in button and names the limited model", async () => {
+  const cbBoot = {
+    teamId: "team-demo",
+    user: { id: "u1", name: "Alex Chen" },
+    projects: [{ id: "p1", name: "Cairn", color: "#5e6ad2", icon: "code" }],
+    chiefThreads: [{ id: "c1", projectId: null, title: "Main" }],
+    todos: [
+      {
+        id: "t-cb",
+        title: "CodeBuddy single model limit",
+        projectId: "p1",
+        phase: "waiting",
+        oarSessionId: "sess-cb",
+        execution: { runtime: "codebuddy", modelId: "hy4.1-flash", machineId: "m1" },
+      },
+    ],
+    modelSources: {
+      sources: [
+        {
+          runtime: "codebuddy",
+          provider: "codebuddy",
+          providerLabel: "CodeBuddy",
+          installed: true,
+          runnable: true,
+          hostname: "Studio Mac",
+          machineId: "m1",
+          models: [
+            { id: "hy4.1-flash", name: "Hy4.1 flash", free: true },
+            { id: "hy4", name: "Hy4", runnable: true },
+          ],
+        },
+      ],
+    },
+    machines: [
+      {
+        id: "m1",
+        name: "Studio Mac",
+        online: true,
+        capabilities: {
+          accounts: {
+            codebuddy: {
+              activeAccountId: "acct-cb",
+              canSignIn: true,
+              accounts: [
+                {
+                  id: "acct-cb",
+                  label: "xmon",
+                  identity: "xmon",
+                  state: "signed-in",
+                  paused: false,
+                },
+              ],
+            },
+          },
+        },
+      },
+    ],
+  };
+  const app = await open("../../App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    localeSettings: { languages: ["zh-CN"] },
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1" },
+    network: {
+      "GET *api/bootstrap": { status: 200, body: cbBoot },
+      "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
+      "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
+      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
+      "GET *oar/sessions/sess-cb/records*": { status: 200, body: { records: [], summary: { subagentPaths: [] }, latestGlobalSeq: 0 } },
+      "GET *oar/sessions/sess-cb/model": { status: 200, body: { effective: { provider: "codebuddy", modelId: "hy4.1-flash" } } },
+      "GET *oar/sessions/sess-cb": {
+        status: 200,
+        body: { session: { id: "sess-cb", runtime: "codebuddy", status: "rate_limited", machineId: "m1", account: { vendor: "codebuddy", accountId: "acct-cb" } } },
+      },
+    },
+  });
+  await app.waitFor("CodeBuddy single model limit");
+  await app.press("CodeBuddy single model limit");
+  await app.waitFor("task-account-limit-notice");
+  expect(app.shows("task-account-limit-login")).toBe(false);
+  expect(app.texts().some((line) => line.includes("Hy4.1 flash"))).toBe(true);
+});

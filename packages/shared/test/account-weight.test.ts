@@ -31,7 +31,7 @@ describe('account-weight normalization and schemas', () => {
 
     expect(normalizeAccountRoutingMode('weight')).toBe('balanced');
     expect(normalizeAccountRoutingMode('balanced')).toBe('balanced');
-    expect(normalizeAccountRoutingMode('order')).toBe('order');
+    expect(normalizeAccountRoutingMode('order')).toBe('balanced');
     expect(normalizeAccountRoutingMode('manual')).toBe('manual');
     expect(normalizeAccountRoutingMode('unknown')).toBe(DEFAULT_ACCOUNT_ROUTING_MODE);
     expect(normalizeAccountRoutingMode(null)).toBe(DEFAULT_ACCOUNT_ROUTING_MODE);
@@ -121,6 +121,26 @@ describe('capacity, pacing, and load scoring', () => {
     expect(effectiveCapacityScore(10, 0)).toBe(10);
     expect(effectiveCapacityScore(10, -3)).toBe(10);
     expect(effectiveCapacityScore(10, 4)).toBe(2);
+  });
+
+  it('bounds imminent weekly surplus multiplier to <= 4x instead of blowing up super-linearly', () => {
+    const expiringProScore = effectivePacedRemainingCapacity({
+      planWeight: 1,
+      shortUsedPercent: 0,
+      weeklyUsedPercent: 0,
+      weeklyRemainingMs: 6 * 3_600_000,
+    });
+    expect(expiringProScore).toBeLessThanOrEqual(4);
+    expect(expiringProScore).toBeGreaterThan(3);
+
+    const expiringProNoShort = effectivePacedRemainingCapacity({
+      planWeight: 1,
+      shortUsedPercent: null,
+      weeklyUsedPercent: 70,
+      weeklyRemainingMs: 6 * 3_600_000,
+    });
+    expect(expiringProNoShort).toBeLessThanOrEqual(4);
+    expect(expiringProNoShort).toBeGreaterThan(1);
   });
 });
 

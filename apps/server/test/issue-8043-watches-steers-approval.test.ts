@@ -8,13 +8,17 @@ import {
   chiefMessage,
   chiefThread,
   coordinatorInput,
+  schedule,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { executeAction } from '../src/runtime/actions/action-registry.js';
 import { compactionStateBlock } from '../src/runtime/conversations/compaction-state.js';
 import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { steerChiefMessage } from '../src/runtime/coordinator/coordinator-turns.js';
-import { classifyBatchItemsFromDb } from '../src/runtime/coordinator/holding-updates-summary.js';
+import {
+  classifyBatchItemsFromDb,
+  formatHeldUpdatesSummary,
+} from '../src/runtime/coordinator/holding-updates-summary.js';
 import { getChiefEnvelope } from '../src/runtime/coordinator/status.js';
 import { appendChiefWatch } from '../src/runtime/coordinator/watch-store.js';
 import { createTodo, setTodoArchived, setTodoPhase } from '../src/runtime/tasks/todos.js';
@@ -40,6 +44,69 @@ function seedChiefAndThread(srv: Awaited<ReturnType<typeof bootServer>>) {
     .run();
   return { chiefId, threadId };
 }
+
+describe('the summary of held updates', () => {
+  test('says which task needs the owner, and not one that waits for its own watch', async () => {
+    const srv = await bootServer();
+    try {
+      const projectId = await postProject(srv.app, 'Alpha');
+      const deps = { db: srv.db, hub: srv.hub, reposDir: srv.reposDir, user: srv.user };
+      const { chiefId, threadId } = seedChiefAndThread(srv);
+      const add = (title: string, phase: 'building' | 'waiting_merge' | 'needs_input') => {
+        const id = createTodo(deps, {
+          teamId: srv.team.id,
+          projectId,
+          title,
+          spec: '',
+          createdBy: srv.user.id,
+          ownerId: srv.user.id,
+        }).id;
+        setTodoPhase(deps, id, 'queued');
+        setTodoPhase(deps, id, 'building');
+        if (phase !== 'building') setTodoPhase(deps, id, phase);
+        const row = srv.db.select().from(chief).where(eq(chief.id, chiefId)).get()!;
+        appendChiefWatch({ db: srv.db }, row, {
+          todo: { id, projectId, seqNum: 1, title, phase },
+          projectName: 'Alpha',
+          threadId,
+        });
+        return id;
+      };
+      const answered = add('Answered', 'building');
+      const merging = add('Merging by itself', 'waiting_merge');
+      const ready = add('Ready to merge', 'waiting_merge');
+      const asks = add('Asks', 'needs_input');
+      srv.db
+        .insert(schedule)
+        .values({
+          id: 'pr-watch',
+          teamId: srv.team.id,
+          projectId,
+          todoId: merging,
+          kind: 'cron',
+          cron: '0 * * * *',
+          tz: 'UTC',
+          createdBy: srv.user.id,
+          enabled: true,
+          nextRunAt: nowMs() + 60_000,
+          createdAt: nowMs(),
+        })
+        .run();
+
+      const items = classifyBatchItemsFromDb(srv.db, threadId, [
+        { todoId: merging, title: 'Merging by itself', status: 'completed' },
+      ]);
+      const summary = formatHeldUpdatesSummary({ reason: 'concurrent_batch', items });
+      expect(summary).toContain(`[Answered](todo:${answered}): still working`);
+      expect(summary).toContain(`[Merging by itself](todo:${merging}): still working`);
+      expect(summary).toContain(`[Ready to merge](todo:${ready}): needs the owner`);
+      expect(summary).toContain(`[Asks](todo:${asks}): needs the owner`);
+      expect(summary).toContain('needs_you=2');
+    } finally {
+      srv.dispose();
+    }
+  });
+});
 
 describe('issue #8043 regressions', () => {
   test('archiving/closing tasks and archiving projects clear chief.watches and read paths filter stale watches', async () => {

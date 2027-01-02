@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MACHINE_API_ROUTES, parseConnectorToolName } from '@cairn/shared';
+import { isReportName, MACHINE_API_ROUTES, parseConnectorToolName } from '@cairn/shared';
 import { and, eq, isNull, or } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { attachment, chiefThread, machine, mcpConnector, project, todo } from '../../db/schema.js';
@@ -10,6 +10,8 @@ import { listSkillFiles, readSkillFile, resolveLocalSkill } from '../../integrat
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { attachOarWorkerFile } from '../../runtime/conversations/agent-attachments.js';
 import { normalizeAttachmentIdRef } from '../../runtime/conversations/attachment-authorization.js';
+import { expiredReport } from '../../runtime/conversations/attachments.js';
+import { shrinkReportImages } from '../../runtime/conversations/report-images.js';
 import { resolveOarTargetThread } from '../../runtime/oar/oar-control-plane-hooks.js';
 import { grantWorkerAttachments } from '../../runtime/oar/oar-worker-dispatch.js';
 import { oarStreamStoreOf } from '../../runtime/oar/oar-worker-dispatch-context.js';
@@ -49,6 +51,7 @@ export function registerMachineOarHostAttachmentRoutes(app: Hono, ctx: AppContex
       .where(and(eq(attachment.id, cleanId), eq(attachment.teamId, runner.teamId)))
       .get();
     if (!row) throw new HttpError(404, `attachment ${cleanId} not found`);
+    if (row.status === 'expired') throw expiredReport(row.fileName);
     if (row.status !== 'ready') {
       throw new HttpError(409, `attachment ${cleanId} is not ready`);
     }
@@ -194,6 +197,9 @@ export function registerMachineOarHostAttachmentRoutes(app: Hono, ctx: AppContex
     const body = parseWith(oarHostToolAttachmentBodySchema, await jsonBody(c), 'body');
     const bound = hostToolWorkerSession(ctx, runner, body);
     if (body.threadId !== undefined) assertThreadInTeam(ctx, runner.teamId, body.threadId);
+    const contentBase64 = isReportName(body.fileName)
+      ? await shrinkReportImages(body.contentBase64)
+      : body.contentBase64;
     const linkedTodo = ctx.db
       .select({ id: todo.id })
       .from(todo)
@@ -208,7 +214,7 @@ export function registerMachineOarHostAttachmentRoutes(app: Hono, ctx: AppContex
         threadId: body.threadId ?? null,
         fileName: body.fileName,
         ...(body.caption !== undefined ? { caption: body.caption } : {}),
-        contentBase64: body.contentBase64,
+        contentBase64,
       },
     );
     const controlDeps = oarControlPlaneDepsOf(ctx);

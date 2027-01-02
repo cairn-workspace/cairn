@@ -14,7 +14,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { clearTeamRuleMachinePins } from '../../accounts/providers/routing-rules.js';
-import { machine, provider, team, todo } from '../../db/schema.js';
+import { machine, provider, schedule, team, todo } from '../../db/schema.js';
 import { githubConnectionInstallUrl } from '../../integrations/github-connection-device.js';
 import { githubAppOfDeps } from '../../integrations/mcp-servers.js';
 import { conditionalGet } from '../../lib/conditional-get.js';
@@ -40,6 +40,10 @@ import {
   setScheduleEnabled,
   updateSchedule,
 } from '../../state/schedules/schedules.js';
+import {
+  pushScriptWatchStart,
+  stopScriptWatchOnMachine,
+} from '../../state/schedules/script-watch.js';
 import { listTeamMachines } from '../../system/bootstrap.js';
 import type { AppContext } from '../../system/context.js';
 import type { MachinePresenceFacet } from '../../system/events.js';
@@ -98,12 +102,42 @@ export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
       const body = c.req.valid('json');
       const record = setScheduleEnabled(svc, id, body, ctx.team.id);
       if (!record) throw notFound(`schedule ${id}`);
+      const updatedRow = ctx.db
+        .select({
+          id: schedule.id,
+          machineId: schedule.machineId,
+          triggerSpec: schedule.triggerSpec,
+          nextRunAt: schedule.nextRunAt,
+          createdAt: schedule.createdAt,
+        })
+        .from(schedule)
+        .where(and(eq(schedule.id, id), eq(schedule.teamId, ctx.team.id)))
+        .get();
+      if (updatedRow?.triggerSpec?.scriptProbe !== undefined) {
+        if (!record.enabled) {
+          stopScriptWatchOnMachine(ctx.machineHub, updatedRow);
+        } else if (updatedRow.nextRunAt === null || updatedRow.nextRunAt > Date.now()) {
+          pushScriptWatchStart(ctx.machineHub, updatedRow);
+        }
+      }
       return c.json(record);
     })
 
     .delete('/api/schedules/:id', (c) => {
       const id = c.req.param('id');
+      const existing = ctx.db
+        .select({
+          id: schedule.id,
+          machineId: schedule.machineId,
+          triggerSpec: schedule.triggerSpec,
+        })
+        .from(schedule)
+        .where(and(eq(schedule.id, id), eq(schedule.teamId, ctx.team.id)))
+        .get();
       if (!deleteSchedule(svc, id, ctx.team.id)) throw notFound(`schedule ${id}`);
+      if (existing !== undefined) {
+        stopScriptWatchOnMachine(ctx.machineHub, existing);
+      }
       return c.body(null, 204);
     })
 

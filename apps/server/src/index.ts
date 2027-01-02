@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import { hostname } from 'node:os';
+import { hostname, networkInterfaces } from 'node:os';
 import { join, resolve } from 'node:path';
 import { ENV_VARS, registerSecretValues } from '@cairn/shared';
 import { reapCredentialProfiles } from '@cairn/shared/credential-profile';
@@ -11,7 +11,6 @@ import { and, eq } from 'drizzle-orm';
 import { ProviderCredentialStateMachine } from './accounts/providers/provider-state-machine.js';
 import { seedDefaultRouting } from './accounts/providers/routing-migration.js';
 import { backfillTokenUsageCost } from './accounts/providers/token-usage-cost.js';
-import { startTopModelsOrganizeScheduler } from './accounts/providers/top-models-organize-scheduler.js';
 import { openDbWithHandle } from './db/client.js';
 import { todo } from './db/schema.js';
 import { seed } from './db/seed.js';
@@ -46,7 +45,13 @@ import { environmentIdPathOf, loadOrCreateEnvironmentId } from './lib/environmen
 import { applyServerHttpTimeouts } from './lib/http-timeouts.js';
 import { createServerLogger } from './lib/logger.js';
 import { listenOwnerChannel, ownerChannelFromEnv } from './lib/owner-channel.js';
+import {
+  buildRemoteRoutes,
+  pickPreferredPairingOrigin,
+  readTailscaleServeStatus,
+} from './lib/remote-routes.js';
 import { createKeyfileSecretBox } from './lib/secret-box.js';
+import { isStandaloneTailscaleBinary, resolveTailscaleBinary } from './lib/tailscale-cli.js';
 import { closeUnclaimedUpgrades } from './lib/upgrade-claims.js';
 import { localWorkspaceRoot } from './lib/workspace-root.js';
 import { browserScreensOf } from './machines/browser-screen.js';
@@ -64,12 +69,12 @@ import { MachineWakeHub } from './machines/machine-wake-hub.js';
 import { demoteMigratedLocalMachines, seedLocalMachine } from './machines/machines.js';
 import { manualShellsOf } from './machines/manual-shell-gateway.js';
 import { type MdnsAdvertiserHandle, startMdnsAdvertiser } from './machines/mdns.js';
-import { createMobileBridgeService } from './machines/mobile-bridge-service.js';
 import { createRunnerBootstrap, spawnRunnerSsh } from './machines/runner-bootstrap.js';
 import {
   registerServerAccountsForDb,
   ServerAccountsManager,
 } from './machines/server-host-accounts.js';
+import { discoverSystemTailnetPeers, readSshConfigForPeer } from './machines/tailnet-discovery.js';
 import { transcribeGatewayOf } from './machines/transcribe-gateway.js';
 import {
   AUTODREAM_BACKGROUND_TICK_MS,
@@ -430,22 +435,38 @@ const ctx: AppContext = {
         },
   logger,
 };
+const tailscaleBin = resolveTailscaleBinary();
 const runnerBootstrap = createRunnerBootstrap({
   db,
   box: secretBox,
   machineDeps: { ...ctx, box: secretBox },
   enrollments: ctx.enrollments,
   teamId: seeded.team.id,
-  serverUrl: async () => config.webOrigin,
-  discoverPeers: async () => ({ state: 'unavailable' as const, peers: [] }),
-  runSsh: async (input) => {
-    if (input.transport === 'ssh') {
-      return spawnRunnerSsh({ bin: 'ssh', prefixArgs: [], ...input });
-    }
-    throw new Error('Tailscale is not connected');
+  serverUrl: async () => {
+    const tailscaleServeJson = await readTailscaleServeStatus();
+    const remoteRoutes = buildRemoteRoutes(environmentId, {
+      listenHost: config.host,
+      listenPort: config.port,
+      interfaces: networkInterfaces(),
+      tailscaleServeJson,
+    });
+    return pickPreferredPairingOrigin(remoteRoutes.routes, config.webOrigin) ?? config.webOrigin;
   },
-  peerHostKeys: async () => null,
-  tailscaleSshAvailable: false,
+  discoverPeers: () => discoverSystemTailnetPeers({ bin: tailscaleBin }),
+  runSsh: async (input) => {
+    if (input.transport === 'tailscale') {
+      return spawnRunnerSsh({ bin: tailscaleBin, prefixArgs: [], ...input });
+    }
+    return spawnRunnerSsh({ bin: 'ssh', prefixArgs: [], ...input });
+  },
+  peerHostKeys: async (peerId) => {
+    const snapshot = await discoverSystemTailnetPeers({ bin: tailscaleBin });
+    const match = snapshot.peers.find((peer) => peer.id === peerId);
+    return match ? match.sshHostKeys : null;
+  },
+  resolveSshConfig: (peer) =>
+    readSshConfigForPeer([...peer.tailscaleIPs, ...(peer.dnsName ? [peer.dnsName] : [])]),
+  tailscaleSshAvailable: isStandaloneTailscaleBinary(tailscaleBin),
 });
 if (ctx.remote !== undefined) ctx.remote.runnerBootstrap = runnerBootstrap;
 const localApi = createLocalApiService(
@@ -653,8 +674,6 @@ const transcribeGateway = transcribeGatewayOf({
   trustedProxies: new Set(config.trustedProxies),
 });
 transcribeGateway.attach(server);
-const mobileBridge = createMobileBridgeService();
-ctx.mobileBridge = mobileBridge;
 const relayBridge = createE2eeRelayBridge({
   relayUrl: resolveRelayUrl(),
   roomId: relayRoomIdOf(environmentId),
@@ -663,9 +682,6 @@ const relayBridge = createE2eeRelayBridge({
 });
 ctx.relayBridge = relayBridge;
 relayBridge.start();
-const offMobileMachineDisconnect = machineHub.onDisconnect((machineId) => {
-  mobileBridge.closeMachineSessions(machineId);
-});
 const stopTeamStreams = attachTeamStreamSockets(server, ctx);
 const stopUnclaimedUpgrades = closeUnclaimedUpgrades(server);
 
@@ -713,17 +729,6 @@ const autoDreamWatch = setInterval(() => {
 autoDreamWatch.unref();
 
 const feedbackOutboxWatch = startFeedbackOutboxWorker({ db: ctx.db });
-const topModelsAutoOrganizeWatch = startTopModelsOrganizeScheduler({
-  db: ctx.db,
-  box: ctx.secretBox,
-  dataDir: ctx.dataDir,
-  logger,
-  hub: ctx.hub,
-  resolveOarOneShot: () => {
-    const sup = ctx.oarCoordinatorSupervisor;
-    return sup ? (req) => sup.runOneShot(req) : undefined;
-  },
-});
 
 const COORDINATOR_CLOSE_MS = SHUTDOWN_TURN_DRAIN_MS;
 const SHUTDOWN_STEP_MS = 3_000;
@@ -737,7 +742,6 @@ async function shutdown(): Promise<void> {
   clearInterval(skillUpdateWatch);
   clearInterval(autoDreamWatch);
   clearInterval(feedbackOutboxWatch);
-  topModelsAutoOrganizeWatch.stop();
   scheduler.stop();
   clearShutdownHoldingState(ctx.db);
   killInFlightPick();
@@ -747,8 +751,6 @@ async function shutdown(): Promise<void> {
       browserScreens.close();
       manualShells.close();
       transcribeGateway.close();
-      offMobileMachineDisconnect();
-      mobileBridge.close();
       relayBridge.stop();
       stopTeamStreams();
       stopUnclaimedUpgrades();

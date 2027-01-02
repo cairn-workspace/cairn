@@ -15,6 +15,7 @@ import {
 import {
   accountRoutingModeSchema,
   accountWeightSchema,
+  normalizeAccountRoutingMode,
   recommendedAccountWeightForPlan,
 } from '../models/account-weight.js';
 import { reportedModelSchema, runtimeUpdateStatusSchema } from '../models/model-source.js';
@@ -448,7 +449,7 @@ export const machineAccountQuotaSyncSchema = z.object({
 });
 export type MachineAccountQuotaSync = z.infer<typeof machineAccountQuotaSyncSchema>;
 
-export const QUOTA_GROUPS = ['gemini', '3p', 'free'] as const;
+export const QUOTA_GROUPS = ['gemini', '3p'] as const;
 export type QuotaGroup = (typeof QUOTA_GROUPS)[number];
 export const quotaGroupSchema = z.enum(QUOTA_GROUPS);
 
@@ -483,7 +484,10 @@ export const machineVendorAccountsSchema = z.object({
   accounts: z.array(machineAccountEntrySchema).max(32),
   detected: machineDetectedLoginSchema.optional(),
   canSignIn: z.boolean().optional(),
-  routingMode: accountRoutingModeSchema.optional(),
+  routingMode: z.preprocess(
+    (value) => (value === undefined ? undefined : normalizeAccountRoutingMode(value)),
+    accountRoutingModeSchema.optional(),
+  ),
 });
 export type MachineVendorAccounts = z.infer<typeof machineVendorAccountsSchema>;
 

@@ -33,8 +33,12 @@ test('every message box on the desktop is the one shared composer', () => {
     'src/features/conversation/SharedComposerShell.tsx',
   ]);
   assert.deepEqual(filesWith(/<SharedComposerShell\b/), [
-    'src/features/conversation/ConversationPane.tsx',
     'src/features/conversation/InlineComposer.tsx',
+    'src/features/conversation/QuestionComposerBridge.tsx',
+    'src/features/conversation/message-box.tsx',
+  ]);
+  assert.deepEqual(filesWith(/<MessageBox\b/), [
+    'src/features/conversation/ConversationPane.tsx',
     'src/features/conversation/SideChatTab.tsx',
     'src/features/shell/StageCoordinatorPortal.tsx',
     'src/features/tasks/TaskThreadTab.tsx',
@@ -52,16 +56,16 @@ test('the glass, corner and shadow of the composer are the approved ones', () =>
     '  ? { glassEffect: "regular interactive", backdropFilter: BEHIND_GLASS, borderCurve: "continuous" }',
     'const BEHIND_GLASS = "blur(24px) saturate(1.8)";',
     'const COMPOSER_SHADOW = "0 1px 8px -8px #0000001a, 0 4px 12px #0000000d, 0 -8px 64px 8px #0000000d";',
-    '  hasGlass ? { glassEffect: "clear interactive", borderCurve: "continuous" } : {};',
+    '        glassEffect: "regular interactive",',
   ]) {
     assert.ok(tokens.includes(`${line}\n`), line);
   }
 });
 
-test('the main composer is one row while its words fit and two rows when they do not', () => {
-  const pane = read('src/features/conversation/ConversationPane.tsx');
-  assert.match(pane, /const composerSingleRow = \(\) =>\s*!composerNeedsTwoRows\(/);
-  assert.match(pane, /singleRow=\{composerSingleRow\(\)\}/);
+test('a message box is one row while its words fit and two rows when they do not', () => {
+  const box = read('src/features/conversation/message-box.tsx');
+  assert.match(box, /const singleRow = \(\) => \{[^}]*?return !composerNeedsTwoRows\(/);
+  assert.match(box, /singleRow=\{box\.singleRow\(\)\}/);
 });
 
 test('the files that draw the composer, and this test, need the approval of the owner', () => {

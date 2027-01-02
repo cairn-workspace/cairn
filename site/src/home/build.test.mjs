@@ -242,7 +242,7 @@ test('the homepage window shows a still picture first and only then loads the ap
     const page = renderProduct(zh);
     assert.match(page, new RegExp(`<iframe data-src="/scene/\\?lang=${lang}"`));
     assert.doesNotMatch(page, /<iframe[^>]* src=/);
-    assert.match(page, /<button type="button" class="motion">/);
+    assert.match(page, /<button type="button" id="play-demo">/);
     for (const [, src] of page.matchAll(/(?:src|srcset)="(\/img\/[^"]+)"/g))
       assert.ok(existsSync(join(SITE_ROOT, 'public', src)), src);
   }
@@ -266,9 +266,6 @@ test('the homepage window loads once, and stops while it is paused', async () =>
   const classes = new Set();
   const root = { querySelector: () => frame, classList: classes };
   globalThis.location ??= { origin: 'http://localhost' };
-  const quiet = productWindow(root, { saveData: true });
-  quiet.play(true);
-  assert.equal(frame.src, '');
   const shown = productWindow(root);
   shown.play(false);
   assert.equal(frame.src, '');
@@ -312,9 +309,23 @@ test('homepage footer includes architecture links without duplicating sidebar gr
   }
 });
 
-test('docs sidebar collapses non-active groups except the first group', () => {
-  const middleware = readFileSync(join(SITE_ROOT, 'src/lib/manual-sidebar.mjs'), 'utf8');
-  assert.match(middleware, /collapsed:\s*groupIndex\s*!==\s*0\s*&&\s*!mappedEntries\.some/);
+test('docs sidebar opens the first group and the group of the page being read', async () => {
+  const { onRequest } = await import('../lib/manual-sidebar.mjs');
+  const open = async (pathname) => {
+    const starlightRoute = { locale: undefined, head: [] };
+    await onRequest({ locals: { starlightRoute }, url: new URL(pathname, 'https://cairne.org') }, async () => {});
+    return starlightRoute.sidebar;
+  };
+  const groups = await open('/');
+  assert.ok(groups.length > 2);
+  assert.deepEqual(groups.map((group) => group.collapsed), groups.map((_, index) => index !== 0));
+
+  const last = groups.length - 1;
+  const read = await open(groups[last].entries[0].href);
+  assert.deepEqual(
+    read.map((group) => group.collapsed),
+    read.map((_, index) => index !== 0 && index !== last),
+  );
 });
 
 test('EditLink override points English architecture pages to docs/ source files', () => {
@@ -374,12 +385,12 @@ test('only two phrases are marked, the same two in each language', () => {
     [...homeTemplate().matchAll(/<span lang="([^"]+)">((?:(?!<\/span>)[\s\S])*)<\/span>/g)]
       .filter(([, l]) => l === lang)
       .flatMap(([, , text]) => [...text.matchAll(/<mark>([^<]+)<\/mark>/g)].map(([, words]) => words));
-  assert.deepEqual(marked('zh-CN'), ['告诉 Cairn', '需要你决定时才会问你']);
-  assert.deepEqual(marked('en'), ['One chat', 'asks only when you need to decide']);
+  assert.deepEqual(marked('zh-CN'), ['一件事', '分别审阅']);
+  assert.deepEqual(marked('en'), ['a job', 'review']);
 });
 
-test('the Chinese homepage says 助手 for Cairn alone', () => {
-  assert.equal(homeTemplate().match(/助手/g).length, 1);
+test('the Chinese hero identifies the coordinator', () => {
+  assert.match(homeTemplate(), /<h1>[\s\S]*一个总管/);
 });
 
 test('hero download actions lead to one addressable inline Stable and Canary selector', () => {
@@ -500,13 +511,10 @@ test('Both channels offer Windows and Apple silicon with Intel Mac on Stable', a
     assert.ok(homeTemplate().includes('href="/' + route + '"'));
 });
 
-test('both languages explain the Worker and optional Helper without promising a helper per task', () => {
+test('the agent directory explains existing subscriptions in both languages', () => {
   const pitch = homeTemplate().split('class="pitch"')[1].split('class="boss"')[0];
-  for (const lang of ['en', 'zh-CN']) {
-    const text = pitch.split('lang="' + lang + '"').at(-1).split('</span>')[0];
-    assert.match(text, /Worker.*Helper/);
-    assert.match(text, /需要时|需要时才|when needed|if needed/i);
-  }
+  assert.match(pitch, /subscription/);
+  assert.match(pitch, /订阅/);
 });
 
 test('the Mac install guide directs both languages to the channel selector', () => {
@@ -573,24 +581,13 @@ test('the demo host follows the parent theme and leaves unthemed capture pages a
   }
 });
 
-test('a worker can request tests from a separate helper after dispatch', async () => {
+test('each job has its own owner even while a full roster turns over', async () => {
   const { dispatch } = await import('./dispatch.js');
-  for (const count of [1, 4, AGENTS.length]) {
-    const queue = dispatch(12, count);
-    let paired = false;
-    for (let i = 0; i < 1000; i++) {
-      queue.step(50);
-      for (const job of queue.jobs()) {
-        if (job.worker == null || job.phase === 'done') continue;
-        const worker = queue.jobs().find((other) => other.id === job.worker);
-        assert.equal(worker?.phase, 'busy');
-        assert.notEqual(worker.desk, job.desk);
-        assert.equal(worker.worker, undefined);
-        assert.equal(job.task, 2);
-        paired = true;
-      }
-    }
-    assert.equal(paired, count > 1);
+  const queue = dispatch(AGENTS.length, AGENTS.length);
+  for (let i = 0; i < 1000; i++) {
+    queue.step(50);
+    const active = queue.jobs().filter(job => job.phase !== 'done');
+    assert.equal(new Set(active.map(job=>job.task)).size, active.length);
   }
 });
 
@@ -612,7 +609,7 @@ test('the product demo can expand independently of the noninteractive app frame'
   const { renderProduct } = await import('../lib/product.mjs');
   const { controlSymbols } = await import('../lib/site-icons.mjs');
   for (const zh of [true, false]) {
-    const caption = renderProduct(zh).split('</iframe>')[1];
+    const caption = renderProduct(zh).split('<iframe')[0];
     assert.match(caption, /id="enlarge"/);
     assert.ok(caption.includes(zh ? '放大演示' : 'Expand demo'));
     for (const name of ['maximize', 'minimize']) {

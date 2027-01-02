@@ -220,19 +220,14 @@ function near(a: number, b: number, tolerance = 1) {
   expect(Math.abs(a - b)).toBeLessThanOrEqual(tolerance);
 }
 
-test("ModelsSection removes icon rows, uses inline exhausted badge and fixed-height syncing loading block", async () => {
+test("ModelsSection shows a used-up badge and rows only for accounts with numbers", async () => {
   setLocale("zh-CN");
   const app = await openApp();
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-nav-models");
   await app.press("settings-nav-models");
-  await app.waitUntil(
-    () => app.shows("account-quota-syncing-ag-expired-lim") || app.shows("source-antigravity"),
-  );
-  if (!app.shows("account-quota-syncing-ag-expired-lim") && app.shows("source-antigravity")) {
-    await app.press("source-antigravity");
-  }
-  await app.waitFor("account-quota-syncing-ag-expired-lim");
+  await app.waitUntil(() => app.shows("account-m1-ag-expired-lim") || app.shows("source-antigravity"));
+  if (!app.shows("account-m1-ag-expired-lim")) await app.press("source-antigravity");
   await app.waitFor("account-m1-ag-expired-lim");
 
   for (const id of [
@@ -246,33 +241,20 @@ test("ModelsSection removes icon rows, uses inline exhausted badge and fixed-hei
     expect(app.shows(`account-quota-unchecked-${id}`)).toBe(false);
   }
 
-  expect(app.shows("account-quota-syncing-ag-healthy")).toBe(false);
-  expect(app.shows("account-quota-syncing-ag-live-limited")).toBe(false);
-  expect(app.shows("account-quota-syncing-ag-unchecked")).toBe(true);
-  expect(app.shows("spinner")).toBe(true);
+  expect(app.shows("account-quota-body-ag-healthy")).toBe(true);
+  expect(app.shows("account-quota-body-ag-expired-lim")).toBe(false);
+  expect(app.shows("account-quota-body-ag-unchecked")).toBe(false);
+  expect(app.texts()).not.toContain("—");
 
   expect(app.shows("account-status-tag-ag-live-limited")).toBe(true);
   expect(app.shows("account-status-tag-ag-expired-lim")).toBe(false);
   expect(app.shows("account-status-tag-ag-healthy")).toBe(false);
   expect(app.texts().filter((x) => x === t("libAccounts.state.limited")).length).toBe(1);
   expect(app.texts().some((x) => x === t("sidebar.signedIn"))).toBe(false);
-  expect(app.texts()).toContain(t("accountParts.quotaSyncing"));
   expect(app.texts()).toContain("reset@example.com");
   expect(app.texts()).toContain(t("accountParts.quotaLeft", { left: "65" }));
 
-  const bodyHealthy = app.layout("account-quota-body-ag-healthy")!;
-  const bodySyncing = app.layout("account-quota-body-ag-expired-lim")!;
   const bodyLimited = app.layout("account-quota-body-ag-live-limited")!;
-  near(bodySyncing.height, bodyHealthy.height);
-  near(bodyLimited.height, bodyHealthy.height);
-  expect(bodySyncing.height).toBeGreaterThan(35);
-
-  const cardHealthy = app.layout("account-m1-ag-healthy")!;
-  const cardSyncing = app.layout("account-m1-ag-expired-lim")!;
-  const cardLimited = app.layout("account-m1-ag-live-limited")!;
-  near(cardSyncing.height, cardHealthy.height);
-  near(cardLimited.height, cardHealthy.height);
-
   const tagRect = app.layout("account-status-tag-ag-live-limited")!;
   const nameRect = app.layout("account-name-ag-live-limited")!;
   expect(tagRect.y).toBeLessThan(bodyLimited.y);
@@ -283,7 +265,7 @@ test("ModelsSection removes icon rows, uses inline exhausted badge and fixed-hei
 
   await app.press("settings-nav-general");
   await app.press("settings-nav-models");
-  await app.waitFor("account-quota-syncing-ag-expired-lim");
+  await app.waitFor("account-m1-ag-expired-lim");
   expect(ensureCalls(app, "panel_open").length).toBe(1);
 
   await app.press("models-refresh");
@@ -316,8 +298,9 @@ test("Sidebar device drill-down targets only that machine, drops 已登录 subti
   expect(app.shows("account-status-tag-ag-live-limited")).toBe(true);
   expect(app.shows("account-status-tag-ag-expired-lim")).toBe(false);
 
-  expect(app.shows("account-quota-syncing-ag-expired-lim")).toBe(true);
-  expect(app.shows("account-quota-syncing-ag-unchecked")).toBe(true);
+  expect(app.shows("account-quota-body-ag-healthy")).toBe(true);
+  expect(app.shows("account-quota-body-ag-expired-lim")).toBe(false);
+  expect(app.shows("account-quota-body-ag-unchecked")).toBe(false);
 
   const btnHealthy = app.layout("sidebar-account-btn-ag-healthy")!;
   const btnSyncing = app.layout("sidebar-account-btn-ag-expired-lim")!;
@@ -325,109 +308,33 @@ test("Sidebar device drill-down targets only that machine, drops 已登录 subti
   near(btnSyncing.height, btnHealthy.height);
   near(btnLimited.height, btnHealthy.height);
 
-  const quotaHealthy = app.layout("sidebar-account-quota-ag-healthy")!;
-  const quotaSyncing = app.layout("sidebar-account-quota-ag-expired-lim")!;
-  const quotaLimited = app.layout("sidebar-account-quota-ag-live-limited")!;
-  near(quotaSyncing.height, quotaHealthy.height);
-  near(quotaLimited.height, quotaHealthy.height);
-
   const popWinIds = app.windowIds().filter((id) => id !== "main");
   await maybeShoot(popWinIds.length > 0 ? app.window(popWinIds[0]!) : app, "7845-sidebar-quota-v2");
 });
 
-test("Switching between syncing, loaded quota and exhausted badge never shifts downstream cards", async () => {
+test("a machine's page asks for its quotas like the sidebar does, and the next machine is not held back", async () => {
   setLocale("zh-CN");
-  let currentBootstrap = makeBootstrap();
-  const app = await openApp({
-    "GET *api/bootstrap": () => ({ status: 200, body: currentBootstrap }),
-  });
+  const app = await openApp();
   await app.keyboard.press("mod+,");
-  await app.waitFor("settings-nav-models");
-  await app.press("settings-nav-models");
-  await app.waitUntil(
-    () => app.shows("account-quota-syncing-ag-expired-lim") || app.shows("source-antigravity"),
-  );
-  if (!app.shows("account-quota-syncing-ag-expired-lim") && app.shows("source-antigravity")) {
-    await app.press("source-antigravity");
-  }
-  await app.waitFor("account-quota-syncing-ag-expired-lim");
-  await app.waitFor("account-quota-syncing-ag-unchecked");
-  await app.waitFor("account-use-ag-live-limited");
+  await app.waitFor("settings-nav-machines");
+  await app.press("settings-nav-machines");
+  await app.waitFor("inspect-m1");
+  await app.press("inspect-m1");
+  await app.waitUntil(() => scopedMachineIds(app).length === 1);
+  await app.press("machine-detail-back");
+  await app.waitFor("inspect-m2");
+  await app.press("inspect-m2");
+  await app.waitUntil(() => scopedMachineIds(app).length === 2);
+  expect(scopedMachineIds(app)).toEqual([["m1"], ["m2"]]);
 
-  type AgAccount = (typeof currentBootstrap.machines)[number]["capabilities"]["accounts"]["antigravity"]["accounts"][number];
-  const patchAccounts = (fn: (a: AgAccount) => AgAccount) => {
-    currentBootstrap = {
-      ...currentBootstrap,
-      machines: currentBootstrap.machines.map((m) =>
-        m.id !== "m1"
-          ? m
-          : {
-              ...m,
-              capabilities: {
-                ...m.capabilities,
-                accounts: {
-                  ...m.capabilities.accounts,
-                  antigravity: {
-                    ...m.capabilities.accounts.antigravity,
-                    accounts: m.capabilities.accounts.antigravity.accounts.map(fn),
-                  },
-                },
-              },
-            },
-      ),
-    };
-  };
-  const clickRefreshAndSettle = async (ready: () => boolean) => {
-    const manualBefore = ensureCalls(app, "manual_refresh").length;
-    await app.press("models-refresh");
-    await app.waitUntil(() => ensureCalls(app, "manual_refresh").length > manualBefore);
-    await app.waitUntil(ready);
-  };
-
-  await assertStableAcrossTransition(
-    app,
-    {
-      siblingTestIds: ["account-m1-ag-live-limited", "account-m1-ag-unchecked", "account-m2-ag-m2"],
-      actionButtonTestIds: ["account-use-ag-live-limited"],
-      tolerancePx: 1,
-    },
-    async () => {
-      patchAccounts((a) => (a.id === "ag-expired-lim" ? { ...a, state: "signed-in", usage: HEALTHY_USAGE } : a));
-      await clickRefreshAndSettle(() => !app.shows("account-quota-syncing-ag-expired-lim"));
-    },
-  );
-  near(app.layout("account-quota-body-ag-expired-lim")!.height, app.layout("account-quota-body-ag-healthy")!.height);
-
-  await assertStableAcrossTransition(
-    app,
-    {
-      siblingTestIds: ["account-m1-ag-expired-lim", "account-m1-ag-live-limited", "account-m1-ag-unchecked"],
-      actionButtonTestIds: ["account-menu-ag-healthy", "account-use-ag-expired-lim"],
-      tolerancePx: 1,
-    },
-    async () => {
-      patchAccounts((a) => (a.id === "ag-healthy" ? { ...a, state: "limited", usage: LIVE_FULL_USAGE } : a));
-      await clickRefreshAndSettle(() => app.shows("account-status-tag-ag-healthy"));
-    },
-  );
-
-  await assertStableAcrossTransition(
-    app,
-    {
-      siblingTestIds: ["account-m1-ag-unchecked", "account-m2-ag-m2"],
-      actionButtonTestIds: ["account-use-ag-live-limited"],
-      tolerancePx: 1,
-    },
-    async () => {
-      patchAccounts((a) => (a.id === "ag-live-limited" ? { ...a, state: "limited", usage: EXPIRED_FULL_USAGE } : a));
-      await clickRefreshAndSettle(
-        () => app.shows("account-quota-syncing-ag-live-limited") && !app.shows("account-status-tag-ag-live-limited"),
-      );
-    },
-  );
+  await app.press("machine-detail-back");
+  await app.waitFor("inspect-m1");
+  await app.press("inspect-m1");
+  await app.waitFor("machine-detail-back");
+  expect(scopedMachineIds(app).length).toBe(2);
 });
 
-test("Tray popover sends tray_open, shows weekly remaining and syncing without false exhausted labels", async () => {
+test("Tray popover sends tray_open, shows weekly remaining without false exhausted labels", async () => {
   setLocale("zh-CN");
   const app = await openApp();
   await app.keyboard.press("mod+shift+s");
@@ -436,7 +343,6 @@ test("Tray popover sends tray_open, shows weekly remaining and syncing without f
 
   const texts = app.texts();
   expect(texts).toContain(t("trayStatus.weeklyLeft", { pct: "65" }));
-  expect(texts).toContain(t("trayStatus.syncing"));
   expect(texts.filter((x) => x === t("trayStatus.limited")).length).toBe(1);
 
   await app.waitUntil(() => app.windowIds().includes("tray-popover"));

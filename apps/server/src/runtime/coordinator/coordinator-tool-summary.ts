@@ -17,6 +17,7 @@ export interface SteerOutcomeInput {
   readonly machineName?: string | null;
   readonly offlineReason?: MachineOfflineReason | null;
   readonly parkedOffline?: boolean;
+  readonly forwardedAttachments?: number;
 }
 
 export interface StopOutcomeInput {
@@ -106,7 +107,18 @@ export function describeDispatchOutcome(input: DispatchOutcomeInput): {
   }
 }
 
+function describeForwardedAttachments(count: number): string {
+  if (count === 0) return '';
+  return count === 1
+    ? " The owner's attachment went with it."
+    : ` The owner's ${count} attachments went with it.`;
+}
+
 export function describeSteerOutcome(input: SteerOutcomeInput): string {
+  return `${describeSteerDelivery(input)}${describeForwardedAttachments(input.forwardedAttachments ?? 0)}`;
+}
+
+function describeSteerDelivery(input: SteerOutcomeInput): string {
   const host = sanitizeDisplayMachineName(input.machineName);
   if (input.mode === 'live_steer') {
     return host

@@ -1,4 +1,9 @@
-import { ACTIVE_WORKER_SLOT_STATUSES, type ActiveRun, WATCH_WAKE_HEADER_RE } from '@cairn/shared';
+import {
+  ACTIVE_WORKER_SLOT_STATUSES,
+  type ActiveRun,
+  type TaskRequest,
+  WATCH_WAKE_HEADER_RE,
+} from '@cairn/shared';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { runAfterCommit } from '../../db/commit-effects.js';
@@ -30,6 +35,7 @@ import {
   registerHeldWorkerWake,
 } from '../coordinator/holding-updates.js';
 import { activeWatchTodoIds } from '../coordinator/watch-store.js';
+import { restsOnResult } from '../tasks/phase.js';
 import { WAKE_PROMPT_PREFIX } from './turn-provenance.js';
 
 export const OAR_COALESCED_WAKE_MAX_CHARS = 24_000;
@@ -185,7 +191,91 @@ export function foldWatchWakes(contents: readonly string[]): string | null {
   return blocks.length === 0 ? null : formatWakePrompt(directNote, blocks);
 }
 
-function hasOtherActiveWatchedSibling(db: Db, threadId: string, currentTodoId: string): boolean {
+const URGENT_SESSION_STATUSES: ReadonlySet<string> = new Set([
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+]);
+
+interface TodoBatchRow {
+  readonly id: string;
+  readonly sourceTodo: string | null;
+  readonly coordinatorTurn: { readonly stepId: string; readonly workKey: string } | null;
+  readonly request: TaskRequest | null;
+}
+
+interface TodoBatchIdentity {
+  readonly turnStepId: string | null;
+  readonly sourceTodo: string | null;
+  readonly explicitSiblings: ReadonlySet<string>;
+  readonly requestKeys: ReadonlySet<string>;
+  readonly hasExplicitIdentity: boolean;
+}
+
+function todoBatchIdentity(row: TodoBatchRow): TodoBatchIdentity {
+  const turnStepId =
+    row.coordinatorTurn !== null && row.coordinatorTurn.stepId.trim() !== ''
+      ? row.coordinatorTurn.stepId
+      : null;
+  const sourceTodo =
+    row.sourceTodo !== null && row.sourceTodo.trim() !== '' ? row.sourceTodo : null;
+  const explicitSiblings = new Set(
+    (row.request?.siblings ?? []).filter((id) => typeof id === 'string' && id.trim() !== ''),
+  );
+  const requestKeys = new Set<string>();
+  for (const seg of row.request?.segments ?? []) {
+    if (typeof seg.sourceRef === 'string' && seg.sourceRef.trim() !== '') {
+      requestKeys.add(`ref:${seg.sourceRef.trim()}`);
+    }
+    const src = seg.source;
+    if (src.kind === 'chat') {
+      requestKeys.add(`chat:${src.threadId}:${src.messageId}`);
+    } else if (src.kind === 'answer') {
+      requestKeys.add(`answer:${src.threadId}:${src.requestId}`);
+    } else if (src.kind === 'todo') {
+      requestKeys.add(`todo:${src.todoId}`);
+    } else if (src.kind === 'edit') {
+      requestKeys.add(`edit:${src.userId}:${src.at}`);
+    }
+  }
+  const hasExplicitIdentity =
+    turnStepId !== null || sourceTodo !== null || explicitSiblings.size > 0 || requestKeys.size > 0;
+  return { turnStepId, sourceTodo, explicitSiblings, requestKeys, hasExplicitIdentity };
+}
+
+function isSiblingCandidate(
+  currentRow: TodoBatchRow | undefined,
+  candidateRow: TodoBatchRow,
+): boolean {
+  if (currentRow === undefined) return true;
+  const cur = todoBatchIdentity(currentRow);
+  const cand = todoBatchIdentity(candidateRow);
+  if (cur.explicitSiblings.has(candidateRow.id) || cand.explicitSiblings.has(currentRow.id)) {
+    return true;
+  }
+  if (cur.turnStepId !== null && cand.turnStepId !== null && cur.turnStepId === cand.turnStepId) {
+    return true;
+  }
+  if (
+    (cur.sourceTodo !== null &&
+      (cand.sourceTodo === cur.sourceTodo || candidateRow.id === cur.sourceTodo)) ||
+    cand.sourceTodo === currentRow.id
+  ) {
+    return true;
+  }
+  for (const key of cur.requestKeys) {
+    if (cand.requestKeys.has(key)) return true;
+  }
+  if (cur.hasExplicitIdentity && cand.hasExplicitIdentity) return false;
+  return true;
+}
+
+function hasOtherActiveWatchedSibling(
+  db: Db,
+  threadId: string,
+  currentTodoId: string,
+  currentTodoRow: TodoBatchRow | undefined,
+): boolean {
   const watchedTodoIds: string[] = [];
   for (const chiefRow of db.select({ watches: chief.watches }).from(chief).all()) {
     for (const w of chiefRow.watches) {
@@ -201,11 +291,16 @@ function hasOtherActiveWatchedSibling(db: Db, threadId: string, currentTodoId: s
       id: todo.id,
       phase: todo.phase,
       latestBuildId: todo.latestBuildId,
+      sourceTodo: todo.sourceTodo,
+      coordinatorTurn: todo.coordinatorTurn,
+      request: todo.request,
     })
     .from(todo)
     .where(inArray(todo.id, activeIds))
     .all();
-  const sessionIds = todos
+  const siblingTodos = todos.filter((t) => isSiblingCandidate(currentTodoRow, t));
+  if (siblingTodos.length === 0) return false;
+  const sessionIds = siblingTodos
     .map((t) => t.latestBuildId)
     .filter((id): id is string => id !== null && id !== '');
   const liveSessionIds = new Set(
@@ -219,7 +314,7 @@ function hasOtherActiveWatchedSibling(db: Db, threadId: string, currentTodoId: s
           .filter((s) => (ACTIVE_WORKER_SLOT_STATUSES as readonly string[]).includes(s.status))
           .map((s) => s.id),
   );
-  return todos.some(
+  return siblingTodos.some(
     (t) =>
       t.phase === 'building' || (t.latestBuildId !== null && liveSessionIds.has(t.latestBuildId)),
   );
@@ -249,6 +344,8 @@ export function enqueueCoalescedWorkerWake(
   let wasIdle = false;
   let hasActiveClaimedTurn = false;
   let siblingsActive = false;
+  let needsOwnerAction = false;
+  let isFailureUrgent = entry.status === 'failed';
   let todoTitle: string | undefined;
   const eventNow = entry.createdAt ?? nowMs();
 
@@ -266,9 +363,35 @@ export function enqueueCoalescedWorkerWake(
   deps.db.transaction((tx) => {
     const now = eventNow;
     const incomingOrigin = imChatOfTodo(tx, entry.todoId);
-    todoTitle =
-      tx.select({ title: todo.title }).from(todo).where(eq(todo.id, entry.todoId)).get()?.title ??
-      undefined;
+    const currentTodoRow = tx
+      .select({
+        id: todo.id,
+        title: todo.title,
+        mode: todo.mode,
+        phase: todo.phase,
+        latestBuildId: todo.latestBuildId,
+        sourceTodo: todo.sourceTodo,
+        coordinatorTurn: todo.coordinatorTurn,
+        request: todo.request,
+      })
+      .from(todo)
+      .where(eq(todo.id, entry.todoId))
+      .get();
+    todoTitle = currentTodoRow?.title ?? undefined;
+    const lookupSessionId =
+      entry.sessionId !== '' ? entry.sessionId : (currentTodoRow?.latestBuildId ?? '');
+    const currentSessionStatus =
+      lookupSessionId !== ''
+        ? (tx
+            .select({ status: session.status })
+            .from(session)
+            .where(eq(session.id, lookupSessionId))
+            .get()?.status ?? null)
+        : null;
+    needsOwnerAction =
+      (currentTodoRow?.phase === 'needs_input' && !restsOnResult(currentTodoRow)) ||
+      (currentSessionStatus !== null && URGENT_SESSION_STATUSES.has(currentSessionStatus));
+    isFailureUrgent = entry.status === 'failed' || currentTodoRow?.phase === 'failed';
 
     const threadState = tx
       .select({ activeRun: chiefThread.activeRun })
@@ -282,7 +405,7 @@ export function enqueueCoalescedWorkerWake(
         ? (threadState.activeRun as { phase?: unknown }).phase
         : null;
     wasIdle = threadState?.activeRun == null || existingPhase === 'holding_updates';
-    siblingsActive = hasOtherActiveWatchedSibling(tx, threadId, entry.todoId);
+    siblingsActive = hasOtherActiveWatchedSibling(tx, threadId, entry.todoId, currentTodoRow);
 
     const activeRunValue = threadState?.activeRun;
     const activeStepId =
@@ -387,10 +510,17 @@ export function enqueueCoalescedWorkerWake(
       }
     }
 
-    const willHold =
-      presenceStatus === 'away' ||
-      quietRemainingMs > 0 ||
-      (siblingsActive && (wasIdle || alreadyHeld) && coalesceMs > 0);
+    const holdForAway = presenceStatus === 'away';
+    const holdForQuiet = !holdForAway && quietRemainingMs > 0 && !needsOwnerAction;
+    const holdForSiblings =
+      !holdForAway &&
+      !holdForQuiet &&
+      !needsOwnerAction &&
+      !isFailureUrgent &&
+      siblingsActive &&
+      (wasIdle || alreadyHeld) &&
+      coalesceMs > 0;
+    const willHold = holdForAway || holdForQuiet || holdForSiblings;
     const activeRun =
       threadState?.activeRun != null && existingPhase !== 'holding_updates'
         ? threadState.activeRun
@@ -440,7 +570,7 @@ export function enqueueCoalescedWorkerWake(
     return { stepId, folded, deferredMs: CONCURRENT_WORKERS_HOLD_CAP_MS };
   }
 
-  if (quietRemainingMs > 0) {
+  if (quietRemainingMs > 0 && !needsOwnerAction) {
     runAfterCommit(deps, 'holdWorkerWakeQuiet', () => {
       registerHeldWorkerWake(deps.db, {
         threadId,
@@ -458,7 +588,13 @@ export function enqueueCoalescedWorkerWake(
     return { stepId, folded, deferredMs: quietRemainingMs };
   }
 
-  if (siblingsActive && (wasIdle || alreadyHeld) && coalesceMs > 0) {
+  if (
+    !needsOwnerAction &&
+    !isFailureUrgent &&
+    siblingsActive &&
+    (wasIdle || alreadyHeld) &&
+    coalesceMs > 0
+  ) {
     runAfterCommit(deps, 'holdWorkerWakeConcurrent', () => {
       registerHeldWorkerWake(deps.db, {
         threadId,

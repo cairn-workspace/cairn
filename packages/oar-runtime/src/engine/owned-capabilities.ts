@@ -59,9 +59,11 @@ export const CAIRN_OWNED_CAPABILITIES: readonly CairnOwnedCapabilityEntry[] = Ob
       'RemoteTrigger',
       'set_reminder',
       'create_reminder',
+      'automation_create',
     ]),
     refuseAtPermission: true,
-    promptRule: 'Reminders and recurring jobs use Cairn automations, never harness schedule tools.',
+    promptRule:
+      'Reminders, recurring jobs, and task waits/timers use Cairn automations or watch, never harness schedule tools.',
   }),
   Object.freeze({
     id: 'hand_over_file' as const,

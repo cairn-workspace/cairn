@@ -19,7 +19,6 @@ import {
   SECRET_NAME_MAX_CHARS,
   SECRET_NAME_PATTERN,
   SECRET_NAME_RULE,
-  tracingRedactionValues,
 } from '@cairn/shared';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -373,7 +372,7 @@ export function syncRegisteredTeamSecrets(deps: SecretDeps): void {
     try {
       const plaintext = deps.box.open(row.valueCipher);
       if (plaintext !== '') {
-        values.push(plaintext, ...tracingRedactionValues(row.name, plaintext));
+        values.push(plaintext);
       }
     } catch (err) {
       deps.logger?.warn(

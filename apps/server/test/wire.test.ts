@@ -15,14 +15,6 @@ import { coordinatorToolDefs } from '../src/runtime/coordinator/coordinator-tool
 import { bootServer, postProject, req } from './helpers.js';
 
 const INFERRED_ROUTES = [
-  'GET /api/mobile/sessions',
-  'POST /api/mobile/sessions',
-  'GET /api/mobile/sessions/{sessionId}',
-  'DELETE /api/mobile/sessions/{sessionId}',
-  'POST /api/mobile/sessions/{sessionId}/control',
-  'DELETE /api/mobile/sessions/{sessionId}/control',
-  'POST /api/mobile/sessions/{sessionId}/input',
-  'GET /api/mobile/sessions/{sessionId}/stream',
   'POST /api/teams/{id}/push/apns/devices',
   'DELETE /api/teams/{id}/push/apns/devices',
   'GET /api/instance',
@@ -31,9 +23,6 @@ const INFERRED_ROUTES = [
   'POST /api/teams',
   'POST /api/teams/{id}/skills/prune',
   'POST /api/teams/{id}/skills/reflexion',
-  'GET /api/teams/{id}/tracing',
-  'PUT /api/teams/{id}/tracing',
-  'POST /api/teams/{id}/tracing/test',
   'GET /api/teams/{id}/global-instructions',
   'PUT /api/teams/{id}/global-instructions',
   'GET /api/oar/sessions/{id}/model',
@@ -274,7 +263,6 @@ const INFERRED_ROUTES = [
   'GET /api/machines/{id}/workspaces/reclaimable',
   'GET /api/schedules/activity',
   'GET /api/schedules/deliveries',
-  'POST /api/projects/{id}/triggers/sync',
   'POST /api/webhook/events/{source}',
   'POST /api/oar/sessions/{id}/handoff',
   'POST /api/teams/{teamId}/computers/{computerId}/browser-action',

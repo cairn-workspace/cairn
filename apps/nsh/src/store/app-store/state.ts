@@ -7,8 +7,7 @@ import type { HostContent, MoveHostOptions } from "../../api/auth-and-machines";
 import type { MigrationSummary } from "../../features/settings/cloud-migration-form";
 import type { ViewerSocket } from "../../lib/computer-viewer-html";
 import type { ChildSession } from "../../lib/work-trace";
-import type { ColorSchemeId } from "../../lib/color-schemes";
-import { linkedSignal, signal, Storage } from "nsh";
+import { computed, linkedSignal, signal, Storage } from "nsh";
 import { createWidgetHeights } from "../../lib/widget-heights";
 import { type TodoDetail, withTodoDetail } from "../../lib/todo-detail";
 import { isPhone } from "../../lib/phone";
@@ -16,8 +15,9 @@ import { popupMenu } from "../../lib/popup-menu";
 import type { MacPermissionStatus } from "../../api/cairn-client";
 import type { CairnArchivedSkill } from "../../api/types";
 import type { SignInWay } from "../../lib/sign-in";
-import type { PendingMachineEnrollment, MachineVendorAccounts, CairnSchedule, ConnectAppInput, ActiveView, CairnArtifact, CairnBootstrap, CairnMachine, CairnMemory, CairnMessage, CairnOarSession, CairnProject, CairnTodo, ComputerRecord, ComputerScreenResponse, ConversationUsageResponse, DailyUsageResponse, HoldingUpdatesState, HostConfig, SavedHostEntry, OarHandoffTarget, OarStreamRecord, PendingAttachment, RightPanelTab, SettingsSectionId } from "../../api/types";
+import type { PendingMachineEnrollment, MachineVendorAccounts, CairnSchedule, ConnectAppInput, ActiveView, CairnArtifact, CairnBootstrap, CairnMachine, CairnMemory, CairnMessage, CairnOarSession, CairnProject, CairnTodo, ComputerRecord, ComputerScreenResponse, ConversationUsageResponse, DailyUsageResponse, HostConfig, SavedHostEntry, OarHandoffTarget, OarStreamRecord, PendingAttachment, RightPanelTab, SettingsSectionId } from "../../api/types";
 import type { DirectoryFilterCategory, RawComposioToolkit } from "../../lib/mcp-directory";
+import type { ActiveAccountSwitchEntry } from "../../lib/account-switch-notice";
 
 export const hostConfig = signal<HostConfig | null>(null);
 
@@ -63,52 +63,16 @@ export const sendingMessage = signal(false);
 
 export const activeRun = signal<unknown>(null);
 
-export const holdingUpdates = signal<HoldingUpdatesState | null>(null);
-export const flushingHoldingUpdates = signal(false);
 
 export const traceLocale = () => resolveTraceLocale(getLocale());
 
-export const helperSessions = signal<ChildSession[]>([]);
-
-export const nativeAgents = signal<string[][]>([]);
-
-export const helperView = signal<{
-  session: ChildSession;
-  records: OarStreamRecord[];
-  loading: boolean;
-  reconnecting?: boolean;
-  error?: string;
-} | null>(null);
-
 export const liveActivity = signal("");
-
-export const oarReconnecting = signal(false);
 
 export const pendingInputs = signal<{ sessionId: string; id: string; text: string }[]>([]);
 
-export const currentOarSession = signal<CairnOarSession | null>(null);
-
 export const switchingSessionAccount = signal<string | null>(null);
 
-export const oarRecords = signal<OarStreamRecord[]>([]);
-
-export const oarLoading = signal(false);
-
-export const oarError = signal<string | null>(null);
-
-export const earlierLoading = signal(false);
-
-export const earlierError = signal<string | null>(null);
-
-export const handoffTargets = signal<OarHandoffTarget[]>([]);
-
-export const handoffTargetsLoading = signal(false);
-
-export const handoffTargetsError = signal<string | null>(null);
-
-export const handoffBusyMachineId = signal<string | null>(null);
-
-export const handoffError = signal<string | null>(null);
+export const activeAccountSwitches = signal<readonly ActiveAccountSwitchEntry[]>([]);
 
 export const liveStreamText = signal("");
 
@@ -214,6 +178,7 @@ export const quotedSnippet = signal<{ msgId: string; text: string } | null>(null
 export const selectionQuote = signal<{
   source: string;
   text: string;
+  start?: number;
   pageBounds?: { origin: { x: number; y: number }; size: { width: number; height: number } };
 } | null>(null);
 
@@ -304,7 +269,6 @@ export const providerSaving = signal(false);
 
 export const appearanceMode = signal<"system" | "light" | "dark">("system");
 
-export const colorSchemeId = signal<ColorSchemeId>("graphite");
 
 
 export const openNativeMenu = popupMenu;
@@ -316,27 +280,20 @@ export function activeProjects(): CairnProject[] {
   return all.filter((p) => !p.archivedAt);
 }
 
-export function allTodos(): CairnTodo[] {
+export const allTodos = computed<CairnTodo[]>(() => {
   const boot = bootstrapData();
   const details = todoDetails();
   const seen = new Set<string>();
   const merged: CairnTodo[] = [];
-  for (const todo of boot?.todos ?? []) {
-    if (seen.has(todo.id)) continue;
-    seen.add(todo.id);
-    merged.push(withTodoDetail(todo, details[todo.id]));
-  }
-  for (const todo of boot?.archivedTodos ?? []) {
+  for (const todo of [...(boot?.todos ?? []), ...(boot?.archivedTodos ?? [])]) {
     if (seen.has(todo.id)) continue;
     seen.add(todo.id);
     merged.push(withTodoDetail(todo, details[todo.id]));
   }
   return merged;
-}
+});
 
-export function activeTodos(): CairnTodo[] {
-  return allTodos().filter((t) => !t.archivedAt);
-}
+export const activeTodos = computed<CairnTodo[]>(() => allTodos().filter((t) => !t.archivedAt));
 
 export function viewKeyOf(v: ActiveView): string {
   return v.kind === "worker" ? `w:${v.todoId}` : v.kind === "project" ? `p:${v.projectId}` : "coord";
@@ -389,7 +346,7 @@ export const shortcutsOpen = signal(false);
 export const runnersPopoverOpen = signal(false);
 export const sidebarAccountsDetailOpen = signal(false);
 
-type ClosedTab = { index: number; number?: number; kind: Exclude<RightPanelTab["kind"], "new-tab">; title: string; machineId?: string; artifact?: CairnArtifact; todoId?: string; projectId?: string | null; mobileDevice?: RightPanelTab["mobileDevice"] };
+type ClosedTab = { index: number; number?: number; kind: Exclude<RightPanelTab["kind"], "new-tab">; title: string; machineId?: string; artifact?: CairnArtifact; todoId?: string; projectId?: string | null };
 
 export const recentlyClosed: ClosedTab[] = [];
 
@@ -499,6 +456,7 @@ export interface SignIn {
   url: string;
   secret: string;
   deviceName: string;
+  runTasksHere?: boolean;
 }
 
 export const sessionBridge: {

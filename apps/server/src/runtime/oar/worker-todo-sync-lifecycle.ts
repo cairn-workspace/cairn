@@ -36,6 +36,10 @@ import {
   markMainCatchUpStuck,
   markMainCaughtUp,
 } from '../../state/projects/main-catch-up.js';
+import {
+  formatActiveWatchSummary,
+  readActiveTodoWatches,
+} from '../../state/schedules/todo-watch-state.js';
 import type { TeamStreamHub } from '../../system/events.js';
 import {
   closeTaskCardsForSession,
@@ -75,6 +79,7 @@ import {
 } from './worker-todo-sync-prompts.js';
 import {
   assistantTextOf,
+  completionWasAnnounced,
   directTerminalPhase,
   endMergeTurn,
   failureTextOf,
@@ -89,6 +94,7 @@ import {
   ownerFollowupTextOf,
   receiptLandedOnBase,
   recordsForEpoch,
+  runCalledTool,
   type SurfacedDeliverable,
   wakeThreadOf,
   wakeUnlessQuiet,
@@ -206,11 +212,17 @@ async function syncOarWorkerTodoStatusInner(
     status === 'interrupted' ||
     status === 'failed' ||
     status === 'rate_limited';
+  const activeWatch = readActiveTodoWatches(deps.db, [record.id]).get(record.id) ?? null;
+  const completedIdleDisposal =
+    status === 'disposed' &&
+    (options.fromStatus === 'warm_idle' || options.fromStatus === 'completed');
   const isSettledTodoPhase = (phase: string) =>
     isSharedSettledTodoPhase(phase) ||
     (warmIdleDisposal && phase === 'building') ||
     (phase === 'needs_input' &&
       (warmIdleDisposal || hasPendingParkedOarQuestion(deps.db, sessionRow.id))) ||
+    (status === 'disposed' && activeWatch !== null && phase === 'building') ||
+    (phase === 'building' && completedIdleDisposal) ||
     (isProcessColdStatus && isOwnerWaitingTodoPhase(phase));
   const disposalAfterSettled = isProcessColdStatus && isSettledTodoPhase(record.phase);
   const duplicateCompleted =
@@ -234,6 +246,7 @@ async function syncOarWorkerTodoStatusInner(
       runEpoch: session.runEpoch,
       ship: session.ship,
       parentChiefThreadId: session.parentChiefThreadId,
+      closedAt: session.closedAt,
     })
     .from(session)
     .where(eq(session.id, sessionRow.id))
@@ -261,6 +274,15 @@ async function syncOarWorkerTodoStatusInner(
     (!resumedFromLive &&
       !(status === 'completed' && latestRecord.phase === 'stopped') &&
       (latestRecord.phase === status || isEndedPhase(latestRecord.phase)))
+  ) {
+    return latestRecord;
+  }
+  // The report and the sweep can both be here for one completion. Nothing below awaits before the
+  // wake is written, so whoever comes second sees it.
+  if (
+    status === 'completed' &&
+    typeof dbSession?.closedAt === 'number' &&
+    completionWasAnnounced(deps.db, record.id, dbSession.closedAt)
   ) {
     return latestRecord;
   }
@@ -371,21 +393,26 @@ async function syncOarWorkerTodoStatusInner(
         ? 'needs_input'
         : unmerged
           ? 'waiting_merge'
-          : settledShip?.state === 'shipped' ||
-              currentRecord.hasChanges ||
-              landedOnBase ||
-              currentRecord.phase === 'waiting_merge'
-            ? 'done'
-            : currentRecord.mode === 'plan' ||
-                deps.quietWakes === true ||
-                (sessionRow.parentChiefThreadId === null &&
-                  !hasWatchingCoordinator(deps.db, currentRecord.teamId, currentRecord.id))
-              ? 'needs_input'
-              : currentRecord.phase === 'needs_input'
-                ? 'building'
-                : currentRecord.phase === 'stopped'
-                  ? 'done'
-                  : null;
+          : activeWatch !== null
+            ? currentRecord.phase === 'building'
+              ? null
+              : 'building'
+            : settledShip?.state === 'shipped' ||
+                currentRecord.hasChanges ||
+                landedOnBase ||
+                currentRecord.phase === 'waiting_merge'
+              ? 'done'
+              : currentRecord.mode === 'plan' ||
+                  currentRecord.mode === 'lookup' ||
+                  deps.quietWakes === true ||
+                  (sessionRow.parentChiefThreadId === null &&
+                    !hasWatchingCoordinator(deps.db, currentRecord.teamId, currentRecord.id))
+                ? 'needs_input'
+                : currentRecord.phase === 'needs_input'
+                  ? 'building'
+                  : currentRecord.phase === 'stopped'
+                    ? 'done'
+                    : null;
     let effectiveResult = result;
     let effectiveSurfaced = surfaced;
     let effectiveInspected = inspectedDeliverables;
@@ -477,6 +504,9 @@ async function syncOarWorkerTodoStatusInner(
       } else {
         directTerminalPhase(deps, currentRecord, completedPhase);
       }
+    } else if (activeWatch !== null) {
+      const refreshed = getTodo(deps, currentRecord.id);
+      if (refreshed !== null) deps.hub.publishTodoDoc(refreshed.teamId, refreshed);
     }
     let staleMemoryOutcome: ReconcileStaleMemoryHintsResult | null = null;
     const staleHints = parseWorkerStaleMemoryHints(result);
@@ -513,6 +543,10 @@ async function syncOarWorkerTodoStatusInner(
             sessionId: sessionRow.id,
             markerPrefix: OAR_QUESTION_SESSION_PREFIX,
           }) !== null,
+        activeWatch !== null && completedPhase !== 'needs_input' && !unmerged
+          ? formatActiveWatchSummary(activeWatch)
+          : undefined,
+        runCalledTool(epochRecords),
       ),
       scopeProjectId: record.projectId,
     });

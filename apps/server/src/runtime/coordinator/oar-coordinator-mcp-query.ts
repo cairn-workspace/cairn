@@ -46,6 +46,7 @@ import {
   resolveWorkerDeliverablesSince,
 } from '../../runtime/conversations/question-attachments.js';
 import { oarQuestionAnswerText } from '../../runtime/oar/oar-control-plane-hooks.js';
+import { oarStreamPath } from '../../runtime/oar/oar-stream-store.js';
 import type { OarWorkerDispatchDeps } from '../../runtime/oar/oar-worker-dispatch.js';
 import { stopActiveStepsForArchive } from '../../runtime/tasks/build-stop.js';
 import { mergeCardOf } from '../../runtime/tasks/merge-confirm.js';
@@ -498,11 +499,19 @@ export async function handleInspectTask(
   if (!row) throw notFound(`OAR session ${targetSessionId}`);
   const limit = num(args, 'limit') ?? 50;
   const afterSeq = num(args, 'afterSeq');
+  const beforeSeq = num(args, 'beforeSeq');
+  if (afterSeq !== undefined && beforeSeq !== undefined) {
+    throw new HttpError(400, 'afterSeq and beforeSeq are mutually exclusive');
+  }
+  if (beforeSeq !== undefined && Math.trunc(beforeSeq) <= 0) {
+    throw new HttpError(400, 'beforeSeq must be a positive integer');
+  }
   const stream = await deps.store.read({
     sessionId: row.id,
     viewKind: 'worker',
     limit: Math.min(Math.max(1, Math.trunc(limit)), 500),
     ...(afterSeq !== undefined ? { afterSeq: Math.trunc(afterSeq) } : {}),
+    ...(beforeSeq !== undefined ? { beforeSeq: Math.trunc(beforeSeq) } : {}),
   });
   const metadata = deps.store.readSessionMetadata(row.id);
   const linkedTask = linkedTaskRefForSession(deps.db, deps.teamId, row.id, target.todoId);
@@ -514,6 +523,8 @@ export async function handleInspectTask(
     }),
     session: {
       id: row.id,
+      runtimeSessionId: row.runtimeSessionId ?? null,
+      streamPath: oarStreamPath(deps.store.streamsDir(), row.id),
       kind: row.kind,
       runtime: row.runtime,
       status: row.status,
@@ -523,9 +534,11 @@ export async function handleInspectTask(
       updatedAt: row.updatedAt,
     },
     metadata,
+    lastLandingAttempt: metadata?.lastLandingAttempt ?? null,
     gitReceipt: latestGitReceipt(deps.store.readAll(row.id)),
     records: stream.records,
     latestGlobalSeq: stream.latestGlobalSeq,
+    nextBeforeSeq: stream.nextBeforeSeq,
   };
 }
 export async function handleListTasks(deps: CoordinatorMcpDeps, args: Record<string, unknown>) {

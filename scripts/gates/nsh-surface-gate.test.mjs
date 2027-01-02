@@ -51,10 +51,9 @@ test('the composer keeps its glass and nothing opaque sits behind it', () => {
   );
   assert.match(shell, /<FloatingSurface[\s\S]*?preset="composer"/);
   assert.doesNotMatch(pane, /overPage/);
-  const dock = pane.slice(pane.indexOf('followDock('), pane.indexOf('testID="composer-bar"'));
+  const dock = pane.slice(pane.indexOf('=> followDock('), pane.indexOf('<MessageBox'));
   assert.ok(dock.length > 0);
-  assert.match(dock, /<SharedComposerShell\b/);
-  assert.doesNotMatch(dock.slice(0, dock.indexOf('>') + 400), /bg-background/);
+  assert.doesNotMatch(dock, /bg-background/);
 });
 
 test('every floating surface shares the composer glass, with no fill under it', () => {
@@ -242,9 +241,29 @@ test('each hand-drawn effect is recognised', () => {
   assert.deepEqual(violations('class="bg-card"'), []);
 });
 
-test('glass keeps the shadow the system draws for it, except what floats inside the window', () => {
+test('glass keeps the shadow the system draws for it, and liquid overlays stay transparent without clear text glass', () => {
   const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
-  const shadowed = [...tokens.matchAll(/\{[^{}]*(?:glassEffect|\.\.\.GLASS)[^{}]*\}/g)]
+  for (const fnName of ['glassOverPage', 'popoverGlassStyle', 'mediaOverlayGlassStyle']) {
+    const start = tokens.indexOf(fnName);
+    assert.ok(start > -1, fnName);
+    const slice = tokens.slice(start, start + 500);
+    assert.match(slice, /backgroundColor:\s*"transparent"/, fnName);
+    assert.match(slice, /borderWidth:\s*0/, fnName);
+    assert.doesNotMatch(slice, /#(?:ffffffef|252527eb|fffffff2|232326f2)/i, fnName);
+  }
+  const overPage = tokens.slice(
+    tokens.indexOf('export const glassOverPage'),
+    tokens.indexOf('export const popoverGlassStyle'),
+  );
+  assert.match(overPage, /glassEffect:\s*"regular interactive"/);
+  assert.doesNotMatch(overPage, /"clear interactive"/);
+  const presets = tokens.slice(
+    tokens.indexOf('export const SURFACE_PRESETS'),
+    tokens.indexOf('const FLAT_PRESETS'),
+  );
+  assert.doesNotMatch(presets, /"clear interactive"|glassTintColor|backgroundColor/);
+  assert.match(tokens, /VIEWER_CONTROL[\s\S]{0,200}glassEffect:\s*"clear interactive"/);
+  const shadowed = [...presets.matchAll(/\{[^{}]*(?:glassEffect|\.\.\.GLASS)[^{}]*\}/g)]
     .map((m) => m[0])
     .filter((glass) => glass.includes('boxShadow'));
   assert.deepEqual(
@@ -731,6 +750,19 @@ test('RightTabPill activates synchronously on press down without FILL.idle fade 
   );
 });
 
+test('the words a user reads call a part of a task a sub-task', () => {
+  const dir = join(APP, 'src/i18n');
+  const hits = readdirSync(dir, { recursive: true })
+    .filter((name) => String(name).endsWith('.ts'))
+    .flatMap((name) =>
+      readFileSync(join(dir, String(name)), 'utf8')
+        .split('\n')
+        .filter((line) => /助手|: "[^"]*(?<!desktop )\bhelpers?\b/i.test(line))
+        .map((line) => `${name}: ${line.trim()}`),
+    );
+  assert.deepEqual(hits, []);
+});
+
 test('SegmentButton uses instant hover styling without FILL.idle fade lag', () => {
   const text = readFileSync(join(APP, 'src/ui/option-row.tsx'), 'utf8');
   const start = text.indexOf('export function SegmentButton(');
@@ -743,6 +775,12 @@ test('SegmentButton uses instant hover styling without FILL.idle fade lag', () =
     'SegmentButton must not use FILL.idle (150ms fade lag); use instant hover:bg-foreground/[0.055]',
   );
   assert.match(block, /hover:bg-foreground\/\[0\.055\]/);
+});
+
+test('the selected fill of SegmentedControl slides without a layout animation, which would carry every view resized in the same commit', () => {
+  const text = readFileSync(join(APP, 'src/ui/option-row.tsx'), 'utf8');
+  assert.equal(/animateLayout|configureLayoutAnimation/.test(text), false);
+  assert.match(text, /transitionProperty: "clip-path"/);
 });
 
 test('RightTabTrack lives inside RightPanel instead of RightToolbar and rightPanelTargetGeometry is retired', () => {
@@ -1005,15 +1043,17 @@ test('apps/nsh/src does not hijack standard editing keymaps with when:"always" w
 
 test('macOS/iOS glassEffect tokens keep interactive while nsh clips static glass (Refs #8016)', () => {
   const files = sources(join(APP, 'src'));
-  const offenders = files
-    .filter((path) =>
-      /glassEffect\s*:\s*["'](?:regular|clear)["']/.test(readFileSync(path, 'utf8')),
-    )
-    .map((path) => relative(APP, path));
-  assert.deepEqual(offenders, []);
+  const still = files.flatMap((path) =>
+    readFileSync(path, 'utf8')
+      .split('\n')
+      .filter((line) => /glassEffect\s*:\s*["'](?:regular|clear)["']/.test(line))
+      .map((line) => `${relative(APP, path)}: ${line.trim().split(':')[0]}`),
+  );
+  // The question card is still on purpose: it arrives in motion, where interactive glass keeps its system edge only by chance, so it draws its own (#9184).
+  assert.deepEqual(still, ['src/ui/surface-tokens.ts: question']);
   const tokens = readFileSync(join(APP, 'src/ui/surface-tokens.ts'), 'utf8');
   assert.match(tokens, /glassEffect\s*:\s*["']regular interactive["']/);
-  assert.match(tokens, /glassEffect\s*:\s*["']clear interactive["']/);
+  assert.match(tokens, /VIEWER_CONTROL[\s\S]{0,200}glassEffect\s*:\s*["']clear interactive["']/);
 });
 test('OutputPreview keeps one AnnotatedPage, adapts fluidly without fixed mobile toggle, and forbids source view (#8267)', () => {
   const preview = readFileSync(join(APP, 'src/features/preview/OutputPreview.tsx'), 'utf8');
@@ -1250,7 +1290,6 @@ test('runtime execution traces render zero decorative icons (apps/nsh/AGENTS.md)
   );
   for (const rel of [
     'src/features/conversation/RememberedStepRow.tsx',
-    'src/features/conversation/HoldingUpdatesIndicator.tsx',
     'src/features/conversation/TurnSummaryCards.tsx',
   ]) {
     const src = readFileSync(join(APP, rel), 'utf8');

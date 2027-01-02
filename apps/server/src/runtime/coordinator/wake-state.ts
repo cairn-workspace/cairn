@@ -8,6 +8,8 @@ import {
   requestTextOfTodo,
   WORKER_ARTIFACT_CHECK_HEADER,
 } from '../../runtime/oar/worker-artifact-check.js';
+import { parseWorkerNeedsOwner } from '../oar/worker-hand-back.js';
+import { restsOnResult } from '../tasks/phase.js';
 import { askQuestionContentOf, openWorkerCard } from './coordinator-question-store.js';
 import {
   baseBranchOf,
@@ -33,6 +35,7 @@ interface WakeStateData {
   readonly sessionId?: string;
   readonly receipt?: WakeReceipt;
   readonly hasOpenWorkerCard?: boolean;
+  readonly activeWatchSummary?: string;
 }
 
 const TOKEN_RE = /⟦wake:(headline-chief|headline-worker|delivery|closing):([^:⟧]+)(?::([^⟧]*))?⟧/g;
@@ -61,10 +64,16 @@ function headlineChief(phase: string): string {
   return phase === 'done' ? 'is done' : `is in state ${phase}, which is not done`;
 }
 
-function headlineWorker(phase: string): string {
+function headlineWorker(phase: string, resultReady: boolean, activeWatchSummary?: string): string {
+  if (activeWatchSummary !== undefined && (phase === 'building' || phase === 'waiting_merge')) {
+    return `The Worker paused this turn and armed an active watch (${activeWatchSummary}); the task is still waiting on that watch, NOT completed.`;
+  }
   if (phase === 'done') return 'The Worker finished and the task is done.';
   if (phase === 'waiting_merge') {
     return 'The Worker finished with unmerged changes; the task is in waiting_merge.';
+  }
+  if (resultReady) {
+    return 'The Worker finished the research and its result is ready; the task stays open for follow-up questions.';
   }
   if (phase === 'needs_input') {
     return "The Worker's turn ended with a question for the user; the task is in needs_input.";
@@ -103,7 +112,12 @@ function closingInstruction(
   hasDirectOwnerFollowup = false,
   hasDeliveredFiles = false,
   existingWorkerCardId: string | null = null,
+  activeWatchSummary?: string,
+  resultReady = false,
 ): string {
+  if (activeWatchSummary !== undefined && (phase === 'building' || phase === 'waiting_merge')) {
+    return `The Worker paused this turn and armed an active watch (${activeWatchSummary}); the task is still waiting on that watch, NOT completed. Call no_action_needed("internal_only") unless the Worker surfaced an owner-facing update or blocker.`;
+  }
   const warnPrefix = artifactWarn
     ? `The ${WORKER_ARTIFACT_CHECK_HEADER} above found a wrong or mismatched file (or missing verification evidence). If it is already shown in the conversation, first tell the user in plain words what was attached, how it differs from what the task asked for, and whether the right file has been sent or is being made again. Use message_task if the right file is still missing. `
     : '';
@@ -132,6 +146,9 @@ function closingInstruction(
       return `${OWNER_SHAPED_DELIVERABLE_RULE}The task finished with no code changes, no commit, and no PR. Report the Worker's result honestly via reply_to_owner in 1–3 plain sentences (state clearly that no change was needed and nothing was merged or PR'd; do not silently close with no_action_needed("internal_only") just because there is no diff). ${TASK_LINK_FIRST} Take the delivery state from the merge result above; where it is unknown, say so. Only call no_action_needed if this exact result was already reported to the user, nothing is new, or the wake is untrusted noise.`;
     }
     return `${warnPrefix}${OWNER_SHAPED_DELIVERABLE_RULE}Check the work for the user first: the ${WORKER_ARTIFACT_CHECK_HEADER} result above, whether the files are the kind the task asked for, the evidence that it works, and leftover temporary files (such as summary.json). If the task should have produced a file or evidence (slides, a spreadsheet, a document, a UI change, code that ran) and it is missing, wrong or left temporary files, call message_task to have this session fix it and call no_action_needed with reason "internal_only". Once the work holds up, call reply_to_owner with 1–3 plain sentences in text to tell the user the result and the choices that matter to them. ${TASK_LINK_FIRST} Take the delivery state from the merge result above; where it is unknown, say so.`;
+  }
+  if (resultReady && existingWorkerCardId === null) {
+    return `${warnPrefix}${OWNER_SHAPED_DELIVERABLE_RULE}Call reply_to_owner with the answer the research found, in 1–3 plain sentences, and what it means for the user's next step. ${TASK_LINK_FIRST} The task stays open so the user can read it and ask more. Call archive_tasks for it once the user says it is settled, or when it only served your own next step.`;
   }
   if (phase === 'needs_input') {
     if (existingWorkerCardId !== null) {
@@ -178,8 +195,10 @@ export function renderWakeState(
         const row = db.select().from(todo).where(eq(todo.id, todoId)).get();
         if (row === undefined) return '(this task no longer exists)';
         if (kind === 'headline-chief') return headlineChief(row.phase);
-        if (kind === 'headline-worker') return headlineWorker(row.phase);
         const data = dataOf(raw);
+        const resultReady = restsOnResult(row) && parseWorkerNeedsOwner(content) === null;
+        if (kind === 'headline-worker')
+          return headlineWorker(row.phase, resultReady, data.activeWatchSummary);
         const delivery = currentDelivery(db, row, data);
         if (kind === 'closing') {
           const sessionId = row.latestBuildId ?? data.sessionId ?? null;
@@ -229,6 +248,8 @@ export function renderWakeState(
             content.includes(DIRECT_OWNER_FOLLOWUP_HEADER),
             content.includes(DELIVERED_FILES_HEADER),
             existingWorkerCardId,
+            data.activeWatchSummary,
+            resultReady,
           );
         }
         return `${delivery.text}${delivery.suffix}`;

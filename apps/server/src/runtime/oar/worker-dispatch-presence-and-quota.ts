@@ -1,9 +1,12 @@
 import { isWorkspaceTaskRole } from '@cairn/oar-runtime';
 import {
+  ACCOUNT_SWITCH_EVENT,
   accountVendorOfHarnessRuntime,
   CLIENT_ERROR_CODES,
   type InputOrigin,
   isNonEndedOarSessionStatus,
+  isRunnerVendorAccountQuotaBlocked,
+  parseStoredCapabilities,
   WAITING_HOLD_OAR_STATUSES,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -18,7 +21,6 @@ import { isSupersededWorkerSession } from './superseded-session.js';
 import {
   buildOarWorkerEvent,
   buildOarWorkerEventPlan,
-  preserveContinuationPrompt,
   runnerRef,
   sessionWorkspaceOnRunner,
 } from './worker-dispatch-event-plan.js';
@@ -386,7 +388,7 @@ export function reconcileOarWorkerPresence(
             ...(pendingShipSpec !== undefined ? { ship: pendingShipSpec } : {}),
             resumesTurn: true,
           });
-          return { restartFollowup, restartPlan, continuationPrompt: meta.prompt };
+          return { restartFollowup, restartPlan };
         },
         { behavior: 'immediate' },
       );
@@ -397,7 +399,6 @@ export function reconcileOarWorkerPresence(
           restart: committed.restartFollowup,
         });
         committed.restartPlan.recordMetadata();
-        preserveContinuationPrompt(deps, row.id, committed.continuationPrompt);
         if (deps.machineHub.isConnected(machineId)) {
           deps.machineHub.sendToMachine(machineId, committed.restartPlan.event);
         }
@@ -619,10 +620,51 @@ export async function resumeQuotaParkedWorker(
     now,
   });
   const selectedAccountId = eligibility.kind === 'eligible' ? eligibility.accountId : undefined;
+  const resolvePriorAccountId = (): string | undefined => {
+    const fromMeta = priorMetadata?.accountId?.trim();
+    if (fromMeta) return fromMeta;
+    const records = deps.store.readAll(row.id);
+    for (let i = records.length - 1; i >= 0; i -= 1) {
+      const rec = records[i];
+      if (rec?.kind !== 'lifecycle' || !rec.payload || typeof rec.payload !== 'object') continue;
+      const p = rec.payload as Record<string, unknown>;
+      if (p.event !== ACCOUNT_SWITCH_EVENT) continue;
+      if (p.state === 'switched' && typeof p.toAccountId === 'string' && p.toAccountId.trim()) {
+        return p.toAccountId.trim();
+      }
+      if (typeof p.fromAccountId === 'string' && p.fromAccountId.trim()) {
+        return p.fromAccountId.trim();
+      }
+    }
+    if (effectiveVendor !== null && row.machineId !== null) {
+      const originRow = deps.db
+        .select({ capabilities: machine.capabilities })
+        .from(machine)
+        .where(and(eq(machine.id, row.machineId), eq(machine.teamId, deps.teamId)))
+        .get();
+      const pool = parseStoredCapabilities(originRow?.capabilities)?.accounts?.[effectiveVendor];
+      if (pool !== undefined) {
+        const scope = { vendor: effectiveVendor, model: effectiveModel };
+        const heldOther = pool.accounts.find(
+          (entry) =>
+            entry.id !== selectedAccountId &&
+            (entry.state === 'limited' ||
+              (typeof entry.limitedUntil === 'number' && entry.limitedUntil > now) ||
+              (typeof entry.cooldownUntil === 'number' && entry.cooldownUntil > now) ||
+              isRunnerVendorAccountQuotaBlocked(entry, now, scope)),
+        );
+        if (heldOther !== undefined) return heldOther.id;
+        const active = pool.activeAccountId?.trim();
+        if (active) return active;
+      }
+    }
+    return undefined;
+  };
+  const previousAccountId = resolvePriorAccountId();
   const sameAccount =
     selectedAccountId === undefined ||
-    priorMetadata?.accountId === undefined ||
-    selectedAccountId === priorMetadata.accountId;
+    previousAccountId === undefined ||
+    selectedAccountId === previousAccountId;
   const continuesInPlace =
     targetRunner.id === row.machineId &&
     effectiveRuntime === row.runtime &&
@@ -637,6 +679,7 @@ export async function resumeQuotaParkedWorker(
       sessionId: row.id,
       machineId: targetRunner.id,
       ...(selectedAccountId !== undefined ? { accountId: selectedAccountId } : {}),
+      automatic: true,
     });
     return { kind: 'resumed', runEpoch: handedOff.runEpoch };
   }
@@ -685,7 +728,6 @@ export async function resumeQuotaParkedWorker(
     restart: committed.epochRestart,
   });
   committed.eventPlan.recordMetadata();
-  preserveContinuationPrompt(deps, row.id, priorMetadata?.prompt);
   if (linkedTodo !== undefined && linkedTodo.phase === 'queued') {
     const refreshed = deps.readTodo?.(linkedTodo.id) ?? null;
     if (refreshed !== null && deps.hub) {

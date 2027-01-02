@@ -6,6 +6,7 @@ import { productWindow } from './window.js';
 import { marker } from './marker.js';
 import {
   buildPackagesMarkup,
+  packageFocus,
   createDownloadController,
   formatTerminalCommands,
   INSTALL_INSTRUCTIONS,
@@ -13,9 +14,34 @@ import {
 } from './downloads.js';
 
 const root = document.documentElement;
+const owners = [...document.querySelectorAll('.owner')];
+for (const owner of owners) {
+  owner.onclick = () => {
+    const open = owner.getAttribute('aria-expanded') === 'false';
+    for (const button of owners) {
+      const active = button === owner && open;
+      button.setAttribute('aria-expanded', String(active));
+      document.getElementById(button.getAttribute('aria-controls')).hidden = !active;
+    }
+  };
+  owner.onkeydown = (event) => {
+    if (event.key === 'Escape' && owner.getAttribute('aria-expanded') === 'true') owner.click();
+  };
+}
 const $ = (s) => document.querySelector(s);
 const each = (s, fn) => document.querySelectorAll(s).forEach(fn);
 const en = () => root.lang === 'en';
+each('.example button', button => {
+  const views = document.getElementById(button.getAttribute('aria-controls'));
+  button.onclick = () => {
+    const result = button.getAttribute('aria-expanded') === 'false';
+    button.setAttribute('aria-expanded',String(result));
+    views.querySelector('[data-view=ask]').hidden = result;
+    views.querySelector('[data-view=result]').hidden = !result;
+    button.firstElementChild.hidden = result;
+    button.lastElementChild.hidden = !result;
+  };
+});
 const install = $('#install');
 install.addEventListener('click', (e) => {
   if (e.target !== install) return;
@@ -59,19 +85,35 @@ const linux = /^Linux/.test(navigator.platform) && !/Android/.test(navigator.use
 const platform = /^Win/.test(navigator.platform) ? 'win' : !ios && /^Mac/.test(navigator.platform) ? 'mac' : '';
 if (platform !== 'mac') $('#hint').remove();
 const setup = ios ? $('.platforms .iphone') : linux ? $('.platforms .linux') : null;
-if (setup) {
-  const guide = document.createElement('div');
-  guide.className = 'platforms';
-  guide.append(setup);
-  $('#installer').after(guide);
-}
 let detectedArch = '';
 let chosen = null;
 const packagesRoot = $('#packages');
+const more = $('#other-platforms');
+more.onclick = () => {
+  more.setAttribute('aria-expanded', String(more.getAttribute('aria-expanded') !== 'true'));
+  updatePlatforms();
+};
+function updatePlatforms() {
+  const focus = packageFocus(platform, detectedArch, chosen);
+  const manual = focus === 'mac';
+  const primary = packagesRoot.querySelector(manual ? 'a[data-system="mac-arm64"]' : 'a[data-system="' + focus + '"]');
+  more.hidden = !primary;
+  const compact = !!primary && more.getAttribute('aria-expanded') !== 'true';
+  packagesRoot.classList.toggle('compact', compact);
+  for (const row of packagesRoot.children) {
+    const secondary = (focus === 'win-x64' && row.classList.contains('win-actions')) ||
+      (manual && row.classList.contains('intel-link'));
+    row.hidden = compact && row !== primary && !secondary;
+  }
+  if (primary) primary.classList.add('primary-package');
+  more.querySelector('[lang=en]').textContent = compact ? 'Other systems and chips' : 'Hide other downloads';
+  more.querySelector('[lang=zh-CN]').textContent = compact ? '其他系统和芯片' : '收起其他版本';
+}
 const channelTabs = [...document.querySelectorAll('#channel-tabs [role="tab"]')];
 const downloadCtrl = createDownloadController({
   platform,
   initialReleases: readInitialReleases(),
+  initialChannel: new URLSearchParams(location.search).get('channel'),
   onChange: () => {
     refreshChosen();
     renderVersions();
@@ -94,7 +136,7 @@ function targets() {
     ? L('Desktop apps', '桌面版下载')
     : L('Other versions', '其他版本');
   if (setup) {
-    label.textContent = ios ? L('iPhone guide', 'iPhone 指南') : L('Set up a server', '部署服务端');
+    label.textContent = ios ? L('Pair iPhone · IPA required', '配对 iPhone · 需自备 IPA') : L('Set up a server', '部署服务端');
     action.href = setup.href;
     action.querySelector('use').setAttribute('href', ios ? '#ui-external-link' : '#ui-terminal');
     return;
@@ -102,7 +144,9 @@ function targets() {
   if (!chosen) {
     for (const key of ['download', 'rel', 'target', 'title']) action.removeAttribute(key);
     action.href = '#download';
-    label.textContent = L('Choose a download', '选择下载版本');
+    label.textContent = platform === 'mac' && !detectedArch
+      ? L('Choose a Mac build', '选择 Mac 版本')
+      : L('Choose a download', '选择下载版本');
     return;
   }
   const channel = downloadCtrl.getState().meta.labelEn;
@@ -138,6 +182,10 @@ function displayThanks() {
 function renderVersions() {
   const state = downloadCtrl.getState();
   const ch = state.channel;
+  const langLink = $('#lang');
+  const href = new URL(langLink.href);
+  href.searchParams.set('channel', ch);
+  langLink.href = href.href;
   for (const tab of channelTabs) {
     const active = tab.dataset.channel === ch;
     tab.setAttribute('aria-selected', String(active));
@@ -164,9 +212,7 @@ function renderVersions() {
   const notes = packagesRoot.querySelector('.build-notes');
   if (notes) $('#channel-desc').append(' ', notes);
   const help = $('.install-options .sheet-foot');
-  help.querySelector('.win-feedback')?.remove();
-  const feedback = packagesRoot.querySelector('.win-feedback');
-  if (feedback) help.append(feedback);
+  updatePlatforms();
   const guide = help.querySelector('a');
   guide.hash = platform === 'win' ? 'windows' : platform;
   packagesRoot.querySelectorAll('a[data-system][download]').forEach((el) => {
@@ -180,8 +226,11 @@ function renderVersions() {
         download: el.download || '',
       });
   });
-  packagesRoot.querySelectorAll('[data-switch-channel]').forEach((btn) => {
-    btn.onclick = () => downloadCtrl.selectChannel(btn.dataset.switchChannel);
+  document.querySelectorAll('#versions [data-switch-channel]').forEach((btn) => {
+    btn.onclick = () => {
+      $('#tab-' + btn.dataset.switchChannel).focus({ preventScroll: true });
+      downloadCtrl.selectChannel(btn.dataset.switchChannel);
+    };
   });
   const macCmdEl = $('#term-cmd-mac');
   if (macCmdEl) macCmdEl.textContent = state.commands.mac;
@@ -191,7 +240,7 @@ function versions(targetChannel = heroChannel()) {
   downloadCtrl.selectChannel(targetChannel);
   const destination = $('#download');
   if (location.hash !== '#download') history.pushState(null, '', '#download');
-  (setup ? $('#channel-tabs') : destination).scrollIntoView({behavior: 'instant'});
+  destination.scrollIntoView({behavior: 'instant'});
   destination.focus({preventScroll:true});
 }
 let arrivalPlayed = false;
@@ -284,6 +333,8 @@ $('.get').onclick = (e) => {
 };
 $('.all-downloads').onclick = (event) => {
   event.preventDefault();
+  more.setAttribute('aria-expanded', 'true');
+  updatePlatforms();
   versions();
 };
 $('#back-to-downloads').onclick = () => versions($('#retry').dataset.channel);
@@ -349,7 +400,19 @@ if (document.fullscreenEnabled && preview.requestFullscreen) {
     }
   };
 }
-const demo = productWindow(app, { saveData: navigator.connection?.saveData });
+const demo = productWindow(app, () => {
+  requestPlayback(false);
+  play.querySelector('span').textContent = L('Retry demo', '重试演示');
+});
+let playRequested = false;
+const play = $('#play-demo');
+function requestPlayback(next) {
+  playRequested = next;
+  play.querySelector('span').textContent = next ? L('Pause demo', '暂停演示') : L('Play demo', '播放演示');
+  play.querySelector('use').setAttribute('href', next ? '#ui-pause' : '#ui-play');
+  schedule();
+}
+play.onclick = () => requestPlayback(!playRequested);
 const team = desks(office, say);
 function renderMotionControl() {
   if (!moving()) {
@@ -372,6 +435,7 @@ function renderMotionControl() {
 each('.skip-motion,.motion', (button) => {
   button.onclick = () => {
     hold = !hold;
+    if (hold) requestPlayback(false);
     renderMotionControl();
     schedule();
   };
@@ -390,7 +454,7 @@ function tick(now) {
     return;
   }
   const still = document.hidden || reduced.matches || hold || !!$('dialog[open]');
-  demo.play(!still && visible.has(app));
+  demo.play(playRequested && !document.hidden && !$('dialog[open]') && visible.has(app));
   if (still) return;
   const dt = last ? Math.min(now - last, 100) : 0;
   last = now;
@@ -437,7 +501,7 @@ write();
 detect();
 schedule();
 marker();
-if (platform === 'win') {
+if (heroChannel() === 'canary') {
   downloadCtrl.selectChannel('canary');
 } else {
   const releaseCheck = new IntersectionObserver(entries => {

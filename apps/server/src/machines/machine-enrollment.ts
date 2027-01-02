@@ -29,7 +29,13 @@ export interface EnrollmentEntry {
   fromLocalHost?: boolean;
   authorized?: boolean;
   rejected?: boolean;
-  machine?: { machineId: string; token: string; teamId: string; serverUrl: string };
+  machine?: {
+    machineId: string;
+    token: string;
+    teamId: string;
+    serverUrl: string;
+    fallbackServerUrls?: string[];
+  };
 }
 
 export type EnrollmentBook = Map<string, EnrollmentEntry>;
@@ -136,6 +142,7 @@ export function confirmEnrollment(
     code?: string;
     teamId: string;
     serverUrl: string;
+    fallbackServerUrls?: string[];
     ownerApproved: boolean;
     retireToken?: string;
   },
@@ -166,9 +173,15 @@ export function confirmEnrollment(
     ...(entry.devicePublicKey !== undefined ? { devicePublicKey: entry.devicePublicKey } : {}),
     ...(input.retireToken !== undefined ? { retireToken: input.retireToken } : {}),
   });
+  const enrolled = {
+    ...machine,
+    ...(input.fallbackServerUrls !== undefined && input.fallbackServerUrls.length > 0
+      ? { fallbackServerUrls: input.fallbackServerUrls }
+      : {}),
+  };
   entry.authorized = true;
-  entry.machine = machine;
-  return machine;
+  entry.machine = enrolled;
+  return enrolled;
 }
 
 export function listPendingEnrollments(

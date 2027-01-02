@@ -69,14 +69,12 @@ test("desktop tasks panel, coordinator sidebar, project sidebar, and mentions so
   expect(app.layout("worker-row-work-new")!.y).toBeLessThan(app.layout("worker-row-work-old")!.y);
   expect(app.layout("worker-row-wait-new")!.y).toBeLessThan(app.layout("worker-row-wait-old")!.y);
 
-  // Open right panel Tasks tab and expand resolved section.
+  // Open right panel Tasks tab and expand the ended group.
   await app.press("right-toggle-btn");
-  await app.waitFor("tasks-section-resolved");
-  await app.press("tasks-section-resolved");
+  await app.waitFor("tasks-section-completed");
+  await app.press("tasks-section-completed");
   await app.waitFor("task-row-res-new");
   await app.waitFor("task-row-res-old");
-  await app.waitFor("tasks-section-archived");
-  await app.press("tasks-section-archived");
   await app.waitFor("task-row-arch-new");
   await app.waitFor("task-row-arch-old");
 

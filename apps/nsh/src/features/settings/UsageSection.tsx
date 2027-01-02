@@ -548,10 +548,6 @@ export function UsageSection() {
         </View>
       </View>
 
-      <Text testID="usage-outside-note" class="px-1 text-[12px] text-muted-foreground leading-[17px]">
-        {t("usage.outsideNote")}
-      </Text>
-
       <View testID="usage-breakdown" class="gap-2 rounded-[16px] border-[0.5px] border-hairline bg-card p-2" style={{ borderCurve: "continuous" }}>
         <View class="flex-row items-center px-1 pt-1">
           <SegmentedControl
@@ -569,11 +565,6 @@ export function UsageSection() {
             ]}
             onChange={(id) => breakdown.set(id as Breakdown)}
           />
-          <If when={!isPhone}>
-            <Text class="flex-1 pr-1.5 text-right text-[12px] text-muted-foreground">
-              {breakdown() === "conversations" ? t("usage.noteConversations") : breakdown() === "machines" ? t("usage.noteMachines", { title: shownRange().title }) : breakdown() === "tools" ? t("usage.noteTools", { title: shownRange().title }) : shownRange().title}
-            </Text>
-          </If>
         </View>
         <AppScroll fadeEdges style={isPhone ? undefined : { height: 300 }}>
           <If when={firstLoad()}>

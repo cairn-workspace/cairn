@@ -19,6 +19,7 @@ import {
 import { todo } from '../../db/schema.js';
 import { runReflexionCycle } from '../../integrations/skill-lifecycle.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
+import { nowMs } from '../../lib/ids.js';
 import { publishLinkedTodo } from '../../machines/runner-offline.js';
 import {
   hasPendingParkedOarQuestion,
@@ -61,6 +62,7 @@ import {
   workerTurnNeedsOwner,
 } from '../../runtime/oar/oar-worker-todo-sync.js';
 import { notifyWorkerRoleCompaction } from '../../runtime/oar/worker-compaction.js';
+import { repairStrandedWorkerTodos } from '../../runtime/tasks/stranded-todo-repair.js';
 import { settleFixedTaskApp } from '../../runtime/tasks/task-apps.js';
 import {
   advanceMergeQueueOfSession,
@@ -127,6 +129,16 @@ export function registerMachineOarSessionStatusRoutes(app: Hono, ctx: AppContext
     const body = parseWith(machineOarSessionStatusBodySchema, await jsonBody(c), 'body');
     if (body.sessionId !== sessionId) throw new HttpError(400, 'path and body sessionId differ');
     const { row } = machineSession(ctx, c, sessionId);
+    if (
+      row.kind === 'worker' &&
+      row.status === 'completed' &&
+      body.status === 'completed' &&
+      row.runEpoch === body.runEpoch
+    ) {
+      // The runner takes the refusal below for "already processed". Make that true first: a server
+      // that died while processing the first report left the task without its result.
+      await repairStrandedWorkerTodos(oarWorkerTodoSyncDepsOf(ctx), nowMs(), { sessionId });
+    }
     admitOarSessionWrite(row, body.runEpoch, {
       allowStopping: true,
       reportedStatus: body.status,

@@ -27,6 +27,7 @@ import { parseProbedLimitResets } from './limit-reset.js';
 import { type AntigravityModelProbeCache, probeAccountModels } from './model-probe-cache.js';
 import { logOnChange, probeCause } from './probe-log.js';
 import {
+  type AutoProbeQuotaSyncTracker,
   extractRetryAfterMs,
   isUsageRateLimitError,
   type QuotaRateLimitTracker,
@@ -174,6 +175,7 @@ export interface ProbeAccountContext {
   readonly lastProbedUsage: Map<string, ProbedUsageRecord>;
   readonly lastProbedModels?: Map<string, OarRuntimeModel[]>;
   readonly rateLimitTracker?: QuotaRateLimitTracker;
+  readonly autoProbeSync?: AutoProbeQuotaSyncTracker;
   readonly antigravityPlanCache: Map<string, AntigravityPlanCacheEntry>;
   readonly antigravityModelProbeCache?: AntigravityModelProbeCache;
   readonly catalogCache?: ProviderCatalogCache;
@@ -250,6 +252,7 @@ export async function probeRunnerAccount(
             : Promise.resolve(null);
 
   const probeFailures: unknown[] = [];
+  const usageFailures: unknown[] = [];
   let usageRateLimited = false;
   const recordUsageRateLimit = (source: unknown): void => {
     usageRateLimited = true;
@@ -263,6 +266,7 @@ export async function probeRunnerAccount(
   };
   const noteFailure = (error: unknown): null => {
     probeFailures.push(error);
+    usageFailures.push(error);
     if (isUsageRateLimitError(error)) {
       recordUsageRateLimit(error);
     }
@@ -378,6 +382,7 @@ export async function probeRunnerAccount(
     const rawKind = (usageRaw as { kind?: unknown }).kind;
     if (rawKind !== 'available' && isUsageRateLimitError(usageRaw)) {
       probeFailures.push(usageRaw);
+      usageFailures.push(usageRaw);
       recordUsageRateLimit(usageRaw);
     }
     const u = usageRaw as {
@@ -585,6 +590,8 @@ export async function probeRunnerAccount(
         if (identityChanged) {
           ctx.lastProbedUsage.delete(accountKey);
           ctx.lastProbedModels?.delete(accountKey);
+          ctx.rateLimitTracker?.clear(accountKey);
+          ctx.autoProbeSync?.clear(accountKey);
           ctx.antigravityPlanCache.delete(`${meta.id}:${previousIdentity ?? ''}`);
         }
         if (plan === undefined && !identityChanged) plan = latestMeta.lastPlan;
@@ -743,6 +750,7 @@ export async function probeRunnerAccount(
   ) {
     ctx.lastProbedUsage.delete(accountKey);
     ctx.rateLimitTracker?.clear(accountKey);
+    ctx.autoProbeSync?.clear(accountKey);
   }
 
   const usageSnapshotDetail = (raw: unknown): string | undefined => {
@@ -764,33 +772,34 @@ export async function probeRunnerAccount(
     if (typeof rec.detail === 'string' && rec.detail.trim() !== '') return rec.detail.trim();
     return reason;
   };
-  if (shouldProbeUsage && options?.onUsageOutcome !== undefined) {
+  const accountInactive = state === 'signed-out' || state === 'expired' || state === 'suspended';
+  if (shouldProbeUsage && !accountInactive && options?.onUsageOutcome !== undefined) {
     if (probedWindows !== undefined && probedWindows.length > 0) {
       options.onUsageOutcome({ ok: true });
     } else if (usageRateLimited) {
-      const lastFailure = probeFailures.at(-1);
+      const lastUsageFailure = usageFailures.at(-1);
       options.onUsageOutcome({
         ok: false,
         errorCode: 'rate_limited',
         detail:
-          lastFailure instanceof Error
-            ? lastFailure.message
-            : (usageSnapshotDetail(lastFailure) ?? 'Usage probe rate-limited.'),
+          lastUsageFailure instanceof Error
+            ? lastUsageFailure.message
+            : (usageSnapshotDetail(lastUsageFailure) ?? 'Usage probe rate-limited.'),
       });
-    } else if (usageTimedOut || probeFailures.some((e) => failureReason(e) === 'timeout')) {
+    } else if (usageTimedOut || usageFailures.some((e) => failureReason(e) === 'timeout')) {
       options.onUsageOutcome({
         ok: false,
         errorCode: 'timeout',
         detail: 'Usage probe timed out.',
       });
     } else {
-      const lastFailure = probeFailures.at(-1);
+      const lastUsageFailure = usageFailures.at(-1);
       options.onUsageOutcome({
         ok: false,
         errorCode: 'probe_failed',
         detail:
-          lastFailure instanceof Error
-            ? lastFailure.message
+          lastUsageFailure instanceof Error
+            ? lastUsageFailure.message
             : (usageSnapshotDetail(usageRaw) ?? 'Usage probe failed.'),
       });
     }

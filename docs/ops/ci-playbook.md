@@ -18,13 +18,9 @@ Rules for adding or changing checks in `.github/workflows/ci.yml` so pull reques
 
 ## Gate Ownership
 
-The canonical path-to-gate mapping across all 8 chains lives in `scripts/gates/chain-verification-matrix.json` and is enforced fail-closed by `scripts/gates/chain-verification-gate.mjs` (`docs/ops/verification-3-layer.md`). Do not duplicate path regexes here; update the matrix first.
-
 | Area | Enforcing gate / doc |
 |---|---|
-| All 8 chain contracts (core agent, routing, daemon/OAR, state machines, DB, `apps/nsh`, security, CI/ops) | `scripts/gates/chain-verification-matrix.json` + `scripts/gates/chain-verification-gate.mjs` (`docs/ops/verification-3-layer.md`) |
 | `ci.yml` change classification and dynamic `vitest-light` sharding | `scripts/ops/ci/classify-changes.mjs`, `scripts/gates/ci-routing-boundary-gate.mjs` |
-| `eval/` CLI-only and anti-overfit guards | `scripts/gates/eval-cli-only-gate.mjs`, `scripts/gates/eval-overfit-gate.mjs` (`docs/ops/eval-playbook.md`) |
 | Model prompts and protected composer files | `scripts/gates/prompt-approval-gate.mjs` (`docs/ops/prompts.md`) |
 | `apps/server/src/` & `apps/daemon/src/` Layer 3 CLI evidence | `scripts/gates/backend-layer3-evidence-gate.mjs` |
 | `apps/nsh/` visual & interactive video evidence | `scripts/gates/nsh-visual-evidence-gate.mjs` |

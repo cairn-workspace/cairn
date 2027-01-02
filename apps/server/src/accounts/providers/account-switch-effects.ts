@@ -10,6 +10,7 @@ import {
   QUOTA_EXHAUSTED_KIND,
   type QuotaUsageRecap,
   quotaExhaustedContentSchema,
+  quotaGatesDispatch,
   quotaGroupOfModel,
   SSE_EVENT_TYPES,
   type UserRecord,
@@ -135,11 +136,12 @@ export function retireRunnerAccountOnQuota(
 ): void {
   const { machineRow, caps, vendor, fromAccountId, nextAccount, resetsAt, now } = input;
   const quotaGroup = input.quotaGroup ?? quotaGroupOfModel(vendor, input.model);
-  const hasExplicitReset = resetsAt !== null && resetsAt > now;
-  const limitedUntil = hasExplicitReset ? resetsAt : now + DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS;
-  const cooldownUntil =
-    nextAccount !== null ? now + DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS : limitedUntil;
-  if (fromAccountId !== '') {
+  const holds = quotaGatesDispatch(vendor);
+  const holdUntil =
+    resetsAt !== null && resetsAt > now ? resetsAt : now + DEFAULT_ACCOUNT_SWITCH_COOLDOWN_MS;
+  const limitedUntil = holdUntil;
+  const cooldownUntil = holdUntil;
+  if (holds && fromAccountId !== '') {
     ctx.machineHub.sendToMachine(machineRow.id, {
       type: 'machine.account.patch',
       vendor,
@@ -163,12 +165,13 @@ export function retireRunnerAccountOnQuota(
       ...existingVendor,
       ...(nextAccount !== null ? { activeAccountId: nextAccount.id } : {}),
       accounts: existingVendor.accounts.map((acc) =>
-        acc.id === fromAccountId
+        holds && acc.id === fromAccountId
           ? applyQuotaHoldToAccount(acc, quotaGroup, limitedUntil, cooldownUntil, now)
           : acc,
       ),
     });
   }
+  if (!holds) return;
   const cooldownKey = sharedCooldownKey({
     vendor,
     identity: sourceEntry?.identity,

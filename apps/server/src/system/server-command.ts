@@ -79,9 +79,10 @@ function runDocsSearchCommand(args: readonly string[], io: ServerCommandIo): num
       continue;
     }
     if (!afterDoubleDash) {
-      if (arg === '--lang') {
-        const next = args[i + 1];
-        if (next === undefined || next.startsWith('-')) {
+      if (arg === '--lang' || arg.startsWith('--lang=')) {
+        const inline = arg.startsWith('--lang=');
+        const next = inline ? arg.slice('--lang='.length) : args[i + 1];
+        if (next === undefined || next.trim() === '' || (!inline && next.startsWith('-'))) {
           io.writeErr(`Missing value for --lang.\n${docsSearchUsage()}`);
           return 1;
         }
@@ -92,13 +93,14 @@ function runDocsSearchCommand(args: readonly string[], io: ServerCommandIo): num
           return 1;
         }
         lang = next;
-        i += 1;
+        if (!inline) i += 1;
         continue;
       }
-      if (arg === '--limit') {
-        const next = args[i + 1];
+      if (arg === '--limit' || arg.startsWith('--limit=')) {
+        const inline = arg.startsWith('--limit=');
+        const next = inline ? arg.slice('--limit='.length) : args[i + 1];
         if (next === undefined || !/^[1-9]\d*$/.test(next.trim())) {
-          const detail = next === undefined ? '' : `: ${next}`;
+          const detail = next === undefined || next === '' ? '' : `: ${next}`;
           io.writeErr(
             `Invalid --limit value${detail}. Expected a positive integer.\n${docsSearchUsage()}`,
           );
@@ -112,7 +114,7 @@ function runDocsSearchCommand(args: readonly string[], io: ServerCommandIo): num
           return 1;
         }
         limit = parsed;
-        i += 1;
+        if (!inline) i += 1;
         continue;
       }
       if (arg === '--json') continue;

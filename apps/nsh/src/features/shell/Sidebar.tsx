@@ -14,8 +14,9 @@ import type {
   MachineVendorAccounts,
 } from "../../api/types";
 import { t } from "../../i18n";
+import { evalReadOnly } from "../../lib/eval-readonly";
 import { deviceName, machineActivity, providerName } from "../../lib/format";
-import { accountQuotaBodyHeightPx, accountQuotaSlotCount, accountQuotaStatusTagKey } from "../../lib/accounts";
+import { accountQuotaStatusTagKey } from "../../lib/accounts";
 import { partitionMachineVendors } from "../../lib/machine-popover";
 import {
   collectActiveRuntimeUpdates,
@@ -32,7 +33,7 @@ import {
   foldedCoordinator,
   openNativeMenu,
   openSettings,
-  requestQuotaEnsureFresh,
+  refreshQuotaOnShow,
   runnersPopoverOpen,
   sidebarAccountsDetailOpen,
   searchOpen,
@@ -147,11 +148,6 @@ export const COLLAPSED_ACTIONS_RIGHT = SIDEBAR_TOGGLE_LEFT + 36 + 6 + 36;
 
 export function TopActionsCapsule(props: { windowButtons?: boolean }) {
   const open = runnersPopoverOpen;
-  effect(() => {
-    const m = drilledMachine();
-    sidebarAccountsDetailOpen.set(Boolean(open() && m));
-    if (open() && m?.online) requestQuotaEnsureFresh("open", "panel_open", [m.id]);
-  });
   cleanup(() => {
     sidebarAccountsDetailOpen.set(false);
   });
@@ -162,6 +158,11 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
   const active = () => currentMachine();
   const anyAttention = () => machines().some((m) => machineNeedsAttention(m));
   const drilledMachine = () => machines().find((m) => m.id === drillMachineId()) ?? null;
+  const shownMachine = () => (open() ? drilledMachine() : null);
+  effect(() => {
+    sidebarAccountsDetailOpen.set(shownMachine() !== null);
+  });
+  refreshQuotaOnShow(shownMachine);
   const signIn = (host: CairnMachine, vendor: string) => {
     open.set(false);
     void addAccount(host, vendor, "main");
@@ -456,26 +457,15 @@ export function TopActionsCapsule(props: { windowButtons?: boolean }) {
                                       <Icon name="check" size={16} tone="fg" />
                                     </If>
                                   </Button>
-                                  <View
-                                    testID={`sidebar-account-quota-${acc().id}`}
-                                    class="px-2"
-                                    style={
-                                      vendor() === "doubao"
-                                        ? { minHeight: accountQuotaBodyHeightPx(accountQuotaSlotCount(acc(), vendor()), 0) }
-                                        : { height: accountQuotaBodyHeightPx(accountQuotaSlotCount(acc(), vendor()), 0) }
-                                    }
-                                  >
-                                    <AccountQuotaBodyContent
-                                      account={acc()}
-                                      accountId={acc().id}
-                                      vendor={vendor()}
-                                      hostId={m().id}
-                                      hostName={deviceName(m())}
-                                      hostOnline={m().online}
-                                      window="main"
-                                      barWidth={64}
-                                    />
-                                  </View>
+                                  <AccountQuotaBodyContent
+                                    account={acc()}
+                                    vendor={vendor()}
+                                    hostId={m().id}
+                                    hostName={deviceName(m())}
+                                    window="main"
+                                    barWidth={64}
+                                    boxClass="px-2"
+                                  />
                                 </View>
                               );
                             }}
@@ -744,8 +734,10 @@ export function Sidebar() {
       macos={{
         backdrop: { material: "sidebar", blending: "behindWindow", state: "followsWindowActiveState" },
       }}
-      class={`flex-1 border-r-[0.5px] border-border ${SIDEBAR_GROUND}`}
+      class={`flex-1 border-r-[0.5px] border-transparent ${SIDEBAR_GROUND}`}
+      style={{ position: "relative" }}
     >
+      <View testID="sidebar-divider" class="bg-foreground/[0.25]" style={{ position: "absolute", zIndex: 5, top: 0, bottom: 0, right: 0, width: 1, pointerEvents: "none" }} />
       <TopBar />
 
       <TopBarScroll surface="translucent" contentClass={`px-2 pt-1.5 pb-3 gap-2 ${dimmedBehind()}`}>
@@ -822,8 +814,10 @@ export function Sidebar() {
         <SidebarProjectsSection />
       </TopBarScroll>
 
-      <DiskCard />
-      <View class={`px-2.5 py-2.5 flex-row items-center gap-1 ${dimmedBehind()}`}>
+      <If when={!evalReadOnly()}>
+        <DiskCard />
+      </If>
+      <View style={evalReadOnly() ? { pointerEvents: "none" } : undefined} class={`px-2.5 py-2.5 flex-row items-center gap-1 ${dimmedBehind()}`}>
         <View class="flex-1 min-w-0 flex-row">
           <AccountMenu />
         </View>

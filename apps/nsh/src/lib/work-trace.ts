@@ -1,14 +1,15 @@
+import { reconcileTraceItems } from "./work-trace-reconcile";
 import { stripStandaloneAntigravityQuotaNotice } from "../../../../packages/shared/src/models/runner-accounts";
-import { inputRepeatFilter } from "../../../../packages/shared/src/protocol/input-record";
+import {
+  inputRepeatFilter,
+  isMainCatchUpClientMessageId,
+  systemInputSourceOf,
+} from "../../../../packages/shared/src/protocol/input-record";
 import {
   parseLegacyQuestionAnswerPrompt,
   questionAnswerRecordPayloadSchema,
 } from "../../../../packages/shared/src/protocol/question-answer-record";
-import {
-  GIT_RECEIPT_STREAM_TYPE,
-  OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY,
-  OAR_TOOL_PAYLOAD_TRUNCATED_KEY,
-} from "../../../../packages/shared/src/protocol/stream";
+import { GIT_RECEIPT_STREAM_TYPE } from "../../../../packages/shared/src/protocol/stream";
 import {
   WORKSPACE_CHECKOUT_STREAM_TYPE,
   workspaceCheckoutOfStreamPayload,
@@ -20,52 +21,52 @@ import {
   stripWorkerHandBackLines,
   withoutPartialHandBackLine,
 } from "../../../../packages/shared/src/protocol/worker-hand-back";
-import { isCairnMcpServerName, unwrapCairnToolCall } from "../../../../packages/shared/src/tools/tool-call";
+import { TOOL_NAMES } from "../../../../packages/shared/src/protocol/tool-names";
 import type { CairnMessage, OarStreamRecord } from "../api/types";
-import { t } from "../i18n";
-import { type ToolId, undoes } from "../i18n/tools";
-import { questionCardOf } from "./pending-question";
-import { displayRaw, formatToolOutput } from "./tool-payload";
+import type { ToolId } from "../i18n/tools";
+import { approvalOf } from "./approval";
 import { codeCardOf, connectorCardOf } from "./code-card";
-import { secretCardOf } from "./secret-card";
-import { reportedTaskOf } from "./reported-tasks";
 import { ownBrowserSetupCallOf } from "./own-browser-setup";
+import { questionCardOf } from "./pending-question";
+import { reportedTaskOf } from "./reported-tasks";
+import { secretCardOf } from "./secret-card";
 import { takeoverCardOf } from "./takeover-card";
+import { displayRaw } from "./tool-payload";
 import {
   describeTool,
-  formatFileInput,
-  formatMcpServer,
-  type DescribedTool,
   isQuotaErrorPayload,
   isSystemContinuationPromptRecord,
-  parseExternalMcpName,
   stepMark,
   taskCheckoutBranch,
   taskReceiptChangedFiles,
-  toolNameInApp,
   traceItemOfLifecycleNotice,
 } from "./work-trace-tools";
-import { approvalOf } from "./approval";
-export { describeTool, stepMark, taskCheckoutBranch, taskReceiptChangedFiles };
-
 import {
   type Data,
   type StepTokenUsage,
+  type SystemInputKind,
   type TraceItem,
   type TruncatedStepRecord,
   type WorkStep,
   decode,
-  isDiff,
   isImageStep,
   obj,
-  pathOf,
   shortPath,
   stepImagePath,
   str,
   usageText,
 } from "./work-trace-types";
+import { applyFullToolRecords, calledTool, tool } from "./work-trace-step";
+
 export {
+  applyFullToolRecords,
+  calledTool,
+  describeTool,
+  stepMark,
+  taskCheckoutBranch,
+  taskReceiptChangedFiles,
   type StepTokenUsage,
+  type SystemInputKind,
   type TraceItem,
   type TruncatedStepRecord,
   type WorkStep,
@@ -76,269 +77,6 @@ export {
   str,
   usageText,
 };
-
-const askedQuestions = (a: Data): Data[] =>
-  Array.isArray(a.questions) ? a.questions.map(obj) : a.question && a.options ? [a] : [];
-
-function askedInput(a: Data): string | undefined {
-  const questions = askedQuestions(a).filter((q) => str(q.question));
-  if (!questions.length) return undefined;
-  return questions
-    .map((q) =>
-      [
-        str(q.question),
-        ...(Array.isArray(q.options) ? q.options : []).map((option, i) => {
-          const o = obj(option);
-          return `${i + 1}. ` + [str(option, o.label), str(o.description)].filter(Boolean).join(" — ");
-        }),
-      ].join("\n"),
-    )
-    .join("\n\n");
-}
-
-const DISPATCH_CLIP_CHARS = 240;
-
-function clipDispatchText(text: string, max = DISPATCH_CLIP_CHARS): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
-}
-
-function dispatchInput(tool: ToolId | undefined, a: Data): string | undefined {
-  if (tool !== "dispatchTask") return undefined;
-  const heading = str(a.title);
-  const todoRef = str(a.todoId, a.sourceTodoId, a.supersedesTodoId);
-  const meta = [str(a.projectId), str(a.machineId), str(a.model), todoRef ? `todo:${todoRef}` : ""].filter(Boolean).join(" · ");
-  const body = str(a.briefing, a.prompt);
-  if (!heading && !meta && !body) return undefined;
-  return [heading, meta, body ? clipDispatchText(body) : ""].filter(Boolean).join("\n");
-}
-
-function mcpInput(a: Data): string | undefined {
-  const entries = Object.entries(a).filter(([, v]) => v !== undefined && v !== null && v !== "");
-  if (entries.length === 0) return undefined;
-  return entries
-    .map(([key, value]) => {
-      if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-        return `${key}: ${String(value)}`;
-      }
-      if (Array.isArray(value) && value.every((item) => typeof item !== "object" || item === null)) {
-        return `${key}: ${value.map((item) => String(item)).join(", ")}`;
-      }
-      return `${key}: ${JSON.stringify(value)}`;
-    })
-    .join("\n");
-}
-
-const COMMAND_REPORT = /^Command exited with code (-?\d+)\.(?:\s*\n\s*Command output:[ \t]*(?:\n|$)|\s*$)/;
-
-function tool(
-  steps: WorkStep[],
-  calls: Map<string, WorkStep>,
-  p: Data,
-  scope: string,
-  key: string,
-  at?: number,
-  recordRef?: { sessionId: string; globalSeq: number },
-  existing?: WorkStep,
-): WorkStep {
-  const id = callIdOf(p);
-  const ref = id && JSON.stringify([scope, id]);
-  const rawName = str(p.title, p.toolName, p.name, p.tool, obj(p.tool).name);
-  const { name, server, arguments: input } = calledTool(
-    rawName,
-    decode(p.input ?? p.arguments ?? p.rawInput ?? p.args),
-  );
-  const a = { ...obj(input) };
-  const output =
-    p.output ??
-    p.rawOutput ??
-    p.content ??
-    p.text ??
-    (p.result !== "ok" && p.result !== "failed" ? p.result : undefined);
-  if (Array.isArray(output) && !pathOf(a)) {
-    const diff = obj(output.find(isDiff));
-    a.path = str(obj(diff.value ?? diff).path);
-  }
-  const serverLabel = server ? formatMcpServer(server) : undefined;
-  const called: DescribedTool = serverLabel ? { title: serverLabel, icon: "plug" } : describeTool(name, a);
-  let s = existing ?? (ref ? calls.get(ref) : undefined);
-  if (!s) {
-    s = { key: ref || key, kind: "tool", ...called, ...(serverLabel ? { mcpServer: serverLabel } : {}), detail: "" };
-    steps.push(s);
-    if (ref) calls.set(ref, s);
-  }
-  if (name && !undoes(s.tool, called.tool)) {
-    s.tool = called.tool;
-    s.title = called.title;
-    s.icon = called.icon;
-    if (serverLabel) s.mcpServer = serverLabel;
-  }
-  const shortName = server ? toolNameInApp(server, name) : name;
-  if (shortName !== name) s.fullToolName = name;
-  const cmd = serverLabel
-    ? shortName
-    : str(
-        p.command,
-        p.cmd,
-        a.command,
-        a.CommandLine,
-        a.cmd,
-        shortPath(pathOf(a)),
-        a.query,
-        a.Query,
-        a.pattern,
-        a.Pattern,
-        a.url,
-        a.Url,
-        a.task,
-        str(...askedQuestions(a).map((q) => q.question)),
-        a.title,
-      );
-  if (cmd) s.command = cmd;
-  const cwd = str(p.cwd, a.cwd, a.Cwd, a.workdir);
-  if (cwd && !/\/\.cairn\/workspaces\/[^/]+\/?$/.test(cwd)) s.cwd = shortPath(cwd);
-  const label = str(p.description, p.toolSummary, a.description, a.toolSummary);
-  if (label) s.description = label;
-  if (typeof p.durationMs === "number" && Number.isFinite(p.durationMs) && p.durationMs >= 0) {
-    s.durationMs = p.durationMs;
-  } else if (
-    typeof p.startedAt === "number" &&
-    Number.isFinite(p.startedAt) &&
-    typeof p.endedAt === "number" &&
-    Number.isFinite(p.endedAt)
-  ) {
-    s.durationMs = Math.max(0, p.endedAt - p.startedAt);
-  } else if (typeof at === "number" && Number.isFinite(at)) {
-    if (s.startedAt === undefined) s.startedAt = at;
-    else if (at >= s.startedAt) s.durationMs = at - s.startedAt;
-  }
-  if (input != null && displayRaw(input) !== "{}") {
-    const raw = displayRaw(input);
-    const formatted =
-      formatFileInput(s.tool, a) ??
-      askedInput(a) ??
-      dispatchInput(s.tool, a) ??
-      (server ? mcpInput(a) : undefined);
-    s.input = formatted ?? raw;
-    if ((s.tool === "dispatchTask" || Boolean(server)) && formatted && formatted !== raw) {
-      s.copyInput = raw;
-    }
-  }
-  if (output != null) s.detail = formatToolOutput(output, { preserveRawText: s.tool === "run" });
-  const status = str(p.status, p.stage, p.result);
-  const report = s.tool === "run" ? COMMAND_REPORT.exec(s.detail) : null;
-  if (report) s.detail = s.detail.slice(report[0].length);
-  const code =
-    p.exitCode ?? obj(output).exitCode ?? obj(output).exit_code ?? (report ? Number(report[1]) : undefined);
-  if (
-    p.isError === true ||
-    p.result === "failed" ||
-    /^(failed|error)$/.test(status) ||
-    (typeof code === "number" && code !== 0)
-  ) {
-    s.status = "failed";
-    if (typeof code === "number") s.exitCode = code;
-  } else if (/^(cancelled|stopped|interrupted)$/.test(status)) s.status = "stopped";
-  else if (!s.status || s.status === "running") {
-    if (
-      p.stage === "ended" ||
-      p.result === "ok" ||
-      /^(done|completed)$/.test(status) ||
-      p.type === "toolResult" ||
-      p.type === "tool_result" ||
-      (output != null && !status)
-    )
-      s.status = "done";
-    else s.status = "running";
-  }
-  if (recordRef && p[OAR_TOOL_PAYLOAD_TRUNCATED_KEY] === true) {
-    const rawOriginal = p[OAR_TOOL_PAYLOAD_ORIGINAL_CHARS_KEY];
-    const originalChars =
-      typeof rawOriginal === "number" && Number.isFinite(rawOriginal) && rawOriginal > 0
-        ? Math.floor(rawOriginal)
-        : 0;
-    const hasInput = input != null && displayRaw(input) !== "{}";
-    const hasOutput = output != null;
-    const list = s.truncatedRecords ?? (s.truncatedRecords = []);
-    if (!list.some((item) => item.sessionId === recordRef.sessionId && item.globalSeq === recordRef.globalSeq)) {
-      list.push({
-        sessionId: recordRef.sessionId,
-        globalSeq: recordRef.globalSeq,
-        originalChars,
-        ...(hasInput ? { hasInput: true } : {}),
-        ...(hasOutput ? { hasOutput: true } : {}),
-      });
-    }
-  }
-  return s;
-}
-export function applyFullToolRecords(step: WorkStep, records: OarStreamRecord[]): WorkStep {
-  const next: WorkStep = { ...step, truncatedRecords: undefined };
-  const sorted = [...records].sort((a, b) => a.globalSeq - b.globalSeq);
-  for (const rec of sorted) {
-    if (rec.kind !== "tool") continue;
-    tool([], new Map(), obj(rec.payload), "", next.key, undefined, undefined, next);
-  }
-  return next;
-}
-export function calledTool(
-  name: string,
-  input: unknown,
-): { name: string; server?: string; arguments: unknown } {
-  let currentName = name;
-  let currentArgs: unknown = input;
-  for (let depth = 0; depth < 4; depth++) {
-    const call = unwrapCairnToolCall({ name: currentName, arguments: currentArgs });
-    currentName = call.name;
-    currentArgs = decode(call.arguments);
-    if (currentName === "DeferExecuteTool") {
-      const deferred = obj(currentArgs);
-      const innerName = str(deferred.toolName);
-      if (!innerName) return { name: currentName, arguments: currentArgs };
-      currentName = innerName;
-      currentArgs = decode(deferred.params);
-      continue;
-    }
-    if (currentName === "mcp_call_tool") {
-      const wrapped = obj(currentArgs);
-      const innerName = str(wrapped.name, wrapped.toolName, wrapped.tool_name);
-      if (!innerName) return { name: currentName, arguments: currentArgs };
-      currentName = innerName;
-      currentArgs = decode(wrapped.arguments ?? wrapped.Arguments);
-      continue;
-    }
-    if (currentName === "call_mcp_tool") {
-      const wrapped = obj(currentArgs);
-      const innerName = str(wrapped.ToolName, wrapped.toolName, wrapped.tool_name);
-      const server = str(wrapped.ServerName, wrapped.serverName, wrapped.server_name) || undefined;
-      if (!innerName) return { name: currentName, arguments: currentArgs };
-      if (isCairnMcpServerName(server)) {
-        currentName = innerName;
-        currentArgs = decode(wrapped.Arguments ?? wrapped.arguments);
-        continue;
-      }
-      const parsedInner = parseExternalMcpName(innerName);
-      if (parsedInner) {
-        return {
-          name: parsedInner.tool,
-          server: parsedInner.server,
-          arguments: decode(wrapped.Arguments ?? wrapped.arguments),
-        };
-      }
-      return {
-        name: innerName,
-        ...(server ? { server } : {}),
-        arguments: decode(wrapped.Arguments ?? wrapped.arguments),
-      };
-    }
-    const external = parseExternalMcpName(currentName);
-    if (external) {
-      return { name: external.tool, server: external.server, arguments: currentArgs };
-    }
-    break;
-  }
-  return { name: currentName, arguments: currentArgs };
-}
 
 const OWNER_ASK = new RegExp(`^\\s*(\\*\\*|\`)?${NEEDS_OWNER_LABEL}(?:\\s*[:：]\\s*(\\*\\*|\`)?|(\\*\\*|\`)\\s*[:：])\\s*`);
 
@@ -359,6 +97,13 @@ function ownerWordsOfReply(text: string, streaming: boolean): string {
     .replace(/\s+$/, "");
 }
 
+function isNoActionNeededToolRecord(p: Data): boolean {
+  const rawName = str(p.title, p.toolName, p.name, p.tool, obj(p.tool).name);
+  if (!rawName) return false;
+  const { name } = calledTool(rawName, decode(p.input ?? p.arguments ?? p.rawInput ?? p.args));
+  return name.trim().replace(/^mcp__cairn__/i, "") === TOOL_NAMES.noActionNeeded;
+}
+
 export function extractMessageWorkSteps(msg: CairnMessage): WorkStep[] {
   if (takeoverCardOf(msg.content, msg.id) || ownBrowserSetupCallOf(msg.content)?.setup) return [];
   const steps: WorkStep[] = [];
@@ -366,7 +111,9 @@ export function extractMessageWorkSteps(msg: CairnMessage): WorkStep[] {
   const stored = obj(msg.content);
   if (stored.kind === "toolcall") {
     const call = obj(stored.call);
-    tool(steps, calls, { ...call, status: call.isError === true ? "failed" : "completed" }, msg.id, msg.id);
+    const payload = { ...call, status: call.isError === true ? "failed" : "completed" };
+    const step = tool(steps, calls, payload, msg.id, msg.id);
+    if (isNoActionNeededToolRecord(payload) && step.status !== "failed" && step.status !== "stopped") return [];
     return steps;
   }
   const parts = Array.isArray(msg.content) ? msg.content : stored.parts;
@@ -375,13 +122,21 @@ export function extractMessageWorkSteps(msg: CairnMessage): WorkStep[] {
     (idx, b, i) => (["toolCall", "tool_call", "tool_use"].includes(str(obj(b).type)) ? i : idx),
     -1,
   );
+  const noActionSteps = new Set<WorkStep>();
+  let hasReplyText = false;
   for (const [i, b] of parts.entries()) {
     const p = obj(b),
       key = msg.id + "-" + i;
+    if (i > lastCall && p.type === "text" && str(p.text)) hasReplyText = true;
     if (i < lastCall && p.type === "text" && str(p.text))
       steps.push({ key, kind: "note", title: "", detail: str(p.text), icon: "search" });
-    if (["toolCall", "tool_call", "tool_use", "toolResult", "tool_result"].includes(str(p.type)))
-      tool(steps, calls, p, msg.id, key);
+    if (["toolCall", "tool_call", "tool_use", "toolResult", "tool_result"].includes(str(p.type))) {
+      const step = tool(steps, calls, p, msg.id, key);
+      if (isNoActionNeededToolRecord(p)) noActionSteps.add(step);
+    }
+  }
+  if (!hasReplyText && [...noActionSteps].some((step) => step.status !== "failed" && step.status !== "stopped")) {
+    return [];
   }
   return steps;
 }
@@ -537,9 +292,6 @@ function workUnderway(items: TraceItem[]): TraceItem | undefined {
   return work?.kind === "work" && isRunning(work) ? work : undefined;
 }
 
-const callIdOf = (p: Data): string =>
-  str(p.toolCallId, p.tool_call_id, p.callId, p.call_id, p.tool_use_id, p.id);
-
 function resumeReplayFilter(): (rec: OarStreamRecord) => boolean {
   let session = "";
   let epoch = 0;
@@ -565,7 +317,13 @@ export function hasCheckoutWorkStep(items: readonly TraceItem[]): boolean {
   );
 }
 
+function isMainCatchUpUserRecord(p: Data): boolean {
+  const clientId = str(p.clientMessageId);
+  return isMainCatchUpClientMessageId(clientId) || systemInputSourceOf(p) === "main-catch-up";
+}
+
 function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" | undefined {
+  if (isMainCatchUpUserRecord(p)) return "system";
   if (typeof p.origin === "string") {
     const raw = p.origin.trim();
     if (raw === "user" || raw === "owner") return "owner";
@@ -582,8 +340,7 @@ function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" |
         source === "synthetic" ||
         source === "message_task" ||
         source === "steer_task" ||
-        source === "ship" ||
-        source === "main-catch-up"
+        source === "ship"
       ) {
         return "coordinator";
       }
@@ -595,8 +352,7 @@ function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" |
     clientId.startsWith("steer-followup-") ||
     clientId.startsWith("message_task-") ||
     clientId.startsWith("steer_task-") ||
-    clientId.startsWith("ship-") ||
-    clientId.startsWith("main-catch-up-")
+    clientId.startsWith("ship-")
   ) {
     return "coordinator";
   }
@@ -604,7 +360,21 @@ function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" |
   return undefined;
 }
 
-export function groupOarRecords(records: OarStreamRecord[], active = false): TraceItem[] {
+function classifySystemInputKind(p: Data, text: string): SystemInputKind | undefined {
+  if (isMainCatchUpUserRecord(p)) return "main-catch-up";
+  if (classifyUserRecordSender(p) !== "system") return undefined;
+  if (typeof p.origin === "string" && p.origin.trim() === "notification") return "notification";
+  if (p.origin && typeof p.origin === "object" && !Array.isArray(p.origin)) {
+    const o = obj(p.origin);
+    if (str(o.kind) === "notification") return "notification";
+    if (str(o.source) === "schedule") return "schedule";
+  }
+  if (str(p.clientMessageId).startsWith("schedule-")) return "schedule";
+  if (/^Scheduled follow-up you set earlier:/i.test(text.trim())) return "schedule";
+  return "system";
+}
+
+export function groupOarRecords(records: OarStreamRecord[], active = false, previous?: TraceItem[]): TraceItem[] {
   const out: TraceItem[] = [];
   const calls = new Map<string, WorkStep>();
   const repeatsShownInput = inputRepeatFilter();
@@ -617,6 +387,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     lastShownUserText = "",
     awaitingSwitchReplay = false;
   let pendingCheckoutStep: WorkStep | null = null;
+  let lastWorkIndex = -1;
   const seenCheckoutBranches = new Set<string>();
   const elapsed = (at: number) => (startedAt === undefined ? undefined : Math.max(0, at - startedAt));
   for (const [recIndex, rec] of records.entries()) {
@@ -630,7 +401,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
         (awaitingSwitchReplay && shownText !== "" && shownText === lastShownUserText)
       ) {
         awaitingSwitchReplay = false;
-        const rb = JSON.stringify([rec.sessionId, rec.runEpoch]);
+        const rb = `${rec.sessionId}\0${rec.runEpoch}`;
         calls.clear();
         turn++;
         startedAt = rec.at;
@@ -686,9 +457,9 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       at = rec.at,
       key = rec.sessionId + "-" + rec.runEpoch + "-" + rec.globalSeq;
     if (endsThought(rec)) thoughts.settle(at);
-    const boundary = JSON.stringify([rec.sessionId, rec.runEpoch]);
+    const boundary = `${rec.sessionId}\0${rec.runEpoch}`;
     const underway = workUnderway(out);
-    const steering = !settled && underway !== undefined && isRunning(underway);
+    const steering = rec.kind === "user" && !settled && underway !== undefined && isRunning(underway);
     if (epoch !== boundary || (rec.kind === "user" && !steering)) {
       calls.clear();
       turn++;
@@ -707,7 +478,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     }
     if (rec.kind === "lifecycle" && TURN_ENDS.includes(str(p.event))) {
       settled = true;
-      const work = out[out.reduce((n, item, i) => (item.kind === "work" ? i : n), -1)];
+      const work = lastWorkIndex >= 0 ? out[lastWorkIndex] : undefined;
       if (work && work.at === startedAt) work.durationMs = elapsed(at);
       if (prev?.kind === "assistant" && !isInternalSteerRestart(p, records, recIndex)) {
         settledAssistantItems.add(prev);
@@ -730,13 +501,14 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     if (rec.kind === "usage") {
       const usage = extractStreamTokenUsage(p);
       if (usage) {
-        const target = out[out.reduce((n, item, i) => (item.kind === "work" ? i : n), -1)];
+        const target = lastWorkIndex >= 0 ? out[lastWorkIndex] : undefined;
         if (target) target.tokenUsage = mergeStepTokenUsage(target.tokenUsage, usage);
       }
       continue;
     }
     if (rec.kind === "tool" || rec.kind === "thinking") {
-      const scope = JSON.stringify([epoch, turn, p.runtimeSessionId, p.agentPath ?? []]);
+      const agentPath = Array.isArray(p.agentPath) ? p.agentPath.join("\x1f") : "";
+      const scope = `${epoch}\0${turn}\0${String(p.runtimeSessionId ?? "")}\0${agentPath}`;
       const steps: WorkStep[] = [];
       if (rec.kind === "tool") tool(steps, calls, p, scope, key, at, { sessionId: rec.sessionId, globalSeq: rec.globalSeq });
       else {
@@ -749,6 +521,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       } else if (steps.length) {
         const mergedSteps = pendingCheckoutStep ? [pendingCheckoutStep, ...steps] : steps;
         pendingCheckoutStep = null;
+        lastWorkIndex = out.length;
         out.push({ key, at: startedAt, kind: "work", text: "", steps: mergedSteps, durationMs: elapsed(at) });
       } else if (underway) underway.durationMs = elapsed(at);
       continue;
@@ -789,6 +562,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
         } else {
           const mergedSteps = pendingCheckoutStep ? [pendingCheckoutStep, blockedStep] : [blockedStep];
           pendingCheckoutStep = null;
+          lastWorkIndex = out.length;
           out.push({ key, at: startedAt ?? at, kind: "work", text: "", steps: mergedSteps, durationMs: elapsed(at) });
         }
       }
@@ -803,10 +577,14 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       rec.kind === "approval"
     ) {
       const text = str(p.text, p.message, p.question, p.input, p.reason, displayRaw(p));
+      const systemKind = rec.kind === "user" ? classifySystemInputKind(p, text) : undefined;
+      const isSystemInput = systemKind !== undefined;
       const parsedQa =
-        rec.kind === "user" ? questionAnswerRecordPayloadSchema.safeParse(p.questionAnswer) : null;
+        rec.kind === "user" && !isSystemInput
+          ? questionAnswerRecordPayloadSchema.safeParse(p.questionAnswer)
+          : null;
       const questionAnswer =
-        rec.kind === "user"
+        rec.kind === "user" && !isSystemInput
           ? (parsedQa?.success ? parsedQa.data : null) ??
             parseLegacyQuestionAnswerPrompt(text, str(p.clientMessageId))
           : null;
@@ -823,18 +601,23 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       }
       const sender =
         rec.kind === "user"
-          ? questionAnswer
-            ? "owner"
-            : classifyUserRecordSender(p)
+          ? isSystemInput
+            ? "system"
+            : questionAnswer
+              ? "owner"
+              : classifyUserRecordSender(p)
           : undefined;
       const briefing =
-        rec.kind === "user" && !questionAnswer ? extractCoordinatorBriefing(text) : undefined;
+        rec.kind === "user" && !isSystemInput && !questionAnswer
+          ? extractCoordinatorBriefing(text)
+          : undefined;
       out.push({
         key,
         at,
         kind: rec.kind,
         title: str(p.title),
         ...(sender ? { sender } : {}),
+        ...(systemKind ? { systemKind } : {}),
         ...(briefing ? { briefing } : {}),
         ...(questionAnswer ? { questionAnswer } : {}),
         ...(rec.kind === "approval" ? { approval: approvalOf(rec.sessionId, p) } : {}),
@@ -856,7 +639,8 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
   }
   const underway = workUnderway(out);
   const rows: TraceItem[] = [];
-  for (const item of out) {
+  for (let outIndex = 0; outIndex < out.length; outIndex += 1) {
+    const item = out[outIndex]!;
     if (item.kind === "assistant") {
       const liveAssistant = active && !settled && item === out.at(-1);
       item.text = ownerWordsOfReply(stripStandaloneAntigravityQuotaNotice(item.text), liveAssistant);
@@ -872,7 +656,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
     const steps = (item.steps ?? []).filter(worthShowing);
     item.steps = steps;
     const previous = rows.at(-1);
-    const closing = out[out.indexOf(item) + 1]?.kind !== "assistant";
+    const closing = out[outIndex + 1]?.kind !== "assistant";
     const leftover = closing && previous?.kind === "assistant" && steps.every((s) => s.kind === "thinking");
     if (leftover && !live) continue;
     if (previous?.kind === "assistant" && !settledAssistantItems.has(previous) && !leftover && steps.length > 0) {
@@ -904,7 +688,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false): Tra
       rows.push(item);
     }
   }
-  return rows;
+  return previous ? reconcileTraceItems(previous, rows) : rows;
 }
 export interface PlacedWork {
   key: string;
@@ -934,6 +718,7 @@ export function placeCoordinatorWork(
   const turnStarts: number[] = [];
   const usageByTurn = new Map<number, StepTokenUsage>();
   const stoppedTurns = new Set<number>();
+  const noActionStepsByTurn = new Map<number, Set<WorkStep>>();
   const spoken: { turn: number; startedAt: number; text: string; open: boolean }[] = [];
   let turn = 0;
   let open: WorkStep[] = [];
@@ -1001,6 +786,14 @@ export function placeCoordinatorWork(
     const added: WorkStep[] = [];
     const step = tool(added, calls, p, JSON.stringify([session, p.agentPath ?? []]), `${session}-${rec.globalSeq}`, rec.at, { sessionId: rec.sessionId, globalSeq: rec.globalSeq });
     if (added.length > 0) open.push(step);
+    if (isNoActionNeededToolRecord(p)) {
+      let turnSteps = noActionStepsByTurn.get(turn);
+      if (!turnSteps) {
+        turnSteps = new Set();
+        noActionStepsByTurn.set(turn, turnSteps);
+      }
+      turnSteps.add(step);
+    }
     spans.set(step, { turn, startedAt: spans.get(step)?.startedAt ?? rec.at, endedAt: rec.at });
   }
   if (!running) {
@@ -1168,14 +961,26 @@ export function placeCoordinatorWork(
       list.push([span.startedAt, span.endedAt]);
     }
   }
+  const silentTurns = new Set<number>();
+  for (const [turnNum, turnSteps] of noActionStepsByTurn) {
+    const closedSilently = [...turnSteps].some((step) => step.status !== "failed" && step.status !== "stopped");
+    if (closedSilently && lastAnswerOfTurn(turnNum) === undefined) {
+      silentTurns.add(turnNum);
+    }
+  }
   const firstShown = rows[0]?.at ?? Number.NEGATIVE_INFINITY;
   const inOrder = [...spans].sort(([, a], [, b]) => a.startedAt - b.startedAt);
+  const firstKeyBySlot = new Map<string, string>();
   for (const [step, span] of inOrder) {
+    if (silentTurns.has(span.turn)) continue;
     if (span.endedAt < firstShown) continue;
     if (step.kind === "thinking" && !step.underway && (lastAnswerOfTurn(span.turn)?.at ?? Number.POSITIVE_INFINITY) <= span.startedAt) continue;
-    if (cards.has(step.tool) || !worthShowing(step)) continue;
+    if (cards.has(step.tool)) continue;
     const nextIdx = step.status === "running" || step.underway ? rows.length : firstAfter(rowTimes, span.endedAt);
     const next = nextIdx < rows.length ? rows[nextIdx] : undefined;
+    const slotId = next ? next.id : "__trailing__";
+    if (!firstKeyBySlot.has(slotId)) firstKeyBySlot.set(slotId, step.key);
+    if (!worthShowing(step)) continue;
     const group = next ? before.get(next.id) : trailing;
     if (group) {
       const mergedInto = appendCoalescedStep(group.steps, step);
@@ -1190,7 +995,7 @@ export function placeCoordinatorWork(
       continue;
     }
     const created: PlacedWork = {
-      key: step.key,
+      key: firstKeyBySlot.get(slotId) ?? step.key,
       steps: [step],
       durationMs: activeDuration(workBegan(span), span.endedAt, waitIntervalsByTurn.get(span.turn)),
     };
@@ -1275,7 +1080,7 @@ export function projectWorkTrace(source: WorkTraceSource): WorkTraceProjection {
 }
 
 export type ConversationTimelineInput =
-  | { mode: "worker"; records: OarStreamRecord[]; active: boolean }
+  | { mode: "worker"; records: OarStreamRecord[]; active: boolean; previous?: TraceItem[] }
   | { mode: "coordinator"; messages: CairnMessage[]; records: OarStreamRecord[]; running: boolean };
 
 export type ConversationTimelineProjection =
@@ -1287,10 +1092,53 @@ export function projectConversationTimeline(input: Extract<ConversationTimelineI
 export function projectConversationTimeline(input: ConversationTimelineInput): ConversationTimelineProjection;
 export function projectConversationTimeline(input: ConversationTimelineInput): ConversationTimelineProjection {
   if (input.mode === "worker") {
-    return { mode: "worker", items: groupOarRecords(input.records, input.active) };
+    return { mode: "worker", items: groupOarRecords(input.records, input.active, input.previous) };
   }
   return {
     mode: "coordinator",
     ...placeCoordinatorWork(input.messages, input.records, input.running),
   };
+}
+
+export type CoordinatorTimelineRow<M> =
+  | { kind: "work"; key: string; work: PlacedWork; beforeMessageId?: string; beforeMsgIdx?: number }
+  | { kind: "message"; key: string; msg: M; msgIdx: number };
+
+export function interleaveCoordinatorWork<M>(
+  messages: readonly M[],
+  before: ReadonlyMap<string, PlacedWork>,
+  trailing?: PlacedWork,
+  opts?: { idOf?: (item: M) => string; keyOf?: (item: M) => string },
+): CoordinatorTimelineRow<M>[] {
+  const idOf = opts?.idOf ?? ((item: M) => (item as { id: string }).id);
+  const keyOf = opts?.keyOf ?? ((item: M) => `msg:${idOf(item)}`);
+  const rows: CoordinatorTimelineRow<M>[] = [];
+  for (let i = 0; i < messages.length; i += 1) {
+    const msg = messages[i]!;
+    const msgId = idOf(msg);
+    const placed = before.get(msgId);
+    if (placed) {
+      rows.push({
+        kind: "work",
+        key: `work:${placed.key}`,
+        work: placed,
+        beforeMessageId: msgId,
+        beforeMsgIdx: i,
+      });
+    }
+    rows.push({
+      kind: "message",
+      key: keyOf(msg),
+      msg,
+      msgIdx: i,
+    });
+  }
+  if (trailing) {
+    rows.push({
+      kind: "work",
+      key: `work:${trailing.key}`,
+      work: trailing,
+    });
+  }
+  return rows;
 }

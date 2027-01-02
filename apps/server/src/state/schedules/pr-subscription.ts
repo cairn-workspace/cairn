@@ -20,11 +20,13 @@ const FAILED_CHECK_CONCLUSIONS: ReadonlySet<string> = new Set([
   'startup_failure',
 ]);
 
+const PASSED_CHECK_CONCLUSIONS: ReadonlySet<string> = new Set(['success', 'neutral', 'skipped']);
+
 const SELF_COMMENT_MARKER = '<!-- cairn-task:';
 
 export interface PrSubscriptionEventItem {
   deliveryId: string;
-  eventKind: 'merged' | 'comment' | 'review' | 'review-comment' | 'check_failed';
+  eventKind: 'merged' | 'comment' | 'review' | 'review-comment' | 'check_failed' | 'checks_passed';
   author: string | null;
   body: string;
   checkName?: string | undefined;
@@ -106,20 +108,23 @@ function extractMatchingPullRequestFromList(
   return { matched: false, headSha: null };
 }
 
-function evaluateCheckFailure(
+function evaluateCheckEvent(
   spec: PrSubscriptionSpec,
   rawPayload: Record<string, unknown>,
   runObj: Record<string, unknown>,
   deliveryId: string,
   at: number,
 ): PrSubscriptionEvaluation {
-  if (!spec.events.includes('check_failed')) return { outcome: 'ignore' };
   const action = (asString(rawPayload.action) ?? '').toLowerCase();
   if (action !== '' && action !== 'completed') return { outcome: 'ignore' };
   const status = (asString(runObj.status) ?? '').toLowerCase();
   if (status !== '' && status !== 'completed') return { outcome: 'ignore' };
   const conclusion = (asString(runObj.conclusion) ?? '').toLowerCase();
-  if (!FAILED_CHECK_CONCLUSIONS.has(conclusion)) return { outcome: 'ignore' };
+  const isFailure = FAILED_CHECK_CONCLUSIONS.has(conclusion);
+  const isPass = PASSED_CHECK_CONCLUSIONS.has(conclusion);
+  if (!isFailure && !isPass) return { outcome: 'ignore' };
+  const eventKind = isFailure ? 'check_failed' : 'checks_passed';
+  if (!spec.events.includes(eventKind)) return { outcome: 'ignore' };
 
   const runHeadSha = asString(runObj.head_sha);
   const prList = runObj.pull_requests;
@@ -147,7 +152,7 @@ function evaluateCheckFailure(
     debounceMs: spec.debounceMs,
     item: {
       deliveryId,
-      eventKind: 'check_failed',
+      eventKind,
       author: asString(asRecord(rawPayload.sender).login),
       body: `${checkName} (${conclusion})`,
       checkName,
@@ -303,7 +308,7 @@ export function evaluatePrSubscriptionEvent(
   }
 
   if (topic === 'github.check_run') {
-    return evaluateCheckFailure(
+    return evaluateCheckEvent(
       spec,
       rawPayload,
       asRecord(rawPayload.check_run),
@@ -313,7 +318,7 @@ export function evaluatePrSubscriptionEvent(
   }
 
   if (topic === 'github.workflow_run') {
-    return evaluateCheckFailure(
+    return evaluateCheckEvent(
       spec,
       rawPayload,
       asRecord(rawPayload.workflow_run),
@@ -350,7 +355,15 @@ export function appendPrSubscriptionBatch(
     terminal: false,
     events: [],
   };
-  if (existing.events.some((ev) => ev.deliveryId === item.deliveryId)) {
+  if (
+    existing.events.some(
+      (ev) =>
+        ev.deliveryId === item.deliveryId ||
+        (item.commentId !== undefined &&
+          ev.eventKind === item.eventKind &&
+          ev.commentId === item.commentId),
+    )
+  ) {
     return { duplicate: true, serialized: JSON.stringify(existing) };
   }
   const next: PrSubscriptionBatch = {
@@ -372,6 +385,7 @@ export function formatPrSubscriptionWakePrompt(
 
   const feedbackItems: GithubFeedback[] = [];
   const checkLines: string[] = [];
+  const passedCheckLines: string[] = [];
   let merged = false;
 
   for (let i = 0; i < batch.events.length; i += 1) {
@@ -384,6 +398,11 @@ export function formatPrSubscriptionWakePrompt(
       const conclusion = ev.conclusion ?? 'failure';
       const shaSuffix = ev.headSha ? ` on commit ${ev.headSha.slice(0, 12)}` : '';
       checkLines.push(`- ${safeName}: ${conclusion}${shaSuffix}`);
+    } else if (ev.eventKind === 'checks_passed') {
+      const safeName = tidyText(redactSecrets(ev.checkName ?? 'CI checks').value as string);
+      const conclusion = ev.conclusion ?? 'success';
+      const shaSuffix = ev.headSha ? ` on commit ${ev.headSha.slice(0, 12)}` : '';
+      passedCheckLines.push(`- ${safeName}: ${conclusion}${shaSuffix}`);
     } else {
       feedbackItems.push({
         key: `${ev.eventKind}:${ev.commentId ?? i + 1}`,
@@ -401,6 +420,9 @@ export function formatPrSubscriptionWakePrompt(
   }
   if (checkLines.length > 0) {
     sections.push(`Failed checks on ${prLabel}:\n${checkLines.join('\n')}`);
+  }
+  if (passedCheckLines.length > 0) {
+    sections.push(`Checks passed on ${prLabel}:\n${passedCheckLines.join('\n')}`);
   }
   if (feedbackItems.length > 0) {
     sections.push(fenceThirdPartyGithubFeedback(feedbackItems));

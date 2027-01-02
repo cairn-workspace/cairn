@@ -53,30 +53,66 @@ export interface OarWorkerInput {
 export class OarWorkerInputQueue {
   private readonly items: OarWorkerInput[] = [];
   private readonly waiters: Array<(value: OarWorkerInput | null) => void> = [];
+  private readonly messageStates = new Map<string, 'queued' | 'delivering' | 'delivered'>();
   private closed = false;
 
   push(input: OarWorkerInput): void {
     if (this.closed) return;
+    const msgId =
+      input.clientMessageId !== undefined && input.clientMessageId !== ''
+        ? input.clientMessageId
+        : undefined;
+    if (msgId !== undefined && this.messageStates.has(msgId)) return;
     const waiter = this.waiters.shift();
-    if (waiter) waiter(input);
-    else this.items.push(input);
+    if (waiter) {
+      if (msgId !== undefined) this.messageStates.set(msgId, 'delivering');
+      waiter(input);
+    } else {
+      if (msgId !== undefined) this.messageStates.set(msgId, 'queued');
+      this.items.push(input);
+    }
   }
 
   next(): Promise<OarWorkerInput | null> {
     const item = this.items.shift();
-    if (item !== undefined) return Promise.resolve(item);
+    if (item !== undefined) {
+      if (item.clientMessageId !== undefined && item.clientMessageId !== '') {
+        this.messageStates.set(item.clientMessageId, 'delivering');
+      }
+      return Promise.resolve(item);
+    }
     if (this.closed) return Promise.resolve(null);
     return new Promise((resolve) => this.waiters.push(resolve));
+  }
+
+  canAccept(clientMessageId?: string): boolean {
+    if (this.closed) return false;
+    return !(
+      clientMessageId !== undefined &&
+      clientMessageId !== '' &&
+      this.messageStates.has(clientMessageId)
+    );
   }
 
   hasPending(): boolean {
     return this.items.length > 0;
   }
 
+  markDelivered(clientMessageId: string): void {
+    if (clientMessageId === '' || !this.messageStates.has(clientMessageId)) return;
+    this.messageStates.set(clientMessageId, 'delivered');
+  }
+
+  releaseRejected(clientMessageId: string): void {
+    if (clientMessageId === '') return;
+    this.messageStates.delete(clientMessageId);
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;
     this.items.length = 0;
+    this.messageStates.clear();
     for (const waiter of this.waiters.splice(0)) waiter(null);
   }
 }
@@ -216,7 +252,7 @@ export class OarWorkerSessionDispatcher {
 
   input(event: MachineOarWorkerInputEvent): void {
     const queue = this.inputQueues.get(event.sessionId)?.get(event.runEpoch);
-    if (!queue) return;
+    if (!queue?.canAccept(event.clientMessageId)) return;
     this.controls.get(event.sessionId)?.get(event.runEpoch)?.noteInputActivity();
     queue.push({
       text: event.text,

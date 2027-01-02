@@ -31,7 +31,10 @@ import {
   unavailableInstallationMessage,
 } from './adapter-helpers.js';
 import { setupAdapterHostBridge } from './adapter-host-bridge.js';
-import { HostToolsUnavailableError } from './adapter-host-tools-readiness.js';
+import {
+  HostToolsOpenAbortedError,
+  HostToolsUnavailableError,
+} from './adapter-host-tools-readiness.js';
 import { openAndBindAdapterLifecycle } from './adapter-lifecycle-open.js';
 import { attachSessionStreamObserver } from './adapter-stream-observer.js';
 import type { OarWorkerLifecycle } from './lifecycle.js';
@@ -404,9 +407,15 @@ export async function runOarWorkerSession(
       throw new Error(`OAR worker session ${input.sessionId} requires a resolved cwd`);
     }
     const resolvedInput: OarWorkerRunInput & { readonly cwd: string } = { ...input, cwd };
+    if (options.control?.terminalState !== undefined) {
+      throw new HostToolsOpenAbortedError();
+    }
     const installation = await client.probeInstallation();
     if (installation.kind !== 'available') {
       throw new Error(unavailableInstallationMessage(installation, runtime));
+    }
+    if (options.control?.terminalState !== undefined) {
+      throw new HostToolsOpenAbortedError();
     }
     const bridgeSetup = await setupAdapterHostBridge({
       runtime,
@@ -417,6 +426,9 @@ export async function runOarWorkerSession(
     hostToolsBridge = bridgeSetup.hostToolsBridge;
     stdioMcpServers.push(...bridgeSetup.stdioMcpServers);
     hostToolsCleanups.push(...bridgeSetup.hostToolsCleanups);
+    if (options.control?.terminalState !== undefined) {
+      throw new HostToolsOpenAbortedError();
+    }
 
     const readinessBridge =
       options.createClient === undefined &&
@@ -644,6 +656,11 @@ export async function runOarWorkerSession(
             : followUpDelivery.landed === 'queued'
               ? 'queued'
               : 'landed';
+        if (outcome === 'rejected') {
+          inputSource.releaseRejected(followUp.clientMessageId);
+        } else {
+          inputSource.markDelivered(followUp.clientMessageId);
+        }
         enqueueParts([
           {
             kind: 'lifecycle',
@@ -668,46 +685,52 @@ export async function runOarWorkerSession(
       }
     }
   } catch (error) {
-    const message = messageOf(error);
-    failRun(error);
-    const redacted = String(redactSecrets(message).value);
-    const alreadyEmitted =
-      pump?.unackedRecords.some(
-        (r) =>
-          r.kind === 'error' &&
-          typeof (r.payload as { reason?: unknown })?.reason === 'string' &&
-          (r.payload as { reason: string }).reason === redacted,
-      ) ?? false;
-    const streamTerminated = pump?.failure !== undefined || isTerminalOarAppendError(error);
-    if (!alreadyEmitted && !streamTerminated) {
-      const errorRecord = {
-        at: Date.now(),
-        kind: 'error' as const,
-        payload: {
-          code: error instanceof HostToolsUnavailableError ? error.code : 'runtime_exit',
-          failure: classifyOarFailureClass({
+    if (error instanceof HostToolsOpenAbortedError) {
+      if (options.control?.terminalState !== undefined) {
+        signalRuntimeTerminal(options.control.terminalState);
+      }
+    } else {
+      const message = messageOf(error);
+      failRun(error);
+      const redacted = String(redactSecrets(message).value);
+      const alreadyEmitted =
+        pump?.unackedRecords.some(
+          (r) =>
+            r.kind === 'error' &&
+            typeof (r.payload as { reason?: unknown })?.reason === 'string' &&
+            (r.payload as { reason: string }).reason === redacted,
+        ) ?? false;
+      const streamTerminated = pump?.failure !== undefined || isTerminalOarAppendError(error);
+      if (!alreadyEmitted && !streamTerminated) {
+        const errorRecord = {
+          at: Date.now(),
+          kind: 'error' as const,
+          payload: {
             code: error instanceof HostToolsUnavailableError ? error.code : 'runtime_exit',
+            failure: classifyOarFailureClass({
+              code: error instanceof HostToolsUnavailableError ? error.code : 'runtime_exit',
+              reason: redacted,
+            }),
+            ...(input.model ? { model: input.model } : {}),
             reason: redacted,
-          }),
-          ...(input.model ? { model: input.model } : {}),
-          reason: redacted,
-        },
-      };
-      if (pump !== undefined && lifecycle !== undefined) {
-        enqueueParts([errorRecord]);
-      } else {
-        // Open failed before pump/lifecycle creation: route through the single epoch pump so the
-        // failure record and any later terminalStreamRecords share one monotonic oarSeq sequence.
-        try {
-          const failurePump = ensurePump();
-          if (openDropParts.length > 0) {
-            failurePump.enqueue(openDropParts);
-            openDropParts.length = 0;
+          },
+        };
+        if (pump !== undefined && lifecycle !== undefined) {
+          enqueueParts([errorRecord]);
+        } else {
+          // Open failed before pump/lifecycle creation: route through the single epoch pump so the
+          // failure record and any later terminalStreamRecords share one monotonic oarSeq sequence.
+          try {
+            const failurePump = ensurePump();
+            if (openDropParts.length > 0) {
+              failurePump.enqueue(openDropParts);
+              openDropParts.length = 0;
+            }
+            failurePump.enqueue([errorRecord]);
+            await failurePump.waitForIdle();
+          } catch {
+            // Best effort; status report below will still carry the failure.
           }
-          failurePump.enqueue([errorRecord]);
-          await failurePump.waitForIdle();
-        } catch {
-          // Best effort; status report below will still carry the failure.
         }
       }
     }
@@ -793,6 +816,7 @@ export async function runOarWorkerSession(
       unackedRecords: pump?.unackedRecords ?? [],
     };
   } finally {
+    options.control?.settleUnattached();
     await Promise.allSettled(
       hostToolsCleanups.map((cleanup) => Promise.resolve().then(() => cleanup())),
     );

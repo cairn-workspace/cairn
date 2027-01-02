@@ -90,7 +90,7 @@ describe('issue #7797', () => {
 
   test('effective capacity and 0.15 reserve floor across all 17 ACCOUNT_VENDORS', () => {
     expect(ACCOUNT_VENDORS).toHaveLength(17);
-    expect([...ACCOUNT_ROUTING_MODES]).toEqual(['balanced', 'order', 'manual']);
+    expect([...ACCOUNT_ROUTING_MODES]).toEqual(['balanced', 'manual']);
     const pro85 = makeAccount('pro', { weight: 1, plan: 'Pro', usage: makeUsage(85) });
     const ultra96 = makeAccount('u96', { weight: 5, plan: 'Ultra', usage: makeUsage(96) });
     const ultra97 = makeAccount('u97', { weight: 5, plan: 'Ultra', usage: makeUsage(97) });

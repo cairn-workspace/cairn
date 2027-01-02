@@ -16,9 +16,9 @@ import { type ImagePreviewWidth, imagePreviewKeyOf } from './attachment-gc.js';
 import { containedAttachmentPath, writeAttachmentFile } from './attachments.js';
 
 const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
-const MAX_SOURCE_PIXELS = 40_000_000;
+export const MAX_SOURCE_PIXELS = 40_000_000;
 const SKIP_RESIZE_BYTES = 128 * 1024;
-const PREVIEW_JPEG_QUALITY = 82;
+export const PREVIEW_JPEG_QUALITY = 82;
 const SUPPORTED_EXTS = ['png', 'jpg', 'jpeg', 'webp'] as const;
 const ORIENTATION_ANGLES: Record<number, number> = {
   3: 180,

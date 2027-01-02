@@ -8,10 +8,11 @@ import {
   stripWorkerHandBackLines,
   type TaskShip,
   type TodoRecord,
+  workspaceCheckoutOfStreamPayload,
 } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { and, eq, gte, like } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { chief, todo } from '../../db/schema.js';
+import { chief, coordinatorInput, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { advanceMergeQueueOfSession, endMerge } from '../../runtime/tasks/task-ship.js';
 import { getTodo } from '../../runtime/tasks/todo-read.js';
@@ -200,6 +201,22 @@ export function linkedTodo(db: Db, sessionId: string) {
   return db.select().from(todo).where(eq(todo.latestBuildId, sessionId)).get();
 }
 
+/** The Coordinator has this completion; the task stays open until it is done with it. */
+export function completionWasAnnounced(db: Db, todoId: string, completedAt: number): boolean {
+  return (
+    db
+      .select({ id: coordinatorInput.id })
+      .from(coordinatorInput)
+      .where(
+        and(
+          like(coordinatorInput.content, `%provenance=watch:${todoId}%`),
+          gte(coordinatorInput.createdAt, completedAt),
+        ),
+      )
+      .get() !== undefined
+  );
+}
+
 export function joinAssistantText(records: readonly StreamRecord[]): string {
   return records
     .filter((record) => record.kind === 'assistant')
@@ -223,6 +240,16 @@ export function recordsForEpoch(
     if (rec.runEpoch > maxEpoch) maxEpoch = rec.runEpoch;
   }
   return Number.isFinite(maxEpoch) ? records.filter((rec) => rec.runEpoch === maxEpoch) : records;
+}
+
+/** Whether the Worker called a tool in this run. What Cairn itself writes as a tool step does not count. */
+export function runCalledTool(records: readonly StreamRecord[], targetRunEpoch?: number): boolean {
+  return recordsForEpoch(records, targetRunEpoch).some(
+    (rec) =>
+      rec.kind === 'tool' &&
+      gitReceiptOfStreamPayload(rec.payload) === null &&
+      workspaceCheckoutOfStreamPayload(rec.payload) === null,
+  );
 }
 
 export function latestTurnAssistantText(

@@ -17,9 +17,9 @@ use nsh_core::prelude::*;
 use crate::version_migration::{activate_generation, stage_generation};
 use crate::version_store::{
     BootDecision, BootSignal, CurrentPointer, PendingBoot, UpdateOutcome, UpdateResultRecord,
-    begin_pending_boot, format_generation_id, plan_boot_decision, read_leased_generations,
-    read_pointer, retire_stale_generations, retry_on_windows_lock, should_back_off_auto_retry,
-    sweep_retired, write_pointer_atomic,
+    acquire_generation_lease, begin_pending_boot, format_generation_id, generation_dir,
+    plan_boot_decision, read_leased_generations, read_pointer, retire_stale_generations,
+    retry_on_windows_lock, should_back_off_auto_retry, sweep_retired, write_pointer_atomic,
 };
 
 const DEFAULT_BOOT_TIMEOUT_MS: u64 = 20_000;
@@ -276,22 +276,28 @@ fn retire_stale_generations_after_commit_best_effort(
     running_generation: Option<&str>,
     now_ms: u64,
 ) {
-    let Ok(Some(pointer)) = read_pointer(install_root) else {
-        return;
+    let should_sweep = {
+        let _stage_guard = STAGE_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Ok(Some(pointer)) = read_pointer(install_root) else {
+            return;
+        };
+        let last_good = pointer.previous.as_deref().unwrap_or(&pointer.generation);
+        let mut leased = read_leased_generations(install_root);
+        if let Some(running) = running_generation {
+            leased.insert(running.to_string());
+        }
+        let _ = retire_stale_generations(
+            install_root,
+            &pointer.generation,
+            last_good,
+            &leased,
+            now_ms,
+        );
+        install_root.join("retired").exists()
     };
-    let last_good = pointer.previous.as_deref().unwrap_or(&pointer.generation);
-    let mut leased = read_leased_generations(install_root);
-    if let Some(running) = running_generation {
-        leased.insert(running.to_string());
-    }
-    let _ = retire_stale_generations(
-        install_root,
-        &pointer.generation,
-        last_good,
-        &leased,
-        now_ms,
-    );
-    if install_root.join("retired").exists() {
+    if should_sweep {
         let root_owned = install_root.to_path_buf();
         let _ = std::thread::spawn(move || {
             let _ = sweep_retired(&root_owned);
@@ -327,15 +333,34 @@ pub(crate) fn macos_app_bundle_from_exe(exe: &Path) -> Option<PathBuf> {
     is_macos_app_bundle(&bundle).then_some(bundle)
 }
 
-fn resolve_state_root_for_exe(install_root: &Path, exe: &Path) -> PathBuf {
-    if let Some(bundle) = macos_app_bundle_from_exe(exe) {
-        if install_root.starts_with(&bundle) {
-            if let Some(data) = nsh_core::data_dir() {
-                return data;
-            }
-        }
+/// Where this version keeps `state/`. Inside a macOS app bundle it is the data folder `data_dir`:
+/// a file in the bundle changes the released app, and a patch update then refuses it.
+fn resolve_state_root_for_exe(install_root: &Path, exe: &Path, data_dir: Option<&Path>) -> PathBuf {
+    match (macos_app_bundle_from_exe(exe), data_dir) {
+        (Some(bundle), Some(data)) if install_root.starts_with(&bundle) => data.to_path_buf(),
+        _ => install_root.to_path_buf(),
     }
-    install_root.to_path_buf()
+}
+
+/// Versions up to 0.1.10803 (nsh 0.11 has no `data_dir()` inside `blocking`) wrote the
+/// `pending-boot.json` of the version they install into that version's own bundle, and their
+/// supervisor watches that file. Take it from there, and leave nothing in the bundle.
+fn commit_boot_started_from_bundle(
+    bundle_state_root: &Path,
+    state_root: &Path,
+    app_bundle: &Path,
+    now_ms: u64,
+) -> io::Result<bool> {
+    if bundle_state_root == state_root
+        || !mark_macos_boot_healthy_core(bundle_state_root, app_bundle, now_ms)?
+    {
+        return Ok(false);
+    }
+    if let Some(result) = read_update_result(bundle_state_root)? {
+        write_update_result(state_root, &result)?;
+    }
+    fs::remove_dir_all(bundle_state_root.join("state"))?;
+    Ok(true)
 }
 
 fn parse_bundle_short_version(bundle: &Path) -> Option<String> {
@@ -346,13 +371,21 @@ fn parse_bundle_short_version(bundle: &Path) -> Option<String> {
     (!raw.is_empty()).then(|| raw.to_string())
 }
 
-fn mark_boot_healthy_for_exe(install_root: &Path, exe: &Path, now_ms: u64) -> io::Result<bool> {
+fn mark_boot_healthy_for_exe(
+    install_root: &Path,
+    exe: &Path,
+    data_dir: Option<&Path>,
+    now_ms: u64,
+) -> io::Result<bool> {
     if let Some(running) = running_generation_from_exe_path(exe) {
         return mark_boot_healthy_core(install_root, Some(&running), now_ms);
     }
     if let Some(bundle) = macos_app_bundle_from_exe(exe) {
-        let state_root = resolve_state_root_for_exe(install_root, exe);
-        return mark_macos_boot_healthy_core(&state_root, &bundle, now_ms);
+        let state_root = resolve_state_root_for_exe(install_root, exe, data_dir);
+        return Ok(
+            commit_boot_started_from_bundle(install_root, &state_root, &bundle, now_ms)?
+                || mark_macos_boot_healthy_core(&state_root, &bundle, now_ms)?,
+        );
     }
     mark_boot_healthy_core(install_root, None, now_ms)
 }
@@ -1268,6 +1301,27 @@ fn stage_and_activate_core(
     updates_dir_opt: Option<&Path>,
     timeout_ms: u64,
 ) -> io::Result<(CurrentPointer, PathBuf)> {
+    stage_and_activate_core_with_hook(
+        install_root,
+        version,
+        archive_path_arg,
+        updates_dir_opt,
+        timeout_ms,
+        |_| {},
+    )
+}
+
+fn stage_and_activate_core_with_hook<F>(
+    install_root: &Path,
+    version: &str,
+    archive_path_arg: &str,
+    updates_dir_opt: Option<&Path>,
+    timeout_ms: u64,
+    mut after_stage_hook: F,
+) -> io::Result<(CurrentPointer, PathBuf)>
+where
+    F: FnMut(&Path),
+{
     let _stage_guard = STAGE_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -1312,8 +1366,10 @@ fn stage_and_activate_core(
         let hash = content_hash_payload(&payload_root)?;
         failed_generation = format_generation_id(version, &hash)?;
         failed_phase = "stage";
+        let _candidate_lease = acquire_generation_lease(install_root, &failed_generation)?;
         let staged = stage_generation(install_root, &payload_root, version, &hash)?;
         drop(payload_root);
+        after_stage_hook(install_root);
 
         failed_phase = "switch";
         let archive_keep = archive_path.clone();
@@ -1342,7 +1398,14 @@ fn stage_and_activate_core(
         let pending = begin_pending_boot(&next_pointer, fallback_good, switch_now)?;
         write_pending_boot_file(install_root, &pending, &archive_keep, timeout_ms)?;
         let switch_res = if prior_pending_rollback.is_some() {
-            write_pointer_atomic(install_root, &next_pointer).map(|()| next_pointer)
+            if !generation_dir(install_root, &staged.generation)?.is_dir() {
+                Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "candidate generation is not materialized",
+                ))
+            } else {
+                write_pointer_atomic(install_root, &next_pointer).map(|()| next_pointer)
+            }
         } else {
             activate_generation(install_root, &staged.generation, switch_now)
         };
@@ -1506,7 +1569,7 @@ impl VersionUpdater {
             return String::new();
         };
         let state_root = std::env::current_exe()
-            .map(|exe| resolve_state_root_for_exe(&root, &exe))
+            .map(|exe| resolve_state_root_for_exe(&root, &exe, nsh_core::data_dir().as_deref()))
             .unwrap_or(root);
         let path = state_root.join("state").join("update-result.json");
         read_update_result_json_with(|| retry_on_windows_lock(|| fs::read_to_string(&path)))
@@ -1519,7 +1582,7 @@ impl VersionUpdater {
             Err(_) => return false,
         };
         let state_root = std::env::current_exe()
-            .map(|exe| resolve_state_root_for_exe(&root, &exe))
+            .map(|exe| resolve_state_root_for_exe(&root, &exe, nsh_core::data_dir().as_deref()))
             .unwrap_or(root);
         let last = match read_update_result(&state_root) {
             Ok(r) => r,
@@ -1583,7 +1646,8 @@ impl VersionUpdater {
         generation: String,
         archive_path: String,
     ) -> Result<(), JsError> {
-        let updates_dir = nsh_core::data_dir().map(|d| d.join("updates"));
+        let data_dir = nsh_core::data_dir();
+        let updates_dir = data_dir.as_ref().map(|d| d.join("updates"));
         let work: Result<(), String> = blocking(move || {
             let root = resolve_root_or_current(&install_root).map_err(|e| e.to_string())?;
             let bridge = crate::platform::current_bridge();
@@ -1641,7 +1705,7 @@ impl VersionUpdater {
                 let _ = cleanup_unreferenced_updater_backups(&dir_root, &active_sidecar_exes);
                 refresh_macos_launch_services(&dir_root);
                 if let Some(backup_path) = backup_opt {
-                    let state_root = resolve_state_root_for_exe(&root, &exe);
+                    let state_root = resolve_state_root_for_exe(&root, &exe, data_dir.as_deref());
                     let candidate_ver = parse_bundle_short_version(&dir_root)
                         .or_else(|| (!generation.trim().is_empty()).then(|| generation.clone()))
                         .unwrap_or_else(|| "candidate".to_string());
@@ -1778,10 +1842,11 @@ impl VersionUpdater {
     /// Commits candidate boot as healthy (`update-result.json` outcome `ok`, `previous`
     /// preserved for rollback, `pending-boot.json` removed so outer stops rollback watch).
     pub async fn mark_boot_healthy(install_root: String) -> Result<bool, JsError> {
+        let data_dir = nsh_core::data_dir();
         let res: io::Result<bool> = blocking(move || {
             let root = resolve_root_or_current(&install_root)?;
             let exe = std::env::current_exe()?;
-            mark_boot_healthy_for_exe(&root, &exe, now_unix_ms())
+            mark_boot_healthy_for_exe(&root, &exe, data_dir.as_deref(), now_unix_ms())
         })
         .await
         .map_err(|e| JsError::Error(e.to_string()))?;
@@ -2649,23 +2714,23 @@ mod tests {
             stage_and_activate_core(&root, "0.1.0", &a1.to_string_lossy(), None, 20_000).unwrap();
 
         let flat_exe = root.join("Cairn.exe");
-        assert!(!mark_boot_healthy_for_exe(&root, &flat_exe, p1.switched_at_unix_ms + 50).unwrap());
+        assert!(!mark_boot_healthy_for_exe(&root, &flat_exe, None, p1.switched_at_unix_ms + 50).unwrap());
         assert!(root.join("state/pending-boot.json").is_file());
 
         let v1_exe = root.join("versions").join(&p1.generation).join("Cairn.exe");
-        assert!(mark_boot_healthy_for_exe(&root, &v1_exe, p1.switched_at_unix_ms + 60).unwrap());
+        assert!(mark_boot_healthy_for_exe(&root, &v1_exe, None, p1.switched_at_unix_ms + 60).unwrap());
         assert!(!root.join("state/pending-boot.json").exists());
 
         let a2 = root.join("v2.zip");
         make_zip_archive(&a2, "v2");
         let (p2, _) =
             stage_and_activate_core(&root, "0.2.0", &a2.to_string_lossy(), None, 20_000).unwrap();
-        assert!(!mark_boot_healthy_for_exe(&root, &v1_exe, p2.switched_at_unix_ms + 50).unwrap());
+        assert!(!mark_boot_healthy_for_exe(&root, &v1_exe, None, p2.switched_at_unix_ms + 50).unwrap());
         assert!(root.join("state/pending-boot.json").is_file());
         assert_eq!(read_pointer(&root).unwrap().unwrap().generation, p2.generation);
 
         let v2_exe = root.join("versions").join(&p2.generation).join("Cairn.exe");
-        assert!(mark_boot_healthy_for_exe(&root, &v2_exe, p2.switched_at_unix_ms + 100).unwrap());
+        assert!(mark_boot_healthy_for_exe(&root, &v2_exe, None, p2.switched_at_unix_ms + 100).unwrap());
         assert!(!root.join("state/pending-boot.json").exists());
         let _ = retry_on_windows_lock(|| fs::remove_dir_all(&root));
     }
@@ -3179,6 +3244,53 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    /// The new version starts while the supervisor of the version that installed it watches
+    /// `pending-boot.json` in `started_from`.
+    #[cfg(unix)]
+    fn macos_start_after_update(tag: &str, started_from: impl Fn(&Path, &Path) -> PathBuf) {
+        let root = temp_dir(tag);
+        let bundle = root.join("Cairn.app");
+        let data = root.join("data");
+        let archive = root.join("download-0.2.0.tar.gz");
+        make_fake_macos_app_bundle(&bundle, "0.1.0");
+        make_macos_bundle_tar_gz(&archive, "0.2.0");
+        let backup = install_macos_app_bundle_with_rollback_backup(&bundle, &archive)
+            .unwrap()
+            .expect("rollback backup preserved");
+        let install_root = bundle.join("Contents").join("MacOS");
+        let watched = started_from(&install_root, &data);
+        write_macos_pending_boot(
+            &watched, "0.2.0", "0.1.0", &archive, &bundle, &backup, 20_000, 1000,
+        )
+        .unwrap();
+
+        let exe = install_root.join("Cairn");
+        assert!(
+            mark_boot_healthy_for_exe(&install_root, &exe, Some(&data), 2000).unwrap(),
+            "the new version must report its healthy start where the old one looks"
+        );
+
+        assert!(!watched.join("state").join("pending-boot.json").exists());
+        assert!(!install_root.join("state").exists(), "nothing stays in the released app");
+        let result = read_update_result(&data).unwrap().unwrap();
+        assert_eq!(result.outcome, UpdateOutcome::Ok);
+        assert_eq!(result.generation, "0.2.0");
+        assert!(!mark_boot_healthy_for_exe(&install_root, &exe, Some(&data), 3000).unwrap());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn macos_update_from_a_version_that_keeps_its_state_in_the_bundle_stays() {
+        macos_start_after_update("macos-from-bundle", |install_root, _| install_root.to_path_buf());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn macos_update_from_a_version_that_keeps_its_state_in_the_data_folder_stays() {
+        macos_start_after_update("macos-from-data", |_, data| data.to_path_buf());
+    }
+
     #[cfg(unix)]
     #[test]
     fn macos_post_boot_rollback_restores_n_minus_1_and_retains_archive() {
@@ -3285,6 +3397,130 @@ mod tests {
         assert_eq!(res.generation, "0.2.0");
         let launches = fs::read_to_string(&open_log).unwrap();
         assert!(launches.lines().count() >= 2);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn stage_and_activate_protects_candidate_from_concurrent_post_commit_gc() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-vu-stage-gc-race-{}-{}",
+            std::process::id(),
+            next_scratch_seq()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let g1 = "0.1.1-111111111111";
+        let g2 = "0.1.2-222222222222";
+        for g in [g1, g2] {
+            fs::create_dir_all(root.join("versions").join(g)).unwrap();
+            fs::write(root.join("versions").join(g).join("Cairn.exe"), g).unwrap();
+        }
+        write_pointer_atomic(
+            &root,
+            &CurrentPointer {
+                generation: g2.to_string(),
+                previous: Some(g1.to_string()),
+                switched_at_unix_ms: 100,
+            },
+        )
+        .unwrap();
+
+        let updates = root.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        let archive = updates.join("download-0.1.3.zip");
+        make_zip_archive(&archive, "v3-candidate");
+
+        let mut retired_during_stage = Vec::new();
+        let (ptr, _) = stage_and_activate_core_with_hook(
+            &root,
+            "0.1.3",
+            &archive.to_string_lossy(),
+            None,
+            20_000,
+            |install_root| {
+                let leased = read_leased_generations(install_root);
+                retired_during_stage =
+                    retire_stale_generations(install_root, g2, g1, &leased, 500).unwrap();
+            },
+        )
+        .expect("staging must survive concurrent post-commit GC");
+
+        assert!(retired_during_stage.is_empty());
+        assert!(ptr.generation.starts_with("0.1.3-"));
+        assert_eq!(ptr.previous.as_deref(), Some(g2));
+        assert!(root.join("versions").join(&ptr.generation).is_dir());
+        assert!(read_leased_generations(&root).contains(&ptr.generation));
+        let leases_dir = root.join("state").join("leases");
+        let remaining_leases = fs::read_dir(&leases_dir)
+            .map(|rd| rd.flatten().count())
+            .unwrap_or(0);
+        assert_eq!(remaining_leases, 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn restage_while_pending_boot_protects_new_candidate_from_concurrent_gc() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-vu-restage-gc-race-{}-{}",
+            std::process::id(),
+            next_scratch_seq()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let g1 = "0.1.1-111111111111";
+        let g2 = "0.1.2-222222222222";
+        for g in [g1, g2] {
+            fs::create_dir_all(root.join("versions").join(g)).unwrap();
+            fs::write(root.join("versions").join(g).join("Cairn.exe"), g).unwrap();
+        }
+        write_pointer_atomic(
+            &root,
+            &CurrentPointer {
+                generation: g2.to_string(),
+                previous: Some(g1.to_string()),
+                switched_at_unix_ms: 100,
+            },
+        )
+        .unwrap();
+        let updates = root.join("updates");
+        fs::create_dir_all(&updates).unwrap();
+        let archive2 = updates.join("download-0.1.2.zip");
+        make_zip_archive(&archive2, "v2-pending");
+        write_pending_boot_file(
+            &root,
+            &PendingBoot {
+                candidate: g2.to_string(),
+                rollback_to: g1.to_string(),
+                started_at_unix_ms: 100,
+            },
+            &archive2,
+            20_000,
+        )
+        .unwrap();
+
+        let archive3 = updates.join("download-0.1.3.zip");
+        make_zip_archive(&archive3, "v3-restaged");
+
+        let mut retired_during_restage = Vec::new();
+        let (ptr, _) = stage_and_activate_core_with_hook(
+            &root,
+            "0.1.3",
+            &archive3.to_string_lossy(),
+            None,
+            20_000,
+            |install_root| {
+                let leased = read_leased_generations(install_root);
+                retired_during_restage =
+                    retire_stale_generations(install_root, g2, g1, &leased, 500).unwrap();
+            },
+        )
+        .expect("restage must survive concurrent post-commit GC");
+
+        assert!(retired_during_restage.is_empty());
+        assert!(ptr.generation.starts_with("0.1.3-"));
+        assert_eq!(ptr.previous.as_deref(), Some(g1));
+        assert!(root.join("versions").join(&ptr.generation).is_dir());
+        let (pending, _, _) = read_pending_boot_entry(&root).unwrap().unwrap();
+        assert_eq!(pending.candidate, ptr.generation);
+        assert_eq!(pending.rollback_to, g1);
         let _ = fs::remove_dir_all(&root);
     }
 }

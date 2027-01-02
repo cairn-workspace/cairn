@@ -107,6 +107,18 @@ function fakeAntigravity(script: PromptScript) {
             ]);
           } else {
             frame([
+              {
+                kind: 'tool_call_started',
+                callId: `tc-${prompts.length}`,
+                tool: 'list_tasks',
+                input: {},
+              },
+              {
+                kind: 'tool_call_ended',
+                callId: `tc-${prompts.length}`,
+                result: { ok: true },
+                isError: false,
+              },
               { kind: 'text_delta', text: 'done' },
               { kind: 'turn_ended', outcome: { kind: 'completed' } },
             ]);

@@ -2,7 +2,7 @@ import type { OarStreamRecord } from "../api/types";
 import { type ReportPhase, TRACE_TEXT, type TraceLocale } from "../i18n/trace";
 import { toolEntry } from "../i18n/tools";
 import { formatTurnTitle } from "./work-trace-disclosure";
-import { describeTool, projectConversationTimeline, obj, stepMark, str, type WorkStep } from "./work-trace";
+import { describeTool, projectConversationTimeline, obj, stepMark, str, WORKSPACE_CHECKOUT_STEP_TITLE, type WorkStep } from "./work-trace";
 
 export { TRACE_TEXT, type TraceLocale };
 
@@ -11,6 +11,7 @@ export function resolveTraceLocale(chosen: string | null | undefined): TraceLoca
 }
 
 export function toolTitle(step: Pick<WorkStep, "tool" | "title">, locale: TraceLocale): string {
+  if (step.title === WORKSPACE_CHECKOUT_STEP_TITLE) return TRACE_TEXT[locale].workingDirCreated;
   return step.tool ? toolEntry(step.tool)[locale] : step.title;
 }
 

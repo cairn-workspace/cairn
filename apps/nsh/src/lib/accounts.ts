@@ -3,7 +3,7 @@ import {
   ACCOUNT_VENDOR_NAMES,
   type AccountVendor,
   accountVendorOfProvider,
-  accountVendorReportsQuota,
+  accountVendorShowsQuota,
   idOfAccountIdIdentity,
   isAccountVendor,
   providerAliasesOf,
@@ -130,7 +130,7 @@ export function accountDisplay(account: MachineAccountEntry, vendor?: string): A
     rawLabel !== account.id &&
     rawLabel !== rawIdentity &&
     (!cleanIdentity || rawLabel !== vendorLabel);
-  const supportsQuota = resolvedVendor ? accountVendorReportsQuota(resolvedVendor) : true;
+  const supportsQuota = resolvedVendor ? accountVendorShowsQuota(resolvedVendor) : true;
   if (isCustomLabel) {
     return {
       primary: rawLabel,
@@ -260,10 +260,14 @@ function hasResetPassed(w: MachineAccountWindow, now: number): boolean {
 
 export type AccountQuotaPoolId = ModelFamilyQuotaGroup;
 
+type AccountQuotaPeriod = "fiveHour" | "weekly" | "other";
+
 interface QuotaWindowEntry {
   line: QuotaLine;
   pool: AccountQuotaPoolId | null;
-  period: "fiveHour" | "weekly" | "other";
+  period: AccountQuotaPeriod;
+  /** Counts every model of its pool, not one model. */
+  wide: boolean;
 }
 
 /**
@@ -284,7 +288,7 @@ export function antigravityPoolOfWindow(w: MachineAccountWindow): AccountQuotaPo
   return null;
 }
 
-function quotaWindowPeriod(w: MachineAccountWindow): "fiveHour" | "weekly" | "other" {
+function quotaWindowPeriod(w: MachineAccountWindow): AccountQuotaPeriod {
   if (w.durationMs === SEVEN_DAY_MS) return "weekly";
   if (w.durationMs === FIVE_HOUR_MS) return "fiveHour";
   const tag = `${w.id ?? ""} ${w.name ?? ""}`.toLowerCase();
@@ -297,10 +301,12 @@ function visibleQuotaEntries(account: MachineAccountEntry, now: number): QuotaWi
   return (account.usage?.windows ?? []).flatMap((w, i) => {
     if (typeof w.usedPercent !== "number" || hasResetPassed(w, now)) return [];
     const left = Math.round(Math.max(0, Math.min(100, 100 - w.usedPercent)) * 10) / 10;
+    const pool = antigravityPoolOfWindow(w);
     return [
       {
-        pool: antigravityPoolOfWindow(w),
+        pool,
         period: quotaWindowPeriod(w),
+        wide: pool !== null || w.scope?.kind !== "model",
         line: {
           id: w.id ?? w.name ?? String(i),
           label: quotaPeriod(w),
@@ -338,272 +344,60 @@ export function accountQuotaStatusTagKey(account: MachineAccountEntry, now: numb
   return null;
 }
 
-// Single numeric source of truth for quota slot heights in both UI surfaces.
-// Slot count and order are derived from the provider's quota schema (Antigravity has
-// two pools x two periods = 4 semantic slots, Starter 1; CodeBuddy has one cycle
-// slot; Claude/Codex single-pool 5h+weekly providers have 2; Doubao shows its real
-// reported windows), never from arbitrary response order.
 export const QUOTA_ROW_HEIGHT_PX = 18;
-export const QUOTA_STACK_GAP_PX = 4;
 
-interface QuotaSlotSpec {
-  key: string;
-  pool: AccountQuotaPoolId | null;
-  period: "fiveHour" | "weekly";
-  label: string;
-}
-
-export type AccountQuotaSlot =
-  | { kind: "line"; line: QuotaLine }
-  | { kind: "placeholder"; key: string; label: string };
-
+/**
+ * What an account shows about its quota: windows the provider reported, the way
+ * back in when it is signed out, or nothing. An account without numbers, for
+ * whatever reason, shows nothing.
+ */
 export type AccountQuotaBodyModel =
-  | { kind: "unsupported"; slotCount: number }
-  | { kind: "syncing"; slotCount: number }
-  | {
-      kind: "notice";
-      noticeKind: "cooldown" | "failed" | "idle" | "webAuth";
-      retryAfterSec?: number;
-      slotCount: number;
-    }
-  | { kind: "auth"; slotCount: number }
-  | {
-      kind: "rows";
-      slots: readonly AccountQuotaSlot[];
-      allLines: readonly QuotaLine[];
-    };
+  | { kind: "none" }
+  | { kind: "auth" }
+  | { kind: "rows"; rows: readonly QuotaLine[]; all: readonly QuotaLine[] };
 
-/**
- * Starter-tier Antigravity quota only exposes a single Gemini weekly window
- * (no 5h or Claude/GPT buckets). Gate weekly-only slots strictly on a confirmed
- * Starter `plan` badge so partial reads on Pro or unknown-tier accounts never
- * collapse the 4-slot schema.
- */
-function isAntigravityWeeklyOnlySchema(account: MachineAccountEntry): boolean {
-  const plan = account.plan?.toLowerCase() ?? "";
-  if (plan.includes("pro") || plan.includes("ultra")) return false;
-  return plan.includes("starter");
+const POOL_ORDER: readonly (AccountQuotaPoolId | null)[] = ["gemini", "3p", null];
+const PERIOD_ORDER: readonly AccountQuotaPeriod[] = ["fiveHour", "other", "weekly"];
+const POOL_NAME: Readonly<Record<AccountQuotaPoolId, string>> = { gemini: "Gemini", "3p": "Claude/GPT" };
+const MAX_QUOTA_ROWS = 4;
+
+function quotaRowLine(entry: QuotaWindowEntry): QuotaLine {
+  if (entry.pool === null) return entry.line;
+  const period =
+    entry.period === "weekly" ? t("libAccounts.period.weekly") : t("libAccounts.period.fiveHours");
+  return { ...entry.line, label: `${POOL_NAME[entry.pool]} · ${period}` };
 }
 
-function isDualPoolQuotaAccount(account: MachineAccountEntry, vendor?: string): boolean {
-  if (vendor === "antigravity") return true;
-  return (account.usage?.windows ?? []).some((w) => antigravityPoolOfWindow(w) !== null);
-}
-
-function usesSingleCycleSlotSchema(vendor?: string): boolean {
-  return vendor === "codebuddy";
-}
-
-const DOUBAO_MAX_QUOTA_ROWS = 4;
-
-function quotaSlotSpecs(account: MachineAccountEntry, vendor?: string): readonly QuotaSlotSpec[] {
-  const fiveH = t("libAccounts.period.fiveHours");
-  const weekly = t("libAccounts.period.weekly");
-  if (vendor === "antigravity" && isAntigravityWeeklyOnlySchema(account)) {
-    return [{ key: "gemini:week", pool: "gemini", period: "weekly", label: `Gemini · ${weekly}` }];
-  }
-  if (isDualPoolQuotaAccount(account, vendor)) {
-    return [
-      { key: "gemini:5h", pool: "gemini", period: "fiveHour", label: `Gemini · ${fiveH}` },
-      { key: "gemini:week", pool: "gemini", period: "weekly", label: `Gemini · ${weekly}` },
-      { key: "3p:5h", pool: "3p", period: "fiveHour", label: `Claude/GPT · ${fiveH}` },
-      { key: "3p:week", pool: "3p", period: "weekly", label: `Claude/GPT · ${weekly}` },
-    ];
-  }
-  if (usesSingleCycleSlotSchema(vendor)) {
-    return [{ key: "cycle", pool: null, period: "fiveHour", label: t("libAccounts.period.quotaFallback") }];
-  }
-  return [
-    { key: "short", pool: null, period: "fiveHour", label: fiveH },
-    { key: "weekly", pool: null, period: "weekly", label: weekly },
-  ];
-}
-
-export function accountQuotaSlotCount(
-  account: MachineAccountEntry,
-  vendor?: string,
-  now: number = Date.now(),
-): number {
-  if (vendor === "doubao" && !isDualPoolQuotaAccount(account, vendor)) {
-    const count = visibleQuotaEntries(account, now).length;
-    return count > 0 ? Math.min(count, DOUBAO_MAX_QUOTA_ROWS) : 1;
-  }
-  return quotaSlotSpecs(account, vendor).length;
-}
-
-export function accountQuotaBodyHeightPx(slotCount: number, gapPx: number): number {
-  return slotCount * QUOTA_ROW_HEIGHT_PX + Math.max(0, slotCount - 1) * gapPx;
-}
-
-function lineSlot(entry: QuotaWindowEntry, label?: string): AccountQuotaSlot {
-  return { kind: "line", line: label === undefined ? entry.line : { ...entry.line, label } };
-}
-
-function placeholderSlot(spec: QuotaSlotSpec): AccountQuotaSlot {
-  return { kind: "placeholder", key: spec.key, label: spec.label };
-}
-
-/**
- * Pure, mutually exclusive view-model for the fixed-height quota slot shared by
- * Models settings and the sidebar drill-down. Invariants:
- * - Slot count and positions come from the provider's quota schema
- *   (`quotaSlotSpecs` / `accountQuotaSlotCount`): full Antigravity has 4 semantic slots
- *   in canonical order (Gemini 5h, Gemini weekly, Claude/GPT 5h, Claude/GPT weekly),
- *   weekly-only Starter Antigravity has 1 slot, CodeBuddy has 1 cycle slot, Doubao
- *   renders its live windows (1 compact line when none are loaded), and other
- *   single-pool providers (Claude, Codex) have 2 slots.
- * - A slot's mapping never depends on server array order or sibling expiry.
- * - `auth` / `syncing` / `notice` / `unsupported` also report `slotCount` so
- *   callers render inside the schema-sized outer box (zero CLS).
- * - `syncing` (spinner) is only used while `quotaSync.refreshing` is true or for
- *   legacy callers without `quotaSync` on non-Doubao vendors. Doubao never spins
- *   indefinitely when `quotaSync` is absent or failed; `lastError: 'auth'` maps to
- *   `noticeKind: 'webAuth'` before cooldown text so users see the scan action.
- */
 export function accountQuotaBodyModel(
   account: MachineAccountEntry,
   supportsQuota = true,
   now: number = Date.now(),
-  vendor?: string,
 ): AccountQuotaBodyModel {
-  const specs = quotaSlotSpecs(account, vendor);
-  if (!supportsQuota) return { kind: "unsupported", slotCount: specs.length };
+  if (!supportsQuota) return { kind: "none" };
   const entries = visibleQuotaEntries(account, now);
   if (entries.length === 0) {
-    if (account.state && QUOTA_AUTH_TROUBLE_STATES.has(account.state)) {
-      return { kind: "auth", slotCount: specs.length };
-    }
-    const sync = account.quotaSync;
-    if (vendor === "doubao" && !isDualPoolQuotaAccount(account, vendor)) {
-      const dSlotCount = 1;
-      if (sync?.refreshing === true) {
-        return { kind: "syncing", slotCount: dSlotCount };
-      }
-      if (sync?.lastError === "auth") {
-        return { kind: "notice", noticeKind: "webAuth", slotCount: dSlotCount };
-      }
-      if (sync) {
-        const retryMs = (sync.nextRetryAt ?? 0) - now;
-        if (sync.lastError && sync.lastError !== "unsupported" && retryMs > 0) {
-          return {
-            kind: "notice",
-            noticeKind: "cooldown",
-            retryAfterSec: Math.max(1, Math.ceil(retryMs / 1000)),
-            slotCount: dSlotCount,
-          };
-        }
-        if (sync.lastError === "failed" || sync.lastError === "timeout" || sync.lastError === "rate_limited") {
-          return { kind: "notice", noticeKind: "failed", slotCount: dSlotCount };
-        }
-        if (retryMs > 0) {
-          return {
-            kind: "notice",
-            noticeKind: "cooldown",
-            retryAfterSec: Math.max(1, Math.ceil(retryMs / 1000)),
-            slotCount: dSlotCount,
-          };
-        }
-      }
-      return { kind: "notice", noticeKind: "webAuth", slotCount: dSlotCount };
-    }
-    if (sync !== undefined && sync !== null && sync.refreshing !== true) {
-      const retryMs = (sync.nextRetryAt ?? 0) - now;
-      if (retryMs > 0) {
-        return {
-          kind: "notice",
-          noticeKind: "cooldown",
-          retryAfterSec: Math.max(1, Math.ceil(retryMs / 1000)),
-          slotCount: specs.length,
-        };
-      }
-      if (sync.lastError) {
-        return { kind: "notice", noticeKind: "failed", slotCount: specs.length };
-      }
-      return { kind: "notice", noticeKind: "idle", slotCount: specs.length };
-    }
-    return { kind: "syncing", slotCount: specs.length };
+    return QUOTA_AUTH_TROUBLE_STATES.has(account.state ?? "") ? { kind: "auth" } : { kind: "none" };
   }
-  if (isDualPoolQuotaAccount(account, vendor)) {
-    const assigned: Record<string, AccountQuotaSlot> = {};
-    const used = new Set<QuotaWindowEntry>();
-    // Pass 1: match pool + period identity (5h may fall back to another period in same pool).
-    for (const spec of specs) {
-      const exact = entries.find(
-        (e) => !used.has(e) && e.pool === spec.pool && e.period === spec.period,
-      );
-      const fallback =
-        !exact && spec.period === "fiveHour"
-          ? entries.find((e) => !used.has(e) && e.pool === spec.pool && e.period === "other")
-          : undefined;
-      const found = exact ?? fallback;
-      if (found) {
-        used.add(found);
-        assigned[spec.key] = lineSlot(found, spec.label);
-      }
-    }
-    // Pass 2: live windows lacking pool metadata still fill their matching period slots in
-    // deterministic order, so no live window is ever hidden just because pool tags are absent.
-    const fillGroup = (group: readonly QuotaWindowEntry[], wantPeriod: "fiveHour" | "weekly") => {
-      let cursor = 0;
-      for (const spec of specs) {
-        if (cursor >= group.length) break;
-        if (assigned[spec.key] || spec.period !== wantPeriod) continue;
-        const entry = group[cursor];
-        cursor += 1;
-        if (!entry) continue;
-        used.add(entry);
-        assigned[spec.key] = lineSlot(entry);
-      }
-    };
-    const unusedSorted = (weekly: boolean) =>
-      entries
-        .filter((e) => !used.has(e) && (e.period === "weekly") === weekly)
-        .sort((a, b) => a.line.id.localeCompare(b.line.id));
-    fillGroup(unusedSorted(false), "fiveHour");
-    fillGroup(unusedSorted(true), "weekly");
-    const slots = specs.map((spec) => assigned[spec.key] ?? placeholderSlot(spec));
-    return { kind: "rows", slots, allLines: entries.map((e) => e.line) };
-  }
-  if (vendor === "doubao" && !isDualPoolQuotaAccount(account, vendor)) {
-    return {
-      kind: "rows",
-      slots: entries.slice(0, DOUBAO_MAX_QUOTA_ROWS).map((e) => lineSlot(e)),
-      allLines: entries.map((e) => e.line),
-    };
-  }
-  if (usesSingleCycleSlotSchema(vendor)) {
-    return {
-      kind: "rows",
-      slots: entries.slice(0, 1).map((e) => lineSlot(e)),
-      allLines: entries.map((e) => e.line),
-    };
-  }
-  const shortLines = entries.filter((e) => e.period !== "weekly");
-  const weeklyLines = entries.filter((e) => e.period === "weekly");
-  const primaryShort = shortLines[0];
-  const primaryWeekly = weeklyLines[0];
-  const s0 = specs[0];
-  const s1 = specs[1];
-  if (!s0 || !s1) return { kind: "rows", slots: [], allLines: entries.map((e) => e.line) };
-  let slot0: AccountQuotaSlot = placeholderSlot(s0);
-  let slot1: AccountQuotaSlot = placeholderSlot(s1);
-  if (primaryShort) {
-    slot0 = lineSlot(primaryShort);
-    const second = primaryWeekly ?? shortLines[1];
-    if (second) slot1 = lineSlot(second);
-  } else if (primaryWeekly) {
-    slot1 = lineSlot(primaryWeekly);
-  }
-  return { kind: "rows", slots: [slot0, slot1], allLines: entries.map((e) => e.line) };
-}
-
-export function showQuotaSyncingPlaceholder(
-  account: MachineAccountEntry,
-  supportsQuota = true,
-  now: number = Date.now(),
-): boolean {
-  if (!supportsQuota) return false;
-  return accountQuotaBodyModel(account, supportsQuota, now).kind === "syncing";
+  const ordered = [...entries].sort(
+    (a, b) =>
+      POOL_ORDER.indexOf(a.pool) - POOL_ORDER.indexOf(b.pool) ||
+      PERIOD_ORDER.indexOf(a.period) - PERIOD_ORDER.indexOf(b.period) ||
+      Number(b.wide) - Number(a.wide),
+  );
+  // A used-up week makes the shorter windows of the same models unusable.
+  const usedUp = new Set(
+    ordered.filter((e) => e.wide && e.period === "weekly" && e.line.left === 0).map((e) => e.pool),
+  );
+  // One model's own window stays in the tooltip when a wide one has the same period.
+  const rows = ordered.filter((entry) => {
+    if (entry.period !== "weekly" && usedUp.has(entry.pool)) return false;
+    return entry.wide || !ordered.some((e) => e.wide && e.pool === entry.pool && e.period === entry.period);
+  });
+  return {
+    kind: "rows",
+    rows: rows.slice(0, MAX_QUOTA_ROWS).map(quotaRowLine),
+    all: ordered.map(quotaRowLine),
+  };
 }
 
 export function pruneAccountFromMap<T extends Record<string, MachineVendorAccounts | undefined>>(
@@ -667,12 +461,10 @@ export function removeAccountDescriptionKey(
 
 export type DoubaoEmptyModelsReason =
   | { kind: "probe-error"; detail: string | null }
-  | { kind: "needs-web-quota" }
   | { kind: "empty" };
 
 export function doubaoEmptyModelsReason(
   hosts: readonly CairnMachine[],
-  now: number = Date.now(),
 ): DoubaoEmptyModelsReason {
   const connected = connectedAccountsOnHosts(hosts, "doubao");
   const candidateHosts = connected.length > 0 ? connected.map((c) => c.host) : hosts;
@@ -688,14 +480,6 @@ export function doubaoEmptyModelsReason(
     const runtimeErr = runtimeEntry?.error?.trim() || null;
     if (runtimeErr) {
       return { kind: "probe-error", detail: runtimeErr };
-    }
-  }
-  for (const { slot } of connected) {
-    for (const account of slot.accounts) {
-      const quota = accountQuotaBodyModel(account, true, now, "doubao");
-      if (quota.kind === "notice" && quota.noticeKind === "webAuth") {
-        return { kind: "needs-web-quota" };
-      }
     }
   }
   return { kind: "empty" };

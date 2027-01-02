@@ -43,3 +43,8 @@ export function assertPhaseTransition(from: Phase, to: Phase, cause?: 'stop'): v
     canTransitionPhase(from, to) || (cause === 'stop' && canStopTransitionPhase(from, to));
   if (!allowed) throw new PhaseTransitionError(from, to);
 }
+
+/** A research task whose turn ended: its result waits for the user to read it, and nothing is asked. */
+export function restsOnResult(row: { readonly mode: string; readonly phase: string }): boolean {
+  return row.mode === 'lookup' && row.phase === 'needs_input';
+}

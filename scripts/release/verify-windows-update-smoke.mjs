@@ -192,7 +192,12 @@ export function rewriteUpdaterConfigForLocalManifest(config, baseUrl) {
   };
 }
 
-export const CLOSE_BEHAVIOR_STORAGE_KEY = 'cairn.close-behavior.v1';
+/** The first key is for the app under test; the second for a previous version that still had the
+ * setting "when the window closes". */
+export const QUIT_ON_CLOSE_STORAGE = {
+  'cairn.release-check.quit-on-close': '1',
+  'cairn.close-behavior.v1': 'quit',
+};
 
 const SMOKE_SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SMOKE_REPO_ROOT = path.resolve(SMOKE_SCRIPT_DIR, '..', '..');
@@ -259,11 +264,7 @@ export function seedQuitOnCloseStorage({ workDir, env, appFolders }) {
       }
     }
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(
-      file,
-      JSON.stringify({ ...existing, [CLOSE_BEHAVIOR_STORAGE_KEY]: 'quit' }),
-      'utf8',
-    );
+    fs.writeFileSync(file, JSON.stringify({ ...existing, ...QUIT_ON_CLOSE_STORAGE }), 'utf8');
   }
   return files;
 }

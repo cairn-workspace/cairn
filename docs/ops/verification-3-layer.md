@@ -39,7 +39,7 @@ Skip Layer 1 for stateless helpers, copy changes, or pure visual tweaks.
 6. **Protocol schema purity & forward compatibility**: keep shared wire schemas structural (keep `.transform()` / `.preprocess()` normalization outside wire schema definitions) and preserve forward compatibility for unknown variants in lists.
 7. Implement until those tests pass on the minimal code path.
 8. Run the static gates that cover the touched surface:
-   - Backend acceptance CLI-only discipline: `node --test scripts/gates/backend-cli-acceptance-gate.test.mjs` and `node scripts/gates/eval-cli-only-gate.mjs`.
+   - Backend acceptance CLI-only discipline: `node --test scripts/gates/backend-cli-acceptance-gate.test.mjs`.
    - TLA+ runtime inventory and `Mut` pairing: `node --test scripts/gates/tla-inventory-gate.test.mjs`.
    - `CAIRN_API_OPS` policy completeness: verify every registered operation in `packages/shared/src/client-api/registry.ts` satisfies its contract test.
    - Repository hygiene: `pnpm exec biome check <paths>`, `node scripts/gates/file-lines-ratchet.mjs`, `node scripts/ops/quality/hygiene-ratchet.mjs`, and `node --test scripts/gates/knip-production-gate.test.mjs`.
@@ -62,19 +62,12 @@ After landing on `main`, these existing flows close the full-site loop:
 
 - **Checks on a running product**: `docs/ops/production-checks.md` (`scripts/ops/verify/agent-passage.mjs`).
 - **Upgrade and dirty-state migration**: `apps/nsh/test/journey-fixtures.ts` and `scripts/gates/drizzle-drift-gate.mjs`.
-- **Real-model behavioral regression**: `eval/README.md` (required when changing prompts, tools, memory, or drawings).
+- **Real-model behavioral regression**: `docs/ops/eval-playbook.md` (required when changing prompts, tools, memory, or drawings).
 
 ## Fix-and-Reverify Loop
 
 When any layer fails, fix the root cause (single path, minimal change) and re-run starting from the affected layer through Layer 3 until every applicable layer exits green.
 
-## Single-Source Path-to-Verification Matrix
-
-The canonical machine-readable mapping from changed file paths across all 8 subsystems (core agent chain, account pool routing, daemon/OAR runtime, state machines, DB migrations, native `apps/nsh` UI, security/auth, and release/CI ops) to mandatory gates lives in `scripts/gates/chain-verification-matrix.json` and is enforced fail-closed in CI by `scripts/gates/chain-verification-gate.mjs`.
-
-- **Core agent chain (`core-agent-chain`)**: any PR touching prompts, tools, memory, task dispatch, coordination, or compaction must add/update exam cases under `eval/` (or cite `[eval-covered-by: <case-id>]`) and report a `[core-eval-3x3]` JSON block from real Cairn CLI execution (`CAIRN_BEHAVIOR_MODEL=doubao/person-deepseek-v4-1-flash-261017 pnpm cairn eval run --suite <coordinator|memory|worker-tools> --repeats 3`, zero mocks, zero paid models) comparing `before` (`origin/main`, `repeats >= 3`, `incomplete: 0`) vs `after` (PR head, `repeats >= 3`, `incomplete: 0`) with measurable uplift (`after.pass > before.pass`, or `[refactor-non-regression: <reason>]` with `after.pass >= before.pass`).
-- **Non-core chains**: follow the matrix's targeted L2 red-on-parent, simulation/eval, TLA+, L3 `cairn` CLI, or Mac mini `apps/nsh` gates rather than redundant LLM repeats.
-
 ## Single Source of Truth
 
-This file and `scripts/gates/chain-verification-matrix.json` are the canonical definition of Cairn's verification workflow. Playbooks and agent docs point here rather than duplicating path lists.
+This file is the canonical definition of Cairn's verification workflow. Playbooks and agent docs point here rather than duplicating path lists.

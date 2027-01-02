@@ -33,7 +33,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 | `pnpm lint` | 运行 Biome 格式与 Lint 检查 |
 | `pnpm test` | 运行 Vitest 测试套件 |
 | `pnpm test:changed` | 仅运行当前 Git 改动影响到的测试（`scripts/testing/test-changed.mjs`） |
-| `pnpm cairn eval` | 运行 Coordinator 与 Worker 行为评测 |
+| `pnpm exec tsx eval/golden/run-golden-cli.mts` | 用真实模型运行十条 Golden 旅程 |
 | `pnpm prepush` | 执行推送前校验（`scripts/release/prepush.mjs`） |
 
 ## 测试分层
@@ -43,7 +43,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 | 单元与契约 | `packages/shared/test/`, `apps/server/test/`, `apps/daemon/test/` | 纯 Schema 不变量、SSOT 注册表、状态语义 helper 与负对照 |
 | 集成测试 | `integration/test/` | 真实启动的服务端、官网路由与链接检查（`integration/test/site-search.test.ts`） |
 | 原生桌面端 | `apps/nsh/` | 原生组件、信号状态与更新边界 |
-| 离线评测 | `eval/` | 确定性评估 Coordinator 编排与 Worker 执行闭环 |
+| Golden 旅程 | `eval/golden/` | 在真实服务器、执行机和模型上检查 Coordinator 与 Worker 的结果 |
 | 形式化验证 | `docs/tla/` | `StepClaim.tla`、`MergeGate.tla` 及 9 个运行时生命周期模型的 TLC 检查 |
 
 ## CI 门禁与棘轮清单（`scripts/gates/`）

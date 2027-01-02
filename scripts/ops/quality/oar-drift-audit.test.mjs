@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { auditOarCoverage, planDriftIssueAction } from './oar-drift-audit.mjs';
+import './oar-update-pr.test.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const SCRIPT = join(ROOT, 'scripts', 'ops', 'quality', 'oar-drift-audit.mjs');

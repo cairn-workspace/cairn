@@ -1,6 +1,7 @@
+import { computed, effect } from "nsh";
 import { ensureFreshMachineQuota } from "../../api/cairn-client";
 import { createQuotaEnsureGate, type QuotaEnsureTrigger } from "../../lib/quota-ensure";
-import { bootstrapData, hostConfig, runnersPopoverOpen, settingsOpen, settingsSection, sidebarAccountsDetailOpen, trayPopoverOpen } from "./state";
+import { bootstrapData, hostConfig, runnersPopoverOpen, settingsOpen, settingsSection, settingsMachineId, sidebarAccountsDetailOpen, trayPopoverOpen } from "./state";
 
 const gate = createQuotaEnsureGate({
   post: async (body) => {
@@ -14,9 +15,21 @@ const gate = createQuotaEnsureGate({
   },
 });
 
+/** Asks for fresh quotas when a machine's accounts come on screen, whichever way the owner got there. */
+export function refreshQuotaOnShow(shown: () => { id: string; online?: boolean } | null): void {
+  const machineId = computed(() => {
+    const machine = shown();
+    return machine?.online ? machine.id : null;
+  });
+  effect(() => {
+    const id = machineId();
+    if (id) requestQuotaEnsureFresh("open", "panel_open", [id]);
+  });
+}
+
 function quotaSurfaceVisible(): boolean {
   return (
-    (settingsOpen() && settingsSection() === "models") ||
+    (settingsOpen() && (settingsSection() === "models" || (settingsSection() === "machines" && Boolean(settingsMachineId())))) ||
     trayPopoverOpen() ||
     (runnersPopoverOpen() && sidebarAccountsDetailOpen())
   );

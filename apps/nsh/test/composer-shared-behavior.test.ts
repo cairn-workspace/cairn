@@ -1,10 +1,9 @@
 import { expect, test } from "nsh/test";
 import { mainComposerControlsWidth } from "../src/lib/composer-layout";
-import { defaultEffortFor, effortDisplayLabel } from "../src/lib/format";
+import { effortDisplayLabel } from "../src/lib/format";
 import {
   composerBottomControlsWidth,
   quotedComposerBody,
-  shouldClearPersistedDraft,
   shouldRestoreClearedQuote,
   shouldRestoreDraftText,
   withOptionalQuote,
@@ -30,7 +29,6 @@ test("quotedComposerBody and withOptionalQuote match legacy quote template inclu
 });
 
 test("composerBottomControlsWidth matches ConversationPane, TaskThreadTab, and SideChatTab legacy width formulas", () => {
-  const fixedEffortLevels = ["low", "medium", "high"];
   const cases = [
     { hasContextRing: true, hasVoiceButton: true, question: { canDismiss: () => true }, modelLabel: "DeepSeek V4", hasModelChoice: true, level: "high" as string | null },
     { hasContextRing: true, hasVoiceButton: false, question: { canDismiss: () => false }, modelLabel: "Claude Sonnet", hasModelChoice: true, level: null },
@@ -46,31 +44,21 @@ test("composerBottomControlsWidth matches ConversationPane, TaskThreadTab, and S
       modelLabel: c.modelLabel,
       effortLabel: c.hasModelChoice ? effortDisplayLabel(c.level ?? null) : "",
     });
-    const next = composerBottomControlsWidth({ ...c, thinkingLevel: c.level });
-    expect(next).toBe(legacy);
-  }
-
-  // TaskThreadTab / SideChatTab legacy: choice.thinkingLevel ?? defaultEffortFor(...)
-  for (const c of cases) {
-    const legacyLevel = c.level ?? defaultEffortFor(fixedEffortLevels, "medium");
-    const legacy = mainComposerControlsWidth({
-      hasContextRing: c.hasContextRing,
-      hasVoiceButton: c.hasVoiceButton,
-      question: c.question ? { canDismiss: c.question.canDismiss() } : null,
-      modelLabel: c.modelLabel,
-      effortLabel: c.hasModelChoice ? effortDisplayLabel(legacyLevel) : "",
-    });
-    const next = composerBottomControlsWidth({ ...c, thinkingLevel: legacyLevel });
+    const next = composerBottomControlsWidth({ ...c, thinkingLevels: c.level ? [c.level] : null });
     expect(next).toBe(legacy);
   }
 });
 
-test("draft clear/restore predicates match legacy truthiness on strings across all outcomes", () => {
+test("the room kept for the effort is the same whichever is chosen", () => {
+  const input = { hasContextRing: false, hasVoiceButton: true, question: null, modelLabel: "GPT", hasModelChoice: true };
+  const shortest = composerBottomControlsWidth({ ...input, thinkingLevels: ["low"] });
+  expect(composerBottomControlsWidth({ ...input, thinkingLevels: ["low", "medium", "high"] })).toBe(shortest);
+});
+
+test("words and quote come back only after a failed send into an empty box", () => {
   const texts = ["", "typed during flight", " "];
   for (const ok of [true, false]) {
     for (const currentText of texts) {
-      // Legacy branch shape: ok && !text -> clear; !ok && !text -> restore text
-      expect(shouldClearPersistedDraft({ ok, currentText })).toBe(ok && currentText === "");
       expect(shouldRestoreDraftText({ ok, currentText })).toBe(!ok && currentText === "");
       for (const currentQuotePresent of [true, false]) {
         expect(shouldRestoreClearedQuote({ ok, currentQuotePresent })).toBe(!ok && !currentQuotePresent);
@@ -79,20 +67,18 @@ test("draft clear/restore predicates match legacy truthiness on strings across a
   }
 });
 
-test("surface-level failure scenarios preserve exact TaskThread / SideChat / ConversationPane recovery boundaries", () => {
-  // Case 1: send failed while owner typed new text -> no clear, no text restore, no quote restore
+test("what the owner typed during a send is never replaced", () => {
+  // Case 1: send failed while owner typed new text -> no text restore, no quote restore
   const typedDuringFlight = { ok: false, currentText: "新打的字" };
   expect(shouldRestoreDraftText(typedDuringFlight)).toBe(false);
-  expect(shouldClearPersistedDraft(typedDuringFlight)).toBe(false);
   expect(shouldRestoreDraftText(typedDuringFlight) && shouldRestoreClearedQuote({ ok: false, currentQuotePresent: false })).toBe(false);
 
-  // Case 2: send failed with empty box and cleared quote -> SideChat and TaskThread restore both
+  // Case 2: send failed with empty box and cleared quote -> both come back
   const failedEmpty = { ok: false, currentText: "" };
   expect(shouldRestoreDraftText(failedEmpty)).toBe(true);
   expect(shouldRestoreClearedQuote({ ok: false, currentQuotePresent: false })).toBe(true);
 
-  // Case 3: send succeeded and box still empty -> only TaskThread clears persisted draft; SideChat does not call it
-  expect(shouldClearPersistedDraft({ ok: true, currentText: "" })).toBe(true);
+  // Case 3: send succeeded and the box is empty
   expect(shouldRestoreDraftText({ ok: true, currentText: "" })).toBe(false);
   expect(shouldRestoreClearedQuote({ ok: true, currentQuotePresent: false })).toBe(false);
 });

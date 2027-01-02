@@ -1,8 +1,10 @@
 import { Canvas, type CanvasRenderingContext2D, cleanup, effect, Path2D, reduceMotion, signal, untracked, View } from "nsh";
+import { isCompletedSidebarTodo } from "../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import type { CairnTodo } from "../api/types";
 import type { ThreadReportPhase } from "../lib/reported-tasks";
-import { mergeState, taskTone } from "../lib/task-standing";
-import { type BrandToneKey, resolveToneColor } from "./icons";
+import { mergeState, resultReady, taskTone } from "../lib/task-standing";
+import { motionActive } from "./app-focus";
+import { Icon, type BrandToneKey, resolveToneColor } from "./icons";
 
 const DASHES = 8;
 const RADIUS = 5.4;
@@ -16,12 +18,10 @@ const MARK_PATHS = {
   "check-circle": new Path2D("M5.4 8.3 7.54 10.43 10.72 6.26"),
   "x-circle": new Path2D("M10.25 5.75 8 8m0 0-2.25 2.25M8 8 5.75 5.75M8 8l2.25 2.25"),
   "minus-circle": new Path2D("M10.75 8h-5.5"),
-  help: new Path2D("M6.5 6.25v0c0-.966.784-1.75 1.75-1.75v0c.966 0 1.75.784 1.75 1.75v.125c0 1.036-.84 1.875-1.875 1.875H8V9"),
+  "git-merge": new Path2D("M6.25 5.25v5.5M9.75 10.75V8.5a2 2 0 0 0-2-2H6.25M9.75 5.25h.01"),
 } as const;
 
-const HELP_DOT = new Path2D("M8.5 11.25a.5.5 0 1 1-1 0 .5.5 0 0 1 1 0Z");
-
-export type SignState = "turning" | "still" | keyof typeof MARK_PATHS;
+export type SignState = "turning" | "still" | keyof typeof MARK_PATHS | "help";
 
 const isRing = (state: SignState): state is "turning" | "still" => state === "turning" || state === "still";
 
@@ -87,7 +87,7 @@ export function StateSign(props: { state: SignState; tone: BrandToneKey }) {
       cx.stroke();
     }
 
-    if (!isRing(state)) {
+    if (!isRing(state) && state !== "help") {
       cx.save();
       cx.translate(8, 8);
       cx.scale(GLYPH_SCALE, GLYPH_SCALE);
@@ -96,10 +96,6 @@ export function StateSign(props: { state: SignState; tone: BrandToneKey }) {
       cx.lineCap = "round";
       cx.lineWidth = 1.5;
       cx.stroke(MARK_PATHS[state]);
-      if (state === "help") {
-        cx.lineWidth = 1;
-        cx.stroke(HELP_DOT);
-      }
       cx.restore();
     }
 
@@ -112,29 +108,36 @@ export function StateSign(props: { state: SignState; tone: BrandToneKey }) {
       style={{
         width: 16,
         height: 16,
-        animationName: props.state === "turning" && !reduceMotion() ? "spin" : "none",
+        animationName: props.state === "turning" && motionActive() ? "spin" : "none",
         animationDuration: `${TURN_MS}ms`,
         animationTimingFunction: "linear",
         animationIterationCount: "infinite",
       }}
     >
-      <Canvas style={{ width: 16, height: 16 }} draw={draw} />
+      <If when={props.state === "help"}>
+        <Icon name="help" size={16} tone={props.tone} />
+      </If>
+      <If when={props.state !== "help"}>
+        <Canvas style={{ width: 16, height: 16 }} draw={draw} />
+      </If>
     </View>
   );
 }
 
 export function signOf(todo: CairnTodo): { state: SignState; tone: BrandToneKey } {
-  if (todo.archivedAt != null || todo.section === "archived" || todo.section === "closed") {
-    return { state: "minus-circle", tone: "muted" };
-  }
+  if (isCompletedSidebarTodo(todo)) return { state: "check-circle", tone: "muted" };
   const tone = taskTone(todo);
   if (todo.waitingOn || todo.quotaWait) return { state: "still", tone: "muted" };
+  if (todo.mergeConflict?.state === "stuck") return { state: "x-circle", tone: "error" };
   if (tone === "running" || mergeState(todo) === "shipping") return { state: "turning", tone: "muted" };
-  if (tone === "waiting") return { state: "help", tone };
+  if (resultReady(todo)) return { state: "check-circle", tone: "waiting" };
+  if (tone === "waiting") {
+    return { state: todo.phase === "waiting_merge" ? "git-merge" : "help", tone };
+  }
   if (tone === "error") return { state: "x-circle", tone };
   if (todo.phase === "queued" && todo.section !== "up_next") return { state: "turning", tone: "muted" };
   if (todo.phase === "todo" || todo.phase === "queued") return { state: "still", tone: "muted" };
-  return { state: todo.phase === "done" ? "check-circle" : "minus-circle", tone: "muted" };
+  return { state: "minus-circle", tone: "muted" };
 }
 
 export function reportSign(phase: ThreadReportPhase): { state: SignState; tone: BrandToneKey } {

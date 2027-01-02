@@ -524,24 +524,45 @@ fn read_pointer_generations(install_root: &Path) -> Option<(String, Option<Strin
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
+fn read_lease_generation_with<F>(
+    path: &Path,
+    should_retry: bool,
+    mut read_fn: F,
+) -> Option<String>
+where
+    F: FnMut() -> io::Result<String>,
+{
+    if let Ok(text) = retry_transient_lock_with(should_retry, 8, 25, || read_fn()) {
+        if let Some(g) = extract_json_string(&text, "generation") {
+            if is_valid_generation_id(&g) {
+                return Some(g);
+            }
+        }
+    }
+    path.file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|stem| is_valid_generation_id(stem))
+        .map(ToString::to_string)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
 fn read_leased_generations(install_root: &Path) -> Vec<String> {
     let mut leased = Vec::new();
     let leases_dir = install_root.join("state").join("leases");
     if let Ok(entries) = fs::read_dir(&leases_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if let Ok(text) = fs::read_to_string(&path) {
-                if let Some(g) = extract_json_string(&text, "generation") {
-                    if is_valid_generation_id(&g) {
-                        leased.push(g);
-                        continue;
-                    }
-                }
+            if path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with('.'))
+            {
+                continue;
             }
-            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                if is_valid_generation_id(stem) {
-                    leased.push(stem.to_string());
-                }
+            if let Some(g) = read_lease_generation_with(&path, cfg!(windows), || {
+                fs::read_to_string(&path)
+            }) {
+                leased.push(g);
             }
         }
     }
@@ -556,6 +577,19 @@ fn read_leased_generations(install_root: &Path) -> Vec<String> {
         }
     }
     leased
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn next_retired_target(retired_parent: &Path, name: &str, now_ms: u64) -> PathBuf {
+    let mut target = retired_parent.join(format!("{name}.{now_ms}"));
+    while target.exists() {
+        target = retired_parent.join(format!(
+            "{name}.{now_ms}.{}.{}",
+            std::process::id(),
+            next_tmp_seq()
+        ));
+    }
+    target
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -592,7 +626,7 @@ fn retire_stale_generations_after_commit(
         if fs::create_dir_all(&retired_parent).is_err() {
             break;
         }
-        let target = retired_parent.join(format!("{name}.{now_ms}.{}", next_tmp_seq()));
+        let target = next_retired_target(&retired_parent, &name, now_ms);
         if retry_transient_lock_with(cfg!(windows), 6, 40, || fs::rename(entry.path(), &target))
             .is_ok()
         {
@@ -645,6 +679,62 @@ fn rollback_pointer(root: &Path, watch: &BootWatch, reason: &str) -> io::Result<
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
+fn rollback_pointer_if_active_with<R>(
+    root: &Path,
+    watch: &BootWatch,
+    reason: &str,
+    read_fn: R,
+) -> io::Result<bool>
+where
+    R: FnMut(&Path) -> io::Result<String>,
+{
+    if !boot_watch_still_active_with(root, &watch.candidate, read_fn) {
+        return Ok(false);
+    }
+    rollback_pointer(root, watch, reason)?;
+    Ok(true)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn rollback_pointer_if_active(root: &Path, watch: &BootWatch, reason: &str) -> io::Result<bool> {
+    rollback_pointer_if_active_with(root, watch, reason, read_text_with_retry)
+}
+
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+const WAIT_OBJECT_0: u32 = 0x0000_0000;
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+const WAIT_TIMEOUT: u32 = 0x0000_0102;
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+const WAIT_INFINITE: u32 = 0xFFFF_FFFF;
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+const HANDOFF_RESTART_WAIT_TIMEOUT_MS: u32 = 60_000;
+
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn handoff_parent_wait_timeout_ms(launch_after: bool) -> u32 {
+    if launch_after {
+        HANDOFF_RESTART_WAIT_TIMEOUT_MS
+    } else {
+        WAIT_INFINITE
+    }
+}
+
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn wait_for_parent_exit_with<F>(parent_pid: u32, launch_after: bool, mut wait_fn: F) -> bool
+where
+    F: FnMut(u32, u32) -> Option<u32>,
+{
+    if parent_pid == 0 {
+        return true;
+    }
+    let timeout_ms = handoff_parent_wait_timeout_ms(launch_after);
+    match wait_fn(parent_pid, timeout_ms) {
+        None => true,
+        Some(WAIT_OBJECT_0) => true,
+        Some(_) => false,
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
 fn resolve_launch_generation_or_rollback_with<R>(
     install_root: &Path,
     mut read_fn: R,
@@ -657,10 +747,22 @@ where
     if install_root.join("versions").join(&generation).join("Cairn.exe").is_file() {
         return Ok(generation);
     }
-    if let Some(watch) = load_boot_watch(install_root, &generation, now_unix_ms()) {
-        rollback_pointer(install_root, &watch, "candidate-binary-missing")?;
-        if install_root.join("versions").join(&watch.rollback_to).join("Cairn.exe").is_file() {
-            return Ok(watch.rollback_to);
+    if let Some(watch) = load_boot_watch_with(install_root, &generation, now_unix_ms(), &mut read_fn) {
+        if rollback_pointer_if_active_with(
+            install_root,
+            &watch,
+            "candidate-binary-missing",
+            &mut read_fn,
+        )? {
+            if install_root.join("versions").join(&watch.rollback_to).join("Cairn.exe").is_file() {
+                return Ok(watch.rollback_to);
+            }
+        } else if let Ok(latest_text) = read_fn(&install_root.join("state").join("current.json")) {
+            if let Ok(latest_gen) = read_generation_from_pointer_json(&latest_text) {
+                if install_root.join("versions").join(&latest_gen).join("Cairn.exe").is_file() {
+                    return Ok(latest_gen);
+                }
+            }
         }
     }
     Err(invalid_data("active generation Cairn.exe is missing"))
@@ -935,9 +1037,10 @@ mod win {
                 Ok(c) => c,
                 Err(err) => {
                     if let Some(w) = &watch {
-                        rollback_pointer(&root, w, "candidate-spawn-failed")?;
-                        current_gen = w.rollback_to.clone();
-                        continue 'supervise;
+                        if rollback_pointer_if_active(&root, w, "candidate-spawn-failed")? {
+                            current_gen = w.rollback_to.clone();
+                            continue 'supervise;
+                        }
                     }
                     eprintln!("cairn-launcher: cannot spawn generation {current_gen}: {err}");
                     return Err(err);
@@ -962,12 +1065,18 @@ mod win {
                             }
                         }
                         if let Some(w) = &watch {
-                            rollback_pointer(&root, w, "candidate-exited-before-healthy")?;
-                            if !job.is_null() {
-                                unsafe { CloseHandle(job) };
+                            if rollback_pointer_if_active(
+                                &root,
+                                w,
+                                "candidate-exited-before-healthy",
+                            )? {
+                                if !job.is_null() {
+                                    unsafe { CloseHandle(job) };
+                                }
+                                current_gen = w.rollback_to.clone();
+                                continue 'supervise;
                             }
-                            current_gen = w.rollback_to.clone();
-                            continue 'supervise;
+                            trigger_post_commit_gc_async(&root, &current_gen);
                         }
                         if !job.is_null() {
                             unsafe { CloseHandle(job) };
@@ -977,14 +1086,24 @@ mod win {
                     None => {
                         if let Some(w) = &watch {
                             if boot_watch_timed_out(w.started_at_unix_ms, now_unix_ms(), w.timeout_ms) {
-                                let _ = child.kill();
-                                let _ = child.wait();
-                                rollback_pointer(&root, w, "boot-health-timeout")?;
-                                if !job.is_null() {
-                                    unsafe { CloseHandle(job) };
+                                if !boot_watch_still_active(&root, &w.candidate) {
+                                    watch = None;
+                                    trigger_post_commit_gc_async(&root, &current_gen);
+                                } else {
+                                    let _ = child.kill();
+                                    let _ = child.wait();
+                                    if rollback_pointer_if_active(&root, w, "boot-health-timeout")? {
+                                        if !job.is_null() {
+                                            unsafe { CloseHandle(job) };
+                                        }
+                                        current_gen = w.rollback_to.clone();
+                                        continue 'supervise;
+                                    }
+                                    if !job.is_null() {
+                                        unsafe { CloseHandle(job) };
+                                    }
+                                    return Ok(1);
                                 }
-                                current_gen = w.rollback_to.clone();
-                                continue 'supervise;
                             }
                         }
                         thread::sleep(Duration::from_millis(50));
@@ -1018,14 +1137,19 @@ mod win {
             return 0;
         }
 
-        if parent_pid != 0 {
+        let parent_exited = wait_for_parent_exit_with(parent_pid, launch_after, |pid, timeout_ms| {
             unsafe {
-                let h = OpenProcess(SYNCHRONIZE, 0, parent_pid);
-                if !h.is_null() {
-                    let _ = WaitForSingleObject(h, 60_000);
-                    CloseHandle(h);
+                let h = OpenProcess(SYNCHRONIZE, 0, pid);
+                if h.is_null() {
+                    return None;
                 }
+                let res = WaitForSingleObject(h, timeout_ms);
+                CloseHandle(h);
+                Some(res)
             }
+        });
+        if !parent_exited {
+            return 10;
         }
         let cur = match std::env::current_exe() {
             Ok(p) => p,
@@ -1616,9 +1740,248 @@ mod tests {
     }
 
     #[test]
+    fn read_lease_generation_retries_transient_windows_lock_for_non_gen_filename() {
+        let lease_path = PathBuf::from("state/leases/sidecar-worker.json");
+        let mut attempts = 0usize;
+        let leased_gen = read_lease_generation_with(&lease_path, true, || {
+            attempts += 1;
+            if attempts < 3 {
+                Err(io::Error::new(io::ErrorKind::PermissionDenied, "sharing violation"))
+            } else {
+                Ok("{\"generation\":\"0.1.9-abcd1234\"}".to_string())
+            }
+        });
+        assert_eq!(attempts, 3);
+        assert_eq!(leased_gen.as_deref(), Some("0.1.9-abcd1234"));
+    }
+
+    #[test]
+    fn retire_stale_generations_avoids_existing_retired_target_collision() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-launcher-gc-collide-{}-{}",
+            std::process::id(),
+            next_tmp_seq()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        for g in ["0.1.0-aaaa1111", "0.1.2-cccc3333", "0.1.3-dddd4444"] {
+            fs::create_dir_all(root.join("versions").join(g)).unwrap();
+            fs::write(root.join("versions").join(g).join("Cairn.exe"), g).unwrap();
+        }
+        fs::create_dir_all(root.join("state")).unwrap();
+        fs::write(
+            root.join("state").join("current.json"),
+            "{\"generation\":\"0.1.3-dddd4444\",\"previous\":\"0.1.2-cccc3333\",\"switchedAtUnixMs\":1}",
+        )
+        .unwrap();
+        let colliding = root.join("retired").join("0.1.0-aaaa1111.777");
+        fs::create_dir_all(&colliding).unwrap();
+
+        let moved = retire_stale_generations_after_commit(&root, "0.1.3-dddd4444", 777);
+        assert_eq!(moved, 1);
+        assert!(!root.join("versions").join("0.1.0-aaaa1111").exists());
+        assert!(colliding.exists());
+        assert_eq!(fs::read_dir(root.join("retired")).unwrap().count(), 2);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn outer_window_ex_style_uses_toolwindow_to_stay_off_taskbar() {
         let ex_style = outer_window_ex_style();
         assert_ne!(ex_style & WS_EX_TOOLWINDOW, 0);
         assert_eq!(ex_style & WS_EX_APPWINDOW, 0);
+    }
+
+    #[test]
+    fn rollback_pointer_if_active_skips_after_healthy_commit_or_restage() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-launcher-rb-guard-{}-{}",
+            std::process::id(),
+            next_tmp_seq()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("state")).unwrap();
+        let watch = BootWatch {
+            candidate: "0.1.2-bbbb2222".to_string(),
+            rollback_to: "0.1.1-aaaa1111".to_string(),
+            timeout_ms: 20_000,
+            archive_path: "C:\\updates\\0.1.2.zip".to_string(),
+            started_at_unix_ms: 1_000,
+        };
+        let committed_ptr = format_pointer_json("0.1.2-bbbb2222", Some("0.1.1-aaaa1111"), 2_000);
+        let committed_res = r#"{"outcome":"ok","generation":"0.1.2-bbbb2222"}"#;
+        fs::write(root.join("state/current.json"), &committed_ptr).unwrap();
+        fs::write(root.join("state/update-result.json"), committed_res).unwrap();
+        assert!(!rollback_pointer_if_active(&root, &watch, "boot-health-timeout").unwrap());
+        assert_eq!(fs::read_to_string(root.join("state/current.json")).unwrap(), committed_ptr);
+        assert_eq!(fs::read_to_string(root.join("state/update-result.json")).unwrap(), committed_res);
+
+        let restaged_ptr = format_pointer_json("0.1.3-cccc3333", Some("0.1.1-aaaa1111"), 3_000);
+        let restaged_pending = r#"{"candidate":"0.1.3-cccc3333","rollbackTo":"0.1.1-aaaa1111","timeoutMs":20000}"#;
+        fs::write(root.join("state/current.json"), &restaged_ptr).unwrap();
+        fs::write(root.join("state/pending-boot.json"), restaged_pending).unwrap();
+        assert!(!rollback_pointer_if_active(&root, &watch, "boot-health-timeout").unwrap());
+        assert_eq!(fs::read_to_string(root.join("state/current.json")).unwrap(), restaged_ptr);
+        assert_eq!(fs::read_to_string(root.join("state/pending-boot.json")).unwrap(), restaged_pending);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rollback_pointer_if_active_executes_when_pending_boot_matches_candidate() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-launcher-rb-exec-{}-{}",
+            std::process::id(),
+            next_tmp_seq()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("state")).unwrap();
+        let watch = BootWatch {
+            candidate: "0.1.2-bbbb2222".to_string(),
+            rollback_to: "0.1.1-aaaa1111".to_string(),
+            timeout_ms: 20_000,
+            archive_path: "C:\\updates\\0.1.2.zip".to_string(),
+            started_at_unix_ms: 1_000,
+        };
+        fs::write(
+            root.join("state/current.json"),
+            format_pointer_json("0.1.2-bbbb2222", Some("0.1.1-aaaa1111"), 2_000),
+        ).unwrap();
+        fs::write(
+            root.join("state/pending-boot.json"),
+            r#"{"candidate":"0.1.2-bbbb2222","rollbackTo":"0.1.1-aaaa1111","timeoutMs":20000}"#,
+        ).unwrap();
+        let mut reads = 0usize;
+        let rolled = rollback_pointer_if_active_with(&root, &watch, "boot-health-timeout", |p| {
+            reads += 1;
+            fs::read_to_string(p)
+        }).unwrap();
+        assert!(rolled);
+        assert_eq!(reads, 1);
+        assert_eq!(
+            read_generation_from_pointer_json(&fs::read_to_string(root.join("state/current.json")).unwrap()).unwrap(),
+            "0.1.1-aaaa1111"
+        );
+        assert!(!root.join("state/pending-boot.json").exists());
+        let res = fs::read_to_string(root.join("state/update-result.json")).unwrap();
+        assert_eq!(extract_json_string(&res, "outcome").as_deref(), Some("rolled-back"));
+        assert_eq!(extract_json_string(&res, "reason").as_deref(), Some("boot-health-timeout"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn post_commit_gc_preserves_in_flight_staging_lease_and_ignores_temp_files() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-launcher-staging-lease-{}-{}",
+            std::process::id(),
+            next_tmp_seq()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        for g in ["0.1.0-aaaa1111", "0.1.1-bbbb2222", "0.1.2-cccc3333", "0.1.3-dddd4444"] {
+            fs::create_dir_all(root.join("versions").join(g)).unwrap();
+            fs::write(root.join("versions").join(g).join("Cairn.exe"), g).unwrap();
+        }
+        fs::create_dir_all(root.join("state").join("leases")).unwrap();
+        fs::write(
+            root.join("state").join("current.json"),
+            "{\"generation\":\"0.1.2-cccc3333\",\"previous\":\"0.1.1-bbbb2222\",\"switchedAtUnixMs\":1}",
+        )
+        .unwrap();
+        fs::write(
+            root.join("state").join("leases").join("staging-1234-1.json"),
+            "{\"generation\":\"0.1.3-dddd4444\"}",
+        )
+        .unwrap();
+        fs::write(
+            root.join("state").join("leases").join(".staging-1234-2.tmp"),
+            "{\"generation\":\"0.1.0-aaaa1111\"}",
+        )
+        .unwrap();
+
+        let moved = retire_stale_generations_after_commit(&root, "0.1.2-cccc3333", 999);
+        assert_eq!(moved, 1);
+        assert!(!root.join("versions").join("0.1.0-aaaa1111").exists());
+        assert!(root.join("versions").join("0.1.1-bbbb2222").exists());
+        assert!(root.join("versions").join("0.1.2-cccc3333").exists());
+        assert!(root.join("versions").join("0.1.3-dddd4444").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+    #[test]
+    fn missing_candidate_binary_skips_rollback_and_follows_concurrent_restage() {
+        let root = std::env::temp_dir().join(format!(
+            "cairn-launcher-missing-restage-{}-{}",
+            std::process::id(),
+            next_tmp_seq()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("state")).unwrap();
+        fs::create_dir_all(root.join("versions/0.1.1-aaaa1111")).unwrap();
+        fs::write(root.join("versions/0.1.1-aaaa1111/Cairn.exe"), "OLD").unwrap();
+        fs::create_dir_all(root.join("versions/0.1.3-cccc3333")).unwrap();
+        fs::write(root.join("versions/0.1.3-cccc3333/Cairn.exe"), "NEW").unwrap();
+
+        let restaged_ptr = format_pointer_json("0.1.3-cccc3333", Some("0.1.1-aaaa1111"), 3_000);
+        let restaged_pending =
+            r#"{"candidate":"0.1.3-cccc3333","rollbackTo":"0.1.1-aaaa1111","timeoutMs":20000}"#;
+
+        fs::write(
+            root.join("state/current.json"),
+            format_pointer_json("0.1.2-bbbb2222", Some("0.1.1-aaaa1111"), 2_000),
+        )
+        .unwrap();
+        fs::write(
+            root.join("state/pending-boot.json"),
+            r#"{"candidate":"0.1.2-bbbb2222","rollbackTo":"0.1.1-aaaa1111","timeoutMs":20000}"#,
+        )
+        .unwrap();
+
+        let mut pending_reads = 0usize;
+        let gen_id = resolve_launch_generation_or_rollback_with(&root, |path| {
+            let text = fs::read_to_string(path)?;
+            if path.file_name().and_then(|n| n.to_str()) == Some("pending-boot.json") {
+                pending_reads += 1;
+                if pending_reads == 1 {
+                    fs::write(root.join("state/current.json"), &restaged_ptr).unwrap();
+                    fs::write(root.join("state/pending-boot.json"), restaged_pending).unwrap();
+                }
+            }
+            Ok(text)
+        })
+        .unwrap();
+
+        assert_eq!(gen_id, "0.1.3-cccc3333");
+        assert_eq!(
+            fs::read_to_string(root.join("state/current.json")).unwrap(),
+            restaged_ptr
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("state/pending-boot.json")).unwrap(),
+            restaged_pending
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+    #[test]
+    fn handoff_parent_wait_uses_infinite_for_quit_and_refuses_timeout_for_restart() {
+        assert_eq!(handoff_parent_wait_timeout_ms(false), WAIT_INFINITE);
+        assert_eq!(handoff_parent_wait_timeout_ms(true), HANDOFF_RESTART_WAIT_TIMEOUT_MS);
+
+        let mut seen = Vec::new();
+        assert!(wait_for_parent_exit_with(0, false, |pid, tmo| {
+            seen.push((pid, tmo));
+            Some(WAIT_TIMEOUT)
+        }));
+        assert!(seen.is_empty());
+
+        assert!(wait_for_parent_exit_with(4242, false, |pid, tmo| {
+            seen.push((pid, tmo));
+            Some(WAIT_OBJECT_0)
+        }));
+        assert_eq!(seen, vec![(4242, WAIT_INFINITE)]);
+
+        assert!(wait_for_parent_exit_with(4242, true, |_, _| None));
+        assert!(!wait_for_parent_exit_with(4242, true, |pid, tmo| {
+            assert_eq!(pid, 4242);
+            assert_eq!(tmo, HANDOFF_RESTART_WAIT_TIMEOUT_MS);
+            Some(WAIT_TIMEOUT)
+        }));
+        assert!(!wait_for_parent_exit_with(4242, false, |_, _| Some(WAIT_INFINITE)));
     }
 }

@@ -1,13 +1,14 @@
 import { join } from 'node:path';
-import { accountDirFor, type DoubaoUsageDeps, startDoubaoWebQrLogin } from '@cairn/oar-runtime';
+import {
+  accountDirFor,
+  DOUBAO_WEB_LOGIN_URL,
+  sanitizeDoubaoCookieHeader,
+  writeDoubaoWebSession,
+} from '@cairn/oar-runtime';
 import { ACCOUNT_VENDOR_NAMES, type MachineAccountLoginEventBody } from '@cairn/shared';
 import type { ActiveLoginEntry, RunnerAccountVendor, StoredAccountMeta } from './types.js';
 
-// Narrow local context interface keeps this module free of type-only import cycles
-// with login.ts (dependency-cruiser tracks import type edges).
-
-const DOUBAO_WEB_QR_LOGIN_TIMEOUT_MS = 285_000;
-const DOUBAO_WEB_QR_DEFAULT_POLL_INTERVAL_MS = 2_000;
+const DOUBAO_WEB_LOGIN_TIMEOUT_MS = 285_000;
 
 interface DoubaoWebQuotaLoginRequest {
   readonly loginId: string;
@@ -16,18 +17,10 @@ interface DoubaoWebQuotaLoginRequest {
   readonly onEvent: (event: MachineAccountLoginEventBody) => void | Promise<void>;
 }
 
-/**
- * Signs in the Doubao web quota cookie session via `startDoubaoWebQrLogin` and emits the
- * standard runner login events (`starting` -> `scan` with PNG base64 -> `completed`/`failed`/`cancelled`).
- * Per-account `web-session.json` lives inside `<home>/accounts/doubao/<accountId>` so sibling
- * Doubao accounts never overwrite each other's cookies. Session is persisted atomically by
- * `startDoubaoWebQrLogin` before `completed` is emitted; cancel/fail leaves any prior session intact.
- */
 interface DoubaoWebLoginContext {
   readonly home: string;
   readonly activeLogins: Map<string, ActiveLoginEntry>;
-  readonly doubaoUsageDeps?: DoubaoUsageDeps;
-  readonly doubaoWebPollIntervalMs?: number;
+  readonly doubaoWebLoginTimeoutMs?: number;
   accountCliEnv(vendor: RunnerAccountVendor, accountId: string): Record<string, string>;
   ensureAccount(
     vendor: RunnerAccountVendor,
@@ -42,6 +35,11 @@ interface DoubaoWebLoginContext {
   onAccountSignedIn?(vendor: RunnerAccountVendor, accountId: string): void;
   cancelLogin(loginId: string): boolean;
 }
+
+type WebCookieWaitOutcome =
+  | { readonly kind: 'submitted'; readonly cookie: string }
+  | { readonly kind: 'cancelled' }
+  | { readonly kind: 'timed_out' };
 
 export async function runDoubaoWebQuotaLogin(
   ctx: DoubaoWebLoginContext,
@@ -72,74 +70,78 @@ export async function runDoubaoWebQuotaLogin(
       loginEnv.DOUBAO_WEB_SESSION_FILE?.trim() ||
       join(accountDirFor(ctx.home, vendor, targetAccountId), 'web-session.json');
 
-    let latestQr: string | undefined;
-    let scannedNotified = false;
+    const timeoutMs = ctx.doubaoWebLoginTimeoutMs ?? DOUBAO_WEB_LOGIN_TIMEOUT_MS;
+    const waitOutcome = new Promise<WebCookieWaitOutcome>((resolve) => {
+      let settled = false;
+      const finish = (outcome: WebCookieWaitOutcome) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        controller.signal.removeEventListener('abort', onAbort);
+        entry.submitCode = undefined;
+        entry.rejectCode = undefined;
+        resolve(outcome);
+      };
+      const onAbort = () => finish({ kind: 'cancelled' });
+      const timer = setTimeout(() => finish({ kind: 'timed_out' }), timeoutMs);
+      timer.unref?.();
+      if (controller.signal.aborted) {
+        finish({ kind: 'cancelled' });
+        return;
+      }
+      controller.signal.addEventListener('abort', onAbort, { once: true });
+      entry.submitCode = (cookie: string) => finish({ kind: 'submitted', cookie });
+      entry.rejectCode = () => finish({ kind: 'cancelled' });
+    });
 
-    const result = await startDoubaoWebQrLogin(
-      {
-        env: { ...loginEnv, DOUBAO_WEB_SESSION_FILE: sessionPath },
-        sessionPath,
-        timeoutMs: DOUBAO_WEB_QR_LOGIN_TIMEOUT_MS,
-        pollIntervalMs: ctx.doubaoWebPollIntervalMs ?? DOUBAO_WEB_QR_DEFAULT_POLL_INTERVAL_MS,
-        signal: controller.signal,
-        onScan: (qrPngBase64) => {
-          latestQr = qrPngBase64;
-          void emit({ loginId, vendor, state: 'scan', qr: qrPngBase64 });
-        },
-        onStatus: (status) => {
-          if (status === 'scanned' && !scannedNotified) {
-            scannedNotified = true;
-            void emit({
-              loginId,
-              vendor,
-              state: 'scan',
-              ...(latestQr !== undefined ? { qr: latestQr } : {}),
-              identity: 'qr:scanned',
-            });
-          }
-        },
-      },
-      ctx.doubaoUsageDeps,
-    );
+    await emit({ loginId, vendor, state: 'scan', url: DOUBAO_WEB_LOGIN_URL });
+    const outcome = await waitOutcome;
 
-    if (result.kind === 'logged_in') {
-      const meta = ctx.ensureAccount(
-        vendor,
-        targetAccountId,
-        label?.trim() || ACCOUNT_VENDOR_NAMES.doubao,
-      );
-      ctx.clearSuspension(vendor, targetAccountId);
-      ctx.resetAccountProbeCache(vendor, targetAccountId);
-      ctx.saveState();
-      ctx.notifyChange();
-      ctx.onAccountSignedIn?.(vendor, targetAccountId);
-      const resolvedIdentity =
-        meta.lastIdentity ??
-        (scannedNotified ? label?.trim() || ACCOUNT_VENDOR_NAMES.doubao : undefined);
-      await emit({
-        loginId,
-        vendor,
-        state: 'completed',
-        accountId: targetAccountId,
-        ...(resolvedIdentity !== undefined ? { identity: resolvedIdentity } : {}),
-      });
-      return;
-    }
-
-    if (result.kind === 'cancelled' || controller.signal.aborted) {
+    if (outcome.kind === 'cancelled' || controller.signal.aborted) {
       await emit({ loginId, vendor, state: 'cancelled' });
       return;
     }
 
-    const error =
-      result.reason === 'expired'
-        ? '豆包网页二维码已过期，请重新发起扫码'
-        : result.reason === 'refused'
-          ? '豆包网页扫码被拒绝，请重新扫码'
-          : result.reason === 'timed_out'
-            ? '等待豆包扫码确认超时，请重新发起'
-            : result.detail || '豆包网页额度扫码失败';
-    await emit({ loginId, vendor, state: 'failed', error });
+    if (outcome.kind === 'timed_out') {
+      await emit({
+        loginId,
+        vendor,
+        state: 'failed',
+        error: '等待豆包登录超时，请重新发起',
+      });
+      return;
+    }
+
+    const sanitized = sanitizeDoubaoCookieHeader(outcome.cookie);
+    if (sanitized === null) {
+      await emit({
+        loginId,
+        vendor,
+        state: 'failed',
+        error: '未检测到有效的豆包登录会话，请在窗口中完成登录后重试',
+      });
+      return;
+    }
+
+    writeDoubaoWebSession({ cookie: sanitized, updatedAt: new Date().toISOString() }, sessionPath);
+    const meta = ctx.ensureAccount(
+      vendor,
+      targetAccountId,
+      label?.trim() || ACCOUNT_VENDOR_NAMES.doubao,
+    );
+    ctx.clearSuspension(vendor, targetAccountId);
+    ctx.resetAccountProbeCache(vendor, targetAccountId);
+    ctx.saveState();
+    ctx.notifyChange();
+    ctx.onAccountSignedIn?.(vendor, targetAccountId);
+    const resolvedIdentity = meta.lastIdentity;
+    await emit({
+      loginId,
+      vendor,
+      state: 'completed',
+      accountId: targetAccountId,
+      ...(resolvedIdentity !== undefined ? { identity: resolvedIdentity } : {}),
+    });
   } catch (error) {
     if (controller.signal.aborted) {
       await emit({ loginId, vendor, state: 'cancelled' });
@@ -152,6 +154,8 @@ export async function runDoubaoWebQuotaLogin(
       });
     }
   } finally {
+    entry.submitCode = undefined;
+    entry.rejectCode = undefined;
     ctx.activeLogins.delete(loginId);
     endLogin();
   }

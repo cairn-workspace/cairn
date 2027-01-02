@@ -48,6 +48,8 @@ export type StreamRecord = z.infer<typeof streamRecordSchema>;
 
 export const streamFileRecordSchema = streamRecordSchema.extend({
   v: z.literal(STREAM_RECORD_FORMAT_VERSION),
+  /** The server added this record, so the runner's own numbering does not count it. */
+  serverOwned: z.literal(true).optional(),
 });
 export type StreamFileRecord = z.infer<typeof streamFileRecordSchema>;
 
@@ -274,6 +276,7 @@ export const streamReadRequestSchema = z
     afterSeq: z.number().int().min(0).optional(),
     beforeSeq: z.number().int().positive().optional(),
     limit: z.number().int().positive().max(1000).default(100),
+    fold: z.boolean().optional(),
   })
   .refine((input) => input.afterSeq === undefined || input.beforeSeq === undefined, {
     message: 'afterSeq and beforeSeq are exclusive windows',
@@ -301,6 +304,10 @@ export const streamReadQuerySchema = z
     afterSeq: z.coerce.number().int().min(0).optional(),
     beforeSeq: z.coerce.number().int().positive().optional(),
     limit: z.coerce.number().int().positive().max(1000).default(100),
+    fold: z
+      .literal('1')
+      .transform(() => true)
+      .optional(),
   })
   .refine((input) => input.afterSeq === undefined || input.beforeSeq === undefined, {
     message: 'afterSeq and beforeSeq are exclusive windows',
@@ -515,6 +522,8 @@ export const oarSessionSchema = z.object({
   machineId: recordId.nullable(),
   projectId: recordId.nullable().optional(),
   account: oarSessionAccountSchema.nullable().optional(),
+  model: z.string().min(1).max(200).nullable().optional(),
+  switchingAccount: z.boolean().optional(),
   queuedInputs: z
     .array(z.object({ clientMessageId: nonBlankText, text: nonBlankText, at: epochMs }))
     .optional(),

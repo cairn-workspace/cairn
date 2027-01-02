@@ -26,6 +26,7 @@ import {
   type MachinePresenceBody,
   type MachinePresenceResponse,
   type MachineRecord,
+  type MachineScriptWatchEventBody,
   type MachineStreamEvent,
   type MachineSyncPayload,
   type MachineSyncResponse,
@@ -101,11 +102,11 @@ export const DEFAULT_UNAUTHORIZED_RETRY_DELAYS_MS: readonly number[] = [
 
 export const DEFAULT_TRANSIENT_RETRY_DELAYS_MS: readonly number[] = [250, 1_000, 3_000];
 
-const TRANSIENT_MACHINE_HTTP_STATUSES: readonly number[] = [502, 503, 504];
+export const TRANSIENT_MACHINE_HTTP_STATUSES: readonly number[] = [502, 503, 504];
 const TRANSIENT_MACHINE_ERROR_RE =
-  /\b(?:connection closed|econnreset|econnrefused|epipe|socket hang up|other side closed|fetch failed|und_err_socket)\b/i;
+  /\b(?:connection closed|econnreset|econnrefused|ehostunreach|enetunreach|etimedout|epipe|socket hang up|other side closed|fetch failed|und_err_socket)\b/i;
 
-function isTransientMachineFetchError(error: unknown): boolean {
+export function isTransientMachineFetchError(error: unknown): boolean {
   if (error instanceof Error && error.name === 'AbortError') return false;
   const msg = error instanceof Error ? error.message : String(error);
   if (TRANSIENT_MACHINE_ERROR_RE.test(msg)) return true;
@@ -118,6 +119,8 @@ function isTransientMachineFetchError(error: unknown): boolean {
 
 export interface MachineClientOpts {
   serverUrl: string;
+  fallbackServerUrls?: readonly string[];
+  onServerUrlChange?: (nextUrl: string) => void;
   getToken?: () => string;
   fetchImpl?: typeof fetch;
   onUnauthorized?: () => Promise<boolean>;
@@ -126,7 +129,7 @@ export interface MachineClientOpts {
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
-function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+export function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal?.aborted) {
       resolve();
@@ -235,13 +238,83 @@ export interface MachineApi {
 export class MachineClient implements MachineApi {
   private readonly fetchImpl: typeof fetch;
   private readonly unknownStreamEventWarnings = new Set<string>();
+  private activeServerUrl: string;
+  private readonly candidateUrls: string[];
+  private failoverInFlight: Promise<boolean> | null = null;
 
   constructor(private readonly opts: MachineClientOpts) {
     this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.activeServerUrl = opts.serverUrl.trim().replace(/\/+$/, '');
+    this.candidateUrls = [
+      ...new Set(
+        [this.activeServerUrl, ...(opts.fallbackServerUrls ?? [])]
+          .map((u) => u.trim().replace(/\/+$/, ''))
+          .filter(Boolean),
+      ),
+    ];
+  }
+
+  get serverUrl(): string {
+    return this.activeServerUrl;
+  }
+
+  setFallbackServerUrls(urls: readonly string[] | undefined): void {
+    const next = [
+      ...new Set(
+        [this.activeServerUrl, ...(urls ?? [])]
+          .map((u) => u.trim().replace(/\/+$/, ''))
+          .filter(Boolean),
+      ),
+    ];
+    this.candidateUrls.splice(0, this.candidateUrls.length, ...next);
+  }
+
+  async failoverServerUrl(signal?: AbortSignal): Promise<boolean> {
+    if (this.candidateUrls.length <= 1 || signal?.aborted) return false;
+    if (this.failoverInFlight !== null) return this.failoverInFlight;
+    const run = (async () => {
+      const current = this.activeServerUrl;
+      const ordered = [...this.candidateUrls.filter((u) => u !== current), current];
+      for (const candidate of ordered) {
+        if (signal?.aborted) return false;
+        const probeController = new AbortController();
+        const timer = setTimeout(() => probeController.abort(), 2_500);
+        timer.unref?.();
+        try {
+          const probeSignal = signal
+            ? AbortSignal.any([signal, probeController.signal])
+            : probeController.signal;
+          const res = await this.fetchImpl(
+            new URL('/api/remote/descriptor', `${candidate}/`).toString(),
+            {
+              method: 'GET',
+              signal: probeSignal,
+            },
+          );
+          if (res.ok) {
+            if (candidate !== current) {
+              this.activeServerUrl = candidate;
+              this.opts.onServerUrlChange?.(candidate);
+              return true;
+            }
+            return false;
+          }
+        } catch {
+          // Try next endpoint in priority order.
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      return false;
+    })().finally(() => {
+      if (this.failoverInFlight === run) this.failoverInFlight = null;
+    });
+    this.failoverInFlight = run;
+    return run;
   }
 
   private url(path: string): string {
-    return new URL(path, this.opts.serverUrl).toString();
+    return new URL(path, this.activeServerUrl).toString();
   }
 
   private async request<T>(
@@ -270,11 +343,26 @@ export class MachineClient implements MachineApi {
       });
     };
     const send = async (): Promise<Response> => {
-      if (opts.retryTransient !== true) return sendOnce();
+      const attemptOnce = async (): Promise<Response> => {
+        try {
+          return await sendOnce();
+        } catch (error) {
+          if (
+            this.candidateUrls.length > 1 &&
+            !opts.signal?.aborted &&
+            isTransientMachineFetchError(error) &&
+            (await this.failoverServerUrl(opts.signal))
+          ) {
+            return sendOnce();
+          }
+          throw error;
+        }
+      };
+      if (opts.retryTransient !== true) return attemptOnce();
       const delays = this.opts.transientRetryDelaysMs ?? DEFAULT_TRANSIENT_RETRY_DELAYS_MS;
       for (let attempt = 0; ; attempt += 1) {
         try {
-          const response = await sendOnce();
+          const response = await attemptOnce();
           if (
             !TRANSIENT_MACHINE_HTTP_STATUSES.includes(response.status) ||
             attempt >= delays.length ||
@@ -319,7 +407,7 @@ export class MachineClient implements MachineApi {
   }
 
   deviceProof(key: DeviceKey): Promise<DeviceProof | undefined> {
-    return proveDeviceKey(this.opts.serverUrl, key, this.fetchImpl);
+    return proveDeviceKey(this.activeServerUrl, key, this.fetchImpl);
   }
 
   async enroll(body: MachineEnrollBody & { apiKey: string }): Promise<MachineEnrollResponse> {
@@ -668,6 +756,17 @@ export class MachineClient implements MachineApi {
     });
   }
 
+  async reportScriptWatchEvent(
+    body: MachineScriptWatchEventBody,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request('POST', MACHINE_API_ROUTES.watchScriptEvent, {
+      body,
+      retryTransient: true,
+      ...(signal ? { signal } : {}),
+    });
+  }
+
   async diskCleanupReply(
     requestId: string,
     body: MachineDiskCleanupReply,
@@ -795,13 +894,33 @@ export class MachineClient implements MachineApi {
     heard();
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     try {
-      const res = await this.fetchImpl(this.url(MACHINE_API_ROUTES.stream), {
-        headers: {
-          accept: 'text/event-stream',
-          ...(token ? { authorization: `Bearer ${token}` } : {}),
-        },
-        signal: AbortSignal.any([signal, silent.signal]),
-      });
+      const streamUrl = this.url(MACHINE_API_ROUTES.stream);
+      const streamSignal = AbortSignal.any([signal, silent.signal]);
+      const streamHeaders = {
+        accept: 'text/event-stream',
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      };
+      let res: Response;
+      try {
+        res = await this.fetchImpl(streamUrl, {
+          headers: streamHeaders,
+          signal: streamSignal,
+        });
+      } catch (error) {
+        if (
+          this.candidateUrls.length > 1 &&
+          !signal.aborted &&
+          isTransientMachineFetchError(error) &&
+          (await this.failoverServerUrl(signal))
+        ) {
+          res = await this.fetchImpl(this.url(MACHINE_API_ROUTES.stream), {
+            headers: streamHeaders,
+            signal: streamSignal,
+          });
+        } else {
+          throw error;
+        }
+      }
       if (!res.ok || !res.body) throw new MachineApiError(res.status, 'stream unavailable');
       onConnected?.();
       reader = res.body.getReader();

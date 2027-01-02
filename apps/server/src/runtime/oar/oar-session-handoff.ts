@@ -4,6 +4,7 @@ import {
   accountVendorOfHarnessRuntime,
   type HarnessRuntime,
   type InputOrigin,
+  isRunnerVendorAccountQuotaBlocked,
   type OarHandoffTargetsResponse,
   oarSessionStatusSchema,
   parseStoredCapabilities,
@@ -133,19 +134,22 @@ export interface OarSessionHandoffDeps {
 
 import {
   collectHandoffFacts,
+  DIFF_NOT_READ,
   deterministicHandoffBrief,
   HANDOFF_BRIEF_MAX_CHARS,
   type HandoffFacts,
+  type HandoffResumeReason,
 } from './oar-handoff-facts.js';
 
 export { deterministicHandoffBrief, HANDOFF_BRIEF_MAX_CHARS, type HandoffFacts };
 
-const HANDOFF_SUMMARIZE_TIMEOUT_MS = 30_000;
+export const HANDOFF_SUMMARIZE_TIMEOUT_MS = 30_000;
 
 function handoffSummarizePrompt(input: OarHandoffSummarizerInput): string {
   return [
-    'Write a compact handoff brief (under 400 words) that lets another run continue this task in the same workspace.',
-    'Cover: the task goal, what has been done, the current workspace changes, and why the previous run stopped.',
+    'Write a compact handoff brief (under 400 words) for the Worker that continues this task in the same workspace and does the work itself.',
+    'Cover: the task goal, what has been done, what is next, and why the previous run stopped.',
+    'Write it from the text below only, and use no tools: you are in an empty folder on another machine, so a command here says nothing about the workspace.',
     'Never include secrets, tokens, or credentials; the input is already redacted, keep it that way.',
     '',
     `Task goal: ${input.goal}`,
@@ -153,8 +157,11 @@ function handoffSummarizePrompt(input: OarHandoffSummarizerInput): string {
     'Recent stream tail:',
     input.tail,
     '',
-    'Workspace `git diff --stat`:',
-    input.diffStat,
+    ...(input.diffStat === DIFF_NOT_READ
+      ? [
+          'The workspace changes are not known here. Say so, and tell the Worker to read `git status` and `git diff --stat` first.',
+        ]
+      : ['Workspace `git diff --stat`:', input.diffStat]),
     '',
     `Rate limit that parked the run: ${input.rateLimitLine}`,
   ].join('\n');
@@ -181,6 +188,22 @@ export function coordinatorHandoffSummarizer(deps: {
     if (!res.ok) return null;
     return res.text.trim() === '' ? null : res.text;
   };
+}
+
+/** The one way a hand-over gets its summary model, whoever starts the hand-over. */
+export function handoffSummarizerOf(ctx: {
+  readonly db: Db;
+  readonly secretBox: SecretBox;
+  readonly oarHandoffSummarize?: OarHandoffSummarize | undefined;
+  readonly oarCoordinatorSupervisor?: { readonly runOneShot: OarOneShotExecutor } | undefined;
+}): OarHandoffSummarize {
+  if (ctx.oarHandoffSummarize !== undefined) return ctx.oarHandoffSummarize;
+  const supervisor = ctx.oarCoordinatorSupervisor;
+  return coordinatorHandoffSummarizer({
+    db: ctx.db,
+    box: ctx.secretBox,
+    ...(supervisor !== undefined ? { oarOneShot: (req) => supervisor.runOneShot(req) } : {}),
+  });
 }
 
 function linkedProjectId(db: Db, sessionId: string): string | null {
@@ -446,6 +469,7 @@ export async function buildWorkerHandoffContinuationBrief(
     readonly linkedTodoRow?: TodoRow | undefined;
     readonly runtime?: string | undefined;
     readonly targetAccountId?: string | undefined;
+    readonly reason: HandoffResumeReason;
   },
 ): Promise<{
   readonly brief: string;
@@ -458,6 +482,7 @@ export async function buildWorkerHandoffContinuationBrief(
   const facts = await collectHandoffFacts(deps, {
     sessionId: input.sessionId,
     linkedTodoRow,
+    reason: input.reason,
   });
   return assembleHandoffBrief(deps, {
     facts,
@@ -468,7 +493,13 @@ export async function buildWorkerHandoffContinuationBrief(
 
 export async function handoffOarSession(
   deps: OarSessionHandoffDeps,
-  input: { sessionId: string; machineId?: string; accountId?: string; model?: TopModel | null },
+  input: {
+    sessionId: string;
+    machineId?: string;
+    accountId?: string;
+    model?: TopModel | null;
+    automatic?: boolean;
+  },
 ): Promise<OarHandoffResponse> {
   const row = teamSession(deps, input.sessionId);
   if (!isWorkspaceTaskRole(row.kind))
@@ -548,6 +579,7 @@ export async function handoffOarSession(
   const facts = await collectHandoffFacts(deps, {
     sessionId: input.sessionId,
     linkedTodoRow,
+    reason: 'rate_limited',
   });
   const { brief, summaryKind } = await assembleHandoffBrief(deps, {
     facts,
@@ -557,31 +589,80 @@ export async function handoffOarSession(
 
   const nextEpoch = row.runEpoch + 1;
   const vendor = accountVendorOfHarnessRuntime(route.runtime);
+  const now = nowMs();
+  const originMachineRow =
+    row.machineId === runner.id
+      ? runner
+      : row.machineId !== null
+        ? deps.db
+            .select()
+            .from(machine)
+            .where(and(eq(machine.id, row.machineId), eq(machine.teamId, deps.teamId)))
+            .get()
+        : undefined;
+  const resolveFromAccountId = (): string | undefined => {
+    const fromMeta = metadata?.accountId?.trim();
+    if (fromMeta) return fromMeta;
+    const records = deps.store.readAll(input.sessionId);
+    for (let i = records.length - 1; i >= 0; i -= 1) {
+      const rec = records[i];
+      if (rec?.kind !== 'lifecycle' || !rec.payload || typeof rec.payload !== 'object') continue;
+      const p = rec.payload as Record<string, unknown>;
+      if (p.event !== ACCOUNT_SWITCH_EVENT) continue;
+      if (p.state === 'switched' && typeof p.toAccountId === 'string' && p.toAccountId.trim()) {
+        return p.toAccountId.trim();
+      }
+      if (typeof p.fromAccountId === 'string' && p.fromAccountId.trim()) {
+        return p.fromAccountId.trim();
+      }
+    }
+    if (vendor !== null) {
+      const originPool = originMachineRow?.capabilities?.accounts?.[vendor];
+      if (originPool !== undefined) {
+        const scope = { vendor, model: route.wireModel };
+        const heldOther = originPool.accounts.find(
+          (entry) =>
+            entry.id !== targetAccountId &&
+            (entry.state === 'limited' ||
+              (typeof entry.limitedUntil === 'number' && entry.limitedUntil > now) ||
+              (typeof entry.cooldownUntil === 'number' && entry.cooldownUntil > now) ||
+              isRunnerVendorAccountQuotaBlocked(entry, now, scope)),
+        );
+        if (heldOther !== undefined) return heldOther.id;
+        const active = originPool.activeAccountId?.trim();
+        if (active) return active;
+      }
+    }
+    return undefined;
+  };
+  const fromAccountId = resolveFromAccountId();
   const summaryText = brief.trim().slice(0, 8000);
   try {
     if (
       vendor !== null &&
       targetAccountId !== undefined &&
-      metadata?.accountId !== undefined &&
-      targetAccountId !== metadata.accountId
+      fromAccountId !== undefined &&
+      targetAccountId !== fromAccountId
     ) {
-      const fromRow = runner.capabilities?.accounts?.[vendor]?.accounts?.find(
-        (entry) => entry.id === metadata.accountId,
-      );
-      const toRow = runner.capabilities?.accounts?.[vendor]?.accounts?.find(
-        (entry) => entry.id === targetAccountId,
-      );
+      const originAccounts = originMachineRow?.capabilities?.accounts?.[vendor]?.accounts ?? [];
+      const targetAccounts = runner.capabilities?.accounts?.[vendor]?.accounts ?? [];
+      const fromRow =
+        originAccounts.find((entry) => entry.id === fromAccountId) ??
+        targetAccounts.find((entry) => entry.id === fromAccountId);
+      const toRow =
+        targetAccounts.find((entry) => entry.id === targetAccountId) ??
+        originAccounts.find((entry) => entry.id === targetAccountId);
       await appendAccountSwitchStreamRecord(deps.store, input.sessionId, row.runEpoch, {
         event: ACCOUNT_SWITCH_EVENT,
         state: 'switched',
         vendor,
-        fromAccountId: metadata.accountId,
+        fromAccountId,
         toAccountId: targetAccountId,
         ...(fromRow?.label ? { fromLabel: fromRow.label } : {}),
         ...(toRow?.label ? { toLabel: toRow.label } : {}),
         machineName: machineRowDisplayName(runner),
         ...(summaryText ? { summary: summaryText } : {}),
-        automatic: false,
+        automatic: input.automatic === true,
       });
     } else {
       await appendWorkerCompactionStreamRecord(deps.store, input.sessionId, row.runEpoch, {
@@ -682,7 +763,6 @@ export async function handoffOarSession(
   const afterMeta = deps.store.readSessionMetadata(input.sessionId);
   deps.store.writeSessionMetadata(input.sessionId, {
     ...(afterMeta ?? {}),
-    ...(metadata?.prompt !== undefined ? { prompt: metadata.prompt } : {}),
     ...(route.modelChoice !== undefined ? { modelChoice: route.modelChoice } : {}),
     pendingModelSwitchEpoch: undefined,
   });
@@ -817,7 +897,6 @@ export async function applyWorkerShadowHandoff(
   const afterMeta = deps.store.readSessionMetadata(input.sessionId);
   deps.store.writeSessionMetadata(input.sessionId, {
     ...(afterMeta ?? {}),
-    ...(metadata?.prompt !== undefined ? { prompt: metadata.prompt } : {}),
     compaction: {
       lastAt: nowMs(),
       trigger: input.trigger,

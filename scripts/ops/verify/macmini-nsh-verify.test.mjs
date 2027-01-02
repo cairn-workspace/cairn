@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -7,6 +8,7 @@ import {
   buildIsolationPaths,
   buildRemoteRecordScript,
   buildRemoteScreenshotScript,
+  createSourceArchive,
   DEFAULT_LOCK_DIR,
   DEFAULT_RECORD_DURATION_SEC,
   DISCONNECTED_SHELL_MARKER,
@@ -161,6 +163,9 @@ test('isolation paths and generated scripts enforce mutex lock, detached /tmp wo
   assert.match(shotScript, /MIN_AUTO_GC_FREE_KB=10485760/);
   assert.match(shotScript, /MIN_HARD_FREE_KB=4194304/);
   assert.match(shotScript, /nsh test --target macos "\$TEST_REL"/);
+  assert.match(shotScript, /ensure_pinned_nsh/);
+  assert.match(shotScript, /cairn-nsh-cli/);
+  assert.doesNotMatch(shotScript, /\.local\/bin\/nsh/);
   assert.doesNotMatch(shotScript, /--foreground/);
   assert.match(
     shotScript,
@@ -181,6 +186,9 @@ test('isolation paths and generated scripts enforce mutex lock, detached /tmp wo
   assert.match(recScript, /ensure_disk_headroom/);
   assert.match(recScript, /insufficient disk space on host/);
   assert.match(recScript, /nsh test --target macos --display 1 --foreground "\$TEST_REL"/);
+  assert.match(recScript, /ensure_pinned_nsh/);
+  assert.match(recScript, /cairn-nsh-cli/);
+  assert.doesNotMatch(recScript, /\.local\/bin\/nsh/);
   assert.match(recScript, /nsh run --target macos --display 1 "\$TEST_REL"/);
   assert.doesNotMatch(recScript, /nsh run[^\n]*--foreground/);
   assert.match(recScript, /import ScreenCaptureKit/);
@@ -291,5 +299,62 @@ test('fixed verify slot paths are reused across runs with sccache size and cargo
     assert.match(script, /SCCACHE_CACHE_SIZE="\$\{SCCACHE_CACHE_SIZE:-10G\}"/);
     assert.match(script, /RUSTC_WRAPPER="\$\{RUSTC_WRAPPER:-\$\(command -v sccache\)\}"/);
     assert.match(script, /--max-cargo-bytes/);
+  }
+});
+
+test('createSourceArchive writes gzip-compressed tar.gz archives and remote scripts unpack with tar -xzf', () => {
+  const paths = buildIsolationPaths('gzip-check');
+  assert.match(paths.tarPath, /\.tar\.gz$/);
+
+  const shotScript = buildRemoteScreenshotScript({
+    tag: 'gzip-check',
+    testRelpath: 'ShortcutsAndTooltips.test.tsx',
+  });
+  const recScript = buildRemoteRecordScript({
+    tag: 'gzip-check',
+    testRelpath: 'DialogUnifyAndScroll.test.tsx',
+    durationSec: 10,
+  });
+  for (const script of [shotScript, recScript]) {
+    assert.match(script, /tar -xzf "\$SRC_TAR" -C "\$WORKTREE"/);
+  }
+
+  const tmp = mkdtempSync(join(tmpdir(), 'cairn-gzip-test-'));
+  try {
+    const repo = join(tmp, 'repo');
+    mkdirSync(repo, { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: repo });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repo });
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repo });
+    writeFileSync(join(repo, 'base.txt'), 'hello-base\n');
+    execFileSync('git', ['add', 'base.txt'], { cwd: repo });
+    execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: repo });
+    writeFileSync(join(repo, 'overlay.txt'), 'hello-overlay\n');
+
+    const refOut = join(tmp, 'ref.tar.gz');
+    createSourceArchive(repo, 'HEAD', refOut);
+    const refMagic = readFileSync(refOut).subarray(0, 2);
+    assert.deepEqual([...refMagic], [0x1f, 0x8b]);
+
+    const overlayOut = join(tmp, 'overlay.tar.gz');
+    createSourceArchive(repo, 'HEAD', overlayOut, ['overlay.txt']);
+    const overlayMagic = readFileSync(overlayOut).subarray(0, 2);
+    assert.deepEqual([...overlayMagic], [0x1f, 0x8b]);
+    const unpackOverlay = join(tmp, 'unpack-overlay');
+    mkdirSync(unpackOverlay, { recursive: true });
+    execFileSync('tar', ['-xzf', overlayOut, '-C', unpackOverlay]);
+    assert.equal(readFileSync(join(unpackOverlay, 'base.txt'), 'utf8'), 'hello-base\n');
+    assert.equal(readFileSync(join(unpackOverlay, 'overlay.txt'), 'utf8'), 'hello-overlay\n');
+
+    const workOut = join(tmp, 'work.tar.gz');
+    createSourceArchive(repo, null, workOut);
+    const workMagic = readFileSync(workOut).subarray(0, 2);
+    assert.deepEqual([...workMagic], [0x1f, 0x8b]);
+    const unpackWork = join(tmp, 'unpack-work');
+    mkdirSync(unpackWork, { recursive: true });
+    execFileSync('tar', ['-xzf', workOut, '-C', unpackWork]);
+    assert.equal(readFileSync(join(unpackWork, 'overlay.txt'), 'utf8'), 'hello-overlay\n');
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
   }
 });

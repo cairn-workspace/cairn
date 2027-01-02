@@ -19,7 +19,6 @@ export function InlineComposer(props: {
   placeholder: string;
   busy: boolean;
   running?: boolean;
-  overPage?: boolean;
   autoFocus?: boolean;
   onFocusIn?: () => void;
   onFocusOut?: () => void;
@@ -32,6 +31,7 @@ export function InlineComposer(props: {
   onSend: () => void;
   onQueueSend?: () => void;
   onClose: () => void;
+  onPressOutside?: () => void;
 }) {
   const placed = () => anchorWithin(props.at, WIDTH, props.area);
   const words = () => props.session.text();
@@ -40,13 +40,16 @@ export function InlineComposer(props: {
     (props.action ? ACTION_ROOM : 0) +
     (props.leading ? LEADING_ROOM : 0) +
     (props.voice?.available() ? ACTION_ROOM : 0);
-  const singleRow = () =>
-    !words().includes("\n") && estimatedTextWidth(words() || props.placeholder) <= placed().width - taken();
+  const singleRow = () => {
+    if (words().includes("\n")) return false;
+    const room = placed().width - taken();
+    return estimatedTextWidth(props.placeholder) <= room && estimatedTextWidth(words()) <= room;
+  };
   effect(() => {
     cleanup(keymap.bind({ escape: () => props.onClose() }, { when: "always", overFocused: true }));
   });
   return (
-    <Overlay anchor={placed().anchor} placement={props.placement} offset={8} onCancel={() => props.onClose()}>
+    <Overlay anchor={placed().anchor} placement={props.placement} offset={8} onCancel={() => props.onClose()} onPressOutside={() => props.onPressOutside?.()}>
       <View
         onMouseEnter={() => props.onPointerEnter?.()}
         onMouseLeave={() => props.onPointerLeave?.()}
@@ -67,9 +70,9 @@ export function InlineComposer(props: {
           session={props.session}
           width={placed().width}
           autoFocus={props.autoFocus ?? true}
+          solid
           onFocusIn={props.onFocusIn}
           onFocusOut={props.onFocusOut}
-          overPage={props.overPage}
           placeholder={props.placeholder}
           singleRow={singleRow()}
           canSend={words().trim().length > 0}

@@ -66,6 +66,9 @@ describe('client-api SSOT path builders', () => {
     expect(api.oarSessionRecordsPath('s1', { viewKind: 'worker', limit: 50, beforeSeq: 12 })).toBe(
       '/api/oar/sessions/s1/records?viewKind=worker&limit=50&beforeSeq=12',
     );
+    expect(api.oarSessionRecordsPath('s1', { viewKind: 'worker', afterSeq: 42, limit: 1000 })).toBe(
+      '/api/oar/sessions/s1/records?viewKind=worker&limit=1000&afterSeq=42',
+    );
     expect(api.oarSessionInputPath('s1')).toBe('/api/oar/sessions/s1/input');
     expect(api.oarSessionInputPath('s1', 'msg/1')).toBe('/api/oar/sessions/s1/input/msg%2F1');
     expect(api.oarSessionStopPath('s1')).toBe('/api/oar/sessions/s1/stop');
@@ -84,7 +87,6 @@ describe('client-api SSOT path builders', () => {
     expect(api.schedulesActivityPath({ projectId: 'p1', status: 'failed', limit: 20 })).toBe(
       '/api/schedules/activity?projectId=p1&status=failed&limit=20',
     );
-    expect(api.projectTriggersSyncPath('p1')).toBe('/api/projects/p1/triggers/sync');
     expect(api.teamMcpConnectorsPath('t1')).toBe('/api/teams/t1/mcp-connectors');
     expect(api.teamMcpConnectorPath('t1', 'c1')).toBe('/api/teams/t1/mcp-connectors/c1');
     expect(api.teamMcpGithubDevicePath('t1', 'a1')).toBe(

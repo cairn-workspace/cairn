@@ -36,6 +36,8 @@ jobs:
         run: node scripts/testing/install-nsh.mjs --dest "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
       - name: Build the homepage window from the app
         run: node scripts/site/build-product-scene.mjs site/public/scene
+      - name: Build the eval session viewer from the app
+        run: node scripts/site/build-eval-viewer.mjs site/public/eval-viewer
       - env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pnpm --filter @cairn/site build

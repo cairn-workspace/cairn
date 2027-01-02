@@ -24,6 +24,7 @@ import {
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
+import { appendServerOarRecords } from '../src/runtime/oar/worker-dispatch-followup-store.js';
 import { openMemoryDb } from './test-db.js';
 
 const fsProbe = vi.hoisted(() => ({
@@ -86,6 +87,49 @@ function input(oarSeq: number, text: string, at = oarSeq + 1) {
 }
 
 describe('OAR stream store', () => {
+  test('the server adds records to a running epoch without using up a number of the runner', async () => {
+    const { db, teamId } = world();
+    const streamsDir = streamDir();
+    const open = () => new OarStreamStore({ db, streamsDir, now: () => 1000 });
+    const first = open();
+    const { id: sessionId } = await first.createSession({
+      teamId,
+      kind: 'worker',
+      runtime: 'antigravity',
+    });
+    const fromRunner = (store: OarStreamStore, ...records: ReturnType<typeof input>[]) =>
+      store.append({ sessionId, runEpoch: 1, records });
+    const fromServer = (store: OarStreamStore, text: string) =>
+      appendServerOarRecords(store, {
+        sessionId,
+        runEpoch: 1,
+        records: [{ kind: 'user', payload: { text } }],
+      });
+
+    await fromServer(first, 'server 1');
+    await fromRunner(first, input(0, 'runner 0'));
+    await fromServer(first, 'server 2');
+    await fromRunner(first, input(1, 'runner 1'));
+    await fromServer(first, 'server 3');
+
+    const restarted = open();
+    const resent = await fromRunner(restarted, input(1, 'runner 1'), input(2, 'runner 2'));
+    expect(resent).toMatchObject({ accepted: 1, duplicates: 1 });
+    await expect(fromRunner(restarted, input(2, 'another'))).rejects.toThrow('sequence conflict');
+    await expect(fromRunner(restarted, input(4, 'ahead'))).rejects.toThrow('expected 3, got 4');
+
+    const stored = open().readAll(sessionId);
+    expect(stored.map((r) => r.oarSeq)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(stored.map((r) => (r.payload as { text: string }).text)).toEqual([
+      'server 1',
+      'runner 0',
+      'server 2',
+      'runner 1',
+      'server 3',
+      'runner 2',
+    ]);
+  });
+
   test('migration creates session and stream checkpoint tables', () => {
     const { db } = world();
     const names = db
@@ -872,7 +916,7 @@ describe('OAR stream store', () => {
     expect(store.cacheStats().sessions).toBe(0);
   });
 
-  test('enforces bounded LRU session and record caps and skips caching oversized single sessions', async () => {
+  test('enforces bounded LRU session and record caps and keeps one stream longer than the budget', async () => {
     const { db, teamId } = world();
     const dir = streamDir();
     const writer = new OarStreamStore({ db, streamsDir: dir });
@@ -924,10 +968,18 @@ describe('OAR stream store', () => {
     await bounded.read({ sessionId: sA.id, viewKind: 'worker', limit: 10 });
     expect(bounded.cacheStats().coldReads).toBe(coldBeforeA);
 
-    // Oversized single session (> maxCachedRecords) still reads accurately without blowing the cache budget.
+    // A stream longer than the whole budget is read from disk once and leaves the others in place.
     const bigPage = await bounded.read({ sessionId: sBig.id, viewKind: 'worker', limit: 5 });
     expect(bigPage.records.map((r) => r.globalSeq)).toEqual([8, 9, 10, 11, 12]);
-    expect(bounded.cacheStats().records).toBeLessThanOrEqual(10);
+    const coldBeforeBig = bounded.cacheStats().coldReads;
+    await bounded.read({ sessionId: sBig.id, viewKind: 'worker', limit: 5 });
+    await bounded.read({ sessionId: sA.id, viewKind: 'worker', limit: 10 });
+    await bounded.read({ sessionId: sBig.id, viewKind: 'worker', limit: 5 });
+    expect(bounded.cacheStats()).toMatchObject({
+      sessions: 2,
+      records: 16,
+      coldReads: coldBeforeBig,
+    });
   });
 
   test('O(1) window slicing handles all boundary cursors and isolates cached arrays from caller mutation', async () => {
@@ -1571,5 +1623,44 @@ describe('OAR stream store', () => {
         ],
       },
     });
+  });
+
+  test('default turn-aware read snaps to whole user turn boundary when floor splits an earlier turn', async () => {
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const store = new OarStreamStore({ db, streamsDir: dir, now: () => 1000 });
+    const session = await store.createSession({
+      teamId,
+      kind: 'worker',
+      runtime: 'pi',
+      runtimeSessionId: 'pi-turn-snap',
+    });
+    const batch: Array<{
+      kind: 'user' | 'thinking' | 'assistant';
+      payload: Record<string, unknown>;
+      at: number;
+    }> = [];
+    batch.push({ kind: 'user', payload: { text: 'turn 1' }, at: 1 });
+    for (let i = 0; i < 400; i += 1) {
+      batch.push({ kind: 'thinking', payload: { text: 't1' }, at: 2 + i });
+    }
+    batch.push({ kind: 'user', payload: { text: 'turn 2' }, at: 500 });
+    for (let i = 0; i < 4700; i += 1) {
+      batch.push({ kind: 'thinking', payload: { text: 't2' }, at: 501 + i });
+    }
+    batch.push({ kind: 'assistant', payload: { text: 'answer 2', final: true }, at: 6000 });
+    for (let offset = 0; offset < batch.length; offset += 500) {
+      await store.append({
+        sessionId: session.id,
+        runEpoch: 1,
+        records: batch.slice(offset, offset + 500).map((r, j) => ({ ...r, oarSeq: offset + j })),
+      });
+    }
+
+    const page = await store.read({ sessionId: session.id, viewKind: 'worker' });
+    expect(page.records[0]?.kind).toBe('user');
+    expect(page.records[0]?.payload).toMatchObject({ text: 'turn 2' });
+    expect(page.records.at(-1)?.kind).toBe('assistant');
+    expect(page.nextBeforeSeq).toBe(402);
   });
 });

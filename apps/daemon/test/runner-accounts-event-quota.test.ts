@@ -122,8 +122,8 @@ describe('RunnerAccountsManager event quota integration', () => {
       snap.antigravity?.accounts.find((a) => a.id === secondId)?.usage?.windows[0]?.usedPercent,
     ).toBe(68);
 
-    // Immediate second trigger inside 10m cooldown skips both accounts.
-    clock += 60_000;
+    // A second opening within a minute of the last read skips both accounts.
+    clock += 59_000;
     const second = manager.ensureFreshQuota({ trigger: 'tray_open' });
     expect(second.scheduled).toEqual([]);
     expect(Object.keys(second.skipped)).toHaveLength(2);

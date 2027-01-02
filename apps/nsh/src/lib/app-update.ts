@@ -693,7 +693,7 @@ export const DEFAULT_FALLBACK_UPDATE_CHECK_TIMEOUT_MS = 20_000;
 export const UPDATE_CHECK_FAST_RETRY_DELAYS_MS = [15_000, 30_000, 60_000] as const;
 
 const TRANSIENT_UPDATE_CHECK_ERROR_RE =
-  /(?:update check timed out|timed?\s*out|\btimeout\b|\bETIMEDOUT\b|\bECONNRESET\b|\bECONNREFUSED\b|\bENOTFOUND\b|\bEAI_AGAIN\b|\bEPIPE\b|\bENETUNREACH\b|\bEHOSTUNREACH\b|network(?:\s+error)?|failed\s+to\s+fetch|fetch\s+failed|socket\s+hang\s+up|dns\s+error|error\s+sending\s+request|connection\s+(?:reset|closed|refused|aborted|timed?\s*out)|temporarily\s+unavailable|rate[\s-]*limit(?:ed|ing)?|too\s+many\s+requests|(?:HTTP(?:\/\d(?:\.\d)?)?\s+|status(?:\s+code)?\s*[:=]?\s*)(?:403|408|429|500|502|503|504|52[0-6])\b|\b(?:502|503|504)\b)/i;
+  /(?:update check timed out|timed?\s*out|\btimeout\b|\bETIMEDOUT\b|\bECONNRESET\b|\bECONNREFUSED\b|\bECONNABORTED\b|\bENOTFOUND\b|\bEAI_AGAIN\b|\bEPIPE\b|\bENETDOWN\b|\bENETUNREACH\b|\bEHOSTDOWN\b|\bEHOSTUNREACH\b|\bos\s+error\s+(?:1005[0-5]|1005[78]|1006[0145]|1100[1-4])\b|network(?:\s+error)?|failed\s+to\s+fetch|fetch\s+failed|socket\s+hang\s+up|broken\s+pipe|unexpected\s+eof|tls\s+handshake|proxy\s+(?:connect|connection|error|failed)|dns\s+error|error\s+sending\s+request|connection\s+(?:reset|closed|refused|aborted|timed?\s*out)|temporarily\s+unavailable|rate[\s-]*limit(?:ed|ing)?|too\s+many\s+requests|(?:HTTP(?:\/\d(?:\.\d)?)?\s+|status(?:\s+code)?\s*[:=]?\s*)(?:403|408|429|500|502|503|504|52[0-6])\b|\b(?:502|503|504)\b)/i;
 
 export function resolveUpdateCheckTimeoutMs(
   sourceIndex: number,
@@ -722,6 +722,9 @@ export function shouldReportAppUpdateFailure(input: {
   }
   return true;
 }
+
+const UPDATE_OPERATION_IN_PROGRESS_RE =
+  /\b(?:an update operation is already in progress|another download of this update is in progress)\b/i;
 
 const SIGNATURE_ERROR_RE =
   /\b(?:ed25519|signature|public\s*key|sha-?256|checksum|digest|tamper(?:ed)?|untrusted|invalid\s+manifest|verification\s+failed)\b/i;
@@ -764,10 +767,15 @@ export function isSignatureVerificationError(err: unknown): boolean {
   return SIGNATURE_ERROR_RE.test(msg);
 }
 
+export function isUpdateOperationInProgressError(err: unknown): boolean {
+  if (err == null) return false;
+  return UPDATE_OPERATION_IN_PROGRESS_RE.test(errorText(err));
+}
+
 export function isTransientUpdateCheckError(err: unknown): boolean {
   if (err == null) return false;
   if (isAbort(err) || isSignatureVerificationError(err)) return false;
-  return TRANSIENT_UPDATE_CHECK_ERROR_RE.test(errorText(err));
+  return TRANSIENT_UPDATE_CHECK_ERROR_RE.test(errorText(err)) || isUpdateOperationInProgressError(err);
 }
 
 export function resolveNextUpdateRetryDelayMs(
@@ -869,7 +877,63 @@ export function createUpdateCheckScheduler(args: {
   };
 }
 
-async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+function createAbortError(): Error {
+  const err = new Error("Update check aborted");
+  err.name = "AbortError";
+  return err;
+}
+
+function waitWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(createAbortError());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(createAbortError());
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(err);
+      },
+    );
+  });
+}
+
+export function createSingleFlightUpdateCheck(
+  checkSource: (options?: { channel?: string }) => Promise<AppUpdateFound | null>,
+): (options?: { channel?: string; signal?: AbortSignal }) => Promise<AppUpdateFound | null> {
+  let inFlight: { channel: string; promise: Promise<AppUpdateFound | null> } | null = null;
+  return async (options) => {
+    const channelKey = options?.channel ?? "";
+    const signal = options?.signal;
+    while (inFlight !== null) {
+      if (signal?.aborted) throw createAbortError();
+      const current = inFlight;
+      if (current.channel === channelKey) {
+        return waitWithAbort(current.promise, signal);
+      }
+      await waitWithAbort(current.promise.catch(() => null), signal);
+    }
+    if (signal?.aborted) throw createAbortError();
+    const raw = options?.channel ? checkSource({ channel: options.channel }) : checkSource();
+    const entry = { channel: channelKey, promise: raw };
+    inFlight = entry;
+    void raw.finally(() => {
+      if (inFlight === entry) inFlight = null;
+    }).catch(() => {});
+    return waitWithAbort(raw, signal);
+  };
+}
+
+async function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  label: string,
+  onTimeout?: () => void,
+): Promise<T> {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return promise;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -877,6 +941,7 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: str
       promise,
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
+          onTimeout?.();
           reject(new Error(`Update check timed out for ${label} after ${timeoutMs}ms`));
         }, timeoutMs);
       }),
@@ -887,7 +952,7 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: str
 }
 
 export async function checkUpdateWithFallback(
-  checkSource: (options?: { channel?: string }) => Promise<AppUpdateFound | null>,
+  checkSource: (options?: { channel?: string; signal?: AbortSignal }) => Promise<AppUpdateFound | null>,
   options: {
     sources: readonly UpdaterSourceSpec[];
     timeoutMs?: number;
@@ -896,23 +961,75 @@ export async function checkUpdateWithFallback(
   const sources = options.sources;
   if (sources.length === 0) {
     const timeoutMs = resolveUpdateCheckTimeoutMs(0, 0, options.timeoutMs);
-    const update = await withTimeout(checkSource(), timeoutMs, "default");
+    const attemptAbort = new AbortController();
+    const call = checkSource({ signal: attemptAbort.signal });
+    void call.catch(() => {});
+    const update = await withTimeout(call, timeoutMs, "default", () => attemptAbort.abort());
     return { update, source: { id: "default", label: "default", url: "" } };
   }
   let lastError: unknown;
+  let pendingTimedOut: { promise: Promise<AppUpdateFound | null>; source: UpdaterSourceSpec } | null = null;
   for (let i = 0; i < sources.length; i += 1) {
     const source = sources[i];
     if (!source) continue;
     const timeoutMs = resolveUpdateCheckTimeoutMs(i, sources.length, options.timeoutMs);
+    const deadline = Date.now() + timeoutMs;
+    const invokeSource = (budgetMs: number) => {
+      const attemptAbort = new AbortController();
+      const call = source.channel
+        ? checkSource({ channel: source.channel, signal: attemptAbort.signal })
+        : checkSource({ signal: attemptAbort.signal });
+      void call.catch(() => {});
+      return {
+        call,
+        raced: withTimeout(call, budgetMs, source.label, () => attemptAbort.abort()),
+      };
+    };
+    const firstAttempt = invokeSource(timeoutMs);
     try {
-      const call = source.channel ? checkSource({ channel: source.channel }) : checkSource();
-      const update = await withTimeout(call, timeoutMs, source.label);
+      const update = await firstAttempt.raced;
       return { update, source };
     } catch (err) {
-      if (isAbort(err) || isSignatureVerificationError(err)) {
-        throw err;
+      if (isAbort(err) || isSignatureVerificationError(err)) throw err;
+      if (isUpdateOperationInProgressError(err) && pendingTimedOut !== null) {
+        const waiting = pendingTimedOut;
+        const remainingMs = Math.max(1, deadline - Date.now());
+        let settledPriorError = false;
+        try {
+          const priorUpdate = await withTimeout(waiting.promise, remainingMs, source.label);
+          pendingTimedOut = null;
+          return { update: priorUpdate, source: waiting.source };
+        } catch (waitErr) {
+          if (/Update check timed out/i.test(errorText(waitErr))) {
+            lastError = waitErr;
+            continue;
+          }
+          pendingTimedOut = null;
+          settledPriorError = true;
+        }
+        if (settledPriorError) {
+          const retryAttempt = invokeSource(Math.max(1, deadline - Date.now()));
+          try {
+            const update = await retryAttempt.raced;
+            return { update, source };
+          } catch (retryErr) {
+            if (isAbort(retryErr) || isSignatureVerificationError(retryErr)) throw retryErr;
+            if (/Update check timed out/i.test(errorText(retryErr))) {
+              pendingTimedOut = { promise: retryAttempt.call, source };
+            }
+            if (!isUpdateOperationInProgressError(retryErr) || lastError === undefined) {
+              lastError = retryErr;
+            }
+            continue;
+          }
+        }
       }
-      lastError = err;
+      if (/Update check timed out/i.test(errorText(err))) {
+        pendingTimedOut = { promise: firstAttempt.call, source };
+      }
+      if (!isUpdateOperationInProgressError(err) || lastError === undefined) {
+        lastError = err;
+      }
     }
   }
   throw lastError instanceof Error ? lastError : new Error(errorText(lastError));

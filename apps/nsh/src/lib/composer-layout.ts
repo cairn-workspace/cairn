@@ -51,6 +51,9 @@ export function composerNeedsTwoRows(input: {
 }): boolean {
   if (input.voiceActive || input.attachments > 0 || input.draft.includes("\n")) return true;
   const room = input.composerWidth - input.controlsWidth;
-  const shown = input.draft.length > 0 ? input.draft : input.placeholder;
-  return room < MIN_TYPING_ROOM || estimatedTextWidth(shown) > room;
+  return (
+    room < MIN_TYPING_ROOM ||
+    estimatedTextWidth(input.placeholder) > room ||
+    estimatedTextWidth(input.draft) > room
+  );
 }

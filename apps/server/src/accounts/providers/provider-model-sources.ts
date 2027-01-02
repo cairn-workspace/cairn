@@ -314,6 +314,21 @@ function listVendorModelSources(
       quotaAvailable: sourceHasUsableQuota(row, vendor, source.models) === true,
     };
   };
+  const evaluateSource = (
+    listed: ModelSource,
+    vendor: AccountVendor | null,
+  ): { vendor: AccountVendor | null; source: ModelSource } => {
+    const source = offerChosenModels(listed, vendor);
+    const account = sourceAccount(source);
+    return {
+      vendor,
+      source: {
+        ...source,
+        runnable: runnable(source),
+        ...(account !== undefined ? { account } : {}),
+      },
+    };
+  };
   return orderByKeys(
     [
       ...(piSources.length > 0
@@ -332,16 +347,7 @@ function listVendorModelSources(
       : readProviderOrder(deps.db, teamId),
   ).map((listed) => {
     const vendor = serverAccountVendors.get(listed) ?? modelSourceVendor(listed);
-    const source = offerChosenModels(listed, vendor);
-    const account = sourceAccount(source);
-    return {
-      vendor,
-      source: {
-        ...source,
-        runnable: runnable(source),
-        ...(account !== undefined ? { account } : {}),
-      },
-    };
+    return evaluateSource(listed, vendor);
   });
 }
 

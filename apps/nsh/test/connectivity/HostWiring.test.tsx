@@ -52,8 +52,6 @@ async function openHarness(options?: {
   const state = {
     awakeMode: "off" as "off" | "when_runner_active" | "always",
     awakeActive: false,
-    unlockEnabled: false,
-    unlockUsername: null as string | null,
     runner: "on" as "on" | "off" | "starting" | "served" | "failed",
     runnerFail: options?.runnerFail ?? false,
     awakeFail: options?.awakeFail ?? false,
@@ -61,8 +59,6 @@ async function openHarness(options?: {
     presenceWindows: [] as Array<Record<string, unknown>>,
     presencePushes: [] as Array<Record<string, unknown>>,
     awakePosts: [] as Array<Record<string, unknown>>,
-    unlockPosts: [] as Array<Record<string, unknown>>,
-    unlockDeletes: 0,
     runnerPosts: [] as Array<Record<string, unknown>>,
     stops: 0,
   };
@@ -152,44 +148,6 @@ async function openHarness(options?: {
           },
         };
       },
-      [`GET ${BRIDGE}/host/macos-unlock`]: () => ({
-        status: 200,
-        body: {
-          supported: true,
-          enabled: state.unlockEnabled,
-          username: state.unlockUsername,
-          defaultUsername: "ian",
-        },
-      }),
-      [`POST ${BRIDGE}/host/macos-unlock`]: (req) => {
-        const body = JSON.parse(String(req.body ?? "{}")) as { username?: string; password?: string };
-        state.unlockPosts.push(body);
-        state.unlockEnabled = true;
-        state.unlockUsername = body.username?.trim() || "ian";
-        return {
-          status: 200,
-          body: {
-            supported: true,
-            enabled: true,
-            username: state.unlockUsername,
-            defaultUsername: "ian",
-          },
-        };
-      },
-      [`DELETE ${BRIDGE}/host/macos-unlock`]: () => {
-        state.unlockDeletes += 1;
-        state.unlockEnabled = false;
-        state.unlockUsername = null;
-        return {
-          status: 200,
-          body: {
-            supported: true,
-            enabled: false,
-            username: null,
-            defaultUsername: "ian",
-          },
-        };
-      },
       [`POST ${BRIDGE}/host/presence/window`]: (req) => {
         const body = JSON.parse(String(req.body ?? "{}")) as Record<string, unknown>;
         state.presenceWindows.push(body);
@@ -236,35 +194,16 @@ test("saved servers switch cleanly, roll back on failure, and can remove inactiv
   await app.waitUntil(() => app.count("saved-host-remote-a") === 0);
 });
 
-test("keep-awake mode, macOS unlock keychain, presence reporting, and local runner toggle work with rollback", async () => {
-  const { app, state } = await openHarness({ runnerFail: true });
+test("the app reports its presence, and general settings hold no switches for this computer", async () => {
+  const { app, state } = await openHarness({});
   await app.waitFor("project-open-p-a");
   await app.waitUntil(() => state.presencePushes.length >= 1);
-
   await app.keyboard.press("mod+,");
   await app.press("settings-nav-general");
-  await app.waitFor("local-host-controls");
-  await app.waitFor("awake-mode-picker");
-  await app.waitFor("macos-unlock-save-btn");
-  await app.press("macos-unlock-save-btn");
-  await app.waitFor("macos-unlock-sheet");
-  await app.type("macos-unlock-password-input", "s3cr3t-pass");
-  await app.press("macos-unlock-sheet-confirm");
-  await app.waitUntil(() => state.unlockPosts.length === 1);
-  expect(state.unlockPosts[0]).toMatchObject({ username: "ian", password: "s3cr3t-pass" });
-  await app.waitFor("macos-unlock-clear-btn");
-  await app.press("macos-unlock-clear-btn");
-  await app.waitUntil(() => state.unlockDeletes === 1);
-
-  await app.waitFor("local-runner-toggle");
-  await app.nativeEvent("local-runner-toggle", "change", { checked: false });
-  await app.waitUntil(() => state.runnerPosts.length === 1);
-  await app.waitFor("local-runner-error");
-  expect(state.runner).toBe("on");
-
-  state.runnerFail = false;
-  await app.nativeEvent("local-runner-toggle", "change", { checked: false });
-  await app.waitUntil(() => state.runnerPosts.length === 2 && state.runner === "off");
+  await app.waitFor("theme-btn-dark");
+  for (const id of ["local-host-controls", "awake-mode-picker", "macos-unlock-save-btn", "close-behavior-picker", "account-name"]) {
+    expect(app.shows(id)).toBe(false);
+  }
 });
 
 test("tray popover shows local runner state and rolls back on failure", async () => {
@@ -303,10 +242,6 @@ test("keep-awake mode persists to /host/awake and rolls back on failure", async 
   state.awakeFail = false;
   await app.press("tray-awake-btn");
   await app.waitUntil(() => state.awakePosts.length === 2 && state.awakeMode === "always");
-  await app.keyboard.press("mod+,");
-  await app.press("settings-nav-general");
-  await app.waitFor("local-host-controls");
-  await app.waitUntil(() => app.texts().join(" ").includes("已生效"));
 });
 
 test("the computer Cairn runs on is not called another computer when a local model is added", async () => {

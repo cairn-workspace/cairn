@@ -107,3 +107,29 @@ export function signalProcessAndChild(
   runSidecarBestEffort(`failed to ${signal} process group`, () => killGroup(pid, signal), { pid });
   runSidecarBestEffort(`failed to ${signal} child`, () => killChild(signal), { pid });
 }
+
+export function resolvePlatform(
+  platform: NodeJS.Platform = process.platform,
+): 'darwin' | 'win32' | 'linux' {
+  if (platform === 'darwin') return 'darwin';
+  if (platform === 'win32') return 'win32';
+  return 'linux';
+}
+
+export function pathLibForPlatform(
+  platform: 'darwin' | 'win32' | 'linux',
+): typeof posix | typeof win32 {
+  return platform === 'win32' ? win32 : posix;
+}
+
+export function formatErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function tryReadJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}

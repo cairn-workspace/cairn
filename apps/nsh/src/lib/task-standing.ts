@@ -1,8 +1,9 @@
 import type { OarPreparing } from "../../../../packages/shared/src/protocol/stream";
-import { isArchivedSidebarTodo } from "../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
+import { withoutMarks } from "../../../../packages/shared/src/protocol/reply-mark";
+import { isArchivedSidebarTodo, isCompletedSidebarTodo } from "../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import type { CairnTodo } from "../api/types";
 import { t } from "../i18n";
-import { formatRelativeAge, formatResetMoment, phaseLabel, phaseTone } from "./format";
+import { formatQuotaWaitMoment, formatRelativeAge, formatResetMoment, phaseLabel, phaseTone } from "./format";
 
 export function preparingLabel(preparing?: OarPreparing | null): string {
   switch (preparing?.step) {
@@ -35,6 +36,8 @@ export function withLatinSpaces(text: string): string {
   return /^[\u3000-\u9fff\uff00-\uffef].*? [!-~]/.test(text) ? `${LATIN_FONT_FIRST}${text}` : text;
 }
 
+export const questionWords = (question: string): string => withLatinSpaces(withoutMarks(question));
+
 const LATIN = /[A-Za-z0-9]/;
 const CJK = /[\u3400-\u9fff]/;
 
@@ -55,9 +58,14 @@ function asksWhileRunning(todo: CairnTodo): boolean {
   return todo.section === "needs_input" && phaseTone(todo.phase) === "running";
 }
 
+/** A finished research task whose result waits to be read: nothing is asked. */
+export function resultReady(todo: CairnTodo): boolean {
+  return todo.mode === "lookup" && todo.phase === "needs_input";
+}
+
 export function taskTone(todo: CairnTodo | null | undefined): ReturnType<typeof phaseTone> {
   if (todo && isArchivedSidebarTodo(todo)) return "done";
-  if (todo?.waitingOn?.on === "machine" || todo?.quotaWait) return "done";
+  if (todo?.waitingOn?.on === "machine" || todo?.waitingOn?.on === "watch" || todo?.quotaWait) return "done";
   const merging = todo && todo.mergeConflict?.state !== "stuck" ? mergeState(todo) : null;
   if (merging === "shipping") return "running";
   if (todo && asksWhileRunning(todo)) return "waiting";
@@ -86,11 +94,32 @@ export function quotaResumeTime(
 ): string {
   const wait = todo?.quotaWait;
   if (!wait) return "";
-  return formatResetMoment(wait.userResumeAt ?? wait.probeAt, now);
+  return formatQuotaWaitMoment(wait.userResumeAt ?? wait.probeAt, now);
+}
+
+export function watchStanding(todo: CairnTodo, now = Date.now()): string {
+  const watch = todo.waitingOn?.on === "watch" ? todo.waitingOn.watch : undefined;
+  if (!watch) return t("standing.watchTimer");
+  if (watch.kind === "pr" && watch.prNumber !== undefined) {
+    return todo.phase === "waiting_merge"
+      ? t("standing.watchPrMerge", { number: watch.prNumber })
+      : t("standing.watchPr", { number: watch.prNumber });
+  }
+  const time = watch.nextRunAt !== null ? formatResetMoment(watch.nextRunAt, now) : "";
+  if (watch.kind === "script") {
+    return time ? t("standing.watchScriptAt", { time }) : t("standing.watchScript");
+  }
+  if (watch.kind === "timer") {
+    return time ? t("standing.watchTimerAt", { time }) : t("standing.watchTimer");
+  }
+  if (watch.kind === "recurring") {
+    return time ? t("standing.watchRecurringAt", { time }) : t("standing.watchRecurring");
+  }
+  return time ? t("standing.watchWebhookAt", { time }) : t("standing.watchWebhook");
 }
 
 export function taskStanding(todo: CairnTodo): string {
-  if (isArchivedSidebarTodo(todo)) return t("format.phase.closed");
+  if (isCompletedSidebarTodo(todo)) return todo.hasChanges && !isArchivedSidebarTodo(todo) ? t("standing.withChanges", { phase: t("format.phase.done") }) : t("format.phase.done");
   if (todo.waitingOn?.on === "machine") return t("standing.waitingMachine");
   if (todo.quotaWait) {
     const time = quotaResumeTime(todo);
@@ -109,7 +138,9 @@ export function taskStanding(todo: CairnTodo): string {
   }
   const merge = mergeStanding(todo);
   if (merge) return merge;
+  if (todo.waitingOn?.on === "watch") return watchStanding(todo);
   if (asksWhileRunning(todo)) return t("standing.needsAnswer");
+  if (resultReady(todo)) return t("standing.resultReady");
   if (phaseTone(todo.phase) === "running" || todo.phase === "queued") {
     const preparing = preparingLabel(todo.execution?.preparing);
     if (preparing) return preparing;
@@ -123,19 +154,14 @@ export function taskAsk(todo: CairnTodo): string {
   return first === todo.title.trim() ? "" : first;
 }
 
-const isSaidByHeading = (section: string | null | undefined, standing: string) =>
-  (section === "working" && standing === t("format.phase.running")) ||
-  (section === "failed" && standing === t("format.phase.failed")) ||
-  (section === "resolved" && standing === t("format.phase.done")) ||
-  (section === "archived" && standing === t("format.phase.closed"));
-
 export function rowDetail(todo: CairnTodo, projectName: string): string {
   const archived = isArchivedSidebarTodo(todo);
+  const completed = isCompletedSidebarTodo(todo);
   const standing = taskStanding(todo);
-  const effectiveSection = archived ? "archived" : todo.section;
-  const ended = archived || todo.section === "failed" || todo.section === "resolved";
-  const state = isSaidByHeading(effectiveSection, standing) ? "" : standing;
+  const saidByHeading = completed || (todo.section === "working" && standing === t("format.phase.running"));
+  const state = completed && !archived && todo.hasChanges ? t("standing.changesOnly") : saidByHeading ? "" : standing;
   const ageAt = archived ? (todo.archivedAt ?? todo.lastRunAt ?? todo.phaseAt) : todo.lastRunAt;
+  const ended = completed || todo.section === "failed";
   const parts = [projectName, state, ended ? formatRelativeAge(ageAt) : ""].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : standing;
 }

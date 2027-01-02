@@ -21,6 +21,11 @@ import {
   todoPhaseContract,
 } from '../src/protocol/phase.js';
 import { OAR_SESSION_STATUS_VALUES } from '../src/protocol/stream.js';
+import {
+  classifySidebarTodo,
+  isCompletedSidebarTodo,
+  planSidebarTaskTree,
+} from '../src/ui-tokens/sidebar-task-tree.js';
 
 describe('TODO_PHASE_CONTRACT state-matrix invariants (s230)', () => {
   it('covers every TodoPhase in PHASE_VALUES with valid contract entries', () => {
@@ -59,9 +64,24 @@ describe('TODO_PHASE_CONTRACT state-matrix invariants (s230)', () => {
     }
     expect(canOrchestrate('failed')).toBe(true);
     expect(todoPhaseContract('failed').section).toBe('failed');
+    expect(todoPhaseContract('stopped').section).toBe('stopped');
+    expect(todoPhaseContract('done').section).toBe('resolved');
+    expect(contractSectionFromOrthogonal(orthogonalStateFromPhase('stopped'))).toBe('stopped');
+    expect(isCompletedSidebarTodo({ phase: 'stopped', section: 'stopped' })).toBe(true);
+    expect(classifySidebarTodo({ phase: 'stopped', section: 'stopped' })).toBe('completed');
+    expect(planSidebarTaskTree([{ phase: 'stopped', section: 'stopped' }]).primary).toEqual([]);
     expect(todoAllowsAction('unknown_phase', 'complete')).toBe(false);
     expect(todoAllowsAction('unknown_phase', 'archive')).toBe(false);
     expect(todoLeftControl('unknown_phase')).toBe('status-icon');
+  });
+
+  it('every phase that is over is completed for the owner, and no other phase is', () => {
+    for (const phase of PHASE_VALUES) {
+      for (const section of [TODO_PHASE_CONTRACT[phase].section, null]) {
+        const over = isEndedPhase(phase);
+        expect(isCompletedSidebarTodo({ phase, section }), `${phase}/${section}`).toBe(over);
+      }
+    }
   });
 
   it('waiting_merge belongs to needs_input, stays non-ended, and allows manual complete', () => {

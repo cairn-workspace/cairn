@@ -197,7 +197,7 @@ describe('Option A static prompt-consistency contract (#8604)', () => {
     expect(COORDINATOR_PROTOCOL_PROMPT).not.toMatch(/never bare text/i);
     expect(TURN_CLOSING_PROMPT).not.toMatch(/End EVERY turn/i);
     expect(TURN_CLOSING_PROMPT).not.toMatch(/never bare prose alone/i);
-    expect(TURN_CLOSING_PROMPT).toMatch(/direct user turns/i);
+    expect(TURN_CLOSING_PROMPT).toContain('To an owner message, answer in prose');
     expect(TURN_CLOSING_PROMPT).toMatch(/reply_to_owner/);
     expect(TURN_CLOSING_PROMPT).toMatch(/no_action_needed/);
     expect(SUGGESTED_REPLIES_PROMPT).not.toMatch(/never bare text alone/i);

@@ -315,58 +315,126 @@ export async function runOarUpdateWorkflow({
   };
 }
 
-function syncPrToGitHub(repo, result) {
+const FALLBACK_ISSUE_PREFIX = '[OAR Upgrade]';
+
+export function isPrCreateForbiddenError(err) {
+  if (!err) return false;
+  const text =
+    typeof err === 'string'
+      ? err
+      : [err.stderr, err.stdout, err.message]
+          .filter((part) => typeof part === 'string' && part.length > 0)
+          .join('\n');
+  return (
+    /GitHub Actions is not permitted to create or approve pull requests/i.test(text) ||
+    /not permitted to create.*pull requests/i.test(text)
+  );
+}
+
+function defaultRunGh(args) {
+  return execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+function defaultRunGit(args) {
+  return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+function upsertFallbackUpgradeIssue(repo, plan, result, runGh) {
+  const title = `${FALLBACK_ISSUE_PREFIX} ${result.title}`;
+  const compareUrl = `https://github.com/${repo}/compare/main...${plan.branch}?expand=1`;
+  const body = [
+    `Branch \`${plan.branch}\` was pushed to \`${repo}\`, but GitHub Actions is not permitted to create pull requests in this repository.`,
+    '',
+    `- Open PR: ${compareUrl}`,
+    '',
+    result.body,
+  ].join('\n');
+  const existingIssues = JSON.parse(
+    runGh([
+      'issue',
+      'list',
+      '--repo',
+      repo,
+      '--state',
+      'open',
+      '--search',
+      `${FALLBACK_ISSUE_PREFIX} in:title`,
+      '--json',
+      'number,title',
+      '--limit',
+      '20',
+    ]),
+  );
+  const match = existingIssues.find(
+    (issue) => typeof issue.title === 'string' && issue.title.startsWith(FALLBACK_ISSUE_PREFIX),
+  );
+  if (match) {
+    runGh([
+      'issue',
+      'edit',
+      String(match.number),
+      '--repo',
+      repo,
+      '--title',
+      title,
+      '--body',
+      body,
+    ]);
+    for (const label of result.labels) {
+      runGh(['issue', 'edit', String(match.number), '--repo', repo, '--add-label', label]);
+    }
+    return match.number;
+  }
+  const createArgs = ['issue', 'create', '--repo', repo, '--title', title, '--body', body];
+  for (const label of result.labels) createArgs.push('--label', label);
+  const created = /(\d+)$/.exec(runGh(createArgs).trim());
+  return created ? Number.parseInt(created[1], 10) : null;
+}
+
+export function syncPrToGitHub(repo, result, deps = {}) {
+  const runGh = deps.runGh ?? defaultRunGh;
+  const runGit = deps.runGit ?? defaultRunGit;
   const openPrs = JSON.parse(
-    execFileSync(
-      'gh',
-      [
-        'pr',
-        'list',
-        '--repo',
-        repo,
-        '--state',
-        'open',
-        '--json',
-        'number,headRefName,isDraft',
-        '--limit',
-        '100',
-      ],
-      { encoding: 'utf8' },
-    ),
+    runGh([
+      'pr',
+      'list',
+      '--repo',
+      repo,
+      '--state',
+      'open',
+      '--json',
+      'number,headRefName,isDraft',
+      '--limit',
+      '100',
+    ]),
   );
   const plan = planOarUpdatePrAction({
     targetVersion: result.branch.slice(BRANCH_PREFIX.length),
     openPrs,
   });
-  execFileSync('git', ['checkout', '-B', plan.branch], { stdio: 'inherit' });
-  execFileSync('git', ['add', '-A'], { stdio: 'inherit' });
-  if (execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim().length > 0) {
-    execFileSync('git', ['commit', '-m', result.title], { stdio: 'inherit' });
+  runGit(['checkout', '-B', plan.branch]);
+  runGit(['add', '-A']);
+  if (runGit(['status', '--porcelain']).trim().length > 0) {
+    runGit(['commit', '-m', result.title]);
   }
-  execFileSync('git', ['push', '--force-with-lease', '-u', 'origin', plan.branch], {
-    stdio: 'inherit',
-  });
+  runGit(['push', '--force-with-lease', '-u', 'origin', plan.branch]);
   let prNumber = plan.existingPrNumber;
+  let prCreateForbidden = false;
+  let fallbackIssueNumber = null;
   if (plan.action === 'update' && prNumber !== null) {
-    execFileSync(
-      'gh',
-      [
-        'pr',
-        'edit',
-        String(prNumber),
-        '--repo',
-        repo,
-        '--title',
-        result.title,
-        '--body',
-        result.body,
-      ],
-      { stdio: 'inherit' },
-    );
+    runGh([
+      'pr',
+      'edit',
+      String(prNumber),
+      '--repo',
+      repo,
+      '--title',
+      result.title,
+      '--body',
+      result.body,
+    ]);
     for (const label of result.labels) {
-      execFileSync('gh', ['pr', 'edit', String(prNumber), '--repo', repo, '--add-label', label], {
-        stdio: 'inherit',
-      });
+      runGh(['pr', 'edit', String(prNumber), '--repo', repo, '--add-label', label]);
     }
   } else {
     const args = [
@@ -385,25 +453,32 @@ function syncPrToGitHub(repo, result) {
     ];
     if (result.draft) args.push('--draft');
     for (const label of result.labels) args.push('--label', label);
-    const match = /(\d+)$/.exec(execFileSync('gh', args, { encoding: 'utf8' }).trim());
-    prNumber = match ? Number.parseInt(match[1], 10) : null;
+    try {
+      const match = /(\d+)$/.exec(runGh(args).trim());
+      prNumber = match ? Number.parseInt(match[1], 10) : null;
+    } catch (err) {
+      if (!isPrCreateForbiddenError(err)) throw err;
+      prCreateForbidden = true;
+      fallbackIssueNumber = upsertFallbackUpgradeIssue(repo, plan, result, runGh);
+    }
   }
+  const replacementRef = prNumber
+    ? `#${prNumber}`
+    : fallbackIssueNumber
+      ? `#${fallbackIssueNumber}`
+      : plan.branch;
   for (const oldNum of plan.supersededPrNumbers) {
-    execFileSync(
-      'gh',
-      [
-        'pr',
-        'close',
-        String(oldNum),
-        '--repo',
-        repo,
-        '--comment',
-        `Superseded by ${prNumber ? `#${prNumber}` : plan.branch} (${result.title}).`,
-      ],
-      { stdio: 'inherit' },
-    );
+    runGh([
+      'pr',
+      'close',
+      String(oldNum),
+      '--repo',
+      repo,
+      '--comment',
+      `Superseded by ${replacementRef} (${result.title}).`,
+    ]);
   }
-  return { prNumber, plan };
+  return { prNumber, plan, prCreateForbidden, fallbackIssueNumber };
 }
 
 function parseCliArgs(argv) {

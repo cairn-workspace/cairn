@@ -41,13 +41,13 @@ import type {
 } from "../../../../packages/shared/src/protocol/stream";
 import type { PrPanelRow } from "../../../../packages/shared/src/protocol/thread-pr";
 import type { TodoWaitingOn } from "../../../../packages/shared/src/protocol/todo";
-import type { ChiefPendingMessage, HoldingUpdatesState } from "../../../../packages/shared/src/protocol/chief";
+import type { ChiefPendingMessage } from "../../../../packages/shared/src/protocol/chief";
 import type { MessageArrival } from "../../../../packages/shared/src/protocol/common";
 import type { MessageTokenUsage } from "../../../../packages/shared/src/models/token-usage";
 import type { ModelOptionDetail as OptionDetail } from "../../../../packages/shared/src/models/fast-mode";
 import type { OarRuntimeInstallProgress as InstallProgress } from "../../../../packages/shared/src/contracts/oar-install-progress";
 import type { MachineAccountLimitResetEntry as LimitReset, MachineAccountLimitResets as LimitResets } from "../../../../packages/shared/src/models/account-limit-resets";
-export type { ChiefPendingMessage, HoldingUpdatesState, InstallProgress, LimitReset, LimitResets, MessageArrival, OptionDetail };
+export type { ChiefPendingMessage, InstallProgress, LimitReset, LimitResets, MessageArrival, OptionDetail };
 export interface OarQueuedInput {
   clientMessageId: string;
   text: string;
@@ -63,6 +63,7 @@ export interface HostConfig {
   id: string;
   name: string;
   url: string;
+  fallbackUrls?: string[];
   token: string;
   source: "local-config" | "manual" | "paired" | "this-computer";
   deviceId?: string;
@@ -115,6 +116,7 @@ export interface CairnProject {
   description?: string | null;
   instructions?: string | null;
   localMachineId?: string | null;
+  preferredMachineId?: string | null;
   teamId?: string;
   modelOverrides?: {
     coordinator?: CairnModelChoice | null;
@@ -135,6 +137,7 @@ export interface PatchProjectInput {
   landingMode?: "branch" | "main";
   githubRepo?: string;
   localMachineId?: string | null;
+  preferredMachineId?: string | null;
   shipInstruction?: string | null;
   modelOverrides?: {
     coordinator?: { provider: string; modelId: string; thinkingLevel?: string | null } | null;
@@ -193,8 +196,13 @@ export type MachineAccountEntry = Pick<SharedMachineAccountEntry, "id"> & {
   label?: SharedMachineAccountEntry["label"];
   identity?: string | null;
   state?: string;
+  paused?: boolean;
   plan?: string | null;
   hostLogin?: boolean;
+  limitedUntil?: number;
+  cooldownUntil?: number;
+  heldAt?: number;
+  groupHolds?: SharedMachineAccountEntry["groupHolds"];
   usage?: { windows?: MachineAccountWindow[]; updatedAt?: number } | null;
   quotaSync?: {
     refreshing?: boolean;
@@ -286,8 +294,8 @@ export interface CairnChiefThread {
   projectId?: string | null;
   title?: string | null;
   activeRun?: unknown;
-  holdingUpdates?: HoldingUpdatesState | null;
   pending?: ChiefPendingMessage[];
+  conversationModel?: CairnConversationModel;
 }
 
 export interface CairnModelChoice {
@@ -318,6 +326,7 @@ export interface CairnModelSourceModel {
   free?: boolean;
   thinkingDetails?: OptionDetail[];
   serviceTierDetails?: OptionDetail[];
+  runnable?: boolean;
 }
 
 export interface CairnModelSource {
@@ -452,25 +461,6 @@ export interface CairnBootstrap {
   topModels?: {
     models?: CairnModelChoice[] | null;
     updatedAt?: number | null;
-    autoOrganize?: boolean;
-    lastOrganizedAt?: number | null;
-    activeOrganizeJob?: {
-      jobId: string;
-      status: "running" | "completed" | "failed";
-      trigger: "manual" | "periodic";
-      startedAt: number;
-      finishedAt?: number;
-      count?: number;
-      models?: CairnModelChoice[];
-      updatedAt?: number | null;
-      previousModels?: CairnModelChoice[];
-      unverifiedCount?: number;
-      cacheHits?: number;
-      webLookups?: number;
-      skippedUnchanged?: boolean;
-      error?: string;
-      code?: string;
-    } | null;
   } | null;
   routingSettings?: {
     rules: {
@@ -539,6 +529,8 @@ export type OarStreamRecordKind = StreamRecordKind;
 
 export type OarStreamRecord = Omit<StreamRecord, "payload"> & {
   payload?: Record<string, unknown> | null;
+  /** Set when one record stands for a run of streamed words, `globalSeq..lastSeq`. */
+  lastSeq?: number;
 };
 
 export type DailyUsageDay = Omit<SharedDailyUsageDay, "models" | "projects" | "todos" | "cost"> &
@@ -582,19 +574,8 @@ export type RightPanelTabKind =
   | "output-preview"
   | "app"
   | "computer-live"
-  | "mobile-live"
   | "new-tab"
   | "task-thread";
-
-export interface RightPanelMobileDevice {
-  id: string;
-  name: string;
-  os: "ios" | "android";
-  osVersion?: string;
-  isSimulator: boolean;
-  online: boolean;
-  frameUri?: string | null;
-}
 
 export interface RightPanelTab {
   id: string;
@@ -604,8 +585,6 @@ export interface RightPanelTab {
   outputItem?: OutputPreviewItem;
   computerId?: string;
   initialControl?: boolean;
-  mobileDevice?: RightPanelMobileDevice;
-  mobileInitialControl?: "human" | "agent";
   machineId?: string;
   todoId?: string;
   projectId?: string | null;
@@ -670,7 +649,6 @@ export type SettingsSectionId =
   | "im"
   | "remote"
   | "web-search"
-  | "tracing"
   | "advanced"
   | "secrets";
 
@@ -728,8 +706,6 @@ export interface CairnSchedule {
   thread: { title: string; projectName: string } | null;
   webhookUrl?: string | null;
   webhookToken?: string | null;
-  sourceKind?: string | null;
-  sourceFile?: string | null;
   modelChoice?: { provider: string; modelId: string; thinkingLevel: string | null } | null;
   reportThreadId?: string | null;
   maxRunMs?: number | null;
@@ -775,6 +751,8 @@ export interface CairnOarSession {
   status: string;
   machineId?: string | null;
   account?: CairnOarSessionAccount | null;
+  model?: string | null;
+  switchingAccount?: boolean;
   runEpoch?: number;
   queuedInputs?: OarQueuedInput[];
   context?: CairnContextUsage | null;

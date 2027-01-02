@@ -71,6 +71,7 @@ import {
 import { answerDeliveryViaSchema, messageRoleSchema, transcriptRowSchema } from './message.js';
 import { machineModelCheckEventSchema } from './model-check-wire.js';
 import { reviewVerdictSchema } from './review.js';
+import { machineScriptWatchStreamEventSchemas } from './script-watch-wire.js';
 import { accountLoginStateSchema } from './sse.js';
 import { stepActivityReportSchema, stepRecordSchema } from './step.js';
 import { machineAppStreamEventSchemas } from './task-app-wire.js';
@@ -584,6 +585,14 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   machineOarWorkerControlEventSchema,
   z.object({ type: z.literal('hello'), connectionId: z.string().min(1).max(64) }),
   z.object({ type: z.literal('shutdown') }),
+  z.object({
+    type: z.literal('machine.repoint'),
+    serverUrl: z.string().url(),
+    fallbackServerUrls: z.array(z.string().url()).max(8).optional(),
+    machineId: recordId,
+    token: z.string().min(1),
+    teamId: recordId,
+  }),
   workspaceFileReadEventSchema,
   workspaceTestMergeEventSchema,
   machineToolCallEventSchema,
@@ -660,6 +669,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   machineWorktreesRemoveEventSchema,
   machineDiskCleanupEventSchema,
   ...machineAppStreamEventSchemas,
+  ...machineScriptWatchStreamEventSchemas,
   z.object({
     type: z.literal('machine.account.set_active'),
     vendor: accountVendorSchema,

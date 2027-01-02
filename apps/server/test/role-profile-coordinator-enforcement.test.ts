@@ -27,6 +27,7 @@ function makeStubRuntime(): CoordinatorDispatchRuntime {
     addChiefWatchForResumedTodo: () => {},
     getUnscopedTurnDispatch: () => undefined,
     recordUnscopedTurnDispatch: () => {},
+    ownerFilesLeft: () => ({}),
   };
 }
 

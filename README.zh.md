@@ -1,30 +1,30 @@
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cairn-wordmark-dark.svg">
-    <img src="docs/assets/readme/cairn-wordmark-light.svg" alt="Cairn" height="84">
+    <img src="docs/assets/readme/cairn-wordmark-light.svg" alt="Cairn" width="232">
   </picture>
 
-  <p>一个助手，调度所有 agents。</p>
+  <p><strong>一个总管，协调你的编程 Agent。</strong></p>
 
   <p>
     <a href="https://cairne.org/zh-cn/"><b>官网</b></a> ·
     <a href="https://github.com/cairn-workspace/cairn/releases/tag/nsh-stable"><b>下载</b></a> ·
     <a href="https://cairne.org/zh-cn/changelog/"><b>更新日志</b></a> ·
     <a href="./docs/getting-started.md">文档</a> ·
-    <a href="./README.md">English</a> | <b>简体中文</b>
+    <a href="./README.md">English</a>
   </p>
-
-  <br>
 
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/hero-zh-dark.webp">
-    <img alt="Cairn 原生 macOS 桌面端中文界面：Coordinator 对话、并行任务拆分与右侧任务面板" src="docs/assets/readme/hero-zh-light.webp" width="100%">
+    <img alt="Cairn 桌面端的总管对话和右侧任务面板，分别跟进官网、出差行程、用户反馈和周报" src="docs/assets/readme/hero-zh-light.webp" width="100%">
   </picture>
 </div>
 
-<br>
+把目标告诉 Cairn。**总管（Coordinator）** 会把工作分给你常用的 Agent，让它们并行处理任务。总管会记住你的决定，并把结果汇总给你。
 
-你只跟一个助手说话，不用在一堆编程 agent 和账号之间来回切。Cairn 是开源的，这个助手叫 **Coordinator**：你说清目标，它拆成独立任务，派给你已有的 agent，用你已有的 AI 订阅，在你自己的 Mac、Windows 或 Linux 服务器上运行。只在需要你拍板，或动作撤不回之前，才停下来问你。
+这些 Agent 沿用你的 AI 订阅，在你自己的 **Mac、Windows 电脑或 Linux 服务器** 上运行。合并代码、对外发送消息或删除文件前，总管会请你确认。
+
+你可以把 Cairn 看作 [Claude Projects](https://code.claude.com/docs/en/claude-projects) 的开源替代方案，自由选择 Agent、模型和运行它们的机器。
 
 ## 安装
 
@@ -95,7 +95,7 @@ Linux 常驻与 Docker 部署详见 [docs/getting-started.md](./docs/getting-sta
 
 | 能力 | 实际体验 |
 |---|---|
-| **只跟一个助手说话** | 目标说一次，Coordinator 拆成任务，分给合适的 agent。常规细节它自己定，需要你拍板时才来找你。 <!-- claim: one-assistant --> |
+| **只跟一个助手说话** | 把手头的几件事交给总管。它为每件事安排合适的 Agent，汇总结果，把需要你决定的事带回来。 <!-- claim: one-assistant --> |
 | **撤不回的事，先停下来问你** | 合并、发送、删除和改凭据，都等你点头。 <!-- claim: irreversible-approval --> |
 | **你的机器，你的订阅** | 每台机器一个 Runner，每件事在自己的 git worktree 里跑；ChatGPT / Codex 订阅、Claude Code、OpenCode、Devin、Antigravity、Pi 或任意 API key 直接用。Cairn 不转售算力，代码和凭据留在你自己的机器上。 <!-- claim: own-machines --> |
 | **先研究，再动手** | 动手之前，thread 先看几个强的开源项目是怎么解决的，细节自己定。 <!-- claim: research-first --> |

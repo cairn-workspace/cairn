@@ -9,6 +9,13 @@ export interface HostToolsReadinessProbe {
   lastReadinessFailure?(): string | null;
 }
 
+export class HostToolsOpenAbortedError extends Error {
+  constructor() {
+    super('the worker session was aborted while opening');
+    this.name = 'HostToolsOpenAbortedError';
+  }
+}
+
 export class HostToolsUnavailableError extends Error {
   readonly code = 'host_tools_unavailable';
   readonly reason = 'mcp_preload_not_ready';
@@ -32,12 +39,22 @@ async function waitForReadiness(
   readiness: HostToolsReadinessProbe,
   resolvedAt: number,
   graceMs: number,
+  aborted?: Promise<unknown>,
 ): Promise<number | null> {
   const immediate = readiness.lastToolsListCompletedAt();
   if (immediate !== null) {
     return immediate <= resolvedAt ? immediate : null;
   }
   if (graceMs > 0 && readiness.waitForToolsListReady !== undefined) {
+    if (aborted !== undefined) {
+      return await Promise.race([
+        readiness.waitForToolsListReady(graceMs),
+        aborted.then(
+          () => null,
+          () => null,
+        ),
+      ]);
+    }
     return await readiness.waitForToolsListReady(graceMs);
   }
   return null;
@@ -54,11 +71,35 @@ export async function ensureHostToolsReadyAfterOpen<
   readonly now?: () => number;
   readonly readinessGraceMs?: number;
   readonly maxReopenRetries?: number;
+  readonly abortSession?: (session: TSession) => Promise<void>;
+  readonly isAborted?: () => boolean;
+  readonly aborted?: Promise<unknown>;
 }): Promise<TSession> {
-  const { readiness, openAttempt, reopenAttempt, disposeSession, onLifecyclePart } = params;
+  const {
+    readiness,
+    openAttempt,
+    reopenAttempt,
+    abortSession,
+    disposeSession,
+    onLifecyclePart,
+    isAborted,
+    aborted,
+  } = params;
   const now = params.now ?? Date.now;
+  const closeAbortedSession = async (session: TSession): Promise<void> => {
+    await abortSession?.(session);
+    await disposeSession(session);
+  };
+  if (isAborted?.() === true) {
+    throw new HostToolsOpenAbortedError();
+  }
   if (readiness === undefined) {
-    return await openAttempt();
+    const session = await openAttempt();
+    if (isAborted?.() === true) {
+      await closeAbortedSession(session);
+      throw new HostToolsOpenAbortedError();
+    }
+    return session;
   }
 
   const graceMs = Math.max(0, params.readinessGraceMs ?? DEFAULT_HOST_TOOLS_READINESS_GRACE_MS);
@@ -67,13 +108,24 @@ export async function ensureHostToolsReadyAfterOpen<
   let attempt = 0;
   let previousSession: TSession | undefined;
   while (true) {
+    if (isAborted?.() === true) {
+      throw new HostToolsOpenAbortedError();
+    }
     readiness.resetOpenReadiness();
     const session =
       attempt === 0 || previousSession === undefined
         ? await openAttempt()
         : await reopenAttempt(previousSession);
+    if (isAborted?.() === true) {
+      await closeAbortedSession(session);
+      throw new HostToolsOpenAbortedError();
+    }
     const resolvedAt = now();
-    const readyAt = await waitForReadiness(readiness, resolvedAt, graceMs);
+    const readyAt = await waitForReadiness(readiness, resolvedAt, graceMs, aborted);
+    if (isAborted?.() === true) {
+      await closeAbortedSession(session);
+      throw new HostToolsOpenAbortedError();
+    }
     if (readyAt !== null) {
       return session;
     }

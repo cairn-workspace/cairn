@@ -2,8 +2,8 @@ import {
   type BatchImportApiKeyItem,
   type BatchImportApiKeysResponse,
   PROVIDER_PRESET_LABELS,
-  PROVIDER_PRESET_META,
   parseApiKeyBatchText,
+  resolveBatchVendorMeta,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { provider } from '../../db/schema.js';
@@ -109,7 +109,7 @@ export async function batchImportApiKeys(
       continue;
     }
 
-    const meta = PROVIDER_PRESET_META[entry.vendor];
+    const meta = resolveBatchVendorMeta(entry.vendor);
     if (!meta) {
       invalid += 1;
       items.push({
@@ -196,7 +196,7 @@ export async function batchImportApiKeys(
         api: meta.api,
         authHeader: meta.authHeader,
         apiKey: entry.apiKey,
-        models: [],
+        models: meta.models ? [...meta.models] : [],
       },
     });
     existingSecrets.add(`${meta.baseUrl}\0${entry.apiKey}`);

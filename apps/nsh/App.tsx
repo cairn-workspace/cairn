@@ -2,6 +2,7 @@ import { followLanguage, loadLanguage } from "./src/store/app-store/language";
 import { t } from "./src/i18n";
 import { RenameTaskSheet } from "./src/features/tasks/RenameTaskSheet";
 import { FeedbackSheet } from "./src/features/shell/FeedbackSheet";
+import { setMainWindowVisible } from "./src/ui/app-focus";
 import { copyThreadLink, openTask, renameCurrentTask, stepTask } from "./src/ui/task-menu";
 import { cleanup, effect, fontScale, keymap, lifecycle, linkedSignal, mount, platform, signal, untracked, UrlScheme, View, windowSize } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
@@ -42,6 +43,7 @@ import { resetModifierKeys, syncModifierKey } from "./src/lib/modifier-keys";
 import { handleWindowKeyDown, pasteToActiveShortcutTarget, registerWindowModShortcutFallbacks } from "./src/lib/window-shortcuts";
 import { WINDOW_BACKDROP } from "./src/ui/surface-tokens";
 import { desktopWindowTitleBar } from "./src/ui/window-title-bar";
+import { AccountSwitchNotice } from "./src/features/shell/AccountSwitchNotice";
 import { BackendUpdateNotice } from "./src/features/shell/BackendUpdateNotice";
 import { ConnectionNotice } from "./src/features/shell/ConnectionNotice";
 import { PopoverRoot } from "./src/ui/anchored-popover";
@@ -49,7 +51,7 @@ import { NoticeCorner, ToastBanner } from "./src/features/shell/ToastBanner";
 import { loadSystemIcons } from "./src/lib/system-icons";
 import { turnOffAutomaticWindowAnimation } from "./src/lib/window-animation";
 import { trayMenuItems, trayWaitingCount } from "./src/lib/tray-menu";
-import { closeBehavior, loadCloseBehavior, resolveApplicationQuitMode, resolveMainWindowCloseAction } from "./src/lib/close-behavior";
+import { releaseCheckQuitsOnClose } from "./src/lib/release-check";
 import { loadVoicePrefs } from "./src/lib/voice-prefs";
 import { loadVoiceVocab } from "./src/lib/voice-vocab";
 import {
@@ -92,6 +94,7 @@ import {
   goBack,
   goForward,
   handleDeepLink,
+  checkPendingGithubPermissionsNow,
   loadSettingsSection,
   refreshBootstrapQuiet,
   refreshNotificationPermission,
@@ -121,7 +124,7 @@ import {
   sidebarLaidWidth,
   sidebarWidth,
   toggleRightPanel,
-  tasksBySection,
+  tasksByGroup,
   appUpdatePhase,
   relaunchIntoUpdate,
   toggleSidebar,
@@ -130,7 +133,6 @@ import {
   keepOpenTask,
   pickAndUploadFiles,
 } from "./src/store/app-store";
-import { flushClientErrorReportSpool, startClientErrorAutoReport } from "./src/lib/client-error-report";
 
 import { PhoneMenu } from "./src/features/shell/PhoneMenu.mobile";
 import { PhoneShell } from "./src/features/shell/PhoneShell.mobile";
@@ -146,6 +148,7 @@ function refreshOnReturn() {
       void refreshBootstrapQuiet();
       void refreshNotificationPermission();
       if (settingsOpen() && settingsSection() === "apps") void loadSettingsSection("apps");
+      checkPendingGithubPermissionsNow();
     }
     away = state !== "active";
   });
@@ -190,7 +193,6 @@ function Workspace() {
   void loadServerAccounts();
   void noteAppVersion();
   startAppUpdateChecks();
-  cleanup(startClientErrorAutoReport());
   startHostEventStream();
   effect(() => {
     if (connectionState() === "connected") {
@@ -201,9 +203,7 @@ function Workspace() {
     }
   });
   effect(() => {
-    if (connectionState() === "connected") {
-      untracked(() => void flushClientErrorReportSpool());
-    }
+    setMainWindowVisible(mainWindowOpen());
   });
   effect(() => {
     const conn = connectionState();
@@ -359,7 +359,7 @@ function Workspace() {
   return (
     <TooltipZoom.Provider value={appZoom}>
     <If when={hasNativeControls}>
-      <NativeDockBadge label={trayWaitingCount(tasksBySection()) > 0 ? String(trayWaitingCount(tasksBySection())) : ""} style={{ position: "absolute", width: 0, height: 0 }} />
+      <NativeDockBadge label={trayWaitingCount(tasksByGroup()) > 0 ? String(trayWaitingCount(tasksByGroup())) : ""} style={{ position: "absolute", width: 0, height: 0 }} />
     </If>
     <View
       testID="workspace-root"
@@ -394,11 +394,16 @@ function Workspace() {
         <View class={`flex-1 ${sidebarSlide.arriving() || rightSlide.arriving() ? "bg-background" : ""}`}>
           <ResizablePanelGroup
             axis="horizontal"
-            handleClass="w-[2px] bg-background"
+            handleClass="w-[2px]"
             handleAccessibilityLabel={t("menubar.resizePanels")}
             renderHandle={(ctx) => {
               syncHandleState(ctx.index, ctx.state);
-              return <View class="w-[2px] flex-1 bg-background" />;
+              const slide = () => (ctx.index === 0 && sidebarSlide.mounted() ? sidebarSlide : rightSlide);
+              return (
+                <If when={!slide().leaving()}>
+                  <View testID={`panel-seam-${ctx.index}`} class="w-[2px] bg-background" style={{ height: rootSize().height }} />
+                </If>
+              );
             }}
 
             class="flex-1"
@@ -503,6 +508,7 @@ function Workspace() {
         <If when={inWorkspace()}>
           <ConnectionNotice />
           <BackendUpdateNotice />
+          <AccountSwitchNotice />
           <UpdatedNotice />
         </If>
         <If when={isPhone || !settingsOpen()}>
@@ -555,7 +561,7 @@ function showMainWindow() {
 }
 
 function syncTray() {
-  const sections = tasksBySection();
+  const sections = tasksByGroup();
   const waiting = trayWaitingCount(sections);
   const awake = keepAwakeEnabled();
   const boot = bootstrapData();
@@ -752,11 +758,14 @@ function App() {
     );
   }
   cleanup(disposeKeepAwake);
-  void loadCloseBehavior();
+  let quitOnClose = false;
   if (isAvailable) {
     effect(syncTray);
-    effect(() => {
-      Application.setQuitMode?.(resolveApplicationQuitMode({ behavior: closeBehavior(), trayAvailable: isAvailable }));
+    Application.setQuitMode?.("explicit");
+    void releaseCheckQuitsOnClose().then((quits) => {
+      if (!quits) return;
+      quitOnClose = true;
+      Application.setQuitMode?.("lastWindowClosed");
     });
   }
   return (
@@ -766,13 +775,7 @@ function App() {
         open={mainWindowOpen()}
         onOpenChange={(e) => {
           mainWindowOpen.set(e.open);
-          if (
-            !e.open &&
-            isAvailable &&
-            resolveMainWindowCloseAction({ behavior: closeBehavior(), trayAvailable: isAvailable }) === "quit"
-          ) {
-            Application.quit?.();
-          }
+          if (!e.open && quitOnClose) Application.quit?.();
         }}
         title="Cairn"
         restoreBounds

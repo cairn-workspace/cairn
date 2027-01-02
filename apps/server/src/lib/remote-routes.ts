@@ -2,12 +2,30 @@ import { execFile } from 'node:child_process';
 import type { NetworkInterfaceInfo } from 'node:os';
 import type { RemoteRoute, RemoteRoutesResponse, TailscaleAccess } from '@cairn/shared';
 import { isLoopbackHost } from '../system/config.js';
+import { resolveTailscaleBinary } from './tailscale-cli.js';
 
 const WILDCARD_HOSTS = new Set(['0.0.0.0', '::', '[::]', '*', '']);
 const IPV4_PATTERN = /^\d{1,3}(\.\d{1,3}){3}$/;
 const PORT_PATTERN = /^\d+$/;
 const LINK_LOCAL_PREFIX = '169.254.';
-const DOCKER_DEFAULT_BRIDGE_PREFIX = '172.17.';
+const VIRTUAL_BRIDGE_PREFIXES = ['172.17.', '10.211.55.', '10.37.129.', '192.168.56.'];
+const VIRTUAL_INTERFACE_PATTERNS = [
+  /^vnic\d*$/i,
+  /^bridge\d*$/i,
+  /^virbr\d*$/i,
+  /^docker\d*$/i,
+  /^br-[0-9a-f]+$/i,
+  /^veth/i,
+  /^vmnet\d*$/i,
+  /^vboxnet\d*$/i,
+  /^podman\d*$/i,
+  /^cni\d*$/i,
+  /^flannel/i,
+  /^anpi\d*$/i,
+  /^awdl\d*$/i,
+  /^llw\d*$/i,
+  /^ap\d*$/i,
+];
 const FAKE_IP_PREFIXES = ['198.18.', '198.19.'];
 const TAILSCALE_CGNAT_MIN = 64;
 const TAILSCALE_CGNAT_MAX = 127;
@@ -31,6 +49,14 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 
 function isFakeIp(address: string): boolean {
   return FAKE_IP_PREFIXES.some((prefix) => address.startsWith(prefix));
+}
+
+function isVirtualBridgeAddress(address: string): boolean {
+  return VIRTUAL_BRIDGE_PREFIXES.some((prefix) => address.startsWith(prefix));
+}
+
+function isVirtualInterfaceName(name: string): boolean {
+  return VIRTUAL_INTERFACE_PATTERNS.some((pattern) => pattern.test(name));
 }
 
 function isTailscaleCgnat(address: string): boolean {
@@ -123,7 +149,7 @@ export function readTailscaleServeStatus(
   const timeout = options.timeoutMs ?? TAILSCALE_SERVE_TIMEOUT_MS;
   return new Promise((resolve) => {
     execFile(
-      'tailscale',
+      resolveTailscaleBinary(),
       ['serve', 'status', '--json'],
       { timeout, maxBuffer: TAILSCALE_SERVE_MAX_BUFFER, windowsHide: true },
       (err, stdout) => {
@@ -223,11 +249,12 @@ function candidateAddresses(host: string, interfaces: InterfaceTable): string[] 
   if (isLoopbackHost(host)) return [];
   if (!WILDCARD_HOSTS.has(host)) return IPV4_PATTERN.test(host) ? [host] : [];
   const found = new Set<string>();
-  for (const entries of Object.values(interfaces)) {
+  for (const [ifaceName, entries] of Object.entries(interfaces)) {
+    if (isVirtualInterfaceName(ifaceName)) continue;
     for (const entry of entries ?? []) {
       if (entry.family !== 'IPv4' || entry.internal) continue;
       if (entry.address.startsWith(LINK_LOCAL_PREFIX)) continue;
-      if (entry.address.startsWith(DOCKER_DEFAULT_BRIDGE_PREFIX)) continue;
+      if (isVirtualBridgeAddress(entry.address)) continue;
       if (isFakeIp(entry.address)) continue;
       found.add(entry.address);
     }
@@ -246,7 +273,7 @@ export function probeTailscaleBinary(
   const timeout = options.timeoutMs ?? TAILSCALE_SERVE_TIMEOUT_MS;
   return new Promise((resolve) => {
     execFile(
-      'tailscale',
+      resolveTailscaleBinary(),
       ['status', '--json'],
       { timeout, maxBuffer: TAILSCALE_SERVE_MAX_BUFFER, windowsHide: true },
       (err, stdout) => {
@@ -365,6 +392,36 @@ export function pickPreferredPairingOrigin(
   return null;
 }
 
+export function buildRunnerFallbackUrls(
+  primaryUrl: string,
+  routes: readonly RemoteRoute[],
+): string[] {
+  const primaryOrigin = normalizeReachablePairingOrigin(primaryUrl);
+  const rank = (route: { kind: RemoteRoute['kind']; origin: string }): number => {
+    const isHttps = route.origin.startsWith('https://');
+    if (route.kind === 'tailnet' && isHttps) return 0;
+    if (route.kind === 'tailnet') return 1;
+    if (route.kind === 'lan' && isHttps) return 2;
+    return 3;
+  };
+  const seen = new Set<string>();
+  if (primaryOrigin !== null) seen.add(primaryOrigin);
+  return routes
+    .map((route) => {
+      const origin = normalizeReachablePairingOrigin(route.url);
+      return origin === null ? null : { kind: route.kind, origin };
+    })
+    .filter((entry): entry is { kind: RemoteRoute['kind']; origin: string } => entry !== null)
+    .sort((a, b) => rank(a) - rank(b) || a.origin.localeCompare(b.origin))
+    .filter((entry) => {
+      if (seen.has(entry.origin)) return false;
+      seen.add(entry.origin);
+      return true;
+    })
+    .slice(0, 8)
+    .map((entry) => entry.origin);
+}
+
 export function buildRemoteRoutes(
   environmentId: string,
   inputs: RouteInputs,
@@ -382,6 +439,6 @@ export function buildRemoteRoutes(
   }
   return {
     environmentId,
-    routes: [...httpsTailnet, ...lan, ...tailnet],
+    routes: [...httpsTailnet, ...tailnet, ...lan],
   };
 }

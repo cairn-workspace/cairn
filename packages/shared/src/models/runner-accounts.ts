@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { parseQuotaResetsAtMs } from '../protocol/task-failure.js';
+import {
+  isAllowanceExhaustedErrorText,
+  isAllowanceExhaustedStatus,
+} from './allowance-exhausted.js';
 
 export const ACCOUNT_VENDORS = [
   'claude',
@@ -38,6 +42,13 @@ export const ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE: readonly AccountVendor[] = [
 
 export function accountVendorReportsQuota(vendor: AccountVendor): boolean {
   return !ACCOUNT_VENDORS_WITHOUT_QUOTA_SOURCE.includes(vendor);
+}
+
+const ACCOUNT_VENDORS_WITH_HIDDEN_QUOTA: readonly AccountVendor[] = ['codebuddy', 'doubao'];
+
+/** Whether people see the quota of this vendor's accounts; routing may still read it. */
+export function accountVendorShowsQuota(vendor: AccountVendor): boolean {
+  return accountVendorReportsQuota(vendor) && !ACCOUNT_VENDORS_WITH_HIDDEN_QUOTA.includes(vendor);
 }
 
 export const ACCOUNT_VENDORS_SIGNED_IN_ONCE_PER_OS_USER: readonly AccountVendor[] = [
@@ -388,8 +399,6 @@ export const quotaExhaustedContentSchema = z.object({
 });
 export type QuotaExhaustedContent = z.infer<typeof quotaExhaustedContentSchema>;
 
-const QUOTA_OR_RATE_LIMIT_TEXT = /quota|\brate.?limit|usage limit|too many requests/i;
-
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -429,14 +438,20 @@ export function isQuotaOrRateLimitError(payload: unknown): boolean {
   if (
     failure === 'quota' ||
     failure === 'rate_limited' ||
+    failure === 'billing' ||
     outcome === 'rate_limited' ||
     code === 'quota' ||
     code === 'rate_limited' ||
-    status === 429 ||
+    code === 'billing' ||
+    isAllowanceExhaustedStatus(status) ||
+    isAllowanceExhaustedStatus(code) ||
     outcomeFailure === 'quota' ||
     outcomeFailure === 'rate_limited' ||
+    outcomeFailure === 'billing' ||
     outcomeCode === 'quota' ||
-    outcomeCode === 'rate_limited'
+    outcomeCode === 'rate_limited' ||
+    outcomeCode === 'billing' ||
+    isAllowanceExhaustedStatus(outcomeCode)
   ) {
     return true;
   }
@@ -450,7 +465,7 @@ export function isQuotaOrRateLimitError(payload: unknown): boolean {
     .filter((value): value is string => typeof value === 'string')
     .join('\n');
 
-  return haystack !== '' && QUOTA_OR_RATE_LIMIT_TEXT.test(haystack);
+  return isAllowanceExhaustedErrorText(haystack);
 }
 
 function textResetAt(payload: Record<string, unknown>, now: number): number | null {

@@ -1,6 +1,7 @@
 import {
   automationFilterSchema,
   MACHINE_API_ROUTES,
+  PR_SUBSCRIPTION_EVENTS,
   PR_SUBSCRIPTION_MAX_DEBOUNCE_MS,
   PR_SUBSCRIPTION_MAX_WAKES,
   prSubscriptionEventSchema,
@@ -13,6 +14,11 @@ import { todo } from '../../db/schema.js';
 import { HttpError, parseWith } from '../../lib/errors.js';
 import { oarStreamStoreOf } from '../../runtime/oar/oar-worker-dispatch-context.js';
 import { offerTaskApp } from '../../runtime/tasks/task-apps.js';
+import { getTodo } from '../../runtime/tasks/todo-read.js';
+import {
+  createScriptWatch,
+  scriptWatchCreateSchemaFields,
+} from '../../state/schedules/script-watch.js';
 import {
   cancelWatch,
   createWatchUrl,
@@ -50,12 +56,18 @@ const oarHostToolWatchBodySchema = z.union([
     prNumber: z.number().int().positive(),
     repo: z.string().trim().min(1).max(256).optional(),
     note: z.string().trim().min(1).max(16_000).optional(),
-    events: z.array(prSubscriptionEventSchema).min(1).max(4).optional(),
+    events: z.array(prSubscriptionEventSchema).min(1).max(PR_SUBSCRIPTION_EVENTS.length).optional(),
     headSha: z.string().trim().min(7).max(64).optional(),
     allowedAuthors: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
     selfAuthors: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
     maxWakes: z.number().int().min(1).max(PR_SUBSCRIPTION_MAX_WAKES).optional(),
     debounceMs: z.number().int().min(0).max(PR_SUBSCRIPTION_MAX_DEBOUNCE_MS).optional(),
+  }),
+  z.object({
+    ...oarHostToolSessionBindingShape,
+    requestId: z.string().min(1).max(256).optional(),
+    ...scriptWatchCreateSchemaFields,
+    cwd: z.string().trim().min(1).max(4_096).optional(),
   }),
   z.object({
     ...oarHostToolSessionBindingShape,
@@ -117,15 +129,20 @@ export function registerMachineOarHostWakeToolRoutes(app: Hono, ctx: AppContext)
     const body = parseWith(oarHostToolWatchBodySchema, await jsonBody(c), 'body');
     const bound = hostToolWorkerSession(ctx, runner, body);
     const targetTodo = requireLinkedTodo(ctx, runner.teamId, bound.id);
+    const publishWatchTodo = () => {
+      const updated = getTodo(ctx, targetTodo.id);
+      if (updated !== null) ctx.hub.publishTodoDoc(updated.teamId, updated);
+    };
     if (body.action === 'cancel') {
       const result = cancelWatch(
-        { db: ctx.db, hub: ctx.hub, user: ctx.user },
+        { db: ctx.db, hub: ctx.hub, user: ctx.user, machineHub: ctx.machineHub },
         {
           teamId: runner.teamId,
           watchId: body.watchId,
           todoId: targetTodo.id,
         },
       );
+      publishWatchTodo();
       return c.json(result);
     }
     if (body.kind === 'timer') {
@@ -137,10 +154,12 @@ export function registerMachineOarHostWakeToolRoutes(app: Hono, ctx: AppContext)
           todoId: targetTodo.id,
           projectId: targetTodo.projectId,
           note: body.note,
+          machineHub: ctx.machineHub,
           ...(body.runAt !== undefined ? { runAt: body.runAt } : {}),
           ...(body.delaySeconds !== undefined ? { delaySeconds: body.delaySeconds } : {}),
         },
       );
+      publishWatchTodo();
       return c.json(record);
     }
     if (body.kind === 'pr') {
@@ -152,6 +171,7 @@ export function registerMachineOarHostWakeToolRoutes(app: Hono, ctx: AppContext)
           todoId: targetTodo.id,
           projectId: targetTodo.projectId,
           prNumber: body.prNumber,
+          machineHub: ctx.machineHub,
           ...(body.repo !== undefined ? { repo: body.repo } : {}),
           ...(body.note !== undefined ? { note: body.note } : {}),
           ...(body.events !== undefined ? { events: body.events } : {}),
@@ -162,6 +182,35 @@ export function registerMachineOarHostWakeToolRoutes(app: Hono, ctx: AppContext)
           ...(body.debounceMs !== undefined ? { debounceMs: body.debounceMs } : {}),
         },
       );
+      publishWatchTodo();
+      return c.json(record);
+    }
+    if (body.kind === 'script') {
+      const record = createScriptWatch(
+        { db: ctx.db, hub: ctx.hub, machineHub: ctx.machineHub },
+        {
+          teamId: runner.teamId,
+          createdBy: `worker:${bound.id}`,
+          machineId: runner.id,
+          todoId: targetTodo.id,
+          projectId: targetTodo.projectId,
+          command: body.command,
+          ...(body.cwd !== undefined ? { cwd: body.cwd } : {}),
+          ...(body.note !== undefined ? { note: body.note } : {}),
+          ...(body.intervalSeconds !== undefined ? { intervalSeconds: body.intervalSeconds } : {}),
+          ...(body.probeTimeoutSeconds !== undefined
+            ? { probeTimeoutSeconds: body.probeTimeoutSeconds }
+            : {}),
+          ...(body.timeoutSeconds !== undefined ? { timeoutSeconds: body.timeoutSeconds } : {}),
+          ...(body.expectStdoutRegex !== undefined
+            ? { expectStdoutRegex: body.expectStdoutRegex }
+            : {}),
+          ...(body.maxConsecutiveErrors !== undefined
+            ? { maxConsecutiveErrors: body.maxConsecutiveErrors }
+            : {}),
+        },
+      );
+      publishWatchTodo();
       return c.json(record);
     }
     const record = createWatchUrl(
@@ -172,11 +221,13 @@ export function registerMachineOarHostWakeToolRoutes(app: Hono, ctx: AppContext)
         todoId: targetTodo.id,
         projectId: targetTodo.projectId,
         origin: requestOrigin(c),
+        machineHub: ctx.machineHub,
         ...(body.note !== undefined ? { note: body.note } : {}),
         ...(body.timeoutSeconds !== undefined ? { timeoutSeconds: body.timeoutSeconds } : {}),
         ...(body.filter !== undefined ? { filter: body.filter } : {}),
       },
     );
+    publishWatchTodo();
     return c.json(record);
   });
 }

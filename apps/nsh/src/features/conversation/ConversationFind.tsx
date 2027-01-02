@@ -1,9 +1,10 @@
 import type { MarkerRun } from "../../ui/marker-text";
-import { cleanup, computed, effect, type JSX, keymap, signal, Text, token, untracked, View } from "nsh";
+import { cleanup, computed, effect, type JSX, keymap, signal, Text, token, untracked, View, type ViewRef } from "nsh";
 import { Button, Input, TextView, type TextViewBlock, type TextViewCustomNode, type TextViewDocument, type TextViewInline, type TextViewProps, type TextViewRef } from "nsh/base";
 import type { CairnTodo } from "../../api/types";
 import { t } from "../../i18n";
 import { type FindBlock, hitsIn, stepHit } from "../../lib/conversation-find";
+import { type HeldText, heldRangeOf, registerHeldText } from "../../lib/held-selection";
 import { type Mention, mentionPieces, parseMentionLink } from "../../lib/mentions";
 import type { QuestionAttachment } from "../../lib/pending-question";
 import { isPhone } from "../../lib/phone";
@@ -27,9 +28,9 @@ const query = signal("");
 const index = signal(0);
 const blocksOf = signal<() => FindBlock[]>(() => []);
 const searched = signal(false);
-const matchStyles = () => ({
+const matchStyles = (selected: boolean) => ({
   highlight: { backgroundColor: token("marker") },
-  searchMatch: { backgroundColor: token("search-match") },
+  searchMatch: { backgroundColor: token(selected ? "selection" : "search-match") },
   currentSearchMatch: { backgroundColor: token("search-match-current") },
 });
 const BAR_PX = 36;
@@ -375,11 +376,28 @@ export function FindableText(
   } & Omit<TextViewProps, "markdown" | "document" | "class">,
 ) {
   const own = () => hits().filter((hit) => hit.key === props.findKey);
+  let root: ViewRef | undefined;
+  const text: HeldText = {
+    plain: () => {
+      const content = untracked(doc);
+      return content ? TextView.plainText(content) : "";
+    },
+    view: () => root,
+  };
+  const selected = () => heldRangeOf(text);
+  // The plain text stays replaced after a selection: a swap as the next drag begins would end that drag.
+  const wasSelected = signal(false);
+  effect(() => {
+    if (selected()) wasSelected.set(true);
+  });
+  cleanup(registerHeldText(text));
   const hasTrailing = () => Boolean(props.trailingAttachments && props.trailingAttachments.items.length > 0);
   const simple = () =>
     props.plain !== undefined &&
     !hasTrailing() &&
     own().length === 0 &&
+    !selected() &&
+    !wasSelected() &&
     mentionPieces(props.plain).every((piece) => "text" in piece);
   const doc = () =>
     props.plain !== undefined
@@ -396,7 +414,12 @@ export function FindableText(
   });
   const width = signal(0);
   return (
-    <View onLayout={(e) => width.set(e.bounds.size.width)}>
+    <View
+      ref={(el) => {
+        root = el;
+      }}
+      onLayout={(e) => width.set(e.bounds.size.width)}
+    >
       <If when={simple()}>
         <Text class={`${props.class} ${TEXT_SELECTION_CLASS}`} style={textSelectionStyle()}>{props.plain}</Text>
       </If>
@@ -424,9 +447,9 @@ export function FindableText(
           selectable={props.selectable}
           contextMenu={props.contextMenu}
           onContextMenuSelect={props.onContextMenuSelect}
-          searchMatches={own()}
-          currentSearchMatch={at()}
-          styles={matchStyles()}
+          searchMatches={selected() ? [selected()!] : own()}
+          currentSearchMatch={selected() ? null : at()}
+          styles={matchStyles(selected() !== null)}
           class={props.class}
         />
       </If>

@@ -13,7 +13,8 @@ import {
   coordinatorMachineNames,
   selectActiveTeamMachines,
 } from '../../machines/machine-display.js';
-import type { OarStreamStore } from '../../runtime/oar/oar-stream-store.js';
+import { type OarStreamStore, oarStreamPath } from '../../runtime/oar/oar-stream-store.js';
+import { restsOnResult } from '../tasks/phase.js';
 import { safeTaskLink } from './helpers.js';
 
 export const TASK_LIST_SECTIONS = [
@@ -22,6 +23,7 @@ export const TASK_LIST_SECTIONS = [
   'failed',
   'up_next',
   'resolved',
+  'stopped',
 ] as const satisfies readonly TodoContractSection[];
 
 export const TASK_LIST_DEFAULT_LIMIT = 10;
@@ -48,6 +50,7 @@ export type CoordinatorTaskStatus =
   | 'waiting_for_machine'
   | 'rate_limited'
   | 'waiting_input'
+  | 'result_ready'
   | 'waiting_merge'
   | 'done'
   | 'failed'
@@ -81,6 +84,10 @@ export interface TaskListItem {
   readonly taskId: string;
   readonly todoId: string;
   readonly sessionId: string | null;
+  readonly runtimeSessionId: string | null;
+  readonly streamPath: string | null;
+  readonly workspacePath: string | null;
+  readonly branch: string | null;
   readonly title: string;
   readonly link: string;
   readonly project: string | null;
@@ -418,6 +425,7 @@ export async function listCoordinatorTasks(
       projectName: project.name,
       session: {
         id: session.id,
+        runtimeSessionId: session.runtimeSessionId,
         status: session.status,
         runtime: session.runtime,
         machineId: session.machineId,
@@ -542,11 +550,17 @@ export async function listCoordinatorTasks(
       taskId: row.todo.id,
       todoId: row.todo.id,
       sessionId,
+      runtimeSessionId: row.session?.runtimeSessionId ?? null,
+      streamPath: sessionId !== null ? oarStreamPath(deps.store.streamsDir(), sessionId) : null,
+      workspacePath: meta?.workspace?.repoKind === 'local' ? meta.workspace.localPath : null,
+      branch: meta?.workspace?.branch ?? null,
       title: row.todo.title,
       link: safeTaskLink(row.todo),
       project: row.projectName ?? null,
       section,
-      status: ownerFacingTaskStatus(row.todo.phase, row.session?.status ?? null),
+      status: restsOnResult(row.todo)
+        ? 'result_ready'
+        : ownerFacingTaskStatus(row.todo.phase, row.session?.status ?? null),
       archived: row.todo.archivedAt !== null,
       sessionStatus: row.session?.status ?? null,
       machine: host,
@@ -680,6 +694,7 @@ export function undispatchedTaskView(
       sourceRef: todo.sourceRef,
       request: todo.request,
       spec: todo.spec,
+      mode: todo.mode,
       phase: todo.phase,
       supersededBy: todo.supersededBy,
       latestBuildId: todo.latestBuildId,
@@ -701,7 +716,7 @@ export function undispatchedTaskView(
       todoId: row.id,
       title: row.title,
       link,
-      status: ownerFacingTaskStatus(row.phase, null),
+      status: restsOnResult(row) ? 'result_ready' : ownerFacingTaskStatus(row.phase, null),
       section: sectionOf(row.phase, row.supersededBy),
       request,
     },

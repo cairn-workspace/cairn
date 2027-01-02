@@ -555,10 +555,6 @@ export function pendingQuestions(messages: readonly CairnMessage[], settled: Rea
   return result;
 }
 
-export function firstPendingQuestion(messages: readonly CairnMessage[], settled: ReadonlyMap<string, SettledQuestion>): QuestionCard | null {
-  return pendingQuestions(messages, settled)[0] ?? null;
-}
-
 export function pendingQuestionsForTask(input: {
   todo: CairnTodo;
   messages: readonly CairnMessage[];

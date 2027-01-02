@@ -65,7 +65,7 @@ const BOOTSTRAP = {
   automations: [],
 };
 
-test("rapid reasoning-effort burst does at most 40 commits and coalesces PUTs (<=3/20)", async () => {
+test("rapid reasoning-effort burst does at most 40 commits and coalesces PUTs", async () => {
   const sentLevels: Array<string | null> = [];
   const app = await open("../../App.tsx", {
     platform: "macos",
@@ -139,7 +139,9 @@ test("rapid reasoning-effort burst does at most 40 commits and coalesces PUTs (<
   );
 
   if (workDelta) {
-    expect(sentLevels.length).toBeLessThanOrEqual(3);
+    // A press that takes longer than the coalescing window may send one more.
+    const slowPresses = clickDurations.filter((ms) => ms >= 120).length;
+    expect(sentLevels.length).toBeLessThanOrEqual(3 + slowPresses);
     expect(workDelta.commits).toBeLessThanOrEqual(40);
     expect(workDelta.textMeasures).toBeLessThanOrEqual(40);
   }

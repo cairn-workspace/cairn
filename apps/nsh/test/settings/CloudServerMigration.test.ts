@@ -16,8 +16,37 @@ import {
 } from "../../src/store/app-store";
 
 describe("cloud server migration form and store wiring", () => {
-  test("buildMoveHostOptions defaults to safe non-destructive existing-server move", () => {
-    expect(buildMoveHostOptions(defaultCloudMigrationFormState())).toEqual({ ok: true, options: {} });
+  test("buildMoveHostOptions defaults to safe non-destructive existing-server move with both roles enabled", () => {
+    expect(buildMoveHostOptions(defaultCloudMigrationFormState())).toEqual({
+      ok: true,
+      options: {
+        enrollLocalRunner: true,
+        enrollTargetRunner: true,
+        repointOtherRunners: true,
+      },
+    });
+  });
+
+  test("buildMoveHostOptions supports Scenario 2 runner preset and opting out of runner roles", () => {
+    const base = defaultCloudMigrationFormState();
+    expect(
+      buildMoveHostOptions({
+        ...base,
+        targetMachineId: "m-mini",
+        targetRunnerName: "Mac mini Studio",
+        enrollTargetRunner: false,
+        enrollLocalRunner: false,
+      }),
+    ).toEqual({
+      ok: true,
+      options: {
+        targetMachineId: "m-mini",
+        targetRunnerName: "Mac mini Studio",
+        enrollLocalRunner: false,
+        enrollTargetRunner: false,
+        repointOtherRunners: true,
+      },
+    });
   });
 
   test("buildMoveHostOptions validates bootstrap fields and enforces backup before delete", () => {
@@ -43,6 +72,9 @@ describe("cloud server migration form and store wiring", () => {
     expect(built).toEqual({
       ok: true,
       options: {
+        enrollLocalRunner: true,
+        enrollTargetRunner: true,
+        repointOtherRunners: true,
         bootstrapTarget: {
           transport: "ssh",
           target: "203.0.113.10",
@@ -74,7 +106,7 @@ describe("cloud server migration form and store wiring", () => {
     const origFetch = globalThis.fetch;
     let capturedBody: Record<string, unknown> | null = null;
     try {
-      globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
         capturedBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
         return new Response(
           JSON.stringify({

@@ -135,9 +135,9 @@ describe('OAR controls and routing', () => {
       'allow-once',
       'refuse',
     ]);
-    expect(
-      s.db.select().from(notification).where(eq(notification.entityId, todoId)).all(),
-    ).toMatchObject([{ type: 'plan_ready' }]);
+    expect(s.db.select().from(notification).where(eq(notification.entityId, todoId)).all()).toEqual(
+      [],
+    );
 
     const answer = await s.app.request(
       `/api/teams/${s.team.id}/chief/threads/${cardRow?.threadId}/questions/${cardId}/answer`,
@@ -246,9 +246,9 @@ describe('OAR controls and routing', () => {
     expect(wait).toMatchObject({ kind: 'quota', providerId: 'antigravity', retryAfterMs: 1_000 });
     expect(wait?.userResumeAt).toBe(wait?.probeAt);
     expect(wait?.userResumeAt).toBeGreaterThan(0);
-    expect(
-      s.db.select().from(notification).where(eq(notification.entityId, todoId)).all(),
-    ).toMatchObject([{ type: 'quota_wait' }]);
+    expect(s.db.select().from(notification).where(eq(notification.entityId, todoId)).all()).toEqual(
+      [],
+    );
 
     const disarm = await s.app.request(`/api/todos/${todoId}/resume`, {
       method: 'POST',
@@ -320,11 +320,9 @@ describe('OAR controls and routing', () => {
       if (cardRow !== undefined) break;
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
-    expect(
-      s.db.select().from(notification).where(eq(notification.entityId, todoId)).all(),
-    ).toMatchObject([
-      { type: 'plan_ready', deliveryStatus: 'desktop', deliveryTarget: 'client:desk-oar' },
-    ]);
+    expect(s.db.select().from(notification).where(eq(notification.entityId, todoId)).all()).toEqual(
+      [],
+    );
     await s.app.request(
       `/api/teams/${s.team.id}/chief/threads/${cardRow?.threadId}/questions/${cardId}/answer`,
       {

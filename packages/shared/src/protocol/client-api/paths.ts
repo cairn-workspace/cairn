@@ -48,10 +48,6 @@ export const teamWebSearchPath = (teamId: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/web-search`;
 export const teamTopModelsPath = (teamId: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/top-models`;
-export const teamTopModelsOrganizePath = (teamId: string) =>
-  `/api/teams/${enc(teamId, 'teamId')}/top-models/organize`;
-export const teamTopModelsOrganizeStatusPath = (teamId: string) =>
-  `/api/teams/${enc(teamId, 'teamId')}/top-models/organize/status`;
 export const teamTopModelsSettingsPath = (teamId: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/top-models/settings`;
 export const machineAccountsPath = (teamId: string, machineId: string) =>
@@ -90,12 +86,14 @@ export const oarSessionPath = (sessionId: string) =>
   `/api/oar/sessions/${enc(sessionId, 'sessionId')}`;
 export const oarSessionRecordsPath = (
   sessionId: string,
-  query?: { viewKind?: string; limit?: number; beforeSeq?: number },
+  query?: { viewKind?: string; limit?: number; beforeSeq?: number; afterSeq?: number; fold?: '1' },
 ) =>
   appendQuery(`/api/oar/sessions/${enc(sessionId, 'sessionId')}/records`, [
     ['viewKind', query?.viewKind],
     ['limit', query?.limit],
     ['beforeSeq', query?.beforeSeq],
+    ['afterSeq', query?.afterSeq],
+    ['fold', query?.fold],
   ]);
 export const oarSessionInputPath = (sessionId: string, clientMessageId?: string) =>
   clientMessageId
@@ -126,18 +124,20 @@ export const schedulePath = (id: string) => `/api/schedules/${enc(id, 'id')}`;
 export const scheduleRunPath = (id: string) => `/api/schedules/${enc(id, 'id')}/run`;
 export const schedulesActivityPath = (opts?: {
   projectId?: string;
+  scheduleId?: string;
   status?: string;
   limit?: number;
 }) =>
   appendQuery('/api/schedules/activity', [
+    ['scheduleId', opts?.scheduleId],
     ['projectId', opts?.projectId],
     ['status', opts?.status],
     ['limit', opts?.limit],
   ]);
-export const projectTriggersSyncPath = (projectId: string) =>
-  `/api/projects/${enc(projectId, 'projectId')}/triggers/sync`;
-export const teamGithubConnectionPath = (teamId: string) =>
-  `/api/teams/${enc(teamId, 'teamId')}/github/connection`;
+export const teamGithubConnectionPath = (teamId: string, opts?: { refresh?: boolean }) =>
+  appendQuery(`/api/teams/${enc(teamId, 'teamId')}/github/connection`, [
+    ['refresh', opts?.refresh ? '1' : undefined],
+  ]);
 export const teamMcpConnectorsPath = (teamId: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/mcp-connectors`;
 export const teamMcpConnectorPath = (teamId: string, connectorId: string) =>

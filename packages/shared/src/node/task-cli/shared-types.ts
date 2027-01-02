@@ -17,6 +17,7 @@ export interface TaskCliIo {
 
 export interface TodoSummary {
   readonly id: string;
+  readonly teamId?: string | null;
   readonly projectId: string;
   readonly title: string;
   readonly phase: string;
@@ -59,8 +60,6 @@ export interface ChiefThreadSummary {
   readonly projectId?: string | null;
   readonly updatedAt?: number;
 }
-
-export const TERMINAL_PHASES = new Set(['done', 'failed', 'closed']);
 
 export function conversationIdOf(item: TodoSummary): string | null {
   return item.conversationId ?? item.latestBuildId ?? item.oarSessionId ?? null;

@@ -166,6 +166,7 @@ export const reportedModelSchema = z.object({
 });
 
 export const modelSourceModelSchema = reportedModelSchema.extend({
+  runnable: z.boolean().optional(),
   thinkingUnsettable: z.literal(true).optional(),
   updateRequired: z
     .object({ runtime: z.string(), current: z.string(), required: z.string() })

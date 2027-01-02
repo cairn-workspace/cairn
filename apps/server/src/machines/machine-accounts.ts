@@ -482,15 +482,14 @@ export async function moveMachineVendorSessions(
       restart: committed.epochRestart,
     });
     committed.eventPlan.recordMetadata();
-    if (priorMeta?.prompt !== undefined) {
+    if (typeof activeAccountId === 'string' && activeAccountId !== '') {
       const latestMeta = dispatchDeps.store.readSessionMetadata(s.id) ?? {};
-      dispatchDeps.store.writeSessionMetadata(s.id, {
-        ...latestMeta,
-        prompt: priorMeta.prompt,
-        ...(typeof activeAccountId === 'string' && activeAccountId !== ''
-          ? { accountId: activeAccountId }
-          : {}),
-      });
+      if (latestMeta.accountId !== activeAccountId) {
+        dispatchDeps.store.writeSessionMetadata(s.id, {
+          ...latestMeta,
+          accountId: activeAccountId,
+        });
+      }
     }
     ctx.machineHub.sendToMachine(row.id, committed.eventPlan.event);
     moved.push(sessionId);
@@ -659,11 +658,10 @@ export async function switchOarSessionAccount(
     restart: committed.epochRestart,
   });
   committed.eventPlan.recordMetadata();
-  if (priorMeta?.prompt !== undefined) {
-    const latestMeta = dispatchDeps.store.readSessionMetadata(row.id) ?? {};
+  const latestMeta = dispatchDeps.store.readSessionMetadata(row.id) ?? {};
+  if (latestMeta.accountId !== targetAccountId) {
     dispatchDeps.store.writeSessionMetadata(row.id, {
       ...latestMeta,
-      prompt: priorMeta.prompt,
       accountId: targetAccountId,
     });
   }

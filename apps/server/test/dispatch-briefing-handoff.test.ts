@@ -50,7 +50,7 @@ describe('Coordinator dispatch/briefing & steer boundary', () => {
       const targetPathsDesc = props?.targetPaths?.description ?? '';
       expect(targetPathsDesc).toContain('repo-relative file paths');
       expect(targetPathsDesc).toContain('skips blind search');
-      expect(props?.scopeQuotes?.description ?? '').toContain('preserves original message order');
+      expect(props?.scopeQuotes?.description ?? '').toContain('copied exactly');
 
       const steerProps = steerTool?.inputSchema as {
         properties?: Record<string, { description?: string }>;
@@ -82,7 +82,6 @@ describe('Coordinator dispatch/briefing & steer boundary', () => {
   test('COORDINATOR_PROTOCOL_PROMPT carries steer-vs-dispatch boundary', () => {
     expect(() => assertCoordinatorStablePrefix(COORDINATOR_PROTOCOL_PROMPT)).not.toThrow();
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('`message_task`');
-    expect(COORDINATOR_PROTOCOL_PROMPT).toContain('in-flight edits');
     expect(COORDINATOR_PROTOCOL_PROMPT).toContain('unarchived');
     expect(COORDINATOR_PROTOCOL_PROMPT).not.toContain('new goals -> `dispatch_task`');
   });

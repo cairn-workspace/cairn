@@ -10,11 +10,13 @@ import { showToast } from "../../lib/toast";
 import {
   accountVendorOf,
   configuredProviderKeySet,
+  connectedAccountsOnHosts,
   isNonRunnableModelSource,
   isUnconnectedVendorSource,
 } from "../../lib/accounts";
 import { defaultEffortFor, phaseTone, providerName } from "../../lib/format";
 import {
+  modelIdentityOf,
   resolveFavoriteModels,
   type ResolvedFavoriteModel,
 } from "../../lib/model-settings";
@@ -24,8 +26,7 @@ import { cairnFetch, batchImportCairnProviders, createCairnProvider, updateCairn
 import { batch, computed, signal } from "nsh";
 import type { ActiveView, CairnBootstrap, CairnContextUsage, CairnConversationModel, HostConfig, ModelCatalogItem, OptionDetail, ProviderModelGroup } from "../../api/types";
 import { fastTierInCatalog, mergeCatalogItem, tierPayloadForCatalog } from "./service-tiers";
-import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, onboardingOpen, type HostActionResult, withHost, sessionBridge, errorText, serverAccounts, allTodos } from "./state";
-import { activeOrganizeJobId, handleTopModelsOrganizeEvent, notifyNewModelSourceAdded, organizingTopModels, stopOrganizePolling } from "./top-models";
+import { hostConfig, bootstrapData, activeView, messages, selectedModelLabel, type ModelChoiceView, selectedModelChoice, selectedThinkingLevel, providerSaving, providerOrderOverride, viewKeyOf, currentTodo, currentConversationId, sameView, type HostActionResult, withHost, sessionBridge, errorText, serverAccounts, allTodos } from "./state";
 
 export async function saveProviderFromOnboarding(input: CreateProviderInput, existingId?: string): Promise<boolean> {
   const host = hostConfig();
@@ -38,9 +39,6 @@ export async function saveProviderFromOnboarding(input: CreateProviderInput, exi
   try {
     await (existingId ? updateCairnProvider(host, teamId, existingId, input) : createCairnProvider(host, teamId, input));
     void sessionBridge.refreshBootstrapQuiet();
-    if (!existingId && !onboardingOpen()) {
-      notifyNewModelSourceAdded(input.label || input.providerId);
-    }
     return true;
   } catch (err) {
     showToast(t("storeModels.saveFailed", { message: errorText(err) }));
@@ -99,7 +97,6 @@ export async function batchImportProvidersFromOnboarding(
     const res = await batchImportCairnProviders(host, teamId, input);
     if (res.summary.added > 0) {
       void sessionBridge.refreshBootstrapQuiet();
-      if (!onboardingOpen()) notifyNewModelSourceAdded();
     }
     return { ok: true, value: res };
   } catch (err) {
@@ -322,7 +319,7 @@ export function modelCatalog(): ProviderModelGroup[] {
           ...(free ? { free: true } : {}),
           thinkingDetails: m.thinkingDetails,
           serviceTierDetails: m.serviceTierDetails,
-          runnable: m.liveness === "dead" || m.updateRequired ? false : src.runnable,
+          runnable: m.liveness === "dead" || m.updateRequired || m.runnable === false ? false : src.runnable,
           source: src.hostname,
         },
         true,
@@ -503,20 +500,28 @@ function showModelChoice(choice: ModelChoiceView | null) {
   });
 }
 
+/**
+ * The model the snapshot gives for a conversation. A project that has a conversation shows that conversation's own
+ * model, or none while the snapshot does not say; only a project without one shows the project default.
+ */
+function conversationModelOf(data: CairnBootstrap, v: ActiveView): ModelChoiceView | null {
+  const thread = v.kind === "project" ? data.chiefThreads.find((item) => item.projectId === v.projectId) : undefined;
+  if (thread) return thread.conversationModel ? modelChoiceOf(data, thread.conversationModel) : null;
+  const project = v.kind === "project" ? data.projects.find((item) => item.id === v.projectId) : undefined;
+  const fallback =
+    modelIdentityOf(project?.modelOverrides?.coordinator ?? {}) ??
+    data.coordinatorChief?.chief?.conversationModel?.projectDefault ??
+    null;
+  return fallback ? modelChoiceOf(data, { next: fallback }) : null;
+}
+
 export function syncModelChoiceFromBootstrap(data: CairnBootstrap | null, v: ActiveView) {
   if (!data) {
-    stopOrganizePolling();
-    organizingTopModels.set(false);
-    activeOrganizeJobId.set(null);
     lastWorkspaceScope = null;
     uncommittedModelChoices.clear();
     coordinatorModelOverride.set(null);
     showModelChoice(null);
     return;
-  }
-  const activeJob = data.topModels?.activeOrganizeJob;
-  if (activeJob && activeJob.status === "running") {
-    handleTopModelsOrganizeEvent(activeJob);
   }
   const scope = `${data.teamId}:${data.user?.id ?? ""}`;
   if (lastWorkspaceScope !== null && lastWorkspaceScope !== scope) {
@@ -558,8 +563,7 @@ export function syncModelChoiceFromBootstrap(data: CairnBootstrap | null, v: Act
     showModelChoice(execFallback);
     return;
   }
-  const fallback = data.coordinatorChief?.chief?.conversationModel?.projectDefault ?? null;
-  showModelChoice(fallback ? modelChoiceOf(data, { next: fallback }) : null);
+  showModelChoice(conversationModelOf(data, v));
 }
 
 function todoExecutionModelFallback(
@@ -640,9 +644,8 @@ export async function loadConversationModel(host: HostConfig, v: ActiveView) {
     return;
   }
   const key = viewKeyOf(v);
-  const fallback = data.coordinatorChief?.chief?.conversationModel?.projectDefault ?? null;
   const execFallback = v.kind === "worker" ? todoExecutionModelFallback(data, currentTodo()) : null;
-  showModelChoice(uncommittedModelChoices.get(key) ?? viewFacts()[key]?.model ?? execFallback ?? (fallback ? modelChoiceOf(data, { next: fallback }) : null));
+  showModelChoice(uncommittedModelChoices.get(key) ?? viewFacts()[key]?.model ?? execFallback ?? conversationModelOf(data, v));
   const session = v.kind === "worker" ? currentTodo()?.oarSessionId : null;
   const threadId = v.kind === "project" ? currentConversationId() : null;
   const pick = selectedModelChoice();
@@ -678,6 +681,27 @@ export function pickableModelGroups(): ProviderModelGroup[] {
     .filter((g) => g.key !== "favorites" && g.key !== "auto" && g.runnable === true)
     .filter((g) => !isUnconnectedVendorSource(g.key, configuredKeys, hosts))
     .map((g) => ({ ...g, models: g.models.filter((m) => m.runnable !== false) }))
+    .filter((g) => g.models.length > 0);
+}
+
+export function modelPickerGroups(): ProviderModelGroup[] {
+  const boot = bootstrapData();
+  const configuredKeys = configuredProviderKeySet(boot?.providers?.providers);
+  const hosts = hostsForBootstrap(boot);
+  const hasConnectedAccount = (sourceKey: string): boolean => {
+    const vendor = accountVendorOf(sourceKey);
+    if (!vendor) return false;
+    return connectedAccountsOnHosts(hosts, vendor).length > 0;
+  };
+  return modelCatalog()
+    .filter((g) => g.key !== "favorites" && g.key !== "auto")
+    .filter((g) => !isUnconnectedVendorSource(g.key, configuredKeys, hosts))
+    .filter((g) => g.runnable === true || hasConnectedAccount(g.key))
+    .map((g) => {
+      const available = g.models.filter((m) => m.runnable !== false);
+      const unavailable = g.models.filter((m) => m.runnable === false);
+      return { ...g, models: [...available, ...unavailable] };
+    })
     .filter((g) => g.models.length > 0);
 }
 

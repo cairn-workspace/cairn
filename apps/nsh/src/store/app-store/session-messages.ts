@@ -8,13 +8,14 @@ import { batch } from "nsh";
 import { ensureProjectChannel, fetchMessages, newClientMessageId, retryFailedTurns, sendConversationMessage, startConversation, sendOarInput, sendTodoMessage, steerChiefMessage, withdrawChiefMessage } from "../../api/cairn-client";
 import type { ActiveView, CairnChiefThread, CairnMessage, MessageArrival } from "../../api/types";
 import { appendOptimisticMessage, LOCAL_PARTIAL_PREFIX, reconcileFetchedSnapshot, reconcileServerAck } from "../../lib/thread-ledger";
-import { hostConfig, bootstrapData, activeView, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, holdingUpdates, liveActivity, pendingInputs, oarRecords, oarLoading, liveStreamText, liveStreamThinking, streamConnected, MAIN_ATTACHMENT_SCOPE, pendingAttachments, prepareScopedAttachmentsForSend, settingsOpen, activeTodos, conversationIdForView, currentConversationId, sameView, retryingTurn, errorText, coordinatorDraft, settledQuestions, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, activeView, messages, messagesLoading, messagesError, messagesKept, modelNeededOpen, sendingMessage, activeRun, liveActivity, liveStreamText, liveStreamThinking, streamConnected, MAIN_ATTACHMENT_SCOPE, pendingAttachments, prepareScopedAttachmentsForSend, settingsOpen, activeTodos, conversationIdForView, currentConversationId, sameView, retryingTurn, errorText, coordinatorDraft, settledQuestions, sessionBridge } from "./state";
 import { notePresenceActivity } from "./local-host";
-import { refreshCurrentOarSession, loadWorkerRecords, loadCoordinatorRecords, patchCurrentOarQueued } from "./oar-streams";
+import { loadCoordinatorRecords } from "./oar-streams";
+import { clearTaskThreadRecords, ensureTaskThreadLoaded, sendToTask } from "./task-threads";
 import { loadConversationModel } from "./models";
 import { loadArtifactsForActiveView } from "./settings";
 import { notesLeft } from "./artifact-notes";
-import { MESSAGE_REFRESH_RETRY_SLOW_MS, MESSAGE_REFRESH_RETRY_FAST_MS, activeFetchBuffers, lastLiveWriteByConv, sessionSyncState, noteLiveWrite, tombstonesFor, addTombstone, removeTombstone } from "./session-sync-state";
+import { MESSAGE_REFRESH_RETRY_SLOW_MS, MESSAGE_REFRESH_RETRY_FAST_MS, activeFetchBuffers, lastLiveWriteByConv, sessionSyncState, noteLiveWrite, tombstonesFor, addTombstone, removeTombstone, rememberConversationMessages } from "./session-sync-state";
 import { refreshBootstrapQuiet, scheduleBootstrapRefresh, selectView, syncFollowedConversation } from "./sessions";
 import { pruneCollapsedQuestionsForSnapshot } from "./ui-state";
 
@@ -34,13 +35,10 @@ export async function loadCurrentMessages() {
       messages.set([]);
       messagesLoading.set(false);
       void loadArtifactsForActiveView();
-      await loadWorkerRecords(host, todo.oarSessionId);
+      await ensureTaskThreadLoaded(todo.id, { force: true });
       return;
     }
-    oarRecords.set([]);
-    oarLoading.set(false);
-  } else {
-    oarRecords.set([]);
+    clearTaskThreadRecords(v.todoId);
   }
 
   let convId = currentConversationId();
@@ -72,7 +70,6 @@ export async function loadCurrentMessages() {
     sessionSyncState.shownConversation = null;
     messages.set([]);
     activeRun.set(null);
-    holdingUpdates.set(null);
     messagesLoading.set(false);
     return;
   }
@@ -94,9 +91,14 @@ export async function loadCurrentMessages() {
       }
       return;
     }
-    messagesLoading.set(!cached);
-    messages.set(cached ?? []);
-    if (cached) sessionSyncState.shownConversation = convId;
+    batch(() => {
+      messagesLoading.set(!cached);
+      messages.set(cached ?? []);
+      if (cached) {
+        sessionSyncState.shownConversation = convId;
+        rememberConversationMessages(convId, cached);
+      }
+    });
   }
   messagesError.set(null);
   const fetchStartedAt = Date.now();
@@ -104,23 +106,22 @@ export async function loadCurrentMessages() {
     const res = await fetchMessages(host, convId, MESSAGE_PAGE);
     if (!sameView(activeView(), v)) return;
     const shown = sessionSyncState.shownConversation === convId ? messages() : [];
-    messages.set(
-      reconcileFetchedSnapshot(shown, res.messages, fetchBuf.items, {
-        pageSize: MESSAGE_PAGE,
-        fetchStartedAt,
-        lastLiveWriteAt: lastLiveWriteByConv.get(convId) ?? 0,
-        tombstones: tombstonesFor(convId),
-      }),
-    );
+    const next = reconcileFetchedSnapshot(shown, res.messages, fetchBuf.items, {
+      pageSize: MESSAGE_PAGE,
+      fetchStartedAt,
+      lastLiveWriteAt: lastLiveWriteByConv.get(convId) ?? 0,
+      tombstones: tombstonesFor(convId),
+    });
+    messages.set(next);
+    rememberConversationMessages(convId, next);
     pruneCollapsedQuestionsForSnapshot(messages(), settledQuestions(), bootstrapData());
     sessionSyncState.shownConversation = convId;
     activeRun.set(res.activeRun ?? null);
-    holdingUpdates.set(res.holdingUpdates ?? null);
     if (v.kind !== "worker") void loadCoordinatorRecords(host, convId);
     void writeCachedMessages(convId, res.messages, hostCacheKey(host));
   } catch (err) {
+    if (!sameView(activeView(), v)) return;
     activeRun.set(null);
-    holdingUpdates.set(null);
     messagesKept.set(sessionSyncState.shownConversation === convId);
     messagesError.set(errorText(err));
   } finally {
@@ -128,8 +129,8 @@ export async function loadCurrentMessages() {
     if (sessionSyncState.loadingToken === token) {
       sessionSyncState.loadingConversation = null;
       sessionSyncState.loadingToken = null;
+      messagesLoading.set(false);
     }
-    messagesLoading.set(false);
   }
 }
 
@@ -141,7 +142,8 @@ export async function retryLastTurn() {
   if (!host || !teamId || !threadId || retryingTurn()) return;
   retryingTurn.set(true);
   try {
-    await retryFailedTurns(host, teamId, threadId);
+    const { clearedMessageIds = [] } = (await retryFailedTurns(host, teamId, threadId)) ?? {};
+    for (const id of clearedMessageIds) addTombstone(threadId, id);
     await loadCurrentMessages();
   } catch (err) {
     showToast(t("storeSessions.retryFailed", { message: errorText(err) }));
@@ -220,56 +222,9 @@ async function deliverMessage(
   try {
     if (v.kind === "worker") {
       const todo = activeTodos().find((t) => t.id === v.todoId);
-      const workerScope = { kind: "worker" as const, todoId: v.todoId, oarSessionId: todo?.oarSessionId ?? null };
-      if (hasPendingOutboxForScope(host, workerScope)) {
-        enqueueOfflineMessage({ host, clientMessageId: newClientMessageId(), scope: workerScope, content, arrival, noteIds });
-        void flushOfflineOutboxForHost(host);
-        return true;
-      }
-      if (todo?.oarSessionId) {
-        const cid = newClientMessageId();
-        const sessionId = todo.oarSessionId;
-        if (arrival === "queue") {
-          patchCurrentOarQueued(sessionId, (prev) =>
-            prev.some((q) => q.clientMessageId === cid) ? prev : [...prev, { clientMessageId: cid, text: content, at: Date.now() }],
-          );
-          try {
-            await sendOarInput(host, sessionId, content, cid, arrival);
-          } catch (err) {
-            patchCurrentOarQueued(sessionId, (prev) => prev.filter((q) => q.clientMessageId !== cid));
-            if (isOfflineRetryableError(err)) {
-              enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: sessionId }, content, arrival, noteIds, error: errorText(err) });
-              return true;
-            }
-            throw err;
-          }
-          refreshCurrentOarSession(host);
-          return true;
-        }
-        pendingInputs.update((prev) => [...prev, { sessionId, id: cid, text: content }]);
-        try {
-          await sendOarInput(host, sessionId, content, cid, arrival);
-        } catch (err) {
-          pendingInputs.update((prev) => prev.filter((p) => p.id !== cid));
-          if (isOfflineRetryableError(err)) {
-            enqueueOfflineMessage({ host, clientMessageId: cid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: sessionId }, content, arrival, noteIds, error: errorText(err) });
-            return true;
-          }
-          throw err;
-        }
-        return true;
-      }
-      const fallbackCid = newClientMessageId();
-      try {
-        await sendTodoMessage(host, v.todoId, content, fallbackCid);
-      } catch (err) {
-        if (isOfflineRetryableError(err)) {
-          enqueueOfflineMessage({ host, clientMessageId: fallbackCid, scope: { kind: "worker", todoId: v.todoId, oarSessionId: null }, content, arrival, noteIds, error: errorText(err) });
-          return true;
-        }
-        throw err;
-      }
-      if (isActiveView) setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_SLOW_MS);
+      const outcome = await sendToTask(host, v.todoId, todo, content, arrival, noteIds);
+      if (outcome === "sent" && !todo?.oarSessionId && isActiveView)
+        setTimeout(() => void loadCurrentMessages(), MESSAGE_REFRESH_RETRY_SLOW_MS);
       return true;
     }
 

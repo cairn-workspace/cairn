@@ -36,6 +36,11 @@ import { workerBrowserScopeKey } from '@cairn/shared/agent-browser-session';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
 import { readDeviceKey } from '@cairn/shared/runner-credential';
 import { prepareFileAttachment } from '../machine/attach-file.js';
+import {
+  abortableSleep,
+  isTransientMachineFetchError,
+  TRANSIENT_MACHINE_HTTP_STATUSES,
+} from '../machine/client.js';
 import type { DaemonConfig } from '../machine/config.js';
 import { RunnerAccess } from '../machine/credential.js';
 import { loadMachineJson, type StatePaths } from '../machine/state.js';
@@ -236,6 +241,36 @@ export function workerToolTransport(
       }
       return (await response.json()) as T;
     },
+  };
+}
+
+const SERVER_AWAY_RETRY_BASE_MS = 250;
+const SERVER_AWAY_RETRY_CAP_MS = 5_000;
+
+/**
+ * A worker that starts while the server restarts waits for it, as a running one does with its
+ * events: its failure could not be reported before the server is back either. An answer from the
+ * server, a refusal included, ends the wait, and so does the runner's own shutdown.
+ */
+export function waitForServer<I, O>(
+  call: (input: I) => Promise<O>,
+  signal: AbortSignal,
+): (input: I) => Promise<O> {
+  return async (input) => {
+    for (let delayMs = SERVER_AWAY_RETRY_BASE_MS; ; ) {
+      try {
+        return await call(input);
+      } catch (error) {
+        const away =
+          error instanceof HostToolRejectedError
+            ? TRANSIENT_MACHINE_HTTP_STATUSES.includes(error.status)
+            : isTransientMachineFetchError(error);
+        if (!away || signal.aborted) throw error;
+        await abortableSleep(delayMs, signal);
+        if (signal.aborted) throw error;
+        delayMs = Math.min(delayMs * 2, SERVER_AWAY_RETRY_CAP_MS);
+      }
+    }
   };
 }
 
@@ -636,7 +671,7 @@ export function createOarHostTools(
       },
     },
     {
-      name: 'get_secret',
+      name: TOOL_NAMES.getSecret,
       alwaysLoad: true,
       annotations: { readOnlyHint: true },
       description: 'Read a granted secret value by name on demand; every access is audited.',
@@ -650,6 +685,7 @@ export function createOarHostTools(
         additionalProperties: false,
       },
       invoke: async (args) => {
+        assertRoleTrustTier(role, 'workspace_exec');
         const name = typeof args.name === 'string' ? args.name.trim() : '';
         if (!name) throw new Error('get_secret requires a non-empty secret name');
         const result = await transport.post<{ name: string; value: string }>(
@@ -676,6 +712,7 @@ export function createOarHostTools(
         additionalProperties: false,
       },
       invoke: async (args) => {
+        assertRoleCapability(role, 'write_workspace');
         const result = await transport.post<Record<string, unknown>>(MACHINE_API_ROUTES.oarApp, {
           ...sessionBinding(),
           app: {
@@ -692,7 +729,7 @@ export function createOarHostTools(
       name: TOOL_NAMES.watch,
       alwaysLoad: true,
       description:
-        'Create or cancel a one-shot wake watch for this task: timer (delaySeconds/runAt), GitHub PR event (prNumber), or inbound webhook callback URL. Use action="create" with kind="timer"|"pr"|"webhook", or action="cancel" with watchId. After opening a PR, attach kind="pr" instead of polling with sleep. For repeated timer checks, use exponential backoff and stop + report to the owner after repeated unchanged checks.',
+        'Create or cancel a one-shot wake watch for this task: timer (delaySeconds/runAt), GitHub PR event (prNumber, including checks_passed/check_failed/merged/comment/review), inbound webhook callback URL, or bounded daemon-side script condition probe (kind="script", keeping noisy stdout/stderr/errors out of context until matched). Use action="create" with kind="timer"|"pr"|"webhook"|"script", or action="cancel" with watchId. After opening a PR, attach Cairn kind="pr" (automatically polls GitHub as fallback even without webhooks) instead of sleep loops or harness-native schedule. For repeated timer checks, use exponential backoff and stop + report to the owner after repeated unchanged checks.',
       inputSchema: WATCH_TOOL_INPUT_SCHEMA,
       invoke: async (args) => {
         const action = typeof args.action === 'string' ? args.action : '';
@@ -734,6 +771,25 @@ export function createOarHostTools(
           if (Array.isArray(args.selfAuthors)) payload.selfAuthors = args.selfAuthors;
           if (typeof args.maxWakes === 'number') payload.maxWakes = args.maxWakes;
           if (typeof args.debounceMs === 'number') payload.debounceMs = args.debounceMs;
+        } else if (kind === 'script') {
+          assertRoleTrustTier(role, 'workspace_exec');
+          payload.cwd = worker.cwd;
+          if (typeof args.command === 'string' && args.command.trim() !== '') {
+            payload.command = args.command.trim();
+          }
+          if (typeof args.intervalSeconds === 'number') {
+            payload.intervalSeconds = args.intervalSeconds;
+          }
+          if (typeof args.probeTimeoutSeconds === 'number') {
+            payload.probeTimeoutSeconds = args.probeTimeoutSeconds;
+          }
+          if (typeof args.timeoutSeconds === 'number') payload.timeoutSeconds = args.timeoutSeconds;
+          if (typeof args.expectStdoutRegex === 'string' && args.expectStdoutRegex.length > 0) {
+            payload.expectStdoutRegex = args.expectStdoutRegex;
+          }
+          if (typeof args.maxConsecutiveErrors === 'number') {
+            payload.maxConsecutiveErrors = args.maxConsecutiveErrors;
+          }
         } else if (kind === 'webhook') {
           if (typeof args.timeoutSeconds === 'number') payload.timeoutSeconds = args.timeoutSeconds;
           if (args.filter !== undefined) payload.filter = args.filter;
@@ -749,7 +805,7 @@ export function createOarHostTools(
   ];
   const ownerTools = new Set(['ask_user', 'request_approval']);
   const workspaceWriteTools = new Set(['attach_file', 'offer_app']);
-  const workspaceExecTools = new Set(['read_secret']);
+  const workspaceExecTools = new Set<string>([TOOL_NAMES.getSecret]);
   const permittedCoreTools = coreTools.filter((tool) => {
     if (ownerTools.has(tool.name)) {
       return roleHasCapability(role, 'ask_owner') && roleProfile.permissions.canAskOwner;

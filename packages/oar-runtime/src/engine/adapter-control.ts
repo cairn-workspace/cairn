@@ -68,6 +68,8 @@ export interface OarWorkerInput {
 export interface OarWorkerInputQueue {
   next(): Promise<OarWorkerInput | null>;
   hasPending?(): boolean;
+  markDelivered?(clientMessageId: string): void;
+  releaseRejected?(clientMessageId: string): void;
 }
 
 export class OarWorkerInputSource {
@@ -118,6 +120,18 @@ export class OarWorkerInputSource {
 
   putBack(input: OarWorkerInput): void {
     this.held.unshift(input);
+  }
+
+  markDelivered(clientMessageId: string | undefined): void {
+    if (clientMessageId !== undefined && clientMessageId !== '') {
+      this.inner.markDelivered?.(clientMessageId);
+    }
+  }
+
+  releaseRejected(clientMessageId: string | undefined): void {
+    if (clientMessageId !== undefined && clientMessageId !== '') {
+      this.inner.releaseRejected?.(clientMessageId);
+    }
   }
 }
 
@@ -269,6 +283,10 @@ export class OarWorkerControl {
 
   get terminalState(): OarWorkerControlTerminal | undefined {
     return this.terminalStateValue;
+  }
+
+  get abortPending(): boolean {
+    return this.abortRequested;
   }
 
   get closed(): boolean {

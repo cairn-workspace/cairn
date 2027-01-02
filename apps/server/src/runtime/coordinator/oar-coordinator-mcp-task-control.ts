@@ -1,5 +1,11 @@
 import { type AgentRole, assertRoleCapability, assertRoleTrustTier } from '@cairn/oar-runtime';
-import { containsAttachmentToken, serverText, TODO_MODES, type TodoMode } from '@cairn/shared';
+import {
+  containsAttachmentToken,
+  serverText,
+  TODO_MODES,
+  TOOL_NAMES,
+  type TodoMode,
+} from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { oarSessionFollowup, project, session, todo } from '../../db/schema.js';
 import { HttpError, notFound } from '../../lib/errors.js';
@@ -25,15 +31,25 @@ import {
 import {
   buildCoordinatorDispatchDeps,
   type CoordinatorMcpDeps,
+  currentTurnOwnerMessageIds,
   parseOwnerMessageIds,
   resolveCoordinatorMachineName,
   resolveCoordinatorUser,
+  resolveOwnerMessages,
   resolveSteerOwnerAttachments,
   sessionOrTodo,
   str,
   validateTargetPaths,
 } from './oar-coordinator-mcp-validation.js';
+import { parseScopeQuotes } from './owner-quotes.js';
 import { restoreChiefWatchForWorkerSession } from './wakes.js';
+
+export interface OwnerFilesLeft {
+  readonly ownerFilesNotSent: readonly string[];
+  readonly ownerFilesNote: string;
+}
+
+const OWNER_FILES_NOTE = `These files of the owner's message have gone to no task in this turn. Look at each with \`${TOOL_NAMES.readAttachment}\` and send it to the task it is about: its line in scopeQuotes. Tell the owner about one that no task needs.`;
 
 export interface CoordinatorDispatchRuntime {
   readonly dispatchDeps: OarWorkerDispatchDeps;
@@ -41,6 +57,8 @@ export interface CoordinatorDispatchRuntime {
   dispatchOncePerTurn(args: Readonly<Record<string, unknown>>, run: () => unknown): unknown;
   getUnscopedTurnDispatch(turnId: string | null): { todoId: string; title: string } | undefined;
   recordUnscopedTurnDispatch(turnId: string | null, info: { todoId: string; title: string }): void;
+  /** Notes the files that went to a task, and names the owner's files of this turn that went to none. */
+  ownerFilesLeft(sentAttachmentIds: Iterable<string>): OwnerFilesLeft | Record<string, never>;
   reopenSteeredTodo(sessionId: string): void;
   addChiefWatchForResumedTodo(sessionRow: typeof session.$inferSelect): void;
 }
@@ -65,6 +83,31 @@ export function createCoordinatorDispatchRuntime(
   ): void => {
     if (turnId === null) return;
     unscopedByTurn.set(turnId, info);
+  };
+  const filesSent: { turnId: string | null; ids: Set<string> } = { turnId: null, ids: new Set() };
+  const ownerFilesLeft = (
+    sentAttachmentIds: Iterable<string>,
+  ): OwnerFilesLeft | Record<string, never> => {
+    const turnId = deps.turnId?.() ?? null;
+    if (deps.threadId == null) return {};
+    if (turnId === null || filesSent.turnId !== turnId) {
+      filesSent.turnId = turnId;
+      filesSent.ids = new Set();
+    }
+    for (const id of sentAttachmentIds) filesSent.ids.add(id);
+    const left = new Map<string, string>();
+    for (const message of resolveOwnerMessages(
+      deps,
+      currentTurnOwnerMessageIds(deps, deps.threadId),
+      false,
+    )) {
+      for (const [id, line] of message.attachmentTokens) {
+        if (!filesSent.ids.has(id)) left.set(id, line);
+      }
+    }
+    return left.size === 0
+      ? {}
+      : { ownerFilesNotSent: [...left.values()], ownerFilesNote: OWNER_FILES_NOTE };
   };
   const dispatchOncePerTurn = (
     args: Readonly<Record<string, unknown>>,
@@ -156,6 +199,7 @@ export function createCoordinatorDispatchRuntime(
     dispatchOncePerTurn,
     getUnscopedTurnDispatch,
     recordUnscopedTurnDispatch,
+    ownerFilesLeft,
     reopenSteeredTodo,
     addChiefWatchForResumedTodo,
   };
@@ -293,13 +337,28 @@ export async function handleMessageTask(
   const clientMessageId = str(args, 'clientMessageId');
   const mergeRequest = quotedOwnerMessage(deps, args, 'mergeRequestQuote');
 
+  const mergeQuote = str(args, 'mergeRequestQuote');
   const explicitOwnerMessageIds = parseOwnerMessageIds(args);
   const steerForward = resolveSteerOwnerAttachments(
     deps,
     text,
     targetSessionId,
     explicitOwnerMessageIds,
+    parseScopeQuotes(args) ?? (text !== '' && mergeQuote !== undefined ? [mergeQuote] : undefined),
   );
+  const turnId = deps.turnId?.() ?? null;
+  const targetTaskId = allLinked[0]?.id ?? targetSessionId;
+  const wholeTurnTaker = runtime.getUnscopedTurnDispatch(turnId);
+  if (
+    steerForward.wholeTurn &&
+    wholeTurnTaker !== undefined &&
+    wholeTurnTaker.todoId !== targetTaskId
+  ) {
+    throw new HttpError(
+      400,
+      `The whole owner message already went to task "${wholeTurnTaker.title}" (${wholeTurnTaker.todoId}) in this turn. Pass scopeQuotes with the words that are about this task.`,
+    );
+  }
   const pathsBlock =
     targetPaths !== undefined && targetPaths.length > 0
       ? `[Known paths]\n${targetPaths.map((p) => `- ${p}`).join('\n')}`
@@ -378,6 +437,12 @@ export async function handleMessageTask(
         : {}),
     },
   );
+  if (steerForward.wholeTurn) {
+    runtime.recordUnscopedTurnDispatch(turnId, {
+      todoId: targetTaskId,
+      title: targetTodoForMode?.title ?? targetTaskId,
+    });
+  }
   const freshRow = deps.db
     .select()
     .from(session)
@@ -402,6 +467,7 @@ export async function handleMessageTask(
     ...(effectiveTaskMode !== undefined ? { taskMode: effectiveTaskMode } : {}),
     ...(promotedFrom !== null ? { promotedFrom } : {}),
   };
+  const filesLeft = runtime.ownerFilesLeft(steerForward.ownerAttachmentIds);
   const machineId = freshRow?.machineId ?? row.machineId;
   if (liveBefore && followupRow?.state === 'relayed' && followupRow.targetEpoch === row.runEpoch) {
     return {
@@ -410,7 +476,9 @@ export async function handleMessageTask(
       sessionId: targetSessionId,
       ...(linkedTask ?? {}),
       ...modeFields,
+      ...filesLeft,
       summary: describeSteerOutcome({
+        forwardedAttachments: steerForward.grantAttachmentIds.length,
         mode: 'live_steer',
         machineName: machineNameOf(machineId),
       }),
@@ -428,9 +496,11 @@ export async function handleMessageTask(
       sessionId: row.id,
       ...(linkedTask ?? {}),
       ...modeFields,
+      ...filesLeft,
       runEpoch: freshRow.runEpoch,
       ...(machineId !== null ? { machineId } : {}),
       summary: describeSteerOutcome({
+        forwardedAttachments: steerForward.grantAttachmentIds.length,
         mode: 'followup_resume',
         machineName: machineNameOf(machineId),
       }),
@@ -442,8 +512,10 @@ export async function handleMessageTask(
     sessionId: row.id,
     ...(linkedTask ?? {}),
     ...modeFields,
+    ...filesLeft,
     ...(machineId !== null ? { machineId } : {}),
     summary: describeSteerOutcome({
+      forwardedAttachments: steerForward.grantAttachmentIds.length,
       mode: 'followup_queued',
       machineName: machineNameOf(machineId),
       parkedOffline: freshRow?.status === 'parked_offline' && machineId === null,

@@ -144,7 +144,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             type: 'array',
             items: { type: 'string' },
             description:
-              'Optional array of exact substrings copied verbatim from the current owner message(s) to slice and freely recombine non-contiguous items (e.g. shared preamble + items 1 and 3) without rewriting. Choose task granularity autonomously: keep shared-context work together; split independent deliverables or approval/lock boundaries into separate dispatches. Include any shared preamble sentence when splitting numbered items. Server preserves original message order automatically, keeps original item numbering, and binds matching attachments per owner message segment. Required when dispatching 2+ new tasks from the same owner turn; omit when forwarding the whole turn as one task.',
+              'The parts of the owner’s current message(s) that are about this task, copied exactly, with any sentence they share; needed for 2+ tasks from one turn, omitted when one task gets everything. Work with a shared context stays one task, independent results are separate tasks. A picture or file goes along when its attachment line is quoted too: when the words do not say which task it is about, look at it first.',
           },
           projectId: {
             type: 'string',
@@ -155,6 +155,11 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             type: 'string',
             description:
               'Optional Runner machine ID or name (e.g. "office-linux"). `[name](machine:<id>)` carries the ID. Omit to use the default online Runner.',
+          },
+          accountId: {
+            type: 'string',
+            description:
+              'Optional runner account ID (from `get_runtime_and_quota`) to pin this Worker to a specific signed-in account on the target runner. Omit to let balanced routing pick automatically.',
           },
           model: {
             type: 'string',
@@ -224,7 +229,13 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           text: {
             type: 'string',
             description:
-              'Optional short routing note when there is no current owner message to forward (e.g. wake/automation turns). On normal owner chat turns, omit it so the server forwards the owner’s words and attachments verbatim.',
+              'Your own note, such as a fact from another task. In a turn with an owner message it goes together with scopeQuotes; without text the whole owner message is forwarded.',
+          },
+          scopeQuotes: {
+            type: 'array',
+            items: { type: 'string' },
+            description:
+              'The parts of the owner’s current message that are about this task, copied exactly. Only these are forwarded: quote an attachment line to send that picture or file, and look at it first when the words do not say which task it is about. Nothing in it about this task: do not call.',
           },
           targetPaths: {
             type: 'array',
@@ -236,7 +247,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             type: 'array',
             items: { type: 'string' },
             description:
-              'Optional owner message IDs from this conversation whose verbatim words should be forwarded to the Worker alongside your note. Omit during a normal chat turn to forward the current turn’s owner message(s) automatically.',
+              'IDs of earlier owner messages of this conversation to forward word for word.',
           },
           mode: {
             type: 'string',
@@ -299,7 +310,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.inspectTask,
       description:
-        'Read-only inspection of an OAR Worker status, stream tail, and trace metadata. With a taskId for a task that was never dispatched, it returns the recorded request instead.',
+        'Read-only inspection of an OAR Worker status, stream window, trace metadata, and persisted lastLandingAttempt. Pass beforeSeq (from nextBeforeSeq, mutually exclusive with afterSeq) to paginate backward through older events. With a taskId for a task that was never dispatched, returns the recorded request instead.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -307,6 +318,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
           taskId: { type: 'string', description: TASK_ID_PARAM_DESCRIPTION },
           limit: { type: 'number' },
           afterSeq: { type: 'number' },
+          beforeSeq: { type: 'number' },
         },
         additionalProperties: false,
       },
@@ -315,7 +327,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.listTasks,
       description:
-        'Read-only list of team tasks (taskId, sessionId, link [title](todo:<id>) for citations, status group, model, accountId, machine online state, archived flag, last activity, newest first) plus online computers, pendingQuestions/pendingApprovals cards awaiting owner input, totalCount, and explicit window metadata; call when the owner refers to a task or before dispatching. By default returns non-archived open tasks plus non-archived tasks resolved in the last 24 hours (window + omittedOlderResolved + totalCount are always reported so totals are never misstated); sinceHours overrides the 24h cutoff; includeArchived: true includes archived tasks (archived: true) and lifts that cutoff; non-empty query searches non-archived resolved tasks of any age. Logs: inspect_task.',
+        'Read-only list of team tasks (taskId, sessionId, runtimeSessionId, streamPath, workspacePath, branch, link [title](todo:<id>) for citations, status group, model, accountId, machine online state, archived flag, last activity, newest first) plus online computers, pendingQuestions/pendingApprovals cards awaiting owner input, totalCount, and explicit window metadata; call when the owner refers to a task, wants to hand another task session location to a Worker, or before dispatching. By default returns non-archived open tasks plus non-archived tasks resolved in the last 24 hours (window + omittedOlderResolved + totalCount are always reported so totals are never misstated); sinceHours overrides the 24h cutoff; includeArchived: true includes archived tasks (archived: true) and lifts that cutoff; non-empty query searches non-archived resolved tasks of any age. Logs: inspect_task.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -323,7 +335,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
             type: 'array',
             items: { type: 'string', enum: [...TASK_LIST_SECTIONS] },
             description:
-              'Status groups to include: working (queued or running), needs_input (waiting for the owner), failed, up_next (recorded, not started), resolved (done, stopped or closed).',
+              'Status groups to include: working (queued or running), needs_input (waiting for the owner; status result_ready is a finished research task whose result the owner has not settled yet), failed, up_next (recorded, not started), resolved (done, stopped or closed).',
           },
           query: {
             type: 'string',
@@ -497,7 +509,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.automations,
       description:
-        'List, create, update, pause, resume, or delete team schedules and automations (cron, one-time runAt, or event triggers). If interval, target, timing, or alert criteria are underspecified, clarify via ask_user before creating.',
+        'List, create, update, pause, resume, or delete team schedules and automations (cron, one-time runAt, or event triggers). Create it once you know what to watch or do; for an interval, threshold or end date the owner did not give, take the usual value and tell them.',
       inputSchema: {
         type: 'object',
         properties: {

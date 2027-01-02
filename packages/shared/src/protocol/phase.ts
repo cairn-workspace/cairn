@@ -96,7 +96,8 @@ export type TodoPhaseAction = 'complete' | 'retry' | 'archive' | 'open';
 
 export type TodoLeftControl = 'checkbox' | 'status-icon';
 
-export type TodoContractSection = 'needs_input' | 'failed' | 'up_next' | 'working' | 'resolved';
+export type TodoContractSection =
+  'needs_input' | 'failed' | 'up_next' | 'working' | 'resolved' | 'stopped';
 
 export interface TodoPhaseContractEntry {
   readonly section: TodoContractSection;
@@ -149,7 +150,7 @@ export const TODO_PHASE_CONTRACT: Readonly<Record<Phase, TodoPhaseContractEntry>
     primaryAction: 'retry',
   },
   stopped: {
-    section: 'resolved',
+    section: 'stopped',
     leftControl: 'status-icon',
     allowedActions: ['retry', 'archive', 'open'],
     primaryAction: 'retry',
@@ -317,8 +318,11 @@ export function boardColumnFromOrthogonal(state: OrthogonalTaskState): BoardColu
 }
 
 export function contractSectionFromOrthogonal(state: OrthogonalTaskState): TodoContractSection {
-  if (state.archived || state.execution === 'done' || state.execution === 'stopped') {
+  if (state.archived || state.execution === 'done') {
     return 'resolved';
+  }
+  if (state.execution === 'stopped') {
+    return 'stopped';
   }
   if (state.execution === 'failed') {
     return 'failed';

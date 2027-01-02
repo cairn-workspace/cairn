@@ -40,7 +40,7 @@ import {
   toolArgumentsOfPayload,
   toolOutputOfPayload,
 } from '../runtime/oar/run-timeline-shared.js';
-import { langfuseScoresTarget, noteDelivery, runtimeTarget } from './runtime-otel-target.js';
+import { langfuseScoresTarget, runtimeTarget } from './runtime-otel-target.js';
 
 const OTEL_HEALTH_TIMEOUT_MS = 3_000;
 
@@ -57,13 +57,7 @@ function push(target: OtlpTarget, env: NodeJS.ProcessEnv, spans: CairnSpan[]): v
   }
   const environment = otelEnvironment(otelConfigEnv(env));
   tracings
-    .get(
-      target,
-      otelResourceAttributes(environment),
-      environment,
-      (error) => noteDelivery(target, error),
-      () => noteDelivery(target, null),
-    )
+    .get(target, otelResourceAttributes(environment), environment)
     .record(redactSecrets(spans).value as CairnSpan[]);
 }
 

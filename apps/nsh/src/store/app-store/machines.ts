@@ -10,15 +10,16 @@ import {
 } from "../../lib/runtime-updates";
 import { accountDisplay, pruneAccountFromMap, pruneMachineAccountFromBootstrap } from "../../lib/accounts";
 import { joinWords } from "../../lib/task-standing";
+import { evaluateRunnerSwitchWarning, resolveActiveRunnerModel, runnerSwitchToast } from "../../lib/runner-precheck";
 import { showToast } from "../../lib/toast";
-import { accountVendorReportsQuota, idOfAccountIdIdentity, isAccountVendor } from "../../../../../packages/shared/src/models/runner-accounts";
+import { accountVendorShowsQuota, idOfAccountIdIdentity, isAccountVendor } from "../../../../../packages/shared/src/models/runner-accounts";
 import { batch, computed, openUrl, signal } from "nsh";
 import { switchOarSessionAccount, confirmMachineEnrollment, fetchPendingMachineEnrollments, patchMachine, putTeamHarnessVersions, redeemLimitReset, refreshAccountLogins, rejectMachineEnrollment, cancelAccountLogin, checkRuntimeUpdates, deleteHostAccount, deleteMachine, fetchHostAccounts, triggerRuntimeUpdate, pollAccountLogin, renameHostAccount, reorderHostAccounts, setActiveMachineAccount, startAccountLogin, submitAccountLoginCode } from "../../api/cairn-client";
 import type { AccountLoginStatus, MachineAccountEntry, CairnMachine, HostConfig } from "../../api/types";
-import { hostConfig, bootstrapData, currentOarSession, switchingSessionAccount, currentTodo, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, settingDefaultMachineId, selectedMachineId, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, onboardingOpen, type HostActionResult, withHost, withHostResult, sessionBridge } from "./state";
+import { hostConfig, bootstrapData, switchingSessionAccount, currentTodo, errorText, serverAccounts, trayPopoverOpen, trayPopoverAnchor, togglingMachineDispatch, settingDefaultMachineId, selectedMachineId, selectedModelChoice, pendingMachineEnrollments, dismissedEnrollmentIds, enrollmentActionBusy, enrollmentError, type HostActionResult, withHost, withHostResult, sessionBridge } from "./state";
 import { refreshHostBootState, refreshHostTrayState } from "./local-host";
-import { notifyNewModelSourceAdded } from "./top-models";
 import { requestQuotaEnsureFresh } from "./quota-ensure";
+import { openSettings } from "./settings";
 import { updateTaskThreadSession } from "./task-threads";
 
 export const SERVER_HOST_ID = "server";
@@ -304,7 +305,6 @@ export async function switchTaskSessionAccount(
   switchingSessionAccount.set(accountId);
   try {
     const res = await switchOarSessionAccount(host, sessionId, accountId);
-    if (currentTodo()?.oarSessionId === sessionId) currentOarSession.set(res.session);
     updateTaskThreadSession(sessionId, res.session);
     const currentBoot = bootstrapData();
     if (currentBoot) {
@@ -332,7 +332,7 @@ export interface AccountLogin {
   hostName: string;
   vendor: string;
   window: LoginSheetWindow;
-  mode?: "import" | "replace" | "web_quota";
+  mode?: "import" | "replace";
   accountId?: string;
   label?: string;
   loginId?: string;
@@ -416,11 +416,7 @@ export async function importDetectedAccounts(
     }
     if (imported.length > 0 && failed === 0) {
       const importedMessage = t("addProvider.toastImported", { count: imported.length });
-      if (onboardingOpen()) {
-        showToast(importedMessage, { tone: "ok" });
-      } else {
-        notifyNewModelSourceAdded(undefined, { message: importedMessage, tone: "ok" });
-      }
+      showToast(importedMessage, { tone: "ok" });
     } else if (imported.length > 0 && failed > 0) {
       showToast(t("addProvider.toastImportedPartial", { ok: imported.length, failed }), { tone: "warn" });
     } else if (!interactive && failed > 0) {
@@ -523,7 +519,7 @@ async function followNewAccount(
   accountId: string,
   loginId: string,
 ) {
-  const waits = !isAccountVendor(vendor) || accountVendorReportsQuota(vendor);
+  const waits = !isAccountVendor(vendor) || accountVendorShowsQuota(vendor);
   if (waits) quotaPending.update((ids) => new Set([...ids, accountId]));
   const deadline = Date.now() + 60_000;
   try {
@@ -624,7 +620,18 @@ export async function setDefaultMachine(machineId: string): Promise<boolean> {
   applyDefault(machineId);
   try {
     await patchMachine(host, machineId, { isDefault: true });
-    showToast(t("storeMachines.setDefaultDone", { name: target.name || target.hostname || target.id }));
+    const curData = bootstrapData();
+    const warning = evaluateRunnerSwitchWarning({
+      machine: curData?.machines.find((m) => m.id === machineId) ?? target,
+      activeModel: resolveActiveRunnerModel({ selectedModel: selectedModelChoice(), bootstrap: curData }),
+      configuredProviders: curData?.providers?.providers,
+    });
+    if (warning) {
+      const toast = runnerSwitchToast(warning, "default", openSettings);
+      showToast(toast.message, toast.options);
+    } else {
+      showToast(t("storeMachines.setDefaultDone", { name: target.name || target.hostname || target.id }));
+    }
     return true;
   } catch {
     applyDefault(prevBootstrapDefault ?? prevSelected);

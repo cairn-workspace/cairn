@@ -210,6 +210,24 @@ export function projectGlobalInstructionTarget(opts: {
   }
 }
 
+/** Claude Code reads every `AGENTS.md` above the working folder besides its own file, so a copy in
+ * the home folder puts the same text into a session twice. */
+function withdrawHomeInstructions(homeDir: string, content: string): void {
+  const homePath = expandConfigPath(HOME_GLOBAL_INSTRUCTIONS_PATH, homeDir);
+  if (!homePath) return;
+  let linked: boolean;
+  try {
+    linked = lstatSync(homePath).isSymbolicLink();
+  } catch (err) {
+    if (isEnoent(err)) return;
+    throw err;
+  }
+  const existing = readExistingUtf8(homePath);
+  if (!linked && existing !== content) return;
+  if (existing && existing !== content) backupGlobalInstructionFile(homeDir, homePath, existing);
+  unlinkSync(homePath);
+}
+
 export function convergeGlobalInstructions(opts: {
   homeDir: string;
   harnesses: readonly HarnessRuntime[];
@@ -243,8 +261,6 @@ export function convergeGlobalInstructions(opts: {
   writeCanonicalInstructionFile(canonicalPath, desired.content);
 
   const projectionTargets: string[] = [];
-  const homeTarget = expandConfigPath(HOME_GLOBAL_INSTRUCTIONS_PATH, homeDir);
-  if (homeTarget) projectionTargets.push(homeTarget);
   for (const harness of harnesses) {
     const loc = OAR_HARNESS_CONFIG_LOCATIONS[harness];
     if (!loc) continue;
@@ -272,6 +288,12 @@ export function convergeGlobalInstructions(opts: {
         `global instructions ${toDisplayPath(targetPath, homeDir)}: ${errorMessage(err)}`,
       );
     }
+  }
+
+  try {
+    withdrawHomeInstructions(homeDir, desired.content);
+  } catch (err) {
+    warnings.push(`global instructions ${HOME_GLOBAL_INSTRUCTIONS_PATH}: ${errorMessage(err)}`);
   }
 
   return { status: 'synced', nextBaseHash: desired.contentHash };
