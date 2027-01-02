@@ -248,7 +248,7 @@ export function subscribeToPrMerge(deps: ScheduleDeps, input: SubscribePrInput):
   const label = repo ? `${repo}#${input.prNumber}` : `PR #${input.prNumber}`;
   const defaultNote =
     events.length === 1 && events[0] === 'merged'
-      ? `PR ${label} was merged. Resume follow-up.`
+      ? `Resume the work that waits for the merge of ${label}.`
       : `Update received on ${label} (${events.join(', ')}). Inspect and respond in this thread.`;
   const prompt = input.note?.trim() || defaultNote;
   const tz = input.tz ?? ownerTimeZone(deps.db, input.teamId);

@@ -410,7 +410,7 @@ export function formatPrSubscriptionWakePrompt(
   batch: PrSubscriptionBatch,
   limitReached: boolean,
 ): string {
-  const sections: string[] = [basePrompt];
+  const sections: string[] = [];
   const prLabel = spec.repo ? `${spec.repo}#${spec.prNumber}` : `PR #${spec.prNumber}`;
 
   const feedbackItems: GithubFeedback[] = [];
@@ -448,11 +448,17 @@ export function formatPrSubscriptionWakePrompt(
     }
   }
 
+  // The note is often written for the merge ("PR 42 landed, verify it").
+  if (blockedLines.length > 0 && !merged) {
+    sections.push(
+      `${prLabel} is not merged:\n${blockedLines.join('\n')}`,
+      `Note left with this watch: ${basePrompt}`,
+    );
+  } else {
+    sections.push(basePrompt);
+  }
   if (merged) {
     sections.push(`PR ${prLabel} was merged.`);
-  }
-  if (blockedLines.length > 0) {
-    sections.push(`${prLabel} is not merged:\n${blockedLines.join('\n')}`);
   }
   if (checkLines.length > 0) {
     sections.push(`Failed checks on ${prLabel}:\n${checkLines.join('\n')}`);
