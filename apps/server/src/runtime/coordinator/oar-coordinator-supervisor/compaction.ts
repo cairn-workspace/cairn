@@ -147,7 +147,6 @@ export function applyReadyShadowSwap(
   managed.lastTurnCacheWrite = 0;
   managed.lastTurnCacheWrite1h = 0;
   oweHandoff(state, managed);
-  managed.pendingShadowIncrementalTurns = [...slot.incrementalTurns];
   managed.shadowCompaction = null;
   if (prepared.memoryPrefixKey !== undefined) {
     promoteSessionMemoryPrefix(prepared.memoryPrefixKey, managed.threadId, state.deps.db);
@@ -159,6 +158,14 @@ export function applyReadyShadowSwap(
     .where(eq(chiefThread.id, managed.threadId))
     .run();
   recordCompactionAndSchedule(state, managed, slot.trigger, prepared.written);
+  const persistedHandoff = buildColdStartHandoff(state.deps.db, managed.teamId, managed.threadId);
+  managed.pendingShadowIncrementalTurns =
+    persistedHandoff === null
+      ? [...slot.incrementalTurns]
+      : slot.incrementalTurns.filter((turn) => {
+          const needle = turn.prompt.trim();
+          return needle !== '' && !persistedHandoff.includes(needle);
+        });
   noteCompaction(state, managed, {
     route: prepared.route,
     trigger: slot.trigger,

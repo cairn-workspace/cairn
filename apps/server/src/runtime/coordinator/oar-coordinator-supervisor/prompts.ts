@@ -509,14 +509,7 @@ export function composeTurnPrompt(
       managed.threadId,
       opts.handoff.since,
     );
-    const remainingIncremental =
-      baseHandoff === null
-        ? managed.pendingShadowIncrementalTurns
-        : managed.pendingShadowIncrementalTurns.filter((turn) => {
-            const needle = turn.prompt.trim();
-            return needle !== '' && !baseHandoff.includes(needle);
-          });
-    const incrementalBlock = formatShadowIncrementalTurns(remainingIncremental);
+    const incrementalBlock = formatShadowIncrementalTurns(managed.pendingShadowIncrementalTurns);
     managed.pendingShadowIncrementalTurns = [];
     const combinedHandoff =
       baseHandoff !== null && incrementalBlock !== null
