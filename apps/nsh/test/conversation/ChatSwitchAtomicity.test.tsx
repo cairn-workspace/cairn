@@ -4,7 +4,6 @@ import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { open } from "../open-app";
 
 const HOST_URL = "https://cairn.test";
-const HOST_KEY = encodeURIComponent(HOST_URL);
 const SHOT_DIR = "dist/nsh-screenshots";
 
 const SONNET = { provider: "antigravity", modelId: "claude-sonnet-5-5" };
@@ -115,27 +114,29 @@ test("switching chats changes header, messages, and steps together without leaki
 
   const network: Record<string, Route> = {
     "GET *api/bootstrap*": { status: 200, body: BOOTSTRAP },
-    "GET *api/conversations/c-alpha/messages*": () => {
+    "GET *conversations/c-main/messages*": { status: 200, body: { messages: [], activeRun: null } },
+    "GET *conversations/c-alpha/messages*": () => {
       alphaMessageFetches += 1;
       if (alphaMessageFetches === 1) {
         return { status: 200, body: { messages: ALPHA_MESSAGES, activeRun: null } };
       }
       return delayedJson({ messages: ALPHA_MESSAGES, activeRun: null }, 1500);
     },
-    "GET *api/conversations/c-beta/messages*": () =>
+    "GET *conversations/c-beta/messages*": () =>
       delayedJson({ messages: BETA_MESSAGES, activeRun: null }, 1200),
-    "GET *api/oar/sessions*parentChiefThreadId=c-alpha*": () => {
-      alphaStepFetches += 1;
-      const body = { sessions: [{ id: "oar-alpha-1", parentChiefThreadId: "c-alpha" }] };
-      return alphaStepFetches === 1 ? { status: 200, body } : delayedJson(body, 1500);
-    },
-    "GET *api/oar/sessions*parentChiefThreadId=c-beta*": () =>
-      delayedJson({ sessions: [] }, 1200),
     "GET *api/oar/sessions/oar-alpha-1/records*": () => {
       const body = { records: ALPHA_STEPS, summary: {}, latestGlobalSeq: 4 };
-      return alphaStepFetches === 1 ? { status: 200, body } : delayedJson(body, 1500);
+      return alphaStepFetches <= 1 ? { status: 200, body } : delayedJson(body, 1500);
     },
     "GET *api/oar/sessions/*/events*": sse(),
+    "GET *api/oar/sessions*": (req) => {
+      if (req.url.includes("parentChiefThreadId=c-alpha")) {
+        alphaStepFetches += 1;
+        const body = { sessions: [{ id: "oar-alpha-1", parentChiefThreadId: "c-alpha" }] };
+        return alphaStepFetches === 1 ? { status: 200, body } : delayedJson(body, 1500);
+      }
+      return delayedJson({ sessions: [] }, 1200);
+    },
     "GET *api/teams/*/events*": sse(),
     "GET *api/teams/*/threads/*/status*": { status: 200, body: { conversationModel: { choice: SONNET, next: SONNET }, context: null } },
   };
@@ -148,14 +149,12 @@ test("switching chats changes header, messages, and steps together without leaki
     storage: {
       [STORAGE_KEYS.ONBOARDING_DONE]: "1",
       [STORAGE_KEYS.HOST]: JSON.stringify({ url: HOST_URL, token: "t", name: "test", source: "remote" }),
-      [STORAGE_KEYS.ACTIVE_VIEW_PREFIX + HOST_KEY]: JSON.stringify({
-        cacheKey: HOST_URL,
-        view: { kind: "project", projectId: "p-alpha" },
-      }),
     },
     network,
   });
 
+  await app.waitFor("project-open-p-alpha");
+  await app.click("project-open-p-alpha");
   await app.waitFor("text:Alpha build is green.");
   await app.waitUntil(() => app.texts().some((line) => line.includes("Worked for")));
   await app.screenshot(`${SHOT_DIR}/01-alpha-initial.png`);
