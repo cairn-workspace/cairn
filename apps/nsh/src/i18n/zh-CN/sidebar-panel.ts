@@ -262,6 +262,8 @@ export const zhCNSidebarPanel = {
 
   "outputPreview.more": "页面操作",
   "outputPreview.reload": "重新加载",
+  "documentPreview.openInApp": "用默认应用打开",
+  "documentPreview.saveCopy": "存储副本…",
   "outputPreview.openInBrowser": "在浏览器中打开",
   "outputPreview.exportHtml": "导出 HTML…",
   "outputPreview.exportTitle": "导出 HTML 文件",

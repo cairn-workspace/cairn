@@ -347,7 +347,8 @@ function Workspace() {
   const panelBounds = () => mainWindowPanelBounds(rootSize().width, { sidebarVisible: sidebarSlide.mounted(), rightVisible: rightSlide.mounted() });
   const rightExpandActive = () => rightExpandSlide.mounted() && rightOpen() && !rightSlide.leaving();
   const expandMoving = () => rightExpandSlide.moving() && rightOpen() && !rightSlide.leaving();
-  const sidebarTaken = () => (sidebarSlide.mounted() && !sidebarSlide.leaving() ? sidebarLaidWidth() + DIVIDER_PX : 0);
+  /** The expanded panel's line lies on the sidebar's own, so one line parts the two. */
+  const sidebarTaken = () => (sidebarSlide.mounted() && !sidebarSlide.leaving() ? sidebarLaidWidth() - DIVIDER_PX : 0);
   const expandedRightWidth = () => Math.max(panelBounds().rightMin, rootSize().width - sidebarTaken());
   const normalRightWidth = () => {
     const b = panelBounds();

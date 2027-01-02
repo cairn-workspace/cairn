@@ -659,6 +659,8 @@ export interface OutputPreviewItem {
   subtitle: string;
   html: string;
   markdown?: string;
+  /** Where the file lies when it is one of this computer's. */
+  path?: string;
 }
 
 export interface ModelCatalogItem {

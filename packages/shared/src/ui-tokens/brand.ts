@@ -111,7 +111,7 @@ export const OWNER_CHANNEL_HEADER = CAIRN_HEADERS.ownerChannel;
 export const OWNER_CHANNEL_READY = 'cairn-owner-channel-ready';
 export const OWNER_CHANNEL_MESSAGE = 'cairn-owner-channel';
 export const PAGE_PREVIEW_CSP =
-  "default-src 'none'; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'";
+  "default-src 'none'; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src data:";
 
 export const API_KEY_PATTERN = /^cairn_[0-9a-f]{48}$/;
 

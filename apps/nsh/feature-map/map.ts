@@ -23,7 +23,7 @@ export type Situation =
   | "nothing-connected"
   | "desktop-app"
   | "agent-asks-for-a-key"
-  | "answer-needs-you" | "agent-asks-for-code"
+  | "answer-needs-you" | "answer-with-a-pdf" | "agent-asks-for-code"
   | "agent-asks-for-takeover"
   | "runtime-tells-more"
   | "task-made-an-app"
@@ -254,6 +254,11 @@ export const FEATURES: readonly Feature[] = [
   {
     id: "panel-outputs", title: "右侧面板 → 成果", after: "task", enter: [{ key: "alt+shift+mod+o" }], shows: "outputs-list",
     use: "Pages, pictures, videos and files made in this conversation. A page opens in its own tab. `right-annotate-btn` (`media-viewer-annotate` for a picture) lets you click a place and write what should change; the note waits above the composer and goes with the next message.", code: ["src/features/shell/RightPanel.tsx", "src/features/preview/AnnotatedPage.tsx", "src/features/preview/NoteParts.tsx", "src/lib/annotate-page.ts", "src/lib/outputs.ts"],
+  },
+  {
+    id: "document-preview", title: "对话里的 PDF、Word、PPT、Excel", given: "answer-with-a-pdf", after: "coordinator", enter: [{ press: "file-tile" }], shows: "sandbox-webview", also: ["right-open-outside"],
+    use: "A click on the file opens it in the panel: every page of a PDF, a Word file, the slides of a presentation, each sheet of a workbook behind its name. It is the page preview of a made HTML page: `right-expand-btn` widens it, `right-open-outside` beside it opens the file in the computer's own app, `right-output-menu` holds its versions and the comparison. A file this computer cannot show opens in its own app at once; Word, PowerPoint and Excel show on macOS.",
+    code: ["src/features/preview/OutputPreview.tsx", "src/lib/document-preview.ts"],
   },
   {
     id: "task-app", title: "试用任务做的网页应用", given: "task-made-an-app", after: "task", enter: [{ press: "task-app-open-t-merge" }], shows: "task-app-page", also: ["right-app-menu", "right-annotate-btn"],
