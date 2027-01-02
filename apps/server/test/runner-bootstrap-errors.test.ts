@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { machine } from '../src/db/schema.js';
+import { machine, runnerBootstrapJob } from '../src/db/schema.js';
+import { listMachinesHealth } from '../src/machines/machine-health.js';
 import type { TailnetPeerView } from '../src/machines/runner-bootstrap.js';
 import {
   classifySshFailure,
@@ -203,5 +204,215 @@ describe('SSH failure taxonomy', () => {
         stderr: 'WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED',
       }),
     ).toMatchObject({ kind: 'host-key-changed', retryable: false });
+  });
+
+  test('server restart during an unclaimed job clears consentUrl and deletes its placeholder row while keeping reported offline siblings', async () => {
+    const s = bootServer();
+    const siblingId = 'machine-reported-offline-sibling';
+    s.db
+      .insert(machine)
+      .values({
+        id: siblingId,
+        teamId: s.team.id,
+        name: 'reported-offline-box',
+        online: false,
+        lastSeenAt: Date.now() - 60_000,
+        kind: 'remote',
+      })
+      .run();
+    let releaseSsh!: (result: { code: number | null; stdout: string; stderr: string }) => void;
+    const first = createRunnerBootstrap(
+      deps(s, {
+        runSsh: async (input: RunnerSshInput) =>
+          new Promise((resolve) => {
+            releaseSsh = resolve;
+            input.onOutput(`Tailscale SSH check required: ${CHECK_URL}\n`);
+          }),
+      }),
+    );
+    const started = await first.start({ peerId: 'linux-node' });
+    const checking = await waitFor(first, started.id, 'enrolling', 'check-mode');
+    const phantomMachineId = checking.machineId ?? '';
+    expect(phantomMachineId).not.toBe('');
+
+    const restarted = createRunnerBootstrap(deps(s));
+    const interrupted = restarted.get(started.id);
+    expect(interrupted).toMatchObject({
+      status: 'interrupted',
+      errorKind: 'interrupted',
+      consentUrl: null,
+    });
+    expect(
+      s.db.select().from(machine).where(eq(machine.id, phantomMachineId)).get(),
+    ).toBeUndefined();
+    expect(s.db.select().from(machine).where(eq(machine.id, siblingId)).get()).toBeDefined();
+    expect(
+      listMachinesHealth(s.db, s.team.id).machines.some((m) => m.id === phantomMachineId),
+    ).toBe(false);
+    expect(listTeamMachines(s.ctx, s.team.id).some((m) => m.id === phantomMachineId)).toBe(false);
+    expect(listMachinesHealth(s.db, s.team.id).machines.some((m) => m.id === siblingId)).toBe(true);
+    releaseSsh({ code: null, stdout: '', stderr: 'aborted' });
+  });
+
+  test('startup sweeps pre-existing failed and interrupted unclaimed placeholder rows while preserving claimed and reported rows', async () => {
+    const s = bootServer();
+    const now = Date.now();
+    const siblingOfflineId = 'machine-sibling-offline';
+    const staleInterruptedId = 'machine-stale-interrupted';
+    const staleFailedId = 'machine-stale-failed';
+    const claimedInterruptedId = 'machine-claimed-interrupted';
+    s.db
+      .insert(machine)
+      .values([
+        {
+          id: siblingOfflineId,
+          teamId: s.team.id,
+          name: 'reported-offline',
+          online: false,
+          lastSeenAt: now - 120_000,
+          kind: 'remote',
+        },
+        {
+          id: staleInterruptedId,
+          teamId: s.team.id,
+          name: 'stale-interrupted-box',
+          online: false,
+          lastSeenAt: null,
+          kind: 'remote',
+        },
+        {
+          id: staleFailedId,
+          teamId: s.team.id,
+          name: 'stale-failed-box',
+          online: false,
+          lastSeenAt: null,
+          kind: 'remote',
+        },
+        {
+          id: claimedInterruptedId,
+          teamId: s.team.id,
+          name: 'claimed-interrupted-box',
+          online: false,
+          lastSeenAt: null,
+          kind: 'remote',
+        },
+      ])
+      .run();
+    s.db
+      .insert(runnerBootstrapJob)
+      .values([
+        {
+          id: 'job-stale-interrupted',
+          teamId: s.team.id,
+          peerId: 'peer-stale-interrupted',
+          peerName: 'stale-interrupted-box',
+          os: 'linux',
+          address: '100.64.0.10',
+          loginUser: 'runner',
+          status: 'interrupted',
+          step: 'enrolling',
+          errorKind: 'interrupted',
+          message: 'interrupted',
+          consentUrl: CHECK_URL,
+          machineId: staleInterruptedId,
+          enrollmentClaimed: false,
+          createdAt: now - 10_000,
+          updatedAt: now - 9_000,
+        },
+        {
+          id: 'job-stale-failed',
+          teamId: s.team.id,
+          peerId: 'peer-stale-failed',
+          peerName: 'stale-failed-box',
+          os: 'linux',
+          address: '100.64.0.11',
+          loginUser: 'runner',
+          status: 'failed',
+          step: 'installing',
+          errorKind: 'auth-refused',
+          message: 'failed',
+          consentUrl: null,
+          machineId: staleFailedId,
+          enrollmentClaimed: false,
+          createdAt: now - 10_000,
+          updatedAt: now - 8_000,
+        },
+        {
+          id: 'job-claimed-interrupted',
+          teamId: s.team.id,
+          peerId: 'peer-claimed-interrupted',
+          peerName: 'claimed-interrupted-box',
+          os: 'linux',
+          address: '100.64.0.12',
+          loginUser: 'runner',
+          status: 'interrupted',
+          step: 'starting',
+          errorKind: 'interrupted',
+          message: 'interrupted',
+          consentUrl: null,
+          machineId: claimedInterruptedId,
+          enrollmentClaimed: true,
+          createdAt: now - 10_000,
+          updatedAt: now - 7_000,
+        },
+      ])
+      .run();
+
+    createRunnerBootstrap(deps(s));
+    expect(
+      s.db.select().from(machine).where(eq(machine.id, staleInterruptedId)).get(),
+    ).toBeUndefined();
+    expect(s.db.select().from(machine).where(eq(machine.id, staleFailedId)).get()).toBeUndefined();
+    expect(
+      s.db.select().from(machine).where(eq(machine.id, claimedInterruptedId)).get(),
+    ).toBeDefined();
+    expect(s.db.select().from(machine).where(eq(machine.id, siblingOfflineId)).get()).toBeDefined();
+    expect(
+      listMachinesHealth(s.db, s.team.id).machines.some((m) => m.id === claimedInterruptedId),
+    ).toBe(false);
+    expect(listTeamMachines(s.ctx, s.team.id).some((m) => m.id === claimedInterruptedId)).toBe(
+      false,
+    );
+  });
+
+  test('server restart after enrollment was claimed keeps the machine row hidden until online', async () => {
+    const s = bootServer();
+    let releaseSsh!: (result: { code: number | null; stdout: string; stderr: string }) => void;
+    const first = createRunnerBootstrap(
+      deps(s, {
+        runSsh: async (input: RunnerSshInput) =>
+          new Promise((resolve) => {
+            releaseSsh = resolve;
+            input.onOutput(
+              'CAIRN_BOOTSTRAP {"step":"installed","version":"0.1.2","path":"~/.cairn/versions/0.1.2"}\nCAIRN_BOOTSTRAP {"step":"enrolled"}\n',
+            );
+          }),
+      }),
+    );
+    const started = await first.start({ peerId: 'linux-node' });
+    const enrolled = await waitFor(first, started.id, 'enrolling');
+    expect(
+      s.db
+        .select({ enrollmentClaimed: runnerBootstrapJob.enrollmentClaimed })
+        .from(runnerBootstrapJob)
+        .where(eq(runnerBootstrapJob.id, started.id))
+        .get()?.enrollmentClaimed,
+    ).toBe(true);
+    const machineId = enrolled.machineId ?? '';
+    expect(machineId).not.toBe('');
+
+    const restarted = createRunnerBootstrap(deps(s));
+    const interrupted = restarted.get(started.id);
+    expect(interrupted).toMatchObject({
+      status: 'interrupted',
+      errorKind: 'interrupted',
+      consentUrl: null,
+    });
+    expect(s.db.select().from(machine).where(eq(machine.id, machineId)).get()).toBeDefined();
+    expect(listMachinesHealth(s.db, s.team.id).machines.some((m) => m.id === machineId)).toBe(
+      false,
+    );
+    expect(listTeamMachines(s.ctx, s.team.id).some((m) => m.id === machineId)).toBe(false);
+    releaseSsh({ code: null, stdout: '', stderr: 'aborted' });
   });
 });

@@ -28,7 +28,7 @@ import {
   collectSharedInFlightByAccountId,
   WORKER_RESERVE_THRESHOLD_PERCENT,
 } from '../../machines/account-pool-routing.js';
-import { machineRowDisplayName } from '../../machines/machine-display.js';
+import { machineRowDisplayName, selectActiveTeamMachines } from '../../machines/machine-display.js';
 import {
   chooseRunnerVendorAccount,
   isRunnerVendorAccountUsable,
@@ -93,16 +93,13 @@ function ownerMachine(
   requestedRef: string,
 ) {
   const needle = requestedRef.trim();
-  const byId = deps.db.select().from(machine).where(eq(machine.id, needle)).all()[0];
-  if (byId && byId.teamId === deps.teamId && byId.retiredAt === null) {
+  const teamMachines = selectActiveTeamMachines(deps.db, deps.teamId).sort((a, b) =>
+    a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+  );
+  const byId = teamMachines.find((m) => m.id === needle);
+  if (byId !== undefined) {
     return byId;
   }
-  const teamMachines = deps.db
-    .select()
-    .from(machine)
-    .where(and(eq(machine.teamId, deps.teamId), isNull(machine.retiredAt)))
-    .orderBy(asc(machine.id))
-    .all();
   const lower = needle.toLowerCase();
   const byName = teamMachines.filter((m) => m.name.trim().toLowerCase() === lower);
   if (byName.length === 1 && byName[0] !== undefined) return byName[0];

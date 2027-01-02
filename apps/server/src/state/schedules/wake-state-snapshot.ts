@@ -1,8 +1,9 @@
 import type { MachineOfflineReason } from '@cairn/shared';
 import { and, asc, desc, eq, isNull, like, notInArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { automationRun, machine, todo } from '../../db/schema.js';
+import { automationRun, todo } from '../../db/schema.js';
 import { sha256Hex } from '../../lib/crypto.js';
+import { selectActiveTeamMachines } from '../../machines/machine-display.js';
 
 export const WAKE_DIGEST_PREFIX = 'wake_digest:';
 export const WAKE_DIGEST_UNCHANGED_PREFIX = 'wake_digest_unchanged:';
@@ -88,18 +89,8 @@ export function captureCoordinatorWakeSnapshot(
       v: row.v,
     }));
 
-  const machines: CoordinatorWakeMachineSummary[] = db
-    .select({
-      id: machine.id,
-      name: machine.name,
-      online: machine.online,
-      offlineReason: machine.offlineReason,
-      acceptsAutoDispatch: machine.acceptsAutoDispatch,
-    })
-    .from(machine)
-    .where(and(eq(machine.teamId, input.teamId), isNull(machine.retiredAt)))
-    .orderBy(asc(machine.id))
-    .all()
+  const machines: CoordinatorWakeMachineSummary[] = selectActiveTeamMachines(db, input.teamId)
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .map((row) => {
       const online =
         input.machineHub !== undefined ? input.machineHub.isConnected(row.id) : Boolean(row.online);

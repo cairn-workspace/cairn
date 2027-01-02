@@ -12,7 +12,7 @@ import {
   type TailnetDiscovery,
   tailnetBootstrapStartBodySchema,
 } from '@cairn/shared';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { machine, runnerBootstrapJob } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
@@ -362,6 +362,21 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
     return requireRow(id);
   };
 
+  const deleteUnreportedMachine = (machineId: string | null): void => {
+    if (machineId === null) return;
+    deps.db
+      .delete(machine)
+      .where(
+        and(
+          eq(machine.id, machineId),
+          eq(machine.teamId, deps.teamId),
+          eq(machine.online, false),
+          isNull(machine.lastSeenAt),
+        ),
+      )
+      .run();
+  };
+
   const fail = (id: string, kind: RunnerBootstrapErrorKind, message: string): JobRow => {
     const updated = update(id, {
       status: 'failed',
@@ -370,19 +385,7 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
       consentUrl: null,
       updatedAt: now(),
     });
-    if (updated.machineId !== null) {
-      deps.db
-        .delete(machine)
-        .where(
-          and(
-            eq(machine.id, updated.machineId),
-            eq(machine.teamId, deps.teamId),
-            eq(machine.online, false),
-            isNull(machine.lastSeenAt),
-          ),
-        )
-        .run();
-    }
+    deleteUnreportedMachine(updated.machineId);
     return updated;
   };
 
@@ -418,8 +421,27 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
           status: 'interrupted',
           errorKind: 'interrupted',
           message: 'The server restarted during setup. Retry continues from the installed files.',
+          consentUrl: null,
         });
+        if (!row.enrollmentClaimed) {
+          deleteUnreportedMachine(row.machineId);
+        }
       }
+    }
+    const staleUnclaimed = deps.db
+      .select({ machineId: runnerBootstrapJob.machineId })
+      .from(runnerBootstrapJob)
+      .where(
+        and(
+          eq(runnerBootstrapJob.teamId, deps.teamId),
+          inArray(runnerBootstrapJob.status, ['failed', 'interrupted']),
+          eq(runnerBootstrapJob.enrollmentClaimed, false),
+          isNotNull(runnerBootstrapJob.machineId),
+        ),
+      )
+      .all();
+    for (const row of staleUnclaimed) {
+      deleteUnreportedMachine(row.machineId);
     }
   };
 

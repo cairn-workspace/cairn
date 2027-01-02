@@ -20,12 +20,13 @@ import {
   normalizeAgentToolGroups,
   summarizeAgentToolPolicies,
 } from '@cairn/shared/client-api';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { coordinatorProfile } from '../../accounts/providers/routing-rules.js';
 import type { Db } from '../../db/client.js';
-import { machine, project, provider, session, team } from '../../db/schema.js';
+import { project, provider, session, team } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
+import { selectActiveTeamMachines } from '../../machines/machine-display.js';
 import { proposeAction } from '../../runtime/actions/proposal-store.js';
 import { harnessRuntimeForTeamProvider } from '../../runtime/tasks/dispatch-eligibility.js';
 import { localeOfTeam } from '../../system/user-locale.js';
@@ -202,19 +203,9 @@ export function buildDesensitizedAgentSnapshot(
       ? (harnessRuntimeForTeamProvider(db, teamId, profile.provider) ?? null)
       : null;
 
-  const machineRows = db
-    .select({
-      id: machine.id,
-      name: machine.name,
-      kind: machine.kind,
-      online: machine.online,
-      acceptsAutoDispatch: machine.acceptsAutoDispatch,
-      capabilities: machine.capabilities,
-    })
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-    .orderBy(asc(machine.name))
-    .all();
+  const machineRows = selectActiveTeamMachines(db, teamId).sort((a, b) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  );
 
   let totalAccounts = 0;
   let activeAccounts = 0;
@@ -526,17 +517,9 @@ export function resolveCoordinatorRuntimeInfo(
     nonEmptyTrimmed(sessionMeta?.nativeSessionAccountId) ??
     nonEmptyTrimmed(sessionMeta?.accountId);
 
-  const machines = db
-    .select({
-      id: machine.id,
-      name: machine.name,
-      kind: machine.kind,
-      capabilities: machine.capabilities,
-    })
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-    .orderBy(asc(machine.name))
-    .all();
+  const machines = selectActiveTeamMachines(db, teamId).sort((a, b) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  );
 
   const requestedMachineId =
     nonEmptyTrimmed(opts.machineId) ??
