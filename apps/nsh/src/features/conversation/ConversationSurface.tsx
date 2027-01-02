@@ -16,7 +16,7 @@ import { takeoverCardOf } from "../../lib/takeover-card";
 import type { resolveTaskAccountState } from "../../lib/task-account";
 import { anchorTaskArtifacts } from "../../lib/task-artifact-anchors";
 import type { taskOriginConversation } from "../../lib/task-origin";
-import { awaitsFirstRecord, watchStanding, withLatinSpaces } from "../../lib/task-standing";
+import { awaitsFirstRecord, isArchivedSidebarTodo, watchStanding, withLatinSpaces } from "../../lib/task-standing";
 import { extractChangedFiles } from "../../lib/turn-summary";
 import { type PlacedWork, interleaveCoordinatorWork, projectWorkTrace, type TraceItem, type WorkStep, hasCheckoutWorkStep, oneQuotaNotice, quotaRoleOf, type StepTokenUsage } from "../../lib/work-trace";
 import { activeRun, activeView, artifacts, connectionState, currentConversationId, type currentOarSession, currentTodo, earlierError, earlierLoading, hasEarlierRecords, liveActivity, liveStreamText, loadCurrentMessages, messages, messagesError, messagesLoading, type modelSwitchMarks, oarError, oarLoading, oarRecords, type outboxForConversation, type outboxForWorker, type pendingInputs, retryOfflineMessage, sendingMessage, sendQueuedChiefMessage, sendQueuedTaskThreadInput, settledQuestions, submitMessage, withdrawOfflineMessage, withdrawQueuedChiefMessage, withdrawQueuedTaskThreadInput } from "../../store/app-store";
@@ -228,7 +228,7 @@ function OarTranscript(source: OarTranscriptProps) {
   const hasCheckoutInWork = computed(() => hasCheckoutWorkStep(props.groupedOar()));
   const activeWatchTodo = () => {
     const todo = props.todo();
-    return todo?.waitingOn?.on === "watch" && todo.phase !== "done" && todo.phase !== "cancelled"
+    return todo?.waitingOn?.on === "watch" && todo.phase !== "cancelled" && !isArchivedSidebarTodo(todo)
       ? todo
       : null;
   };

@@ -766,6 +766,7 @@ function todoRecordOf(
           false,
           orchestrating,
           waitingOn !== undefined && waitingOn.on !== 'watch',
+          waitingOn?.on === 'watch',
         ),
     ...(waitingOn !== undefined ? { waitingOn } : {}),
     quotaWait,

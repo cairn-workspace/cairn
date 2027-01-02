@@ -124,7 +124,8 @@ export function completedWakePrompt(
 ): string {
   const sid = sessionId ? ` (sessionId=${sessionId})` : '';
   const watchData = activeWatchSummary !== undefined ? { activeWatchSummary } : undefined;
-  const statusSuffix = `${sid} status=completed. ${wakeStateToken('headline-worker', record.id, watchData)}`;
+  const statusLabel = activeWatchSummary !== undefined ? 'waiting_watch' : 'completed';
+  const statusSuffix = `${sid} status=${statusLabel}. ${wakeStateToken('headline-worker', record.id, watchData)}`;
   const shipLine = deliveryLine(record.id, sessionId ?? '', gitReceipt);
   const artifactCheck = evaluateWorkerArtifactCheck({
     title: record.title,

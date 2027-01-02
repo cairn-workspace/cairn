@@ -40,6 +40,7 @@ import { getTodo } from '../../runtime/tasks/todo-read.js';
 import { writeTodoPhase } from '../../runtime/tasks/todo-writers.js';
 import { requestWorkspaceTestMerge } from '../../runtime/tasks/workspace-test-merge.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
+import { readActiveTodoWatches } from '../schedules/todo-watch-state.js';
 
 type PublishDeps = {
   db: Db;
@@ -297,6 +298,7 @@ export function settleLandedWaitingMergeTodo(
     .where(and(eq(todo.latestBuildId, sessionId), inArray(todo.phase, allowedPhases)))
     .get();
   if (linked === undefined || linked.archivedAt !== null) return false;
+  if (readActiveTodoWatches(deps.db, [linked.id]).has(linked.id)) return false;
   if (!linked.hasChanges && options?.closeTaskCards !== true) return false;
   if (linked.phase === 'needs_input' && options?.closeTaskCards !== true) {
     if (

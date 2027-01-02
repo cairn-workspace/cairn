@@ -116,8 +116,18 @@ export function watchStanding(todo: CairnTodo, now = Date.now()): string {
   return time ? t("standing.watchWebhookAt", { time }) : t("standing.watchWebhook");
 }
 
+function hasActiveWatch(todo: CairnTodo): boolean {
+  return !isArchivedSidebarTodo(todo) && todo.waitingOn?.on === "watch";
+}
+
 export function taskStanding(todo: CairnTodo): string {
-  if (isCompletedSidebarTodo(todo)) return todo.hasChanges && !isArchivedSidebarTodo(todo) ? t("standing.withChanges", { phase: t("format.phase.done") }) : t("format.phase.done");
+  if (isArchivedSidebarTodo(todo)) return t("format.phase.done");
+  if (hasActiveWatch(todo)) {
+    const merge = mergeStanding(todo);
+    if (merge) return merge;
+    return watchStanding(todo);
+  }
+  if (isCompletedSidebarTodo(todo)) return todo.hasChanges ? t("standing.withChanges", { phase: t("format.phase.done") }) : t("format.phase.done");
   if (todo.waitingOn?.on === "machine") return t("standing.waitingMachine");
   if (todo.quotaWait) {
     const time = quotaResumeTime(todo);
@@ -154,7 +164,7 @@ export function taskAsk(todo: CairnTodo): string {
 
 export function rowDetail(todo: CairnTodo, projectName: string): string {
   const archived = isArchivedSidebarTodo(todo);
-  const completed = isCompletedSidebarTodo(todo);
+  const completed = isCompletedSidebarTodo(todo) && !hasActiveWatch(todo);
   const standing = taskStanding(todo);
   const saidByHeading = completed || (todo.section === "working" && standing === t("format.phase.running"));
   const state = completed && !archived && todo.hasChanges ? t("standing.changesOnly") : saidByHeading ? "" : standing;
