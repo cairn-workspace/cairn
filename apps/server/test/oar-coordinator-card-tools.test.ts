@@ -32,7 +32,7 @@ describe('coordinator/oar-coordinator-card-tools', () => {
           onDisconnect: () => () => {},
           sendToMachine: () => false,
         },
-        secretBox: { encrypt: (v) => v, decrypt: (v) => v },
+        secretBox: { seal: (v) => v, open: (v) => v },
         teamId: 'team-card-tools',
         sessionId: 'sess-card-tools',
         attachmentsDir: '/tmp/cairn-card-tools-attachments',
