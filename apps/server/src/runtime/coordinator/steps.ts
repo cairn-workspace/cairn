@@ -200,7 +200,7 @@ export function notifyChiefTurn(
   let last: (typeof candidates)[number] | undefined;
   let text: string | null = null;
   for (const row of candidates) {
-    if (row.id.startsWith('attach-') || row.id.startsWith('worker-attach-')) continue;
+    if (row.id.startsWith('attach-')) continue;
     if (jsonKindOf(row.content) !== null) continue;
     const candidate = extractText(row.content);
     if (candidate !== null && candidate.trim() !== '') {

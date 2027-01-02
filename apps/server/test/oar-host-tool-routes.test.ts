@@ -607,7 +607,7 @@ describe('OAR worker host-tool routes', () => {
     expect(s.db.select().from(chiefMessage).all()).toHaveLength(0);
   });
 
-  test('ask_user surfaces worker attachments above the card, strips attachment tokens from question text, and never duplicates on completion', async () => {
+  test('a question card alone shows the files it asks about: no file message beside it, no token in its text, nothing more on completion', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     const machineId = insertMachine(s, { name: 'tw-dev-ask-attach' });
     const token = machineToken(s, machineId);
@@ -681,14 +681,8 @@ describe('OAR worker host-tool routes', () => {
       .where(eq(chiefMessage.threadId, threadId))
       .orderBy(asc(chiefMessage.createdAt))
       .all();
-    const imgRow = threadRows.find((r) => r.id === `worker-attach-${img.id}`);
-    const protoRow = threadRows.find((r) => r.id === `worker-attach-${proto.id}`);
-    const cardRow = threadRows.find((r) => r.id === 'req-with-attachments');
-    expect(imgRow).toBeTruthy();
-    expect(protoRow).toBeTruthy();
-    expect(cardRow).toBeTruthy();
-    expect(imgRow!.createdAt).toBeLessThan(cardRow!.createdAt);
-    expect(protoRow!.createdAt).toBeLessThan(cardRow!.createdAt);
+    expect(threadRows.map((row) => row.id)).toEqual(['req-with-attachments']);
+    const cardRow = threadRows[0];
 
     const card = askQuestionContentOf(cardRow?.content);
     expect(card?.questions[0]?.question).toBe('先看对比图或交互原型，再选展示方式：');
@@ -712,18 +706,9 @@ describe('OAR worker host-tool routes', () => {
     expect(completed.status).toBe(200);
 
     const delivered = published.mock.calls
-      .filter(([target]) => target === threadId)
-      .map(([, message]) => message.id)
-      .filter((id) => id.startsWith('worker-attach-'));
-    expect(delivered.sort()).toEqual([imgRow!.id, protoRow!.id].sort());
-
-    const afterRows = s.db
-      .select()
-      .from(chiefMessage)
-      .where(eq(chiefMessage.threadId, threadId))
-      .all();
-    expect(afterRows.filter((r) => r.id === `worker-attach-${img.id}`)).toHaveLength(1);
-    expect(afterRows.filter((r) => r.id === `worker-attach-${proto.id}`)).toHaveLength(1);
+      .filter(([target, message]) => target === threadId && message.role === 'assistant')
+      .map(([, message]) => message.id);
+    expect(new Set(delivered)).toEqual(new Set(['req-with-attachments']));
   });
 
   test('ask_user parks after parkMs, survives worker completed status without marking done or skipped, and resumes on late answer', async () => {
@@ -962,7 +947,7 @@ describe('OAR worker host-tool routes', () => {
     expect(card?.status).toBe('cancelled');
   });
 
-  test('worker attach_file automatically grants attachment to both worker and owning Coordinator session metadata and completes surfacing without token in reply', async () => {
+  test('worker attach_file automatically grants attachment to both worker and owning Coordinator session metadata, and posts nothing by itself', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     const machineId = insertMachine(s, { name: 'tw-dev-attach-grant' });
     const token = machineToken(s, machineId);
@@ -1016,18 +1001,12 @@ describe('OAR worker host-tool routes', () => {
     });
     expect(completedRes.status).toBe(200);
 
-    const surfaced = s.db
-      .select()
-      .from(chiefMessage)
-      .where(eq(chiefMessage.id, `worker-attach-${uploaded.id}`))
-      .get();
-    expect(surfaced?.threadId).toBe(threadId);
-    expect(surfaced?.content).toBe(
-      `![oar-ff8eb99f5018bf5d3db914f6bc35b920.html](attachment:${uploaded.key})`,
-    );
+    expect(
+      s.db.select().from(chiefMessage).where(eq(chiefMessage.threadId, threadId)).all(),
+    ).toEqual([]);
   });
 
-  test('a file the worker attaches shows in the owner conversation at once, and the completion wake still names it as already shown', async () => {
+  test('a file the worker attaches stays out of the conversation until something is said about it, and the completion wake names it', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     const machineId = insertMachine(s, { name: 'tw-dev-attach-now' });
     const token = machineToken(s, machineId);
@@ -1052,21 +1031,7 @@ describe('OAR worker host-tool routes', () => {
       }),
     });
     expect(uploadRes.status).toBe(200);
-    const uploaded = (await uploadRes.json()) as { id: string; key: string };
-
-    const shownWhileRunning = s.db
-      .select()
-      .from(chiefMessage)
-      .where(eq(chiefMessage.id, `worker-attach-${uploaded.id}`))
-      .get();
-    expect(shownWhileRunning?.threadId).toBe(threadId);
-    expect(shownWhileRunning?.content).toBe(
-      `![acceptance-report.html](attachment:${uploaded.key})`,
-    );
-    expect(published).toHaveBeenCalledWith(
-      threadId,
-      expect.objectContaining({ id: `worker-attach-${uploaded.id}` }),
-    );
+    const uploaded = (await uploadRes.json()) as { key: string };
 
     const completedRes = await s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
       method: 'POST',
@@ -1076,20 +1041,18 @@ describe('OAR worker host-tool routes', () => {
     expect(completedRes.status).toBe(200);
 
     expect(
-      s.db
-        .select()
-        .from(chiefMessage)
-        .where(eq(chiefMessage.threadId, threadId))
-        .all()
-        .filter((row) => String(row.content).includes(uploaded.key)),
-    ).toHaveLength(1);
+      s.db.select().from(chiefMessage).where(eq(chiefMessage.threadId, threadId)).all(),
+    ).toEqual([]);
+    expect(
+      JSON.stringify(published.mock.calls.filter(([target]) => target === threadId)),
+    ).not.toContain(uploaded.key);
     const wakes = s.db
       .select()
       .from(coordinatorInput)
       .where(eq(coordinatorInput.threadId, threadId))
       .all()
       .map((row) => renderWakeState(s.db, row.content));
-    expect(wakes.at(-1)).toContain('the conversation already shows them');
+    expect(wakes.at(-1)).toContain('they come with your message about this task');
     expect(wakes.at(-1)).toContain('acceptance-report.html');
   });
 });

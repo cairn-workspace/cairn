@@ -69,7 +69,7 @@ import {
   announceDeliverables,
   deliverWorkerReplyDiagrams,
   parkOarWorkerTodoForQuestion,
-  surfaceWorkerDeliverables,
+  shareWorkerFiles,
 } from './worker-todo-sync-deliverables.js';
 import {
   completedWakePrompt,
@@ -317,9 +317,9 @@ async function syncOarWorkerTodoStatusInner(
     const nextSurfaced =
       deps.quietWakes === true
         ? []
-        : surfaceWorkerDeliverables(deps, {
+        : shareWorkerFiles(deps, {
             sessionId: sessionRow.id,
-            record: currentRecord,
+            teamId: currentRecord.teamId,
             threadId,
           });
     const nextInspected = enrichDeliverablesWithVisualInspection(deps.attachmentsDir, nextSurfaced);
@@ -474,9 +474,9 @@ async function syncOarWorkerTodoStatusInner(
       );
       effectiveResult = ingested.text;
       if (ingested.attachedIds.length > 0 && deps.quietWakes !== true) {
-        effectiveSurfaced = surfaceWorkerDeliverables(deps, {
+        effectiveSurfaced = shareWorkerFiles(deps, {
           sessionId: sessionRow.id,
-          record: currentRecord,
+          teamId: currentRecord.teamId,
           threadId,
         });
         effectiveInspected = enrichDeliverablesWithVisualInspection(

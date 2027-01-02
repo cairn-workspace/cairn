@@ -1,19 +1,12 @@
 import { join } from 'node:path';
-import { formatAttachmentToken, isChiefSideThreadId, redactSecrets } from '@cairn/shared';
+import { isChiefSideThreadId, redactSecrets } from '@cairn/shared';
 import type {
   PromptCacheAuditEntry,
   PromptCacheAuditSummary,
 } from '@cairn/shared/prompt-cache-audit';
 import { and, desc, eq, inArray, isNull, ne, notLike } from 'drizzle-orm';
 import { ProviderCredentialStateMachine } from '../../accounts/providers/provider-state-machine.js';
-import {
-  attachment,
-  chiefMessage,
-  chiefThread,
-  coordinatorInput,
-  project,
-  todo,
-} from '../../db/schema.js';
+import { chiefMessage, chiefThread, coordinatorInput, project, todo } from '../../db/schema.js';
 import {
   CONNECTOR_TOOL_HYDRATE_BOUND_MS,
   hydrateMissingConnectorTools,
@@ -32,7 +25,7 @@ import { fallbackUnresolvedWakeTodosToConfirm } from '../../runtime/tasks/todos.
 import { stepScopeProjectId } from '../../state/projects/picked-project.js';
 import { relayAutomationResultToTarget } from '../../state/schedules/automation-conversation.js';
 import { readDeployLease } from '../../system/deploy-lease.js';
-import { isThreadAuthorizedAttachment } from './coordinator-attachment-tool.js';
+import { withAnswerFiles } from './answer-files.js';
 import {
   consumeCoordinatorInput,
   promoteOrphanedPendingSteers,
@@ -332,72 +325,13 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
               resultStatus: result.status,
             },
           );
-          const { answerText: rawAnswerText } = processedReply;
-          let answerText = rawAnswerText;
-          if (plan.fromClosingTool) {
-            const asked = [...new Set(processedReply.attachmentIds ?? [])];
-            // The files of a finished task stand in the conversation already (`worker-attach-<id>`).
-            const shown =
-              kind === 'worker_completion' && asked.length > 0
-                ? new Set(
-                    txDeps.db
-                      .select({ id: chiefMessage.id })
-                      .from(chiefMessage)
-                      .where(
-                        and(
-                          eq(chiefMessage.threadId, row.buildId),
-                          inArray(
-                            chiefMessage.id,
-                            asked.map((id) => `worker-attach-${id}`),
-                          ),
-                        ),
-                      )
-                      .all()
-                      .map((found) => found.id),
-                  )
-                : new Set<string>();
-            const candidateIds = asked.filter((id) => !shown.has(`worker-attach-${id}`));
-            if (candidateIds.length > 0) {
-              const attRows = txDeps.db
-                .select({
-                  id: attachment.id,
-                  teamId: attachment.teamId,
-                  fileName: attachment.fileName,
-                  mimeType: attachment.mimeType,
-                  storageKey: attachment.storageKey,
-                  status: attachment.status,
-                })
-                .from(attachment)
-                .where(inArray(attachment.id, candidateIds))
-                .all();
-              const rowById = new Map(attRows.map((attRow) => [attRow.id, attRow]));
-              const appendedTokens: string[] = [];
-              for (const attId of candidateIds) {
-                const attRow = rowById.get(attId);
-                if (!attRow || attRow.teamId !== teamId || attRow.status !== 'ready') continue;
-                if (
-                  !isThreadAuthorizedAttachment(
-                    { db: txDeps.db, teamId, sessionId: '' },
-                    row.buildId,
-                    attId,
-                  )
-                ) {
-                  continue;
-                }
-                if (answerText.includes(attRow.storageKey) || answerText.includes(attRow.id)) {
-                  continue;
-                }
-                const safeName = String(redactSecrets(attRow.fileName).value)
-                  .replace(/\[REDACTED\]/g, 'REDACTED')
-                  .replace(/[[\]\r\n]/g, ' ');
-                appendedTokens.push(formatAttachmentToken(safeName, attRow.storageKey));
-                if (appendedTokens.length >= 8) break;
-              }
-              if (appendedTokens.length > 0) {
-                answerText = `${answerText}\n\n${appendedTokens.join('\n')}`;
-              }
-            }
-          }
+          let answerText = withAnswerFiles(txDeps.db, {
+            teamId,
+            threadId: row.buildId,
+            text: processedReply.answerText,
+            named: plan.fromClosingTool ? (processedReply.attachmentIds ?? []) : [],
+            wakePrompt: kind === 'worker_completion' ? (settledRow.prompt ?? '') : null,
+          });
           const referencedTodoIds = [
             ...new Set(
               [...answerText.matchAll(/\(todo:([^)\s]+)\)/g)]

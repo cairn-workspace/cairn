@@ -1,18 +1,9 @@
-import { eq } from 'drizzle-orm';
-import { afterEach, describe, expect, test, vi } from 'vitest';
-import {
-  attachment,
-  chiefMessage,
-  chiefThread,
-  session,
-  todo as todoTable,
-} from '../src/db/schema.js';
+import { afterEach, describe, expect, test } from 'vitest';
+import { chiefThread, session, todo as todoTable } from '../src/db/schema.js';
 import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import {
   announceDeliverables,
   parkOarWorkerTodoForQuestion,
-  surfaceWorkerDeliverables,
-  surfaceWorkerSessionAttachments,
 } from '../src/runtime/oar/worker-todo-sync-deliverables.js';
 import { bootServer, seedResearchProject, type TestServer } from './helpers.js';
 
@@ -67,65 +58,6 @@ describe('worker-todo-sync-deliverables', () => {
       ]).map((x) => x.id),
     ).toEqual(['att-3']);
     expect(storeState.get('sess-1')?.announcedAttachmentIds).toEqual(['att-1', 'att-2', 'att-3']);
-  });
-
-  test('surfaceWorkerSessionAttachments publishes worker attachments once and sanitizes file names', () => {
-    const s = bootServer();
-    disposables.push(() => s.dispose());
-    const threadId = 'thread-deliverables-1';
-    seedThread(s, threadId);
-    expect(
-      surfaceWorkerSessionAttachments(
-        { db: s.db, convHub: s.convHub },
-        { sessionIds: [], teamId: s.team.id, projectId: null, threadId },
-      ),
-    ).toEqual({ deliverables: [], latestCreatedAt: null });
-
-    s.db
-      .insert(attachment)
-      .values({
-        id: 'att-worker-1',
-        teamId: s.team.id,
-        grantId: 'grant-worker-1',
-        scope: 'deliverable',
-        fileName: 'summary[v1]\nfinal.txt',
-        mimeType: 'text/plain',
-        sizeBytes: 42,
-        storageKey: 'uploads/summary-v1.txt',
-        createdBy: 'oar-session:sess-worker-1',
-        createdAt: Date.now(),
-      })
-      .run();
-
-    const published: string[] = [];
-    vi.spyOn(s.convHub, 'publishMessage').mockImplementation((tid, msg) => {
-      published.push(`${tid}:${msg.id}`);
-    });
-    const convHub = s.convHub;
-
-    const first = surfaceWorkerSessionAttachments(
-      { db: s.db, convHub },
-      { sessionIds: ['sess-worker-1'], teamId: s.team.id, projectId: null, threadId },
-    );
-    expect(first.deliverables).toHaveLength(1);
-    expect(first.latestCreatedAt).toBeTypeOf('number');
-    expect(published).toEqual([`${threadId}:worker-attach-att-worker-1`]);
-    const stored = s.db
-      .select()
-      .from(chiefMessage)
-      .where(eq(chiefMessage.id, 'worker-attach-att-worker-1'))
-      .get();
-    expect(stored?.content).toContain('summary v1  final.txt');
-    const second = surfaceWorkerDeliverables(
-      { db: s.db, convHub },
-      {
-        sessionId: 'sess-worker-1',
-        record: { id: 'todo-1', teamId: s.team.id, projectId: null } as never,
-        threadId,
-      },
-    );
-    expect(second).toHaveLength(1);
-    expect(published).toHaveLength(1);
   });
 
   test('parkOarWorkerTodoForQuestion transitions running todo to needs_input and ignores unlinked todos', () => {

@@ -1,27 +1,20 @@
-import {
-  formatAttachmentToken,
-  oarSessionCreator,
-  redactSecrets,
-  type TodoRecord,
-} from '@cairn/shared';
-import { and, asc, eq, inArray, or } from 'drizzle-orm';
+import { oarSessionCreator, type TodoRecord } from '@cairn/shared';
+import { and, asc, eq, or } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { runAfterCommit } from '../../db/commit-effects.js';
-import { attachment, chiefMessage, session } from '../../db/schema.js';
+import { attachment, session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { canTransitionPhase } from '../../runtime/tasks/phase.js';
 import { deliverReplyDiagrams } from '../../runtime/tasks/reply-diagrams.js';
 import { deliverReplyExternalOutputs } from '../../runtime/tasks/reply-external-outputs.js';
 import { getTodo } from '../../runtime/tasks/todo-read.js';
 import { setTodoPhase } from '../../runtime/tasks/todos.js';
-import { upsertChiefMessage } from '../coordinator/coordinator-store.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import { grantWorkerAttachments } from './oar-worker-dispatch.js';
 import {
   linkedTodo,
   type OarWorkerTodoSyncDeps,
   type SurfacedDeliverable,
-  type SurfacedSessionAttachments,
   wakeThreadOf,
 } from './worker-todo-sync-state.js';
 
@@ -54,19 +47,18 @@ export function grantThreadCoordinatorAttachments(
   }
 }
 
-export function surfaceWorkerSessionAttachments(
-  deps: Pick<OarWorkerTodoSyncDeps, 'db' | 'convHub'> & {
+/** The files a Worker made; the Coordinator of its conversation may read and send them. */
+export function shareWorkerFiles(
+  deps: {
+    db: Db;
     store?: Pick<OarStreamStore, 'readSessionMetadata' | 'writeSessionMetadata'>;
   },
   args: {
-    sessionIds: readonly string[];
+    sessionId: string;
     teamId: string;
-    projectId: string | null;
     threadId: string | (() => string);
   },
-): SurfacedSessionAttachments {
-  const creatorValues = args.sessionIds.filter(Boolean).map((sid) => oarSessionCreator(sid));
-  if (creatorValues.length === 0) return { deliverables: [], latestCreatedAt: null };
+): SurfacedDeliverable[] {
   const rows = deps.db
     .select({
       id: attachment.id,
@@ -75,52 +67,22 @@ export function surfaceWorkerSessionAttachments(
       storageKey: attachment.storageKey,
     })
     .from(attachment)
-    .where(and(eq(attachment.teamId, args.teamId), inArray(attachment.createdBy, creatorValues)))
-    .orderBy(asc(attachment.createdAt))
-    .all();
-  if (rows.length === 0) return { deliverables: [], latestCreatedAt: null };
-  const threadId = typeof args.threadId === 'function' ? args.threadId() : args.threadId;
-  if (deps.store !== undefined) {
-    grantThreadCoordinatorAttachments(
-      { db: deps.db, store: deps.store, teamId: args.teamId },
-      threadId,
-      rows.map((att) => att.id),
-    );
-  }
-  const existingRows = deps.db
-    .select({ id: chiefMessage.id, createdAt: chiefMessage.createdAt })
-    .from(chiefMessage)
     .where(
       and(
-        eq(chiefMessage.threadId, threadId),
-        inArray(
-          chiefMessage.id,
-          rows.map((att) => `worker-attach-${att.id}`),
-        ),
+        eq(attachment.teamId, args.teamId),
+        eq(attachment.createdBy, oarSessionCreator(args.sessionId)),
       ),
     )
+    .orderBy(asc(attachment.createdAt))
     .all();
-  const existingMessageIds = new Set(existingRows.map((row) => row.id));
-  let latestCreatedAt: number | null =
-    existingRows.length === 0 ? null : Math.max(...existingRows.map((row) => row.createdAt));
-  const freshRows = rows.filter((att) => !existingMessageIds.has(`worker-attach-${att.id}`));
-  for (const att of freshRows) {
-    const createdAt = nowMs();
-    const safeName = String(redactSecrets(att.fileName).value)
-      .replace(/\[REDACTED\]/g, 'REDACTED')
-      .replace(/[[\]\r\n]/g, ' ');
-    const stored = upsertChiefMessage(deps.db, {
-      id: `worker-attach-${att.id}`,
-      threadId,
-      projectId: args.projectId,
-      role: 'assistant',
-      content: formatAttachmentToken(safeName, att.storageKey),
-      createdAt,
-    });
-    latestCreatedAt = Math.max(latestCreatedAt ?? 0, stored.createdAt);
-    deps.convHub?.publishMessage(threadId, stored);
+  if (rows.length > 0 && deps.store !== undefined) {
+    grantThreadCoordinatorAttachments(
+      { db: deps.db, store: deps.store, teamId: args.teamId },
+      typeof args.threadId === 'function' ? args.threadId() : args.threadId,
+      rows.map((file) => file.id),
+    );
   }
-  return { deliverables: rows, latestCreatedAt };
+  return rows;
 }
 
 export function announceDeliverables(
@@ -169,29 +131,6 @@ export function deliverWorkerReplyDiagrams(
   }
 }
 
-export function surfaceWorkerDeliverables(
-  deps: Pick<OarWorkerTodoSyncDeps, 'db' | 'convHub'> & {
-    store?: Pick<OarStreamStore, 'readSessionMetadata' | 'writeSessionMetadata'>;
-  },
-  args: {
-    sessionId?: string;
-    sessionIds?: readonly string[];
-    record: TodoRecord;
-    threadId: string | (() => string);
-  },
-): SurfacedDeliverable[] {
-  const sessionIds = [
-    ...(args.sessionId ? [args.sessionId] : []),
-    ...(args.sessionIds ?? []).filter(Boolean),
-  ];
-  return surfaceWorkerSessionAttachments(deps, {
-    sessionIds,
-    teamId: args.record.teamId,
-    projectId: args.record.projectId,
-    threadId: args.threadId,
-  }).deliverables;
-}
-
 export function parkOarWorkerTodoForQuestion(
   deps: Pick<OarWorkerTodoSyncDeps, 'db' | 'hub' | 'user' | 'machineHub' | 'convHub'> & {
     store?: Pick<OarStreamStore, 'readSessionMetadata' | 'writeSessionMetadata'>;
@@ -209,9 +148,9 @@ export function parkOarWorkerTodoForQuestion(
     threadId ??= wakeThreadOf(deps, record, sessionRow.parentChiefThreadId);
     return threadId;
   };
-  surfaceWorkerDeliverables(deps, {
+  shareWorkerFiles(deps, {
     sessionId: sessionRow.id,
-    record,
+    teamId: record.teamId,
     threadId: resolveThreadId,
   });
   if (record.phase === 'needs_input' || !canTransitionPhase(record.phase, 'needs_input')) {

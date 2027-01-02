@@ -28,6 +28,7 @@ import {
   type ScriptWatchHub,
   stopScriptWatchOnMachine,
 } from '../../state/schedules/script-watch.js';
+import { formatWakeFile } from '../coordinator/answer-files.js';
 import type { ChiefDeps } from '../coordinator/coordinator-store.js';
 import { baseBranchOf, shipLandedOnBase } from '../coordinator/delivery-fact.js';
 import { safeTaskLink } from '../coordinator/service.js';
@@ -42,7 +43,7 @@ import {
   formatWorkerArtifactCheckLines,
   requestTextOfTodo,
 } from './worker-artifact-check.js';
-import { surfaceWorkerDeliverables } from './worker-todo-sync-deliverables.js';
+import { shareWorkerFiles } from './worker-todo-sync-deliverables.js';
 import {
   bounded,
   linkedTodo,
@@ -80,7 +81,7 @@ function deliveryLine(todoId: string, sessionId: string, gitReceipt?: GitReceipt
 function surfacedDeliverableLines(deliverables: readonly SurfacedDeliverable[]): string[] {
   if (deliverables.length === 0) return [];
   return [
-    `The Worker delivered these files, and the conversation already shows them: ${deliverables.map((d) => `${formatDeliverableWithCategory(d.fileName, d.mimeType)} [attachmentId=${d.id}]`).join(', ')}.`,
+    `The Worker delivered these files; they come with your message about this task: ${deliverables.map((d) => formatWakeFile(formatDeliverableWithCategory(d.fileName, d.mimeType), d.id)).join(', ')}.`,
   ];
 }
 
@@ -303,9 +304,9 @@ export function settleOarWorkerTodoStopped(
     .get();
   const record = getTodo(deps, row.id);
   if (record !== null && record.archivedAt === null) {
-    surfaceWorkerDeliverables(deps, {
+    shareWorkerFiles(deps, {
       sessionId: sessionRow.id,
-      record,
+      teamId: record.teamId,
       threadId: () => wakeThreadOf(deps, record, sess?.parentChiefThreadId),
     });
   }

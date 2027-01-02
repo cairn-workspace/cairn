@@ -513,20 +513,12 @@ describe('routes-oar-streams question parking and attachment surfacing', () => {
     }
     expect(cardRow).toBeTruthy();
 
-    const attachMsgRow = s.db
-      .select()
-      .from(chiefMessageTable)
-      .where(eq(chiefMessageTable.id, `worker-attach-${img.id}`))
-      .get();
-    expect(attachMsgRow).toBeTruthy();
-    expect(cardRow!.createdAt).toBeGreaterThan(attachMsgRow!.createdAt);
+    expect(JSON.stringify(cardRow?.content)).toContain(img.id);
     expect(
-      convEvents.some(
-        (ev) =>
-          ev.type === 'message' &&
-          (ev.message as { id?: string } | undefined)?.id === `worker-attach-${img.id}`,
-      ),
-    ).toBe(true);
+      convEvents
+        .filter((ev) => ev.type === 'message')
+        .map((ev) => (ev.message as { id?: string } | undefined)?.id),
+    ).toEqual(['req-stream-attach-1']);
 
     const answerRes = await s.app.request(
       `/api/teams/${s.team.id}/chief/threads/${threadId}/questions/req-stream-attach-1/answer`,

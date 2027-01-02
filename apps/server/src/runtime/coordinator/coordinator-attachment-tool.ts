@@ -172,19 +172,6 @@ export function workerDeliverableAuthorizedForThread(
   if (att === undefined || !att.createdBy.startsWith(OAR_SESSION_PREFIX)) {
     return false;
   }
-  const surfaced = db
-    .select({ id: chiefMessage.id })
-    .from(chiefMessage)
-    .where(
-      and(
-        eq(chiefMessage.threadId, threadId),
-        eq(chiefMessage.id, `worker-attach-${attachmentId}`),
-        eq(chiefMessage.role, 'assistant'),
-      ),
-    )
-    .get();
-  if (surfaced !== undefined) return true;
-
   const workerSessionId = att.createdBy.slice(OAR_SESSION_PREFIX.length);
   if (workerSessionId === '') return false;
   const workerRow = db

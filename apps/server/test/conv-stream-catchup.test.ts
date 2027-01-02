@@ -260,12 +260,6 @@ describe('hub buffer: boundaries (#740 failure modes 3/4/5)', () => {
       content: '[attachment:a.txt|k1]',
       createdAt: 2,
     });
-    hub.publishMessage('c1', {
-      id: 'worker-attach-1',
-      role: 'assistant',
-      content: '[attachment:b.txt|k2]',
-      createdAt: 3,
-    });
     expect(textFrames(subscribeFresh(hub, 'c1'))).toEqual(['新开任务排查']);
   });
 });

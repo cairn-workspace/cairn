@@ -548,7 +548,7 @@ ${handBackText}`,
       })
       .run();
 
-    const attached = attachOarWorkerFile(
+    attachOarWorkerFile(
       { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
       {
         sessionId: workerSession.id,
@@ -586,13 +586,9 @@ ${handBackText}`,
       'completed',
     );
 
-    const surfaced = s.db
-      .select()
-      .from(chiefMessage)
-      .where(eq(chiefMessage.id, `worker-attach-${attached.id}`))
-      .get();
-    expect(surfaced?.role).toBe('assistant');
-    expect(surfaced?.content).toBe(`![prototype.html](attachment:${attached.key})`);
+    expect(
+      s.db.select().from(chiefMessage).where(eq(chiefMessage.threadId, THREAD_ID)).all(),
+    ).toEqual([]);
 
     const wakes = s.db
       .select()
@@ -601,97 +597,6 @@ ${handBackText}`,
       .all()
       .map((r) => r.content);
     expect(wakes.at(-1)).toContain('prototype.html');
-  });
-
-  test('preserves kebab-case deliverable names and avoids nested brackets when redacting secret-shaped filenames', async () => {
-    const s = bootServer({ authToken: 'owner-token-worker-todo-sync' });
-    disposables.push(() => s.dispose());
-    insertMachine(s, { name: 'sync-redact-attach' });
-    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.homeDir, 'streams') });
-    const research = seedResearchProject(s.db, s.team.id);
-    const chiefRow = ensureChief({ db: s.db, hub: s.hub, user: s.user }, s.team.id);
-    const now = Date.now();
-    s.db
-      .insert(chiefThread)
-      .values({
-        id: THREAD_ID,
-        chiefId: chiefRow.id,
-        userId: s.user.id,
-        teamId: s.team.id,
-        title: 'Coordinator',
-        sessionRuntime: 'pi',
-        sessionId: '',
-        sessionOpenedAt: now,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .run();
-    const workerSession = await store.createSession({
-      teamId: s.team.id,
-      kind: 'worker',
-      runtime: 'pi',
-    });
-    s.db
-      .insert(todoTable)
-      .values({
-        id: 'todo-deliverable-redact',
-        teamId: s.team.id,
-        projectId: research.id,
-        title: 'Redact attach test',
-        spec: 'Make HTML previews',
-        phase: 'building',
-        phaseAt: now,
-        seqNum: 2,
-        latestBuildId: workerSession.id,
-      })
-      .run();
-    const kebab = attachOarWorkerFile(
-      { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
-      {
-        sessionId: workerSession.id,
-        requestId: 'deliverable-kebab',
-        todoId: 'todo-deliverable-redact',
-        fileName: 'task-hover-redesign-preview.html',
-        contentBase64: Buffer.from('<html>ok</html>', 'utf8').toString('base64'),
-      },
-    );
-    const secretName = attachOarWorkerFile(
-      { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
-      {
-        sessionId: workerSession.id,
-        requestId: 'deliverable-secret',
-        todoId: 'todo-deliverable-redact',
-        fileName: `sk-${'A'.repeat(28)}.html`,
-        contentBase64: Buffer.from('<html>ok</html>', 'utf8').toString('base64'),
-      },
-    );
-    await store.append({
-      sessionId: workerSession.id,
-      runEpoch: 1,
-      records: [{ oarSeq: 0, at: now + 1, kind: 'assistant', payload: { text: 'Done.' } }],
-    });
-    await syncOarWorkerTodoStatus(
-      { db: s.db, hub: s.hub, convHub: s.convHub, user: s.user, store },
-      {
-        id: workerSession.id,
-        teamId: s.team.id,
-        kind: 'worker',
-        parentChiefThreadId: THREAD_ID,
-      },
-      'completed',
-    );
-    const kebabMsg = s.db
-      .select()
-      .from(chiefMessage)
-      .where(eq(chiefMessage.id, `worker-attach-${kebab.id}`))
-      .get();
-    const secretMsg = s.db
-      .select()
-      .from(chiefMessage)
-      .where(eq(chiefMessage.id, `worker-attach-${secretName.id}`))
-      .get();
-    expect(kebabMsg?.content).toBe(`![task-hover-redesign-preview.html](attachment:${kebab.key})`);
-    expect(secretMsg?.content).toBe(`![REDACTED.html](attachment:${secretName.key})`);
   });
 
   test('preserves final turn segment, delivers 6k table intact, and keeps head+tail when >12k', async () => {
@@ -733,7 +638,7 @@ ${handBackText}`,
     expect(wake2).toContain(`inspect_task sessionId=${task2.workerSessionId}`);
   });
 
-  test('surfaces PPTX, XLSX, and PNG preview attachments directly into chat and passes message_task proof guidance', async () => {
+  test('names PPTX, XLSX, and PNG preview attachments in the wake, posts none of them alone, and passes message_task proof guidance', async () => {
     const s = bootServer({ authToken: 'owner-token-worker-office-proof' });
     disposables.push(() => s.dispose());
     seedCoordinatorThread(s);
@@ -749,7 +654,7 @@ ${handBackText}`,
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
     const task = await dispatchTask(s, machineId, 'Quarterly deck and budget');
-    const pptx = attachOarWorkerFile(
+    attachOarWorkerFile(
       { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
       {
         sessionId: task.workerSessionId,
@@ -759,7 +664,7 @@ ${handBackText}`,
         contentBase64: zipBase64,
       },
     );
-    const xlsx = attachOarWorkerFile(
+    attachOarWorkerFile(
       { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
       {
         sessionId: task.workerSessionId,
@@ -769,7 +674,7 @@ ${handBackText}`,
         contentBase64: zipBase64,
       },
     );
-    const preview = attachOarWorkerFile(
+    attachOarWorkerFile(
       { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
       {
         sessionId: task.workerSessionId,
@@ -797,9 +702,7 @@ ${handBackText}`,
       .where(eq(chiefMessage.threadId, THREAD_ID))
       .all()
       .map((m) => m.content);
-    expect(messages).toContain(`![quarterly.pptx](attachment:${pptx.key})`);
-    expect(messages).toContain(`![budget.xlsx](attachment:${xlsx.key})`);
-    expect(messages).toContain(`![slide-1-preview.png](attachment:${preview.key})`);
+    expect(messages.join()).not.toContain('](attachment:');
 
     const wake = wakePromptFor(s, task.id);
     expect(wake).toContain(`sessionId=${task.workerSessionId}`);
@@ -893,7 +796,7 @@ ${handBackText}`,
     ).toBe('building');
 
     // Epoch 2: Worker attaches fresh proof.png and completes again.
-    const proof = attachOarWorkerFile(
+    attachOarWorkerFile(
       { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
       {
         sessionId: dispatched.workerSessionId,
@@ -935,7 +838,7 @@ ${handBackText}`,
       .where(eq(chiefMessage.threadId, THREAD_ID))
       .all()
       .map((m) => m.content);
-    expect(messages).toContain(`![hero-proof.png](attachment:${proof.key})`);
+    expect(messages.join()).not.toContain('](attachment:');
 
     const allWakes = wakePrompts(s);
     expect(allWakes).toHaveLength(2);
@@ -2873,15 +2776,6 @@ describe('a finished worker lands in the section that matches what the owner doe
         terminalStatus,
       );
 
-      const surfaced = s.db
-        .select()
-        .from(chiefMessage)
-        .where(eq(chiefMessage.id, `worker-attach-${attached.id}`))
-        .get();
-      expect(surfaced?.role).toBe('assistant');
-      expect(surfaced?.content).toBe(
-        `![oar-ff8eb99f5018bf5d3db914f6bc35b920.html](attachment:${attached.key})`,
-      );
       expect(store.readSessionMetadata(coordSession.session.id)?.grantedAttachmentIds).toContain(
         attached.id,
       );
@@ -2945,7 +2839,7 @@ describe('a finished worker lands in the section that matches what the owner doe
         latestBuildId: stoppedWorker.id,
       })
       .run();
-    const stoppedAttached = attachOarWorkerFile(
+    attachOarWorkerFile(
       {
         db: stoppedServer.db,
         attachmentsDir: stoppedServer.attachmentsDir,
@@ -2975,14 +2869,7 @@ describe('a finished worker lands in the section that matches what the owner doe
         kind: 'worker',
       },
     );
-    const stoppedSurfaced = stoppedServer.db
-      .select()
-      .from(chiefMessage)
-      .where(eq(chiefMessage.id, `worker-attach-${stoppedAttached.id}`))
-      .get();
-    expect(stoppedSurfaced?.content).toBe(
-      `![stopped-report.html](attachment:${stoppedAttached.key})`,
-    );
+    expect(stoppedServer.db.select().from(chiefMessage).all()).toEqual([]);
   });
 
   test('stopping a worker without attachments does not create a coordinator greeting or wake', async () => {
