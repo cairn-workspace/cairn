@@ -8,7 +8,7 @@ import {
 } from "../../lib/runtime-updates";
 import { fieldWidth, isPhone } from "../../lib/phone";
 import { t } from "../../i18n";
-import { cleanup, effect, signal, Text, untracked, View } from "nsh";
+import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Input } from "nsh/base";
 import { AddRunnerSheet } from "./AddRunnerSheet";
 import { confirmRemoveMachine, machineSpecLine, onlineNote } from "./machines-section-helpers";
@@ -20,6 +20,7 @@ import { deviceName, machineActivity, providerName, versionNumber } from "../../
 import { machineOfflineCheckHint } from "../../lib/machine-offline";
 import { machineSubtitleLine } from "../../lib/machine-subtitle";
 import { isMobileOrSimulatorMachine } from "../../lib/local-capabilities";
+import { OWN_BROWSER_EXTENSION_URL } from "../../lib/own-browser-setup";
 import { MANAGED_UPDATE_RUNTIMES } from "../../../../../packages/shared/src/models/model-source";
 import {
   appZoom,
@@ -101,16 +102,27 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   const renameValue = signal("");
   const renameAccAction = useFallibleAction({ resetOn: () => [renameAcc()?.accountId, renameValue()] });
 
-  // Own Chrome is a per-machine capability: each device row shows its own state, so nothing repeats per machine.
+  // My Chrome (Browser MCP) is configured per machine, so it is one row here with a submenu listing every machine.
+  const ownChromeOpen = signal(false);
+  const ownChromeExpanded = signal("");
   const ownChromeMachines = () => list().filter((m) => !isMobileOrSimulatorMachine(m));
-  const ownChromeState = (m: CairnMachine): { label: string; tone: "running" | "neutral" } => {
-    if (m.capabilities?.ownBrowser === true) {
-      return { label: t("machinesSec.ownChromeConnected"), tone: "running" };
-    }
-    return {
-      label: m.online ? t("machinesSec.ownChromeOff") : t("machinesSec.ownChromeOffline"),
-      tone: "neutral",
-    };
+  const ownChromeState = (m: CairnMachine): "connected" | "unknown" | "offline" => {
+    if (m.capabilities?.ownBrowser === true) return "connected";
+    return m.online ? "unknown" : "offline";
+  };
+  const ownChromeConnectedCount = () =>
+    ownChromeMachines().filter((m) => ownChromeState(m) === "connected").length;
+  const ownChromeBadge = (m: CairnMachine): { label: string; tone: "running" | "neutral" } => {
+    const state = ownChromeState(m);
+    if (state === "connected") return { label: t("machinesSec.ownChromeConnected"), tone: "running" };
+    if (state === "offline") return { label: t("machinesSec.ownChromeOffline"), tone: "neutral" };
+    return { label: t("machinesSec.ownChromeUnknown"), tone: "neutral" };
+  };
+  const ownChromeDetail = (m: CairnMachine): string => {
+    const state = ownChromeState(m);
+    if (state === "connected") return t("machinesSec.ownChromeDetailConnected");
+    if (state === "offline") return t("machinesSec.ownChromeDetailOffline");
+    return t("machinesSec.ownChromeDetailUnknown");
   };
 
   effect(() => {
@@ -479,7 +491,11 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
 
         <View testID="own-chrome-section">
           <SettingsGroup title={t("machinesSec.ownChromeGroup")}>
-            <View class="min-h-[52px] flex-row items-center gap-3 py-2.5">
+            <SettingsPressRow
+              testID="own-chrome-toggle"
+              last={!ownChromeOpen()}
+              onPress={() => ownChromeOpen.set(!ownChromeOpen())}
+            >
               <View
                 class="h-8 w-8 shrink-0 items-center justify-center rounded-[9px] border-[0.5px] border-hairline bg-card"
                 style={{ borderCurve: "continuous" }}
@@ -490,21 +506,57 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
                 <Text class="text-[13px] font-medium text-foreground">{t("machinesSec.ownChromeTitle")}</Text>
                 <Text class="text-[12px] text-muted-foreground">{t("machinesSec.ownChromeDesc")}</Text>
               </View>
-            </View>
-            <Each of={ownChromeMachines()} key={(m) => m.id}>
-              {(m) => (
-                <View
-                  testID={`own-chrome-${m().id}`}
-                  class="flex-row items-center gap-3 border-t border-hairline py-2.5"
-                >
-                  <MachineMark machine={m()} size={24} />
-                  <Text class="flex-1 min-w-0 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
-                    {deviceName(m())}
-                  </Text>
-                  <StatusBadge label={ownChromeState(m()).label} tone={ownChromeState(m()).tone} />
-                </View>
-              )}
-            </Each>
+              <StatusBadge
+                label={
+                  ownChromeConnectedCount() > 0
+                    ? t("machinesSec.ownChromeSomeConnected", { count: String(ownChromeConnectedCount()) })
+                    : t("machinesSec.ownChromeNoneConnected")
+                }
+                tone={ownChromeConnectedCount() > 0 ? "running" : "neutral"}
+              />
+              <Icon name={ownChromeOpen() ? "chevron-up" : "chevron-down"} size={16} tone="muted" />
+            </SettingsPressRow>
+            <If when={ownChromeOpen()}>
+              <Each of={ownChromeMachines()} key={(m) => m.id}>
+                {(m) => (
+                  <View testID={`own-chrome-${m().id}`} class="border-t border-hairline">
+                    <SettingsPressRow
+                      testID={`own-chrome-row-${m().id}`}
+                      last
+                      onPress={() => ownChromeExpanded.set(ownChromeExpanded() === m().id ? "" : m().id)}
+                    >
+                      <MachineMark machine={m()} size={24} />
+                      <View class="flex-1 min-w-0 gap-0.5">
+                        <Text class="text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+                          {deviceName(m())}
+                        </Text>
+                        <Text class="text-[12px] text-muted-foreground" style={{ numberOfLines: 2 }}>
+                          {ownChromeDetail(m())}
+                        </Text>
+                      </View>
+                      <StatusBadge label={ownChromeBadge(m()).label} tone={ownChromeBadge(m()).tone} />
+                      <Icon
+                        name={ownChromeExpanded() === m().id ? "chevron-up" : "chevron-down"}
+                        size={14}
+                        tone="muted"
+                      />
+                    </SettingsPressRow>
+                    <If when={ownChromeExpanded() === m().id}>
+                      <View testID={`own-chrome-detail-${m().id}`} class="gap-2 px-3.5 pb-3">
+                        <Text class="text-[12px] text-muted-foreground">{t("machinesSec.ownChromeHow")}</Text>
+                        <View class="flex-row items-center gap-2">
+                          <MacButton
+                            testID={`own-chrome-store-${m().id}`}
+                            label={t("machinesSec.ownChromeOpenStore")}
+                            onPress={() => void openUrl(OWN_BROWSER_EXTENSION_URL)}
+                          />
+                        </View>
+                      </View>
+                    </If>
+                  </View>
+                )}
+              </Each>
+            </If>
           </SettingsGroup>
         </View>
       </If>

@@ -292,7 +292,7 @@ export const enUSSettings: Record<keyof typeof zhCNSettings, string> = {
   "settings.keywords.projects": "projects branch baseBranch repositories",
   "settings.keywords.usage": "usage tokens cost stats share card",
   "settings.keywords.models": "models accounts provider api key subscription doubao codebuddy codex claude",
-  "settings.keywords.machines": "machines devices runner ubuntu arch linux macos windows runtime update remove browser chrome own chrome cua cua-driver permissions accessibility screen recording mobile mobile-mcp iphone iphone-use android",
+  "settings.keywords.machines": "machines devices runner ubuntu arch linux macos windows runtime update remove browser browser-mcp browser mcp chrome own chrome cua cua-driver permissions accessibility screen recording mobile mobile-mcp iphone iphone-use android",
   "settings.keywords.voice": "voice input dictation transcribe microphone vocabulary engine qwen whisper",
   "settings.keywords.automations": "automations schedule cron",
   "settings.keywords.skills": "skills",

@@ -290,7 +290,7 @@ export const zhCNSettings = {
   "settings.keywords.projects": "项目 分支 目标分支 仓库 projects branch baseBranch",
   "settings.keywords.usage": "用量 token 费用 统计 分享图 usage cost",
   "settings.keywords.models": "模型 账号 服务商 provider api key 订阅 豆包 codebuddy codex claude models accounts",
-  "settings.keywords.machines": "设备 执行机 电脑 runner ubuntu arch linux macos windows 运行环境 更新 移除 machines devices browser chrome 浏览器 我的 chrome own chrome cua cua-driver cua driver 权限 辅助功能 录屏 手机 模拟器 mobile mobile mcp mobile-mcp iphone iphone-use iphone use android",
+  "settings.keywords.machines": "设备 执行机 电脑 runner ubuntu arch linux macos windows 运行环境 更新 移除 machines devices browser browser mcp browser-mcp chrome 浏览器 我的 chrome own chrome cua cua-driver cua driver 权限 辅助功能 录屏 手机 模拟器 mobile mobile mcp mobile-mcp iphone iphone-use iphone use android",
   "settings.keywords.voice": "语音输入 听写 转写 麦克风 词库 引擎 qwen whisper voice transcribe dictation",
   "settings.keywords.automations": "自动化 定时 cron automations",
   "settings.keywords.skills": "技能 skills",

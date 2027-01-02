@@ -28,7 +28,7 @@ const BOOTSTRAP = {
   ],
 };
 
-test("Settings Devices lists My Chrome once, with one row per machine", async () => {
+test("Settings Devices keeps My Chrome (Browser MCP) in one row with a per-machine submenu", async () => {
   const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
   const app = await open("../../App.tsx", {
     platform: "macos",
@@ -52,16 +52,34 @@ test("Settings Devices lists My Chrome once, with one row per machine", async ()
   await app.press("settings-nav-machines");
   await app.waitFor("settings-machines-section");
   await app.waitFor("own-chrome-section");
+
+  // Collapsed: one row only, no machine rows yet.
+  expect(app.shows("own-chrome-m-self")).toBe(false);
+  expect(app.shows("own-chrome-m-box")).toBe(false);
+  let text = app.texts().join(" ");
+  expect(text).toContain("我的 Chrome");
+  expect(text).toContain("Browser MCP");
+  expect(text).toContain("1 台已连接");
+  await app.wait(400);
+  await app.screenshot(`${shotDir}/01-own-chrome-collapsed.png`).catch(() => undefined);
+
+  // Submenu: one row per machine.
+  await app.press("own-chrome-toggle");
   expect(app.shows("own-chrome-m-self")).toBe(true);
   expect(app.shows("own-chrome-m-box")).toBe(true);
-
-  const text = app.texts().join(" ");
-  expect(text).not.toContain("Browser MCP");
-  expect(text).not.toContain("安装扩展");
-  expect(text).toContain("我的 Chrome");
+  text = app.texts().join(" ");
   expect(text).toContain("已连接");
   expect(text).toContain("离线");
+  expect(text).not.toContain("待检测");
+  await app.wait(400);
+  await app.screenshot(`${shotDir}/02-own-chrome-submenu.png`).catch(() => undefined);
 
-  await app.wait(600);
-  await app.screenshot(`${shotDir}/01-own-chrome-per-machine-light.png`).catch(() => undefined);
+  // A machine row expands into its own detail with the extension page action.
+  await app.press("own-chrome-row-m-box");
+  expect(app.shows("own-chrome-detail-m-box")).toBe(true);
+  expect(app.shows("own-chrome-store-m-box")).toBe(true);
+  text = app.texts().join(" ");
+  expect(text).toContain("打开扩展页");
+  await app.wait(400);
+  await app.screenshot(`${shotDir}/03-own-chrome-detail.png`).catch(() => undefined);
 });

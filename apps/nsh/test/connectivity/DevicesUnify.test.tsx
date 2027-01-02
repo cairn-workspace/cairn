@@ -116,8 +116,9 @@ test("Settings Devices shows CuaDriver permissions and per-machine My Chrome row
   await app.waitFor("cua-permissions-card");
   await app.waitFor("own-chrome-section");
   expect(app.texts().join(" ")).not.toContain("应用浏览器");
-  expect(app.texts().join(" ")).not.toContain("Browser MCP");
   expect(app.texts().join(" ")).toContain("我的 Chrome");
+  expect(app.shows("own-chrome-m-self")).toBe(false);
+  await app.press("own-chrome-toggle");
   expect(app.shows("own-chrome-m-self")).toBe(true);
   expect(app.shows("own-chrome-m-ios")).toBe(false);
   expect(app.shows("own-chrome-m-android")).toBe(false);
