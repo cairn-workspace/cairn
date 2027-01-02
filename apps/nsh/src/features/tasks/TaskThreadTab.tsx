@@ -128,6 +128,12 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       phaseTone(todo()?.phase) === "running" &&
       !isSessionRateLimited(thread().session, thread().records),
   );
+  const askedQuestions = computed(() => {
+    const current = todo();
+    return current
+      ? pendingQuestionsForTask({ todo: current, messages: messages(), bootstrap: bootstrapData(), settled: settledQuestions() })
+      : [];
+  });
   let prevGroupedOar: TraceItem[] | undefined;
   const groupedOar = computed(() => {
     if (!isOar()) return taskMessageItems(thread().messages);
@@ -135,6 +141,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       mode: "worker",
       records: thread().records,
       active: running(),
+      asking: askedQuestions().length > 0,
       previous: prevGroupedOar,
     }).items;
     return prevGroupedOar;
@@ -216,7 +223,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     const latest = approvals.at(-1);
     const waiting = [
       ...(latest ? [latest, ...approvals.slice(0, -1)] : []).map((ask) => ({ card: approvalCard(ask, tr("approval.title")), threadId: null })),
-      ...pendingQuestionsForTask({ todo: current, messages: messages(), bootstrap: bootstrapData(), settled: settledQuestions() }),
+      ...askedQuestions(),
     ];
     return waiting.filter((one, at) => waiting.findIndex((other) => other.card.requestId === one.card.requestId) === at);
   };

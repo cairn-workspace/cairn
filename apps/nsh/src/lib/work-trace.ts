@@ -373,7 +373,12 @@ function classifySystemInputKind(p: Data, text: string): SystemInputKind | undef
   return "system";
 }
 
-export function groupOarRecords(records: OarStreamRecord[], active = false, previous?: TraceItem[]): TraceItem[] {
+export function groupOarRecords(
+  records: OarStreamRecord[],
+  active = false,
+  previous?: TraceItem[],
+  asking = false,
+): TraceItem[] {
   const out: TraceItem[] = [];
   const calls = new Map<string, WorkStep>();
   const repeatsShownInput = inputRepeatFilter();
@@ -696,6 +701,10 @@ export function groupOarRecords(records: OarStreamRecord[], active = false, prev
     // What is written right before a question is what the question is about, so it stays in the conversation.
     if (report) rows.push(report);
   }
+  const thisTurn = rows.slice(rows.findLastIndex((row) => row.kind === "user") + 1);
+  const wantsApproval = !settled && thisTurn.some((row) => row.approval && !row.approval.answered);
+  const asked = thisTurn.findLast((row) => row.kind === "work");
+  if ((asking || wantsApproval) && asked && !asked.state) asked.state = "waiting";
   return previous ? reconcileTraceItems(previous, rows) : rows;
 }
 export interface PlacedWork {
@@ -721,6 +730,7 @@ export function placeCoordinatorWork(
   messages: CairnMessage[],
   records: OarStreamRecord[],
   running: boolean,
+  asking = false,
 ): { before: Map<string, PlacedWork>; trailing?: PlacedWork; folded: Set<string> } {
   const spans = new Map<WorkStep, { turn: number; startedAt: number; endedAt: number }>();
   const turnStarts: number[] = [];
@@ -1036,6 +1046,8 @@ export function placeCoordinatorWork(
     applyTurnMetadata(trailing);
     if (running && trailing.state !== "stopped") trailing.state = "active";
   }
+  const latest = trailing ?? [...before.values()].at(-1);
+  if (asking && latest && !latest.state) latest.state = "waiting";
   return trailing ? { before, trailing, folded } : { before, folded };
 }
 
@@ -1084,8 +1096,8 @@ export function projectWorkTrace(source: WorkTraceSource): WorkTraceProjection {
 }
 
 export type ConversationTimelineInput =
-  | { mode: "worker"; records: OarStreamRecord[]; active: boolean; previous?: TraceItem[] }
-  | { mode: "coordinator"; messages: CairnMessage[]; records: OarStreamRecord[]; running: boolean };
+  | { mode: "worker"; records: OarStreamRecord[]; active: boolean; asking?: boolean; previous?: TraceItem[] }
+  | { mode: "coordinator"; messages: CairnMessage[]; records: OarStreamRecord[]; running: boolean; asking?: boolean };
 
 export type ConversationTimelineProjection =
   | { mode: "worker"; items: TraceItem[] }
@@ -1096,11 +1108,11 @@ export function projectConversationTimeline(input: Extract<ConversationTimelineI
 export function projectConversationTimeline(input: ConversationTimelineInput): ConversationTimelineProjection;
 export function projectConversationTimeline(input: ConversationTimelineInput): ConversationTimelineProjection {
   if (input.mode === "worker") {
-    return { mode: "worker", items: groupOarRecords(input.records, input.active, input.previous) };
+    return { mode: "worker", items: groupOarRecords(input.records, input.active, input.previous, input.asking) };
   }
   return {
     mode: "coordinator",
-    ...placeCoordinatorWork(input.messages, input.records, input.running),
+    ...placeCoordinatorWork(input.messages, input.records, input.running, input.asking),
   };
 }
 
