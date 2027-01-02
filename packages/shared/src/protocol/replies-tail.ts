@@ -12,9 +12,16 @@ export interface RepliesTailReader {
 }
 
 const WHOLE_STRING = /"(?:[^"\\]|\\.)*"/g;
-const OPEN_TAG_RE = /^(?:\\*<\s*replies\s*\\*>|\\*&lt;\s*replies\s*&gt;)/i;
-const CLOSE_TAG_RE = /^(?:\\*<\s*\\*\/\s*replies\s*\\*>|\\*&lt;\s*\/\s*replies\s*&gt;)/i;
-const PARTIAL_OPEN_PREFIX_RE = /^(?:\\+|<|\\+<|&(?:l(?:t(?:;)?)?)?)?/i;
+/** The tag as the prompt writes it, and the spelling a model makes of it and the tool parameter `suggestedReplies`. */
+const TAG_NAME = '(?:replies|suggested[\\s_-]*replies)';
+const OPEN_TAG_RE = new RegExp(
+  `^(?:\\\\*<\\s*${TAG_NAME}\\s*\\\\*>|\\\\*&lt;\\s*${TAG_NAME}\\s*&gt;)`,
+  'i',
+);
+const CLOSE_TAG_RE = new RegExp(
+  `^(?:\\\\*<\\s*\\\\*/\\s*${TAG_NAME}\\s*\\\\*>|\\\\*&lt;\\s*/\\s*${TAG_NAME}\\s*&gt;)`,
+  'i',
+);
 
 function matchOpenTagAt(text: string, index: number): number {
   const m = OPEN_TAG_RE.exec(text.slice(index));
@@ -26,18 +33,15 @@ function matchCloseTagAt(text: string, index: number): number {
   return m ? m[0].length : 0;
 }
 
+const WHOLE_OPEN_TAGS = ['<', '&lt;'].flatMap((open) =>
+  ['replies', 'suggestedreplies'].map((name) => `${open}${name}${open === '<' ? '>' : '&gt;'}`),
+);
+
 function isPossibleOpenPrefix(tail: string): boolean {
   if (tail === '') return false;
-  if (/^\\+$/.test(tail)) return true;
-  if (/^\\*<\s*(?:r(?:e(?:p(?:l(?:i(?:e(?:s\s*\\*>?)?)?)?)?)?)?)?$/i.test(tail)) return true;
-  if (
-    /^\\*&(?:l(?:t(?:;\s*(?:r(?:e(?:p(?:l(?:i(?:e(?:s(?:\s*(?:&(?:g(?:t(?:;)?)?)?)?)?)?)?)?)?)?)?)?)?)?)?$/i.test(
-      tail,
-    )
-  ) {
-    return true;
-  }
-  return PARTIAL_OPEN_PREFIX_RE.test(tail) && /^\\*<\s*$/i.test(tail);
+  const plain = tail.toLowerCase().replace(/[\\\s_-]/g, '');
+  if (plain === '') return /^\\+$/.test(tail);
+  return /^[\\<&]/.test(tail) && WHOLE_OPEN_TAGS.some((tag) => tag.startsWith(plain));
 }
 
 function listOf(source: string): unknown[] | null {
