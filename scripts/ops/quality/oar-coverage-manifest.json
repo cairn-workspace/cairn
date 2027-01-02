@@ -550,8 +550,7 @@
       "status": "used"
     },
     "runtime-member:installLines": {
-      "status": "exempt",
-      "reason": "Cairn installs through installPlan() and install()"
+      "status": "used"
     },
     "runtime-member:installPlan": {
       "status": "used"

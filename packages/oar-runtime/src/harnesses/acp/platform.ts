@@ -110,6 +110,7 @@ export function standardCliBinDirs(
     push(win32.join(homeDir, '.minimax', 'bin'));
     push(win32.join(homeDir, '.minimax-code', 'bin'));
     push(win32.join(homeDir, '.qoder', 'bin'));
+    push(win32.join(homeDir, '.opencode', 'bin'));
     push(win32.join(homeDir, 'scoop', 'shims'));
     push(win32.join(homeDir, '.bun', 'bin'));
     push(readEnvInsensitive(env, 'NVM_SYMLINK'));
@@ -130,6 +131,7 @@ export function standardCliBinDirs(
     push(posix.join(homeDir, '.minimax-code', 'bin'));
     push(posix.join(homeDir, '.qoder', 'bin'));
     push(posix.join(homeDir, '.qoder-cn', 'entry'));
+    push(posix.join(homeDir, '.opencode', 'bin'));
     push(posix.join(homeDir, '.npm-global', 'bin'));
     push(posix.join(homeDir, '.volta', 'bin'));
     push(posix.join(homeDir, '.bun', 'bin'));
@@ -151,6 +153,7 @@ export function standardCliBinDirs(
   push(posix.join(homeDir, '.minimax-code', 'bin'));
   push(posix.join(homeDir, '.qoder', 'bin'));
   push(posix.join(homeDir, '.qoder-cn', 'entry'));
+  push(posix.join(homeDir, '.opencode', 'bin'));
   push(posix.join(homeDir, '.npm-global', 'bin'));
   push(posix.join(homeDir, '.volta', 'bin'));
   push(posix.join(homeDir, '.bun', 'bin'));
