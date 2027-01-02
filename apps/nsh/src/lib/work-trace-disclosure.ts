@@ -25,7 +25,7 @@ export interface WorkTraceDisclosureUiState {
 }
 
 export interface WorkTraceDisclosureInputs {
-  state?: "active" | "stopped" | "failed";
+  state?: "active" | "waiting" | "stopped" | "failed";
   hasHeader: boolean;
   hasLabel: boolean;
   stepCount: number;
@@ -51,11 +51,16 @@ export const INITIAL_WORK_TRACE_UI_STATE: WorkTraceDisclosureUiState = {
   userToggled: false,
 };
 
+/** A turn that waits for an answer has not ended, so its steps stay as open as those of one that runs. */
+export function isWorkGoing(state: WorkTraceDisclosureInputs["state"]): boolean {
+  return state === "active" || state === "waiting";
+}
+
 export function deriveWorkTraceDisclosure(
   inputs: WorkTraceDisclosureInputs,
   ui: WorkTraceDisclosureUiState,
 ): WorkTraceDisclosureView {
-  const active = inputs.state === "active";
+  const active = isWorkGoing(inputs.state);
   const stopped = inputs.state === "stopped";
   const everActive = Boolean(inputs.everActive || active);
   const pinned =

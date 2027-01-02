@@ -203,7 +203,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const paneHeight = signal(0);
   const composerHeight = signal(68);
   const narrow = () => paneWidth() < 520;
-  const surfaceMode = (): ConversationSurfaceMode => (activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId) ? "worker" : "chief");
   let managed!: ReturnType<typeof createManagedComposer>;
   const scopedComposer = createScopedComposer({ fileDropSignal: fileDropActive });
   const box = createMessageBox({
@@ -502,6 +501,18 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     return currentTodo()?.title ?? "Worker";
   };
 
+  const surfaceMode = (): ConversationSurfaceMode => (activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId) ? "worker" : "chief");
+  const waitingQuestions = computed(() => {
+    if (surfaceMode() === "worker") {
+      const todo = currentTodo();
+      return todo
+        ? pendingQuestionsForTask({ todo, messages: messages(), bootstrap: bootstrapData(), settled: settledQuestions() })
+        : [];
+    }
+    const threadId = currentConversationId();
+    return threadId ? pendingQuestions(messages(), settledQuestions()).map((card) => ({ card, threadId })) : [];
+  });
+
   const nonNoiseMessages = computed(() => messages().filter((m) => !isPureSystemNoise(m)));
   const coordinatorRunning = () => isRunningNow() || liveActivity().length > 0;
   const coordinatorWork = computed(() =>
@@ -510,6 +521,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       messages: nonNoiseMessages(),
       records: coordinatorRecords(),
       running: coordinatorRunning(),
+      asking: waitingQuestions().some(({ card }) => !card.todoId),
     }),
   );
   const coordinatorFolded = computed(() => coordinatorWork().folded, { equals: setsEqual });
@@ -570,7 +582,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     if (visibleMessages().at(-1)?.id === id && isRunningNow()) return "active";
     return undefined;
   };
-  const groupedOar = computed(() => projectConversationTimeline({ mode: "worker", records: oarRecords(), active: workerRunning() }).items);
+  const groupedOar = computed(() => projectConversationTimeline({ mode: "worker", records: oarRecords(), active: workerRunning(), asking: waitingQuestions().length > 0 }).items);
   const checkoutBranch = computed(() => taskCheckoutBranch(oarRecords()));
   const taskOrigin = computed(() =>
     activeView().kind === "worker" ? taskOriginConversation(currentTodo(), bootstrapData(), traceLocale()) : null,
@@ -626,16 +638,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     }),
   );
 
-  const waitingQuestions = () => {
-    if (surfaceMode() === "worker") {
-      const todo = currentTodo();
-      return todo
-        ? pendingQuestionsForTask({ todo, messages: messages(), bootstrap: bootstrapData(), settled: settledQuestions() })
-        : [];
-    }
-    const threadId = currentConversationId();
-    return threadId ? pendingQuestions(messages(), settledQuestions()).map((card) => ({ card, threadId })) : [];
-  };
   const foot = createConversationFoot(() => ({
     waiting: waitingQuestions(),
     quick: surfaceMode() === "chief",

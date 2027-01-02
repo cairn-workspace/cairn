@@ -23,6 +23,8 @@
 \* - Settling a lone thinking step into "Thought for Xs" keeps the same
 \*   TraceDisclosure tree without unmounting and discarding expanded thought
 \*   state.
+\* - A turn that asked the owner something has not ended: its steps stay open
+\*   until the answer arrives, then fold like those of any other turn.
 \*
 \* Mut selects the implementation ("none") or a negative control:
 \*   "staleOuterOnMultiSection"     multi-section active sets outer = TRUE, causing
@@ -37,6 +39,8 @@
 \*   "clobberMultiPeek"             closing one peeked row resets openPeeks to 0
 \*   "wipeUserExpandedOnReactivate" reactivating clears userExpanded = FALSE
 \*   "dropStateOnRelocate"          Coordinator trailing->before remounts fresh state
+\*   "foldWhileWaiting"             a turn that asked the owner something is drawn as
+\*                                  settled, so its steps fold before the answer
 
 EXTENDS Naturals
 
@@ -65,11 +69,13 @@ vars == <<
   instantSnapOnRelocate, peekClosedWrongly, userExpandedWiped
 >>
 
-Phases == {"active", "settled", "stopped", "failed"}
+Phases == {"active", "waiting", "settled", "stopped", "failed"}
 Shapes == {"empty", "thinking", "burst", "multi_section"}
 
 IsPinned(p, sh) ==
-  p = "active" \/ p = "stopped" \/ (p = "settled" /\ sh = "thinking")
+  p = "active" \/ p = "stopped"
+  \/ (p = "waiting" /\ Mut /= "foldWhileWaiting")
+  \/ (p = "settled" /\ sh = "thinking")
 
 Peeking(n) == n > 0
 
@@ -140,8 +146,20 @@ ClosePeek ==
                  showTrigger, revealActive, doubleSnap, remountedThought,
                  instantSnapOnRelocate, userExpandedWiped>>
 
-Settle ==
+Ask ==
   /\ phase = "active"
+  /\ shape /= "empty"
+  /\ phase' = "waiting"
+  /\ showTrigger' = ~IsPinned("waiting", shape)
+  /\ isOpen' = ComputeOpen("waiting", shape, openPeeks, userExpanded, FALSE)
+  /\ revealActive' = ComputeReveal("waiting", shape, everActive, userToggled)
+  /\ staleOuter' = FALSE
+  /\ UNCHANGED <<shape, everActive, openPeeks, userExpanded, userToggled,
+                 doubleSnap, remountedThought, instantSnapOnRelocate,
+                 peekClosedWrongly, userExpandedWiped>>
+
+Settle ==
+  /\ phase \in {"active", "waiting"}
   /\ shape /= "empty"
   /\ LET nextPinned == IsPinned("settled", shape)
          nextShowTrigger == ~nextPinned
@@ -242,6 +260,7 @@ Next ==
   \/ AdvanceShape("multi_section")
   \/ OpenPeek
   \/ ClosePeek
+  \/ Ask
   \/ Settle
   \/ RelocateAndSettle
   \/ UserToggleTurn
@@ -267,6 +286,8 @@ TypeOK ==
   /\ instantSnapOnRelocate \in BOOLEAN
   /\ peekClosedWrongly \in BOOLEAN
   /\ userExpandedWiped \in BOOLEAN
+
+WaitingStaysOpen == (phase = "waiting") => (isOpen /\ ~showTrigger)
 
 NoDoubleSnapOnSettle == ~doubleSnap
 

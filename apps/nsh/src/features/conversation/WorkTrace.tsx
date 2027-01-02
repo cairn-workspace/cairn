@@ -19,6 +19,7 @@ import { INTERACTION_CURSOR, READING } from "../../ui/surface-tokens";
 import { LoadedImage } from "../../ui/loaded-image";
 import {
   deriveWorkTraceDisclosure,
+  isWorkGoing,
   INITIAL_WORK_TRACE_UI_STATE,
   isSingleQuietStep,
   partitionSettledSteps,
@@ -574,16 +575,17 @@ export function WorkTraceDisclosure(props: {
 }) {
   const uiState = signal(INITIAL_WORK_TRACE_UI_STATE);
   const active = () => props.state === "active";
+  const going = () => isWorkGoing(props.state);
   const isStopped = () => props.state === "stopped";
   let shown = false;
-  let wasActive = untracked(active);
-  let everActive = wasActive;
+  let wasGoing = untracked(going);
+  let everActive = wasGoing;
   const showing = setTimeout(() => {
     shown = true;
   });
   cleanup(() => clearTimeout(showing));
   const live = () => shown && untracked(active);
-  const settled = () => !active() && !isStopped();
+  const settled = () => !going() && !isStopped();
   const didWork = () => props.steps.some((s) => s.kind !== "thinking");
   const remembered = () => (settled() ? props.steps.filter(isRememberedStep) : []);
   const hidden = (step: WorkStep) =>
@@ -624,23 +626,23 @@ export function WorkTraceDisclosure(props: {
     });
   const inputs = () => ({ state: props.state, hasHeader: Boolean(props.header), hasLabel: Boolean(props.label), stepCount: props.steps.length, didWork: didWork(), singleQuietStep: singleQuietStep(), everActive });
   const disclosure = computed(() => {
-    if (active()) everActive = true;
+    if (going()) everActive = true;
     return deriveWorkTraceDisclosure(inputs(), uiState());
   });
   effect(() => {
-    if (active()) {
-      wasActive = true;
+    if (going()) {
+      wasGoing = true;
       everActive = true;
       const current = untracked(uiState);
       if (!current.userExpanded && (current.flat || current.userToggled)) {
         queueMicrotask(() => {
-          if (untracked(active)) uiState.update(reactivateWorkTrace);
+          if (untracked(going)) uiState.update(reactivateWorkTrace);
         });
       }
       return;
     }
-    if (wasActive) {
-      wasActive = false;
+    if (wasGoing) {
+      wasGoing = false;
       const current = untracked(uiState);
       const settledUi = settleWorkTrace(current);
       if (settledUi !== current) uiState.set(settledUi);
