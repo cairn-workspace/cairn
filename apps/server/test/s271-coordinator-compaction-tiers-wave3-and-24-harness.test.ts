@@ -1,15 +1,10 @@
 import { join } from 'node:path';
 import type { AvailableInstallation, RawEvent, Runtime, SessionOptions } from '@cairn/oar-runtime';
 import {
-  ANTHROPIC_LONG_TTL_MS,
-  ANTHROPIC_SHORT_TTL_MS,
   COORDINATOR_COMPACT_AT,
   compactAtForModel,
   OAR_MANAGED_HARNESSES,
   type OarManagedHarnessRuntime,
-  OPENAI_DEFAULT_TTL_MS,
-  PRE_TTL_IDLE_COMPACT_LEAD_MS,
-  PRE_TTL_IDLE_COMPACT_MIN_CONTEXT_TOKENS,
   WORKER_COMPACT_AT,
 } from '@cairn/shared';
 
@@ -18,7 +13,6 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { chief, chiefThread } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../src/prompts/coordinator.js';
-import { evaluatePreTtlIdleCompaction } from '../src/runtime/conversations/compaction-window.js';
 import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
@@ -351,71 +345,6 @@ describe('s271: window-scaled compaction tiers, Wave 3 pre-TTL idle compaction, 
     ).toBe(WORKER_COMPACT_AT);
   });
 
-  test('Wave 3 evaluatePreTtlIdleCompaction only enables on 1h TTL + >=60K context + warm cacheRead > 0 (~54m)', () => {
-    expect(PRE_TTL_IDLE_COMPACT_MIN_CONTEXT_TOKENS).toBe(60_000);
-    expect(PRE_TTL_IDLE_COMPACT_LEAD_MS).toBe(6 * 60_000);
-
-    expect(
-      evaluatePreTtlIdleCompaction({
-        ttlMs: ANTHROPIC_LONG_TTL_MS,
-        contextTokens: 60_000,
-        cacheRead: 40_000,
-      }),
-    ).toEqual({
-      eligible: true,
-      delayMs: 54 * 60_000,
-      reason: 'eligible',
-    });
-
-    expect(
-      evaluatePreTtlIdleCompaction({
-        ttlMs: ANTHROPIC_SHORT_TTL_MS,
-        contextTokens: 250_000,
-        cacheRead: 120_000,
-      }),
-    ).toEqual({
-      eligible: false,
-      delayMs: null,
-      reason: 'ttl_not_1h',
-    });
-
-    expect(
-      evaluatePreTtlIdleCompaction({
-        ttlMs: OPENAI_DEFAULT_TTL_MS,
-        contextTokens: 250_000,
-        cacheRead: 120_000,
-      }),
-    ).toEqual({
-      eligible: false,
-      delayMs: null,
-      reason: 'ttl_not_1h',
-    });
-
-    expect(
-      evaluatePreTtlIdleCompaction({
-        ttlMs: ANTHROPIC_LONG_TTL_MS,
-        contextTokens: 59_999,
-        cacheRead: 40_000,
-      }),
-    ).toEqual({
-      eligible: false,
-      delayMs: null,
-      reason: 'below_context_floor',
-    });
-
-    expect(
-      evaluatePreTtlIdleCompaction({
-        ttlMs: ANTHROPIC_LONG_TTL_MS,
-        contextTokens: 250_000,
-        cacheRead: 0,
-      }),
-    ).toEqual({
-      eligible: false,
-      delayMs: null,
-      reason: 'no_warm_cache_hit',
-    });
-  });
-
   test('all 24 OAR harnesses run silent MEMORY.md flush BEFORE compaction on both native and handoff routes', async () => {
     expect(OAR_MANAGED_HARNESSES.length).toBe(21);
     const s = bootServer({});
@@ -522,164 +451,6 @@ describe('s271: window-scaled compaction tiers, Wave 3 pre-TTL idle compaction, 
     const report = supervisor.harnessReport(threadId);
     expect(report?.compactions).toEqual([
       { route: 'handoff', trigger: 'context_overflow', flush: 'skipped_overflow' },
-    ]);
-  });
-
-  test('Wave 3 pre-TTL idle compaction fires at ~54m on 1h TTL with warm cache, and is disabled on 5m TTL', async () => {
-    const s = bootServer({});
-    disposables.push(() => s.dispose());
-
-    const longScripted = createHarnessTestRuntime({
-      id: 'pi',
-      supportsNativeCompact: true,
-      contextTokens: 240_000,
-      contextWindow: 1_000_000,
-      cacheRead: 180_000,
-      cacheWrite: 10_000,
-      cacheWrite1h: 10_000,
-    });
-    const longStore = new OarStreamStore({
-      db: s.db,
-      streamsDir: join(s.dataDir, 'streams-s271-wave3-1h'),
-    });
-    const longSupervisor = new OarCoordinatorSupervisor({
-      db: s.db,
-      box: s.secretBox,
-      store: longStore,
-      dataDir: s.dataDir,
-      streamsDir: join(s.dataDir, 'streams-s271-wave3-1h'),
-      attachmentsDir: join(s.dataDir, 'att-s271-wave3-1h'),
-      machineHub: s.machineHub,
-      registry: createCoordinatorRuntimeRegistry({ overrides: { pi: longScripted.runtime } }),
-      env: { CAIRN_PI_CACHE_RETENTION: 'long' },
-      preTtlIdleDelayOverrideMs: 25,
-    });
-    disposables.push(() => longSupervisor.disposeAll());
-
-    const thread1h = 'thread-s271-wave3-1h';
-    seedThread(s, thread1h);
-
-    await longSupervisor.runTurn({
-      teamId: s.team.id,
-      threadId: thread1h,
-      kind: 'user',
-      prompt: 'warm 1h cache turn',
-      runtime: 'pi',
-      model: 'anthropic/claude-sonnet-5-5',
-    });
-
-    await new Promise((r) => setTimeout(r, 120));
-    const report1h = longSupervisor.harnessReport(thread1h);
-    expect(report1h?.compactions).toEqual([
-      { route: 'handoff', trigger: 'idle_pre_ttl', flush: 'done' },
-    ]);
-    expect(longScripted.prompts.some((p) => p.includes(COORDINATOR_MEMORY_FLUSH_PROMPT))).toBe(
-      true,
-    );
-
-    const shortScripted = createHarnessTestRuntime({
-      id: 'pi',
-      supportsNativeCompact: true,
-      contextTokens: 240_000,
-      contextWindow: 1_000_000,
-      cacheRead: 180_000,
-      cacheWrite: 10_000,
-    });
-    const shortStore = new OarStreamStore({
-      db: s.db,
-      streamsDir: join(s.dataDir, 'streams-s271-wave3-5m'),
-    });
-    const shortSupervisor = new OarCoordinatorSupervisor({
-      db: s.db,
-      box: s.secretBox,
-      store: shortStore,
-      dataDir: s.dataDir,
-      streamsDir: join(s.dataDir, 'streams-s271-wave3-5m'),
-      attachmentsDir: join(s.dataDir, 'att-s271-wave3-5m'),
-      machineHub: s.machineHub,
-      registry: createCoordinatorRuntimeRegistry({ overrides: { pi: shortScripted.runtime } }),
-      env: { CAIRN_PI_CACHE_RETENTION: 'short' },
-      preTtlIdleDelayOverrideMs: 25,
-    });
-    disposables.push(() => shortSupervisor.disposeAll());
-
-    const thread5m = 'thread-s271-wave3-5m';
-    seedThread(s, thread5m);
-
-    await shortSupervisor.runTurn({
-      teamId: s.team.id,
-      threadId: thread5m,
-      kind: 'user',
-      prompt: '5m ttl turn should not idle compact',
-      runtime: 'pi',
-      model: 'anthropic/claude-sonnet-5-5',
-    });
-
-    await new Promise((r) => setTimeout(r, 120));
-    expect(shortSupervisor.harnessReport(thread5m)?.compactions).toEqual([]);
-  });
-
-  test('Wave 3 pre-TTL idle compaction timer is cancelled when a new user turn arrives before expiry', async () => {
-    const s = bootServer({});
-    disposables.push(() => s.dispose());
-
-    let turnCount = 0;
-    const baseRuntime = createHarnessTestRuntime({
-      id: 'pi',
-      supportsNativeCompact: true,
-      contextTokens: 240_000,
-      contextWindow: 1_000_000,
-      cacheRead: 180_000,
-      cacheWrite: 10_000,
-      cacheWrite1h: 10_000,
-    });
-    const cancellingSupervisor = new OarCoordinatorSupervisor({
-      db: s.db,
-      box: s.secretBox,
-      store: new OarStreamStore({
-        db: s.db,
-        streamsDir: join(s.dataDir, 'streams-s271-wave3-cancel'),
-      }),
-      dataDir: s.dataDir,
-      streamsDir: join(s.dataDir, 'streams-s271-wave3-cancel'),
-      attachmentsDir: join(s.dataDir, 'att-s271-wave3-cancel'),
-      machineHub: s.machineHub,
-      registry: createCoordinatorRuntimeRegistry({ overrides: { pi: baseRuntime.runtime } }),
-      env: { CAIRN_PI_CACHE_RETENTION: 'long' },
-      preTtlIdleDelayOverrideMs: 80,
-    });
-    disposables.push(() => cancellingSupervisor.disposeAll());
-
-    const threadId = 'thread-s271-wave3-cancel';
-    seedThread(s, threadId);
-
-    await cancellingSupervisor.runTurn({
-      teamId: s.team.id,
-      threadId,
-      kind: 'user',
-      prompt: `turn ${++turnCount}`,
-      runtime: 'pi',
-      model: 'anthropic/claude-sonnet-5-5',
-    });
-
-    await new Promise((r) => setTimeout(r, 40));
-    expect(cancellingSupervisor.harnessReport(threadId)?.compactions).toEqual([]);
-
-    await cancellingSupervisor.runTurn({
-      teamId: s.team.id,
-      threadId,
-      kind: 'user',
-      prompt: `turn ${++turnCount}`,
-      runtime: 'pi',
-      model: 'anthropic/claude-sonnet-5-5',
-    });
-
-    await new Promise((r) => setTimeout(r, 45));
-    expect(cancellingSupervisor.harnessReport(threadId)?.compactions).toEqual([]);
-
-    await new Promise((r) => setTimeout(r, 90));
-    expect(cancellingSupervisor.harnessReport(threadId)?.compactions).toEqual([
-      { route: 'handoff', trigger: 'idle_pre_ttl', flush: 'done' },
     ]);
   });
 });

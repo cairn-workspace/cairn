@@ -58,6 +58,7 @@ export async function executeInspectSubcommand(
         return executeAutoOpsSubcommand('artifacts', positional, flags, client, io);
       }
       const taskId = requireTaskId(positional, io.command);
+      await api.todos.get<TodoSummary>(taskId);
       const [artifactList, design] = await Promise.all([
         api.artifacts.ls<ArtifactsResponse>(),
         api.todos.design<DesignResponse>(taskId),

@@ -9,6 +9,7 @@ import type { CairnTodo, HostConfig, OarStreamRecord } from "../../api/types";
 import { phaseTone } from "../../lib/format";
 import { capLiveRecords, createOarRecordBatcher, lastSeqIn, mergeRecords, openRecordStream } from "../../lib/record-stream";
 import { currentConversationId, hostConfig, messages, traceLocale } from "./state";
+import { rememberCoordinatorSessions, rememberedCoordinatorSessions } from "./session-sync-state";
 
 interface FollowedSession {
   sessionId: string;
@@ -30,11 +31,15 @@ let coordinatorRequest = 0;
 
 const COORDINATOR_HISTORY_READS = 6;
 
-export function closeCoordinatorStream() {
+export function switchCoordinatorStream(threadId: string | null) {
   coordinatorRequest++;
   coordinatorStream?.close();
   coordinatorStream = null;
-  coordinatorSessions.set([]);
+  coordinatorSessions.set(threadId ? (rememberedCoordinatorSessions(threadId) ?? []) : []);
+}
+
+export function closeCoordinatorStream() {
+  switchCoordinatorStream(null);
 }
 
 const COORDINATOR_THINKING_BATCH_MS = 80;
@@ -49,10 +54,14 @@ export function createCoordinatorChunkBatcher(
 function followCoordinatorSession(host: HostConfig, threadId: string, sessionId: string, afterSeq: number) {
   coordinatorStream?.close();
   const batcher = createCoordinatorChunkBatcher((records) => {
-    coordinatorSessions.update((all) => [
-      ...all.slice(0, -1),
-      capLiveRecords(mergeRecords(all.at(-1) ?? [], records)),
-    ]);
+    coordinatorSessions.update((all) => {
+      const next = [
+        ...all.slice(0, -1),
+        capLiveRecords(mergeRecords(all.at(-1) ?? [], records)),
+      ];
+      rememberCoordinatorSessions(threadId, next);
+      return next;
+    });
   });
   const stream = openRecordStream(host, sessionId, afterSeq, {
     onRecords: (records) => batcher.push(records),
@@ -105,6 +114,7 @@ export async function loadCoordinatorRecords(host: HostConfig, threadId: string)
       loaded.unshift(records);
       if (reads >= COORDINATOR_HISTORY_READS || (records[0] && records[0].at <= oldestMessage)) break;
     }
+    rememberCoordinatorSessions(threadId, loaded);
     coordinatorSessions.set(loaded);
     followCoordinatorSession(host, threadId, newest.id, latest);
   } catch {
