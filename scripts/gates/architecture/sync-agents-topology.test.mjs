@@ -19,7 +19,7 @@ test('renderTopologyMarkdown outputs deterministic public table and live ratchet
   assert.match(md, /`accounts\/`/);
   assert.match(md, /`system\/`/);
   assert.match(md, /listModels/);
-  assert.match(md, /coordinator\.ts, worker\.ts, helper\.ts, side-chat\.ts, oneshot\.ts/);
+  assert.match(md, /coordinator\.ts, worker\.ts, side-chat\.ts, oneshot\.ts/);
   assert.match(md, /### Live Ratchet & Baseline Counts/);
   assert.match(md, /`scripts\/gates\/architecture\/ratchets\/\*\.json`/);
   assert.match(md, /`scripts\/gates\/nsh-motion-baseline\.json`/);

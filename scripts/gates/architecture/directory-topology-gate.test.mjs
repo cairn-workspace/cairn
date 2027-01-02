@@ -74,3 +74,58 @@ test('locked slice enforces exact set equality with zero unplaced files or legac
   assert.equal(drift.length, 1);
   assert.match(drift[0], /stray\.ts/);
 });
+
+test('runDirectoryTopologyGate verifies roleSlot.exactFiles against packages/shared/src/roles on disk', (t) => {
+  const tmp = mkdtempSync(path.join(tmpdir(), 'cairn-role-slot-disk-'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+
+  const rolesDir = path.join(tmp, 'packages/shared/src/roles');
+  mkdirSync(rolesDir, { recursive: true });
+  for (const name of ['coordinator.ts', 'worker.ts', 'side-chat.ts', 'oneshot.ts']) {
+    writeFileSync(path.join(rolesDir, name), 'export {};\n');
+  }
+
+  const baseTopology = loadTopology();
+  const serverSpec = baseTopology.slices.server;
+  const serverRatchetPath = path.join(tmp, serverSpec.ratchetFile);
+  mkdirSync(path.dirname(serverRatchetPath), { recursive: true });
+  writeFileSync(
+    serverRatchetPath,
+    JSON.stringify({ slice: 'server', locked: true, unplacedRootFiles: [], legacyDirs: [] }),
+  );
+  const topologyPath = path.join(tmp, 'directory-topology.json');
+
+  const phantomTopology = {
+    ...baseTopology,
+    slices: { server: serverSpec },
+    duneSlots: {
+      ...baseTopology.duneSlots,
+      roleSlot: {
+        ...baseTopology.duneSlots.roleSlot,
+        exactFiles: ['coordinator.ts', 'worker.ts', 'helper.ts', 'side-chat.ts', 'oneshot.ts'],
+      },
+    },
+  };
+  writeFileSync(topologyPath, JSON.stringify(phantomTopology, null, 2));
+  const phantomRes = runDirectoryTopologyGate({ repoRoot: tmp, topologyPath });
+  assert.equal(phantomRes.ok, false);
+  assert.ok(
+    phantomRes.violations.some((v) => v.includes('[roleSlot]') && v.includes('helper.ts')),
+    `expected [roleSlot] violation mentioning helper.ts, got: ${JSON.stringify(phantomRes.violations)}`,
+  );
+
+  const validTopology = {
+    ...baseTopology,
+    slices: { server: serverSpec },
+  };
+  writeFileSync(topologyPath, JSON.stringify(validTopology, null, 2));
+  assert.deepEqual(runDirectoryTopologyGate({ repoRoot: tmp, topologyPath }).violations, []);
+
+  writeFileSync(path.join(rolesDir, 'helper.ts'), 'export {};\n');
+  const extraRes = runDirectoryTopologyGate({ repoRoot: tmp, topologyPath });
+  assert.equal(extraRes.ok, false);
+  assert.ok(
+    extraRes.violations.some((v) => v.includes('[roleSlot]') && v.includes('helper.ts')),
+    `expected [roleSlot] violation mentioning extra helper.ts, got: ${JSON.stringify(extraRes.violations)}`,
+  );
+});
