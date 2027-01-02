@@ -381,4 +381,11 @@ describe('Coordinator MCP ask_user tool', () => {
     );
     await pending;
   });
+
+  test('ask_user tool description instructs writing referenced content before calling ask_user', () => {
+    const tools = buildCoordinatorMcpTools(mcpDeps());
+    const askUser = tools.find((tool) => tool.name === 'ask_user');
+    expect(askUser?.description).toMatch(/before calling ask_user/i);
+    expect(askUser?.description).toMatch(/never refer to content/i);
+  });
 });

@@ -445,4 +445,21 @@ describe('cli-worker-tools', () => {
       note: 'wake when file appears',
     });
   });
+
+  it('instructs workers to write referenced content before calling ask_user', () => {
+    const tools = createOarHostTools(
+      { serverUrl: 'http://127.0.0.1:9999' } as Parameters<typeof createOarHostTools>[0],
+      statePaths(tmpdir()),
+      {
+        cwd: tmpdir(),
+        sessionId: 'sess-desc',
+        runEpoch: () => 1,
+        isClosed: () => false,
+        onSessionClosed: () => {},
+      },
+    );
+    const askUser = tools.find((tool) => tool.name === 'ask_user');
+    expect(askUser?.description).toMatch(/before calling ask_user/i);
+    expect(askUser?.description).toMatch(/never refer to content/i);
+  });
 });
