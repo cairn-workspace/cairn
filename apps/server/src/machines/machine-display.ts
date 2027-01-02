@@ -28,6 +28,19 @@ function machineRowCleanDisplayName(row: {
   return cleanMachineDisplayName({ name: row.name, capabilities });
 }
 
+function isReportedOrNonBootstrapMachine(db: Pick<Db, 'select'>) {
+  return or(
+    eq(machine.online, true),
+    isNotNull(machine.lastSeenAt),
+    notExists(
+      db
+        .select({ id: runnerBootstrapJob.id })
+        .from(runnerBootstrapJob)
+        .where(eq(runnerBootstrapJob.machineId, machine.id)),
+    ),
+  );
+}
+
 export function coordinatorMachineNames(db: Db, teamId: string): Map<string, string> {
   const rows = db
     .select({
@@ -39,7 +52,12 @@ export function coordinatorMachineNames(db: Db, teamId: string): Map<string, str
       retiredAt: machine.retiredAt,
     })
     .from(machine)
-    .where(eq(machine.teamId, teamId))
+    .where(
+      and(
+        eq(machine.teamId, teamId),
+        or(isNotNull(machine.retiredAt), isReportedOrNonBootstrapMachine(db)),
+      ),
+    )
     .orderBy(asc(machine.id))
     .all()
     .filter((row) => !isInternalRunner({ name: row.name, tags: row.tags }));
@@ -58,7 +76,7 @@ export function coordinatorMachineNames(db: Db, teamId: string): Map<string, str
   return names;
 }
 
-export function selectActiveTeamMachines(db: Db, teamId: string) {
+export function selectActiveTeamMachines(db: Pick<Db, 'select'>, teamId: string) {
   return db
     .select()
     .from(machine)
@@ -66,16 +84,7 @@ export function selectActiveTeamMachines(db: Db, teamId: string) {
       and(
         eq(machine.teamId, teamId),
         isNull(machine.retiredAt),
-        or(
-          eq(machine.online, true),
-          isNotNull(machine.lastSeenAt),
-          notExists(
-            db
-              .select({ id: runnerBootstrapJob.id })
-              .from(runnerBootstrapJob)
-              .where(eq(runnerBootstrapJob.machineId, machine.id)),
-          ),
-        ),
+        isReportedOrNonBootstrapMachine(db),
       ),
     )
     .all();

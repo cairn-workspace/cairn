@@ -7,9 +7,9 @@ import {
 } from '@cairn/shared';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { machine, project, session, team } from '../db/schema.js';
+import { project, session, team } from '../db/schema.js';
 import { availableRuntimes } from '../runtime/tasks/dispatch-eligibility.js';
-import { coordinatorMachineNames } from './machine-display.js';
+import { coordinatorMachineNames, selectActiveTeamMachines } from './machine-display.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { machineRunningCount } from './machines.js';
 
@@ -59,11 +59,7 @@ export function listMachinesHealth(
     .get();
   const defaultMachineId = teamRow?.defaultMachineId ?? null;
 
-  const rows = db
-    .select()
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-    .all();
+  const rows = selectActiveTeamMachines(db, teamId);
 
   const projectRows = db
     .select({

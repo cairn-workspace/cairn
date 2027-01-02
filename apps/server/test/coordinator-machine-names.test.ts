@@ -2,13 +2,20 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { chiefThread, machine as machineTable } from '../src/db/schema.js';
+import { chiefThread, machine as machineTable, runnerBootstrapJob } from '../src/db/schema.js';
+import { coordinatorMachineNames } from '../src/machines/machine-display.js';
 import {
   formatMachinesRoutingPromptSection,
   listMachinesHealth,
 } from '../src/machines/machine-health.js';
+import {
+  buildDesensitizedAgentSnapshot,
+  resolveCoordinatorRuntimeInfo,
+} from '../src/runtime/coordinator/agent-settings-control-plane.js';
+import { buildCoordinatorDiagnostics } from '../src/runtime/coordinator/coordinator-diagnostics.js';
 import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { sanitizeDisplayMachineName } from '../src/runtime/coordinator/coordinator-tool-summary.js';
+import { captureCoordinatorWakeSnapshot } from '../src/state/schedules/wake-state-snapshot.js';
 import { bootServer, insertMachine, seedResearchProject, type TestServer } from './helpers.js';
 import { testCoordinatorMcpTool } from './oar-coordinator-mcp-tools.js';
 
@@ -206,5 +213,144 @@ describe('Coordinator services read machine names from one source', () => {
       .filter((file) => file.endsWith('.ts') && file !== 'coordinator-account-switch.ts')
       .filter((file) => readFileSync(resolve(dir, file), 'utf8').includes('machineRowDisplayName'));
     expect(offenders).toEqual([]);
+  });
+});
+
+describe('Unreported bootstrap placeholder machines stay hidden across queries', () => {
+  function seedPlaceholderAndSiblings(s: TestServer) {
+    const now = Date.now();
+    const onlineSiblingId = insertMachine(s, { name: 'tw-dev', capabilities: linuxCaps('tw-dev') });
+    s.db
+      .update(machineTable)
+      .set({ online: true, lastSeenAt: now })
+      .where(eq(machineTable.id, onlineSiblingId))
+      .run();
+    const reportedOfflineSiblingId = insertMachine(s, {
+      name: 'lab-mac',
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        osPlatform: 'darwin',
+        hostname: 'lab-mac.local',
+        computerName: 'Lab Mac',
+      },
+    });
+    s.db
+      .update(machineTable)
+      .set({ online: false, lastSeenAt: now - 60_000 })
+      .where(eq(machineTable.id, reportedOfflineSiblingId))
+      .run();
+    const phantomId = 'machine-bootstrap-phantom';
+    s.db
+      .insert(machineTable)
+      .values({
+        id: phantomId,
+        teamId: s.team.id,
+        name: 'tw-ci',
+        online: false,
+        lastSeenAt: null,
+        kind: 'remote',
+        capabilities: linuxCaps('tw-ci'),
+      })
+      .run();
+    s.db
+      .insert(runnerBootstrapJob)
+      .values({
+        id: 'job-phantom',
+        teamId: s.team.id,
+        peerId: 'peer-phantom',
+        peerName: 'tw-ci',
+        os: 'linux',
+        address: '100.64.0.9',
+        loginUser: 'runner',
+        status: 'interrupted',
+        step: 'enrolling',
+        errorKind: 'interrupted',
+        message: 'interrupted',
+        consentUrl: null,
+        machineId: phantomId,
+        enrollmentClaimed: false,
+        createdAt: now - 5_000,
+        updatedAt: now - 5_000,
+      })
+      .run();
+    return { onlineSiblingId, reportedOfflineSiblingId, phantomId };
+  }
+
+  test('hides unreported bootstrap placeholder rows from health, names, MCP, settings, diagnostics, wake snapshot, and dispatch selection', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const { onlineSiblingId, reportedOfflineSiblingId, phantomId } = seedPlaceholderAndSiblings(s);
+
+    const healthIds = listMachinesHealth(s.db, s.team.id).machines.map((m) => m.id);
+    expect(healthIds).toContain(onlineSiblingId);
+    expect(healthIds).toContain(reportedOfflineSiblingId);
+    expect(healthIds).not.toContain(phantomId);
+
+    const names = coordinatorMachineNames(s.db, s.team.id);
+    expect(names.get(onlineSiblingId)).toBe('Ubuntu 24.04');
+    expect(names.get(reportedOfflineSiblingId)).toBe('Lab Mac');
+    expect(names.has(phantomId)).toBe(false);
+
+    const listed = (await testCoordinatorMcpTool(s, 'list_machines', {}).invoke({})) as {
+      machines: Array<{ id: string; name: string }>;
+    };
+    const listedIds = listed.machines.map((m) => m.id);
+    expect(listedIds).toContain(onlineSiblingId);
+    expect(listedIds).toContain(reportedOfflineSiblingId);
+    expect(listedIds).not.toContain(phantomId);
+
+    const snapshot = buildDesensitizedAgentSnapshot(s.db, s.team.id);
+    const snapshotIds = snapshot.machines.map((m) => m.id);
+    expect(snapshotIds).toContain(onlineSiblingId);
+    expect(snapshotIds).toContain(reportedOfflineSiblingId);
+    expect(snapshotIds).not.toContain(phantomId);
+
+    const runtimeInfo = resolveCoordinatorRuntimeInfo(s.db, s.team.id, { machineId: phantomId });
+    expect(runtimeInfo.machine).not.toBe('tw-ci');
+
+    const diagnostics = buildCoordinatorDiagnostics(
+      { db: s.db, machineHub: s.machineHub },
+      s.team.id,
+    );
+    const diagIds = diagnostics.machines.map((m) => m.id);
+    expect(diagIds).toContain(onlineSiblingId);
+    expect(diagIds).toContain(reportedOfflineSiblingId);
+    expect(diagIds).not.toContain(phantomId);
+
+    const wake = captureCoordinatorWakeSnapshot(s.db, {
+      teamId: s.team.id,
+      machineHub: s.machineHub,
+    });
+    const wakeIds = wake.machines.map((m) => m.id);
+    expect(wakeIds).toContain(onlineSiblingId);
+    expect(wakeIds).toContain(reportedOfflineSiblingId);
+    expect(wakeIds).not.toContain(phantomId);
+
+    const threadId = 'chief-phantom-dispatch';
+    seedThread(s, threadId);
+    const project = seedResearchProject(s.db, s.team.id);
+    disposables.push(s.machineHub.subscribeMachine(s.team.id, onlineSiblingId, () => {}));
+    const tool = testCoordinatorMcpTool(s, 'dispatch_task', {
+      threadId,
+      sessionId: `coord-${threadId}`,
+      projectId: project.id,
+    });
+    await expect(
+      tool.invoke({
+        title: 'Target phantom id',
+        prompt: 'Check',
+        projectId: project.id,
+        machineId: phantomId,
+      }),
+    ).rejects.toThrow(/not found/);
+    await expect(
+      tool.invoke({
+        title: 'Target phantom name',
+        prompt: 'Check',
+        projectId: project.id,
+        machineId: 'tw-ci',
+      }),
+    ).rejects.toThrow(/not found/);
   });
 });
