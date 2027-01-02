@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
@@ -11,9 +11,10 @@ afterEach(() => {
 });
 
 describe('server-url file lifecycle (#9455)', () => {
-  test('writes normalized loopback URL atomically and clears only when URL matches', () => {
-    const home = makeTestTempDir('cairn-server-url-');
-    dirs.push(home);
+  test('writes normalized loopback URL atomically into nested home and clears only when URL matches', () => {
+    const root = makeTestTempDir('cairn-server-url-');
+    dirs.push(root);
+    const home = join(root, 'nested', 'home');
     const urlPath = join(home, 'server-url');
 
     expect(clearServerUrlFile(home, 'http://127.0.0.1:8787')).toBe(false);
@@ -42,5 +43,13 @@ describe('server-url file lifecycle (#9455)', () => {
 
     expect(clearServerUrlFile(home, written)).toBe(false);
     expect(readFileSync(urlPath, 'utf8')).toBe('http://127.0.0.1:44444\n');
+  });
+
+  test('returns false when server-url path cannot be read as a regular file', () => {
+    const home = makeTestTempDir('cairn-server-url-dir-');
+    dirs.push(home);
+    mkdirSync(join(home, 'server-url'), { recursive: true });
+
+    expect(clearServerUrlFile(home, 'http://127.0.0.1:8787')).toBe(false);
   });
 });
