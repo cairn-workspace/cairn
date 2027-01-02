@@ -288,6 +288,7 @@ test('every check in scripts/gates and scripts/testing is wired into .github/wor
     'scripts/testing/fake-stack-scripts.mjs',
     'scripts/testing/heavy-slots.mjs',
     'scripts/testing/nsh-feature-map.mjs',
+    'scripts/testing/nsh-ui-walk.mjs',
     'scripts/testing/owned-process.mjs',
     'scripts/testing/red-on-parent.mjs',
     'scripts/testing/run-clock-skew.mjs',
