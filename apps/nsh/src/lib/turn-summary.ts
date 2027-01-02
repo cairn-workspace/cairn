@@ -41,31 +41,6 @@ function splitPath(raw: string): { path: string; name: string; dir: string } {
   return { path, name: path.slice(idx + 1), dir: path.slice(0, idx) };
 }
 
-export function mergeChangedFilesWithPaths(
-  extracted: readonly ChangedFileEntry[],
-  receiptPaths: readonly string[],
-): ChangedFileEntry[] {
-  if (receiptPaths.length === 0) return [...extracted];
-  const byPath = new Map<string, ChangedFileEntry>();
-  for (const entry of extracted) {
-    byPath.set(entry.path.replace(/^\.\//, ""), entry);
-  }
-  for (const raw of receiptPaths) {
-    const { path, name, dir } = splitPath(raw);
-    if (!path || byPath.has(path)) continue;
-    byPath.set(path, {
-      path,
-      name,
-      dir,
-      category: classifyChangedFile(path),
-      additions: 0,
-      deletions: 0,
-      diffLines: [],
-    });
-  }
-  return [...byPath.values()].sort((a, b) => CATEGORY_ORDER[a.category] - CATEGORY_ORDER[b.category]);
-}
-
 export function extractChangedFiles(steps: readonly TurnSummaryStepInput[]): ChangedFileEntry[] {
   const byPath = new Map<string, ChangedFileEntry>();
   for (const step of steps) {

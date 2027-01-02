@@ -411,7 +411,9 @@ test("Light mode workspace verifies ModelPicker CodeBuddy, icon SSOT, small chev
   // 4. CodeBuddy worker task: CodeBuddy icon on divider & limit bar, no Sign in button, small chevron
   await app.waitFor("排查配额与图标问题");
   await app.press("排查配额与图标问题");
-  await app.waitFor("task-account-limit-notice");
+  await app.waitFor("task-limit-line");
+  await app.press("task-limit-detail");
+  await app.waitFor("task-limit-detail-card");
   expect(app.shows("task-account-limit-login")).toBe(false);
   await app.wait(350);
   await captureStep(app, "06-light-codebuddy-limit-and-chevron", { label: "CodeBuddy图标单一真源与小号箭头" });

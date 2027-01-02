@@ -3,15 +3,7 @@ import type { CairnArtifact, CairnTodo, OarStreamRecord } from "../../api/types"
 import { t } from "../../i18n";
 import { evalReadOnly } from "../../lib/eval-readonly";
 import { codeCardOf, connectorCardOf, isCardMessage, projectCreateCardOf } from "../../lib/code-card";
-import {
-  extractAccountSwitchedNotice,
-  extractAutomationTrigger,
-  extractCompactionNotice,
-  extractMessageText,
-  extractQuotaExhaustedNotice,
-  extractRunnerOfflineNotice,
-  turnFailureOf,
-} from "../../lib/format";
+import { extractAccountSwitchedNotice, extractAutomationTrigger, extractCompactionNotice, extractQuotaExhaustedNotice, extractRunnerOfflineNotice, isQuotaFailure, turnFailureOf } from "../../lib/format";
 import { coalesceChiefAttachmentMessages, type ConversationSurfaceMode } from "./conversation-timeline";
 export type { ConversationSurfaceMode };
 import { imageFileNameOf, LOCAL_IMAGE, readReply } from "../../lib/message-attachments";
@@ -25,44 +17,9 @@ import type { resolveTaskAccountState } from "../../lib/task-account";
 import { anchorTaskArtifacts } from "../../lib/task-artifact-anchors";
 import type { taskOriginConversation } from "../../lib/task-origin";
 import { awaitsFirstRecord, watchStanding, withLatinSpaces } from "../../lib/task-standing";
-import { extractChangedFiles, mergeChangedFilesWithPaths } from "../../lib/turn-summary";
-import { type PlacedWork, interleaveCoordinatorWork, projectWorkTrace, type TraceItem, visibleReply, type WorkStep, hasCheckoutWorkStep, taskReceiptChangedFiles, type StepTokenUsage } from "../../lib/work-trace";
-import {
-  activeRun,
-  activeView,
-  artifacts,
-  connectionState,
-  currentConversationId,
-  type currentOarSession,
-  currentTodo,
-  earlierError,
-  earlierLoading,
-  hasEarlierRecords,
-  helperView,
-  liveActivity,
-  liveStreamText,
-  loadCurrentMessages,
-  messages,
-  messagesError,
-  messagesLoading,
-  type modelSwitchMarks,
-  oarError,
-  oarLoading,
-  oarRecords,
-  type outboxForConversation,
-  type outboxForWorker,
-  type pendingInputs,
-  quotedSnippet,
-  retryOfflineMessage,
-  sendingMessage,
-  sendQueuedChiefMessage,
-  sendQueuedTaskThreadInput,
-  settledQuestions,
-  submitMessage,
-  withdrawOfflineMessage,
-  withdrawQueuedChiefMessage,
-  withdrawQueuedTaskThreadInput,
-} from "../../store/app-store";
+import { extractChangedFiles } from "../../lib/turn-summary";
+import { type PlacedWork, interleaveCoordinatorWork, projectWorkTrace, type TraceItem, type WorkStep, hasCheckoutWorkStep, oneQuotaNotice, quotaRoleOf, type StepTokenUsage } from "../../lib/work-trace";
+import { activeRun, activeView, artifacts, connectionState, currentConversationId, type currentOarSession, currentTodo, earlierError, earlierLoading, hasEarlierRecords, helperView, liveActivity, liveStreamText, loadCurrentMessages, messages, messagesError, messagesLoading, type modelSwitchMarks, oarError, oarLoading, oarRecords, type outboxForConversation, type outboxForWorker, type pendingInputs, retryOfflineMessage, sendingMessage, sendQueuedChiefMessage, sendQueuedTaskThreadInput, settledQuestions, submitMessage, withdrawOfflineMessage, withdrawQueuedChiefMessage, withdrawQueuedTaskThreadInput } from "../../store/app-store";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { LoadingLine, ShimmerText, SkeletonMessages } from "../../ui/loading";
@@ -82,10 +39,10 @@ import { OfflineOutboxList } from "../shell/OfflineOutboxList";
 import { ReportedTaskGroup } from "../tasks/ReportedTaskGroup";
 import { TaskAppCards } from "../tasks/TaskApp";
 import { TaskGroup } from "../tasks/TaskGroup";
-import { TaskLimitNotice } from "../tasks/TaskLimitNotice";
+import { TaskLimitLine, taskLimitShown } from "../tasks/TaskLimitNotice";
 import { QueuedOarInputsList, TaskBeforeLogSection, TaskBranchAndPending, TaskFirstRequestMeta } from "../tasks/TaskOriginLink";
 import { AutomationTriggerDivider } from "./AutomationTriggerDivider";
-import { focusComposer, modelPickerOpen } from "./ConversationComposer";
+import { modelPickerOpen } from "./ConversationComposer";
 import { HelperTrace } from "./ConversationMenus";
 import { AssistantReply, CoordinatorWork, LiveReply, ModelSwitchDivider, OarRecordRow, RunnerOfflineNoticeCard, TurnFailureRow } from "./ConversationMessageParts";
 import { PageCard, UserBubble } from "./MessageAttachments";
@@ -246,7 +203,7 @@ export interface OarTranscriptProps {
 }
 
 function OarTranscript(source: OarTranscriptProps) {
-  const groupedOar = computed(() =>
+  const requested = computed(() =>
     withFirstRequest(source.groupedOar(), {
       text: source.taskRequest(),
       at: source.todo()?.lastRunAt,
@@ -257,6 +214,9 @@ function OarTranscript(source: OarTranscriptProps) {
         source.unechoedInputs().some((input) => input.text.trim() === source.taskRequest()),
     }),
   );
+  const limited = () => taskLimitShown(source.todo(), source.taskAccount());
+  const groupedOar = computed(() => oneQuotaNotice(requested(), quotaRoleOf, limited()));
+  const limitReason = () => source.groupedOar().findLast((item) => quotaRoleOf(item) === "quota")?.text.trim() ?? "";
   const props: OarTranscriptProps = { ...source, groupedOar };
   let mounted = false;
   const mountedTimer = setTimeout(() => {
@@ -278,12 +238,10 @@ function OarTranscript(source: OarTranscriptProps) {
       ? todo
       : null;
   };
-  const receiptFiles = computed(() => taskReceiptChangedFiles(props.rawRecords?.() ?? []));
   const rowMeta = computed(() => {
     const list = props.groupedOar();
     const hasOrigin = props.taskOrigin() !== null;
     const firstIdx = firstUserIdx();
-    const receiptPaths = receiptFiles();
     const isSettledAssistantAt = (idx: number) => {
       const candidate = list[idx];
       const after = list[idx + 1];
@@ -296,13 +254,6 @@ function OarTranscript(source: OarTranscriptProps) {
           after?.kind !== "account_switch",
       );
     };
-    let lastSettledAssistantKey: string | null = null;
-    for (let i = list.length - 1; i >= 0; i -= 1) {
-      if (isSettledAssistantAt(i)) {
-        lastSettledAssistantKey = list[i]!.key;
-        break;
-      }
-    }
     const map = new Map<string, { idx: number; nextInlineImgs: ReadonlySet<string> | undefined; prevTokenUsage: StepTokenUsage | undefined; prevChangedFiles: ReturnType<typeof extractChangedFiles>; group: ReturnType<typeof oarEntryGroupState> }>();
     let turnWorkSteps: WorkStep[] = [];
     for (let i = 0; i < list.length; i += 1) {
@@ -327,9 +278,6 @@ function OarTranscript(source: OarTranscriptProps) {
       let prevChangedFiles: ReturnType<typeof extractChangedFiles> = [];
       if (settledAssistant) {
         prevChangedFiles = extractChangedFiles(turnWorkSteps);
-        if (entry.key === lastSettledAssistantKey && receiptPaths.length > 0) {
-          prevChangedFiles = mergeChangedFilesWithPaths(prevChangedFiles, receiptPaths);
-        }
         turnWorkSteps = [];
       }
       map.set(entry.key, {
@@ -484,7 +432,7 @@ function OarTranscript(source: OarTranscriptProps) {
                 );
               }}
             </If>
-            <TaskLimitNotice todo={props.todo} state={props.taskAccount} />
+            <TaskLimitLine todo={props.todo} state={props.taskAccount} reason={limitReason} />
           </View>
         </If>
         {props.helperNode?.()}
@@ -520,7 +468,17 @@ export interface ConversationChiefTranscriptProps {
   onPickSuggested: (index: number) => void;
 }
 
-function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
+function ConversationChiefTranscript(source: ConversationChiefTranscriptProps) {
+  const visibleMessages = computed(() =>
+    oneQuotaNotice(source.visibleMessages(), (m) => {
+      const failure = turnFailureOf(m.content);
+      if (failure) return isQuotaFailure(failure.message, { failure: failure.failureCode, provider: failure.provider }) ? "quota" : "other";
+      if (extractQuotaExhaustedNotice(m.content)) return "quota";
+      if (extractAccountSwitchedNotice(m.content)) return "switch";
+      return m.role === "assistant" ? "progress" : "other";
+    }),
+  );
+  const props: ConversationChiefTranscriptProps = { ...source, visibleMessages };
   const blockedIds = computed(() => {
     const queued = props.queuedChiefIds();
     const out = new Set<string>();

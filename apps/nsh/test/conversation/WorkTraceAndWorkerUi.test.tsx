@@ -247,16 +247,15 @@ test("captures all 8 real macOS Light-mode WorkTrace and Worker UI scenes", asyn
   expect(app.shows("task-recap-badge")).toBe(false);
   await capture(app, "worker-no-recap");
 
-  // 7. Worker Coordinator messages — right-aligned UserBubble with always-visible [message] origin footer (no icon beside bubble, no inner header)
+  // 7. Words of the Coordinator are one line; words of the owner stay a bubble
   await app.press("scene-coord-final");
   await app.waitFor("task-origin-link");
-  await app.waitFor("coordinator-message-origin");
   await app.waitFor("user-bubble");
   await app.wait(350);
   expect(app.shows("coordinator-message-icon")).toBe(false);
-  expect(app.count("user-bubble")).toBe(3);
+  expect(app.count("user-bubble")).toBe(2);
   expect(app.count("task-origin-link")).toBe(1);
-  expect(app.count("coordinator-message-origin")).toBe(1);
+  expect(app.count("coordinator-message-origin")).toBe(0);
   await capture(app, "worker-coordinator-final");
 
   await app.press("scene-steer-briefing");
