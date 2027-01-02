@@ -3,8 +3,10 @@ import { join } from 'node:path';
 import { sha256File } from '@cairn/shared/managed-bin';
 import { describe, expect, test } from 'vitest';
 import {
+  HarnessReconcileTracker,
   harnessLaunchEnv,
   reconcileDesiredHarnesses,
+  resolveManagedHarnessBinaryPath,
   verifyHarnessBinary,
 } from '../src/backend/harness-reconcile.js';
 import { testTempDir } from './test-temp-dir.js';
@@ -76,5 +78,94 @@ describe('harness-reconcile edge cases & mutation coverage', () => {
     expect(res.matched).toEqual([]);
     expect(res.repaired).toEqual([]);
     expect(res.failed).toEqual([{ runtime: 'devin', reason: 'offline' }]);
+  });
+
+  test('resolveManagedHarnessBinaryPath falls back to PATH when managed bin dir is absent (#9472)', () => {
+    const dir = testTempDir('harness-path-fallback-');
+    const pathBinDir = join(dir, 'usr-local-bin');
+    const installed = writeFakeCli(pathBinDir, 'claude', 'echo "2.1.0"');
+    const home = join(dir, '.cairn');
+    const found = resolveManagedHarnessBinaryPath(home, 'claude', {
+      platform: 'linux',
+      env: { PATH: pathBinDir },
+    });
+    expect(found).toBe(installed);
+  });
+
+  test('resolveManagedHarnessBinaryPath prefers managed bin dir over PATH and supports win32 PATH (#9472)', () => {
+    const dir = testTempDir('harness-path-precedence-');
+    const home = join(dir, '.cairn');
+    const managedDir = join(home, 'runtimes', 'claude', 'current', 'bin');
+    const pathDir = join(dir, 'usr-local-bin');
+    const managedBin = writeFakeCli(managedDir, 'claude', 'echo "2.1.0"');
+    writeFakeCli(pathDir, 'claude', 'echo "2.0.0"');
+    expect(
+      resolveManagedHarnessBinaryPath(home, 'claude', {
+        platform: 'linux',
+        env: { PATH: pathDir },
+      }),
+    ).toBe(managedBin);
+
+    const winBin = 'C:\\Tools\\claude.cmd';
+    expect(
+      resolveManagedHarnessBinaryPath('C:\\Users\\Alice\\.cairn', 'claude', {
+        platform: 'win32',
+        env: { PATH: 'C:\\Windows\\System32;C:\\Tools' },
+        exists: (candidate) => candidate === winBin,
+      }),
+    ).toBe(winBin);
+  });
+
+  test('reconcileDesiredHarnesses matches PATH-installed harness without logging missing or reinstalling (#9472)', async () => {
+    const dir = testTempDir('harness-reconcile-path-');
+    const pathDir = join(dir, 'bin');
+    writeFakeCli(pathDir, 'claude', 'echo "claude 2.1.0"');
+    const home = join(dir, '.cairn');
+    const logs: string[] = [];
+    let installs = 0;
+    const res = await reconcileDesiredHarnesses(
+      { claude: { version: '2.1.0' } },
+      {
+        resolveBinaryPath: (rt) =>
+          resolveManagedHarnessBinaryPath(home, rt, { platform: 'linux', env: { PATH: pathDir } }),
+        installRuntime: async () => {
+          installs += 1;
+          return { ok: true };
+        },
+        log: (msg) => logs.push(msg),
+      },
+    );
+    expect(res.matched).toEqual(['claude']);
+    expect(res.repaired).toEqual([]);
+    expect(res.failed).toEqual([]);
+    expect(installs).toBe(0);
+    expect(logs).toEqual([]);
+  });
+
+  test('HarnessReconcileTracker suppresses 30s repeats, backs off on failures, and respects pin changes and force (#9472)', () => {
+    const tracker = new HarnessReconcileTracker({
+      matchedIntervalMs: 30 * 60 * 1000,
+      failedBaseMs: 5 * 60 * 1000,
+      failedMaxMs: 30 * 60 * 1000,
+    });
+    const desired = { claude: { version: '2.1.0' }, codex: { version: '0.118.0' } };
+    expect(tracker.shouldRun(desired, { now: 1_000 })).toBe(true);
+    tracker.recordResult(desired, false, 1_000);
+    expect(tracker.shouldRun(desired, { now: 31_000 })).toBe(false);
+    expect(tracker.shouldRun(desired, { now: 1_000 + 30 * 60 * 1000 })).toBe(true);
+    expect(tracker.shouldRun(desired, { force: true, now: 31_000 })).toBe(true);
+    expect(
+      tracker.shouldRun(
+        { claude: { version: '2.1.1' }, codex: { version: '0.118.0' } },
+        { now: 31_000 },
+      ),
+    ).toBe(true);
+
+    tracker.recordResult(desired, true, 10_000);
+    expect(tracker.shouldRun(desired, { now: 40_000 })).toBe(false);
+    expect(tracker.shouldRun(desired, { now: 10_000 + 5 * 60 * 1000 })).toBe(true);
+    tracker.recordResult(desired, true, 10_000 + 5 * 60 * 1000);
+    expect(tracker.shouldRun(desired, { now: 10_000 + 10 * 60 * 1000 })).toBe(false);
+    expect(tracker.shouldRun(desired, { now: 10_000 + 15 * 60 * 1000 })).toBe(true);
   });
 });

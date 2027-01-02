@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { join, win32 } from 'node:path';
+import { dirname, join, win32 } from 'node:path';
 import { promisify } from 'node:util';
 import { defaultRuntimeProbeTimeoutMs, stripMacOsQuarantine } from '@cairn/oar-runtime';
 import {
@@ -24,18 +24,36 @@ const execFileAsync = promisify(execFile);
 export function resolveManagedHarnessBinaryPath(
   home: string,
   runtime: HarnessRuntime,
-  opts?: { readonly platform?: NodeJS.Platform; readonly exists?: (path: string) => boolean },
+  opts?: {
+    readonly platform?: NodeJS.Platform;
+    readonly exists?: (path: string) => boolean;
+    readonly env?: NodeJS.ProcessEnv;
+  },
 ): string | null {
   const cli = OAR_HARNESS_CATALOG[runtime]?.cliCommand;
   if (!cli) return null;
   const platform = opts?.platform ?? process.platform;
   const pathExists = opts?.exists ?? existsSync;
   const pathJoin = platform === 'win32' ? win32.join : join;
-  const binDir = pathJoin(home, 'runtimes', runtime, 'current', 'bin');
+  const pathSep = platform === 'win32' ? ';' : ':';
+  const rawPath = readEnvValue(opts?.env ?? process.env, 'PATH', platform) ?? '';
+  const pathDirs = rawPath
+    .split(pathSep)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  const searchDirs = new Set<string>([
+    pathJoin(home, 'runtimes', runtime, 'current', 'bin'),
+    ...pathDirs,
+    ...(platform === 'win32'
+      ? []
+      : [join(dirname(home), '.local', 'bin'), '/usr/local/bin', '/opt/homebrew/bin']),
+  ]);
   const candidates = platform === 'win32' ? [`${cli}.exe`, `${cli}.cmd`, `${cli}.bat`, cli] : [cli];
-  for (const name of candidates) {
-    const fullPath = pathJoin(binDir, name);
-    if (pathExists(fullPath)) return fullPath;
+  for (const dir of searchDirs) {
+    for (const name of candidates) {
+      const fullPath = pathJoin(dir, name);
+      if (pathExists(fullPath)) return fullPath;
+    }
   }
   return null;
 }
@@ -303,4 +321,65 @@ export function applyVerifiedHarnessMetadata(
       ...(meta.binSha256 !== undefined ? { binSha256: meta.binSha256 } : {}),
     };
   });
+}
+
+const DEFAULT_MATCHED_RECONCILE_INTERVAL_MS = 30 * 60 * 1000;
+const DEFAULT_FAILED_RECONCILE_BASE_MS = 5 * 60 * 1000;
+const DEFAULT_FAILED_RECONCILE_MAX_MS = 30 * 60 * 1000;
+
+export function fingerprintDesiredHarnesses(desired: DesiredHarnessVersions): string {
+  return Object.entries(desired)
+    .filter((entry): entry is [string, DesiredHarnessPin] => entry[1] !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([runtime, pin]) => `${runtime}=${pin.version}@${pin.checksum ?? ''}`)
+    .join(';');
+}
+
+export class HarnessReconcileTracker {
+  private lastKey: string | null = null;
+  private lastCompletedAt: number | null = null;
+  private lastHadFailures = false;
+  private consecutiveFailures = 0;
+  private readonly matchedIntervalMs: number;
+  private readonly failedBaseMs: number;
+  private readonly failedMaxMs: number;
+
+  constructor(opts?: {
+    readonly matchedIntervalMs?: number;
+    readonly failedBaseMs?: number;
+    readonly failedMaxMs?: number;
+  }) {
+    this.matchedIntervalMs = opts?.matchedIntervalMs ?? DEFAULT_MATCHED_RECONCILE_INTERVAL_MS;
+    this.failedBaseMs = opts?.failedBaseMs ?? DEFAULT_FAILED_RECONCILE_BASE_MS;
+    this.failedMaxMs = opts?.failedMaxMs ?? DEFAULT_FAILED_RECONCILE_MAX_MS;
+  }
+
+  shouldRun(
+    desired: DesiredHarnessVersions,
+    opts?: { readonly force?: boolean; readonly now?: number },
+  ): boolean {
+    if (opts?.force === true) return true;
+    const key = fingerprintDesiredHarnesses(desired);
+    if (key.length === 0) return false;
+    if (this.lastKey !== key || this.lastCompletedAt === null) return true;
+    const now = opts?.now ?? Date.now();
+    const elapsed = Math.max(0, now - this.lastCompletedAt);
+    if (!this.lastHadFailures) return elapsed >= this.matchedIntervalMs;
+    const backoffMs = Math.min(
+      this.failedMaxMs,
+      this.failedBaseMs * 2 ** Math.max(0, this.consecutiveFailures - 1),
+    );
+    return elapsed >= backoffMs;
+  }
+
+  recordResult(desired: DesiredHarnessVersions, hadFailures: boolean, now = Date.now()): void {
+    const key = fingerprintDesiredHarnesses(desired);
+    if (this.lastKey !== key) {
+      this.lastKey = key;
+      this.consecutiveFailures = 0;
+    }
+    this.lastCompletedAt = now;
+    this.lastHadFailures = hadFailures;
+    this.consecutiveFailures = hadFailures ? this.consecutiveFailures + 1 : 0;
+  }
 }

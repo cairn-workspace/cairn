@@ -4,6 +4,7 @@ import type { DesiredHarnessVersions, HarnessRuntime, MachineCapabilities } from
 import { collectLegacyHostKeys, probeHostIdentity } from '@cairn/shared/host-identity';
 import {
   applyVerifiedHarnessMetadata,
+  HarnessReconcileTracker,
   reconcileDesiredHarnesses,
   resolveManagedHarnessBinaryPath,
   type VerifiedHarnessRecord,
@@ -199,10 +200,15 @@ export function createPresenceController(options: {
   });
   const recordRuntimeInstallProgress = (runtime: string, raw: unknown): void =>
     installProgress.recordRaw(runtime, raw);
-  const triggerHarnessReconcile = (desired: DesiredHarnessVersions | undefined): void => {
+  const harnessReconcileTracker = new HarnessReconcileTracker();
+  const triggerHarnessReconcile = (
+    desired: DesiredHarnessVersions | undefined,
+    opts?: { readonly force?: boolean },
+  ): void => {
     if (desired === undefined || Object.keys(desired).length === 0) return;
     lastDesiredHarnessVersions = desired;
     if (harnessReconcileInFlight) return;
+    if (!harnessReconcileTracker.shouldRun(desired, { force: opts?.force === true })) return;
     harnessReconcileInFlight = true;
     void reconcileDesiredHarnesses(desired, {
       resolveBinaryPath: (runtime) => resolveManagedHarnessBinaryPath(options.paths.home, runtime),
@@ -216,6 +222,7 @@ export function createPresenceController(options: {
       log: (msg) => options.logger.machine(msg),
     })
       .then((res) => {
+        harnessReconcileTracker.recordResult(desired, res.failed.length > 0);
         verifiedHarnesses = { ...verifiedHarnesses, ...res.verified };
         const repairedVendors: RunnerAccountVendor[] = [];
         for (const runtime of res.repaired) {
@@ -229,6 +236,7 @@ export function createPresenceController(options: {
         }
       })
       .catch((error: unknown) => {
+        harnessReconcileTracker.recordResult(desired, true);
         options.logger.machine(`harness reconcile failed: ${messageOf(error)}`);
       })
       .finally(() => {
@@ -605,7 +613,7 @@ export function createPresenceController(options: {
   };
 
   const handleRuntimeReconcile = (desired?: DesiredHarnessVersions): void => {
-    triggerHarnessReconcile(desired ?? lastDesiredHarnessVersions);
+    triggerHarnessReconcile(desired ?? lastDesiredHarnessVersions, { force: true });
     triggerPresenceIfConnected();
   };
 
