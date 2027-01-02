@@ -338,10 +338,9 @@ function createFakeTimers() {
     schedule: (fn: () => void) => {
       const id = nextId++;
       tasks.set(id, fn);
-      return id as unknown as ReturnType<typeof setTimeout>;
-    },
-    cancel: (id: ReturnType<typeof setTimeout>) => {
-      tasks.delete(id as unknown as number);
+      return () => {
+        tasks.delete(id);
+      };
     },
     flushAll: () => {
       const entries = [...tasks.entries()];
@@ -365,7 +364,6 @@ test("createStageHoverTracker keeps hovered across dock-to-question moves and ou
       leaves += 1;
     },
     schedule: timers.schedule,
-    cancel: timers.cancel,
   });
 
   // Normal crossing: leave dock, enter question before delay elapses.
@@ -407,7 +405,6 @@ test("createStageHoverTracker releases hovered state on drop, cancelLeave, and r
       leaves += 1;
     },
     schedule: timers.schedule,
-    cancel: timers.cancel,
   });
 
   // Unmounting QuestionPanel while hovered drops the zone and schedules leave instead of sticking true.

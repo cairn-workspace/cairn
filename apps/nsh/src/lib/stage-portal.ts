@@ -307,27 +307,30 @@ export function createStageHoverTracker(options: {
   delayMs: number;
   onEnter: () => void;
   onLeave: () => void;
-  schedule?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
-  cancel?: (id: ReturnType<typeof setTimeout>) => void;
+  schedule?: (fn: () => void, ms: number) => () => void;
 }): StageHoverTracker {
-  const schedule = options.schedule ?? ((fn, ms) => setTimeout(fn, ms));
-  const cancel = options.cancel ?? ((id) => clearTimeout(id));
+  const schedule =
+    options.schedule ??
+    ((fn, ms) => {
+      const id = setTimeout(fn, ms);
+      return () => clearTimeout(id);
+    });
   const activeZones = new Set<StageHoverZone>();
   let hovered = false;
-  let leaveTimer: ReturnType<typeof setTimeout> | undefined;
+  let cancelLeaveTimer: (() => void) | undefined;
 
   const clearLeave = () => {
-    if (leaveTimer !== undefined) {
-      cancel(leaveTimer);
-      leaveTimer = undefined;
+    if (cancelLeaveTimer !== undefined) {
+      cancelLeaveTimer();
+      cancelLeaveTimer = undefined;
     }
   };
 
   const scheduleLeaveIfIdle = () => {
     if (activeZones.size > 0 || !hovered) return;
     clearLeave();
-    leaveTimer = schedule(() => {
-      leaveTimer = undefined;
+    cancelLeaveTimer = schedule(() => {
+      cancelLeaveTimer = undefined;
       if (activeZones.size > 0 || !hovered) return;
       hovered = false;
       options.onLeave();
