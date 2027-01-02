@@ -44,6 +44,7 @@ import { Spinner } from "../../ui/loading";
 import { MacButton, PopUpButton } from "../../ui/primitives";
 import { FILL } from "../../ui/surface-tokens";
 import { AnnotatedPage } from "./AnnotatedPage";
+import { DocumentPreviewPane } from "./DocumentPreviewPane";
 import { PageView } from "../conversation/LiveBlocks";
 import { MarkdownPreviewPane } from "./MarkdownPreviewPane";
 
@@ -93,6 +94,9 @@ export function activeHtmlPreviewTab(): (RightPanelTab & { outputItem: OutputPre
   const active = rightOpen() ? activeRightTabObj() : null;
   return isHtmlPreviewTab(active) ? active : null;
 }
+
+type DocumentItem = OutputPreviewItem & { document: NonNullable<OutputPreviewItem["document"]> };
+const documentOf = (item: OutputPreviewItem): DocumentItem | null => (item.document ? { ...item, document: item.document } : null);
 
 export function reloadPreview(tabId: string) {
   previewPages()[tabId]?.reload();
@@ -505,7 +509,7 @@ export function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }
     <If when={item()}>
       {(art) => (
         <If
-          when={art().markdown !== undefined}
+          when={art().markdown !== undefined || art().document !== undefined}
           else={
             <View
               testID="outputs-webview-container"
@@ -683,7 +687,9 @@ export function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }
             </View>
           }
         >
-          <MarkdownPreviewPane title={art().title} markdown={art().markdown ?? ""} />
+          <If when={documentOf(art())} else={<MarkdownPreviewPane title={art().title} markdown={art().markdown ?? ""} />}>
+            {(found) => <DocumentPreviewPane item={found()} />}
+          </If>
         </If>
       )}
     </If>

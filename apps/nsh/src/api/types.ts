@@ -659,6 +659,8 @@ export interface OutputPreviewItem {
   subtitle: string;
   html: string;
   markdown?: string;
+  /** A PDF or Office file; `path` when it is already on this computer. */
+  document?: { ext: string; path?: string };
 }
 
 export interface ModelCatalogItem {

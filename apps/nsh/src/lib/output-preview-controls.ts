@@ -10,7 +10,7 @@ export function resolvePreviewBarDensity(width: number): PreviewBarDensity {
 }
 
 export function isHtmlPreviewTab(tab: RightPanelTab | null | undefined): tab is RightPanelTab & { outputItem: NonNullable<RightPanelTab["outputItem"]> } {
-  return tab?.kind === "output-preview" && Boolean(tab.outputItem) && tab.outputItem?.markdown === undefined;
+  return tab?.kind === "output-preview" && Boolean(tab.outputItem) && tab.outputItem?.markdown === undefined && tab.outputItem?.document === undefined;
 }
 
 export function sortVersionsDesc(versions: readonly DesignVersionRecord[]): DesignVersionRecord[] {

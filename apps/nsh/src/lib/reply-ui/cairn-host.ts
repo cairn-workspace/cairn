@@ -22,6 +22,7 @@ import {
   openArtifact,
   openTaskApp,
   openTaskTab,
+  openWorkspaceDocument,
   openWorkspaceFilePreview,
   outputs,
   settledQuestions,
@@ -41,6 +42,7 @@ import {
   sanitizeToastInput,
   workspaceFilePreviewHtml,
 } from "./host-actions";
+import { isDocumentFile } from "../document-preview";
 import { LIVE_REPLY } from "./memory";
 
 function currentWorkspaceRoots(): string[] {
@@ -77,8 +79,10 @@ async function runOpenWorkspaceFile(rawPath: string, options?: OpenFileOptions, 
   const convId = currentConversationId();
   const view = activeView();
   const serverPath = normalizeServerWorkspacePath(rawPath);
+  const ext = rawPath.trim().split(".").at(-1) ?? "";
+  const isDocument = isDocumentFile(ext) && !isPhone;
 
-  if (host && convId && msgId && msgId !== LIVE_REPLY && serverPath) {
+  if (!isDocument && host && convId && msgId && msgId !== LIVE_REPLY && serverPath) {
     const remote = await fetchWorkspaceMessageFile(host, convId, msgId, serverPath);
     if (hostConfig() !== host || activeView() !== view) return;
     if (remote.status === "ok") {
@@ -111,6 +115,10 @@ async function runOpenWorkspaceFile(rawPath: string, options?: OpenFileOptions, 
   }
   try {
     const info = await stat(resolved.path);
+    if (isDocument && info.isFile()) {
+      if (hostConfig() === host && activeView() === view) openWorkspaceDocument(resolved.path, ext);
+      return;
+    }
     if (!info.isFile() || info.size > MAX_PREVIEW_FILE_BYTES) {
       showToast(t("replyUi.fileUnavailable"), { tone: "error" });
       return;

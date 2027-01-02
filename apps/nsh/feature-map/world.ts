@@ -1,3 +1,4 @@
+import { SAMPLES } from "../test/outputs/document-samples.ts";
 import type { OpenOptions, StubResponse } from "nsh/test";
 import type { Situation } from "./map";
 import { runtimeTellsMore } from "./world-runtime.ts";
@@ -338,6 +339,7 @@ export const NETWORK: Network = {
   "GET *api/todos/*/design": ok({ pages: [] }),
   "GET *api/threads/*/design": ok({ pages: [{ fileName: "修复说明.html", kind: "page", current: { id: "v1", attachmentId: "page-1", seq: 1 } }] }),
   "GET *api/attachments/shot-1*": { status: 200, headers: { "content-type": "image/svg+xml" }, body: PICTURE },
+  "GET *api/attachments/report-1*": { status: 200, headers: { "content-type": "application/pdf" }, body: atob(SAMPLES.pdf) },
   "GET *api/attachments/*": { status: 200, headers: { "content-type": "text/html" }, body: "<body style='font:15px -apple-system;padding:32px'><h1>修复说明</h1><p>登录按钮在 Safari 里恢复正常。</p></body>" },
   "GET *api/oar/sessions?kind=helper*": ok({ sessions: [HELPER] }),
   "GET *api/oar/sessions?*": ok({ sessions: [] }),
@@ -524,6 +526,17 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
           said("mk-u", "user", "登录检查的结果页做好了吗？", 3 * MIN),
           said("mk-a", "assistant", "做好了，名称在左，结果在右，没通过的排在最前。\n\n有一处想听你的：五项现在全部列出，通过的也列，用户多的时候会嫌长。<mark>要不要改成**有问题的才展开**，通过的收成一行？</mark>", 2 * MIN),
           said("quick-replies-mk", "system", JSON.stringify({ kind: "quick_replies", stepId: "mk", replies: ["改成只展开有问题的", "保持全部列出"] }), 2 * MIN),
+        ],
+      }),
+    },
+  },
+  "answer-with-a-pdf": {
+    network: {
+      "GET *api/conversations/coord-1/messages*": ok({
+        messages: [
+          ...COORDINATOR,
+          said("pdf-u", "user", "整理一份季度报告", 3 * MIN),
+          said("pdf-a", "assistant", "季度报告写好了，共两页。\n\n![季度报告.pdf](attachment:team-demo/report-1.pdf)", 2 * MIN),
         ],
       }),
     },

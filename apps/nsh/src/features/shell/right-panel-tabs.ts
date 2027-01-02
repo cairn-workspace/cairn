@@ -57,7 +57,7 @@ export const runningApp = (): string | null => {
 
 export const annotatable = (): string | null => {
   const active = rightOpen() ? activeRightTabObj() : null;
-  if (!runningApp() && active?.outputItem?.markdown !== undefined) return null;
+  if (!runningApp() && (active?.outputItem?.markdown !== undefined || active?.outputItem?.document)) return null;
   const id = runningApp() ? appNoteId(runningApp()!) : active?.outputItem?.artifact.attachmentId;
   return id && noteTargetOf(id) ? id : null;
 };

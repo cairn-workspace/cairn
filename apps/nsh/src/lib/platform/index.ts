@@ -84,6 +84,15 @@ export function quickLookCommand(
   return defaultAppOpenCommand(path, os);
 }
 
+/** Turns an Office file into a page inside `folder`; only macOS ships a converter. */
+export function documentConvertCommand(
+  path: string,
+  folder: string,
+  os: string = platform.os,
+): { command: string; args: string[] } | null {
+  return os === "macos" ? { command: "/usr/bin/qlmanage", args: ["-p", "-o", folder, path] } : null;
+}
+
 export function isWebPlatform(os: string = platform.os): boolean {
   return os === "web";
 }

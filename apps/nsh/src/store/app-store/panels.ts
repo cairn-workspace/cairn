@@ -4,10 +4,11 @@ import { t } from "../../i18n";
 import { markTodoRead } from "./manual-unread";
 import { showToast } from "../../lib/toast";
 import { batch, computed, signal } from "nsh";
-import { mkdir, writeFile } from "fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "fs/promises";
 import { homedir } from "os";
-import { spawn } from "process";
-import { defaultAppOpenCommand, quickLookCommand } from "../../lib/platform-guards";
+import { run, spawn } from "process";
+import { type DocumentHost, documentPage, isDocumentFile } from "../../lib/document-preview";
+import { defaultAppOpenCommand, documentConvertCommand, quickLookCommand } from "../../lib/platform-guards";
 import { stagePortalOwnsTab } from "../../lib/stage-portal";
 import { markActiveShortcutTarget } from "../../lib/window-shortcuts";
 import { collectOutputs, replyTexts } from "../../lib/outputs";
@@ -538,6 +539,10 @@ export async function openReplyFile(file: { attachmentId: string; label: string;
       openOutputPreview({ artifact, id: artifact.id, title: file.label, subtitle: file.label, html });
       return;
     }
+    if (isDocumentFile(file.ext) && !isPhone) {
+      openOutputPreview({ artifact, id: artifact.id, title: file.label, subtitle: file.label, html: "", document: { ext: file.ext } });
+      return;
+    }
     const path = await localCopyOf(host, file);
     if (isPhone) await Share.show({ files: [path] });
     else {
@@ -608,6 +613,35 @@ export function openDiagram(source: string, html: string) {
 export function openWorkspaceFilePreview(pathKey: string, title: string, subtitle: string, html: string) {
   const id = `file:${pathKey}`;
   openOutputPreview({ artifact: { id, attachmentId: "", fileName: title, seq: 0 }, id, title, subtitle, html });
+}
+
+const documentHost: DocumentHost = {
+  convertCommand: documentConvertCommand,
+  cacheDir: `${homedir()}/Library/Caches/dev.cairn.nsh/documents`,
+  makeDir: (path) => mkdir(path, { recursive: true }),
+  list: (path) => readdir(path),
+  readBytes: (path) => readFile(path),
+  readText: (path) => readFile(path, "utf8"),
+  run: (command, args, timeoutMs) => run(command, args, { timeoutMs }),
+};
+
+/** The page of a document tab; `onLocal` hears where the file lies as soon as it is on this computer. */
+export async function loadDocument(
+  item: OutputPreviewItem & { document: NonNullable<OutputPreviewItem["document"]> },
+  onLocal: (path: string) => void,
+): Promise<string | null> {
+  const host = hostConfig();
+  const { document, artifact } = item;
+  const path = document.path ?? (host ? await localCopyOf(host, { attachmentId: artifact.attachmentId, label: item.title, ext: document.ext }) : null);
+  if (path === null) return null;
+  onLocal(path);
+  return documentPage(path, document.ext, item.id, documentHost);
+}
+
+export function openWorkspaceDocument(path: string, ext: string) {
+  const id = `file:${path}`;
+  const title = path.slice(path.lastIndexOf("/") + 1);
+  openOutputPreview({ artifact: { id, attachmentId: "", fileName: title, seq: 0 }, id, title, subtitle: path, html: "", document: { ext, path } });
 }
 
 export function openWidget(title: string, html: string) {

@@ -435,6 +435,8 @@ export {
   openAttachment,
   openDiagram,
   openWidget,
+  loadDocument,
+  openWorkspaceDocument,
   openWorkspaceFilePreview,
   loadComputers,
   connectComputer,
