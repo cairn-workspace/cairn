@@ -632,10 +632,10 @@ describe('OAR worker runner worktree preparation', () => {
 
   test('a resumed session on a new runEpoch that reuses its existing worktree skips emitting workspace_checkout again', async () => {
     const sessionId = '01a0b880-7475-7000-8000-000000000009';
-    const first = await runFramesThroughRunner(
-      [localWorkspaceFrame(sessionId, 'Start round 1')],
-      { expectInvocations: 1, preexistingRecords: 0 },
-    );
+    const first = await runFramesThroughRunner([localWorkspaceFrame(sessionId, 'Start round 1')], {
+      expectInvocations: 1,
+      preexistingRecords: 0,
+    });
     expect(JSON.stringify(first.appendBodies)).toContain('workspace_checkout');
 
     const secondFrame = {
