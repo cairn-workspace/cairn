@@ -50,7 +50,8 @@ test("an approval is answered with the runtime's own choice and then says which 
   await app.press(`${PANEL}question-option-2`);
   await app.waitUntil(() => !app.shows(`${PANEL}question-panel`));
   expect(sent(app, "POST", /oar-t-run\/approvals\/ap-1$/)).toEqual([{ kind: "option", optionId: "always" }]);
-  expect(app.shows("这个任务里都允许")).toBe(true);
+  await app.press(`${PANEL}question-receipt-toggle-ap-1`);
+  await app.waitFor("这个任务里都允许");
 });
 
 test("refusing sends the runtime's own refusal while Escape stays locked", async () => {
