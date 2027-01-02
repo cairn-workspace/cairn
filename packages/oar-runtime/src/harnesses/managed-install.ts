@@ -33,7 +33,7 @@ import {
 } from '@cairn/shared';
 import { readEnvValue } from '@cairn/shared/shell-env';
 import { probeEnvScopeKeyFromEnv } from './account-directory-env.js';
-import { augmentPathEnv, managedRuntimeBinDirs } from './acp/platform.js';
+import { augmentPathEnv, managedRuntimeBinDirs, standardCliBinDirs } from './acp/platform.js';
 import { doubaoRuntime } from './doubao-runtime.js';
 import { resolveOarHarnessRuntime } from './harness-registry.js';
 import { mapServiceTierDetails, mapThinkingDetails } from './model-option-details.js';
@@ -113,9 +113,7 @@ export function collectMacOsQuarantineTargets(
   const searchDirs = Array.from(
     new Set([
       ...pathDirs,
-      '/opt/homebrew/bin',
-      '/usr/local/bin',
-      join(home, '.local', 'bin'),
+      ...standardCliBinDirs('darwin', env, home),
       join(home, '.cairn', 'runtimes', runtime, 'current', 'bin'),
     ]),
   );
@@ -302,11 +300,78 @@ export interface ManagedRuntimeInstallOutcome {
 
 export type ManagedRuntimeLike = Pick<Runtime, 'id' | 'installation'> &
   Partial<
-    Pick<Runtime, 'install' | 'installPlan' | 'upgrade' | 'authStatus' | 'listModels' | 'session'>
+    Pick<
+      Runtime,
+      | 'install'
+      | 'installPlan'
+      | 'installLines'
+      | 'upgrade'
+      | 'authStatus'
+      | 'listModels'
+      | 'session'
+    >
   >;
 
 function scrubReason(text: string): string {
   return redactText(text).trim().slice(0, MAX_REASON_LEN);
+}
+
+function defaultInstallLine(rt: ManagedRuntimeLike): string | undefined {
+  const lines = rt.installLines;
+  if (!Array.isArray(lines) || lines.length === 0) return undefined;
+  return lines[lines.length - 1]?.line;
+}
+
+function tailDiagnosticLine(output: string | undefined): string | undefined {
+  if (output === undefined) return undefined;
+  const lines = output
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  return lines.length > 0 ? lines[lines.length - 1] : undefined;
+}
+
+function formatInstallResultError(
+  runtime: ManagedInstallRuntime,
+  result: InstallResult | UpgradeResult | undefined,
+  after: OarRuntimeInventoryEntry,
+): string {
+  if (result !== undefined && result.kind === 'unsupported') {
+    const detail =
+      'detail' in result && typeof result.detail === 'string' && result.detail.trim() !== ''
+        ? `${result.reason}: ${result.detail}`
+        : `unsupported (${result.reason})`;
+    return scrubReason(detail);
+  }
+  if (result !== undefined && result.kind === 'failed') {
+    const parts: string[] = [];
+    if ('reason' in result && typeof result.reason === 'string' && result.reason.trim() !== '') {
+      parts.push(result.reason);
+    }
+    if (
+      'probeCode' in result &&
+      typeof result.probeCode === 'string' &&
+      result.probeCode.trim() !== ''
+    ) {
+      parts.push(result.probeCode);
+    }
+    if ('exitCode' in result && typeof result.exitCode === 'number') {
+      parts.push(`exit ${result.exitCode}`);
+    }
+    const tail =
+      'output' in result && typeof result.output === 'string'
+        ? tailDiagnosticLine(result.output)
+        : undefined;
+    const header =
+      parts.length > 0
+        ? `${runtime} install failed (${parts.join(', ')})`
+        : `${runtime} install failed`;
+    return scrubReason(tail !== undefined ? `${header}: ${tail}` : header);
+  }
+  return (
+    after.reason ??
+    `OAR install() finished for '${runtime}' but installation probe still returned ${after.installState}`
+  );
 }
 
 function boundedVersion(version: string | undefined): string | undefined {
@@ -677,12 +742,14 @@ async function installManagedRuntimeNow(
     };
   }
 
+  const resolvedLine = opts?.installOptions?.line ?? opts?.line ?? defaultInstallLine(rt);
   const installOpts: InstallOptions | undefined =
-    opts?.installOptions !== undefined
-      ? opts.installOptions
-      : opts?.line !== undefined
-        ? ({ line: opts.line } as InstallOptions)
-        : undefined;
+    opts?.installOptions !== undefined || resolvedLine !== undefined
+      ? {
+          ...(opts?.installOptions ?? {}),
+          ...(resolvedLine !== undefined ? { line: resolvedLine } : {}),
+        }
+      : undefined;
 
   let plan: InstallPlan | undefined;
   if (typeof rt.installPlan === 'function') {
@@ -734,18 +801,18 @@ async function installManagedRuntimeNow(
     return {
       ok,
       runtime,
-      action: ok ? (before.installState === 'available' ? 'updated' : 'installed') : 'failed',
+      action: ok
+        ? before.installState === 'available'
+          ? 'updated'
+          : 'installed'
+        : result?.kind === 'unsupported'
+          ? 'unsupported'
+          : 'failed',
       before,
       after,
       ...(plan !== undefined ? { plan } : {}),
       ...(result !== undefined ? { result } : {}),
-      ...(!ok
-        ? {
-            error:
-              after.reason ??
-              `OAR install() finished for '${runtime}' but installation probe still returned ${after.installState}`,
-          }
-        : {}),
+      ...(!ok ? { error: formatInstallResultError(runtime, result, after) } : {}),
     };
   } catch (err) {
     const after = await probeManagedRuntime(runtime, {
