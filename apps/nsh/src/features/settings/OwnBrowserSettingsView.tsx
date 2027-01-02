@@ -88,7 +88,7 @@ export function OwnBrowserSettingsView(props: {
 
       <If
         when={desktopMachines().length > 0}
-        fallback={
+        else={
           <SettingsGroup title={t("machinesSec.browserMachinesGroup")}>
             <View class="py-3">
               <Text class="text-[12px] text-muted-foreground">{t("machinesSec.browserNoMachines")}</Text>
@@ -97,7 +97,7 @@ export function OwnBrowserSettingsView(props: {
         }
       >
         <SettingsGroup title={t("machinesSec.browserMachinesGroup")}>
-          <Each items={desktopMachines} key={(m) => m.id}>
+          <Each of={desktopMachines()} key={(m) => m.id}>
             {(machine) => {
               const status = () => machineOwnBrowserStatus(machine());
               const badge = () => stateBadge(status().state);
