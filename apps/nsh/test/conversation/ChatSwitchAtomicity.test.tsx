@@ -154,12 +154,12 @@ test("switching chats changes header, messages, and steps together without leaki
   });
 
   await app.waitFor("project-open-p-alpha");
-  await app.click("project-open-p-alpha");
+  await app.press("project-open-p-alpha");
   await app.waitFor("text:Alpha build is green.");
   await app.waitUntil(() => app.texts().some((line) => line.includes("Worked for")));
   await app.screenshot(`${SHOT_DIR}/01-alpha-initial.png`);
 
-  await app.click("project-open-p-beta");
+  await app.press("project-open-p-beta");
   const textsRightAfterSwitchToBeta = app.texts().join("\n");
   expect(textsRightAfterSwitchToBeta).not.toContain("Alpha build is green.");
   expect(textsRightAfterSwitchToBeta).not.toContain("Inspect alpha build");
@@ -169,7 +169,7 @@ test("switching chats changes header, messages, and steps together without leaki
   await app.waitFor("text:Beta deploy succeeded.");
   await app.screenshot(`${SHOT_DIR}/03-beta-loaded.png`);
 
-  await app.click("project-open-p-alpha");
+  await app.press("project-open-p-alpha");
   const textsRightAfterReturnToAlpha = app.texts().join("\n");
   expect(textsRightAfterReturnToAlpha).toContain("Alpha build is green.");
   expect(textsRightAfterReturnToAlpha).toContain("Worked for");
