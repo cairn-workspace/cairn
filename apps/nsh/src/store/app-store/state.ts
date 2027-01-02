@@ -178,6 +178,7 @@ export const quotedSnippet = signal<{ msgId: string; text: string } | null>(null
 export const selectionQuote = signal<{
   source: string;
   text: string;
+  start?: number;
   pageBounds?: { origin: { x: number; y: number }; size: { width: number; height: number } };
 } | null>(null);
 

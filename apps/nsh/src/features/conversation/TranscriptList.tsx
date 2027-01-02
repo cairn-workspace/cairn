@@ -4,7 +4,7 @@ import { t } from "../../i18n";
 import { extractMessageText } from "../../lib/format";
 import { isGroupedUserPair, shouldShowChiefTimeDivider } from "../../lib/message-grouping";
 import type { taskOriginConversation } from "../../lib/task-origin";
-import type { createSelectionHandlers, TranscriptScroller } from "../../lib/transcript-pane";
+import type { TranscriptScroller } from "../../lib/transcript-pane";
 import { projectWorkTrace, visibleReply } from "../../lib/work-trace";
 import { EmptyState } from "../../ui/search-field";
 import { LoadingLine, SkeletonMessages } from "../../ui/loading";
@@ -18,7 +18,6 @@ import { UserBubble } from "./MessageAttachments";
 import { coordinatorOriginProps } from "../tasks/TaskOriginLink";
 import { WorkTraceDisclosure } from "./WorkTrace";
 
-type SelectionHandlers = ReturnType<typeof createSelectionHandlers>;
 
 export interface SideChatTurnItem {
   id: number | string;
@@ -75,7 +74,6 @@ export function TranscriptList(props: {
 export function SideChatTranscriptBody(props: {
   turns: () => readonly SideChatTurnItem[];
   drawnPages: () => ReadonlySet<string>;
-  selectionHandlers: SelectionHandlers;
   onReplyView: (key: string, el: ViewRef | null) => void;
 }) {
   return (
@@ -93,12 +91,7 @@ export function SideChatTranscriptBody(props: {
               <If when={turn().loading && !turn().answer}><LoadingLine testID="side-chat-loading" label={t("btw.thinking")} /></If>
               <If when={turn().answer}>
                 {(answer) => (
-                  <View
-                    selectable
-                    onSelectionChange={props.selectionHandlers.onSelectionChange}
-                    contextMenu={props.selectionHandlers.contextMenu}
-                    ref={(el) => { props.onReplyView(`side-chat-${turn().id}`, el); }}
-                  >
+                  <View ref={(el) => { props.onReplyView(`side-chat-${turn().id}`, el); }}>
                     <AssistantReply text={answer()} msgId={`side-chat-${turn().id}`} at={turn().createdAt} streaming={turn().loading} drawnPages={props.drawnPages()} />
                   </View>
                 )}
@@ -125,7 +118,6 @@ export function LegacyTaskMessagesBody(props: {
   firstUserIdx: () => number;
   taskOrigin: () => ReturnType<typeof taskOriginConversation>;
   drawnPages: () => ReadonlySet<string>;
-  selectionHandlers: SelectionHandlers;
   onAssistantView: (key: string, el: ViewRef | null) => void;
 }) {
   return (
@@ -209,14 +201,7 @@ export function LegacyTaskMessagesBody(props: {
                   <WorkTraceDisclosure testID="task-thread-work-group" steps={trace().steps} durationMs={trace().durationMs} />
                 </If>
                 <If when={!isUser() && text().length > 0}>
-                  <View
-                    selectable
-                    onSelectionChange={props.selectionHandlers.onSelectionChange}
-                    contextMenu={props.selectionHandlers.contextMenu}
-                    class="w-full"
-                  >
-                    <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} drawnPages={props.drawnPages()} />
-                  </View>
+                  <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} drawnPages={props.drawnPages()} />
                 </If>
               </View>
             );

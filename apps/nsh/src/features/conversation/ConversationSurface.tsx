@@ -25,7 +25,6 @@ import type { resolveTaskAccountState } from "../../lib/task-account";
 import { anchorTaskArtifacts } from "../../lib/task-artifact-anchors";
 import type { taskOriginConversation } from "../../lib/task-origin";
 import { preparingLabel, watchStanding, withLatinSpaces } from "../../lib/task-standing";
-import { createSelectionHandlers } from "../../lib/transcript-pane";
 import { extractChangedFiles, mergeChangedFilesWithPaths } from "../../lib/turn-summary";
 import { type PlacedWork, interleaveCoordinatorWork, projectWorkTrace, type TraceItem, visibleReply, type WorkStep, hasCheckoutWorkStep, taskReceiptChangedFiles, type StepTokenUsage } from "../../lib/work-trace";
 import {
@@ -151,7 +150,6 @@ export interface MainConversationSurfaceProps {
   drawnPages?: () => ReadonlySet<string>;
   taskAccount: () => ReturnType<typeof resolveTaskAccountState>;
   taskRequest: () => string;
-  onQuoteSelection: (text: string) => void;
   onRetryEarlier: () => void;
   onAssistantView?: (key: string, view: ViewRef | null) => void;
   chief: ConversationChiefTranscriptProps;
@@ -197,8 +195,6 @@ export function MainConversationSurface(props: MainConversationSurfaceProps) {
         earlierLoading,
         earlierError,
         onRetryEarlier: props.onRetryEarlier,
-        selectionSource: "main",
-        onQuoteSelection: props.onQuoteSelection,
         onAssistantView: props.onAssistantView,
         helperShown: () => Boolean(helperView()),
         helperNode: () => <HelperTrace todo={currentTodo} onAssistantView={props.onAssistantView} />,
@@ -243,9 +239,6 @@ export interface OarTranscriptProps {
   earlierLoading: () => boolean;
   earlierError: () => string | null;
   onRetryEarlier: () => void;
-  selectionSource: string;
-  onQuoteSelection: (text: string) => void;
-  onSelectionRefresh?: () => void;
   onAssistantView?: (key: string, view: ViewRef | null) => void;
   helperShown: () => boolean;
   helperNode?: () => JSX.Element;
@@ -339,11 +332,6 @@ function OarTranscript(props: OarTranscriptProps) {
     }
     return map;
   });
-  const selectionHandlers = createSelectionHandlers(
-    () => props.selectionSource,
-    props.onQuoteSelection,
-    props.onSelectionRefresh,
-  );
   return (
     <>
       <If when={props.recordsLoading()}>
@@ -401,7 +389,6 @@ function OarTranscript(props: OarTranscriptProps) {
                       drawnPages={props.drawnPages?.()}
                       groupState={group()}
                       coordinatorOrigin={props.taskOrigin()}
-                      selectionHandlers={selectionHandlers}
                       runtime={props.todo()?.execution?.runtime ?? props.taskAccount().vendor}
                       machineId={props.taskAccount().hostId}
                       changedFiles={prevChangedFiles()}
@@ -524,13 +511,6 @@ export interface ConversationChiefTranscriptProps {
 }
 
 function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
-  const selectionHandlers = createSelectionHandlers(
-    () => "main",
-    (text) => {
-      quotedSnippet.set({ msgId: "menu", text });
-      focusComposer();
-    },
-  );
   const blockedIds = computed(() => {
     const queued = props.queuedChiefIds();
     const out = new Set<string>();
@@ -870,23 +850,16 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
                           <If when={isUser() ? null : connectorCardOf(m().content)}>{(card) => <ConnectorCard card={card()} />}</If>
                           <If when={isUser() ? null : projectCreateCardOf(m().content)}>{(card) => <CreateProjectCard card={card()} />}</If>
                           <If when={!isUser() && !isCardMessage(m().content) && !takeoverCard() && text().length > 0}>
-                            <View
-                              selectable={!e().pureAttachments}
-                              onSelectionChange={e().pureAttachments ? undefined : selectionHandlers.onSelectionChange}
-                              contextMenu={e().pureAttachments ? undefined : selectionHandlers.contextMenu}
-                              class="w-full"
-                            >
-                              <AssistantReply
-                                text={text()}
-                                msgId={m().id}
-                                at={m().createdAt}
-                                leadsOn={props.leadsOn(tail().id)}
-                                awaited={e().memberIds.includes(props.awaitedReply() ?? "") && !props.question()}
-                                interrupted={props.chiefWorkState(tail().id, workTrace().steps) === "stopped"}
-                                tokenUsage={tail().tokenUsage ?? undefined}
-                                reports={props.reportedTasks().forReply.get(tail().id)}
-                              />
-                            </View>
+                            <AssistantReply
+                              text={text()}
+                              msgId={m().id}
+                              at={m().createdAt}
+                              leadsOn={props.leadsOn(tail().id)}
+                              awaited={e().memberIds.includes(props.awaitedReply() ?? "") && !props.question()}
+                              interrupted={props.chiefWorkState(tail().id, workTrace().steps) === "stopped"}
+                              tokenUsage={tail().tokenUsage ?? undefined}
+                              reports={props.reportedTasks().forReply.get(tail().id)}
+                            />
                           </If>
                           </View>
                         </If>
@@ -939,14 +912,7 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
               </Arriving>
             </If>
             <If when={liveStreamText().length > 0}>
-              <View
-                selectable
-                onSelectionChange={selectionHandlers.onSelectionChange}
-                contextMenu={selectionHandlers.contextMenu}
-                class="w-full"
-              >
-                <LiveReply text={liveStreamText()} onTouch={props.holdStill} reserveActions />
-              </View>
+              <LiveReply text={liveStreamText()} onTouch={props.holdStill} reserveActions />
             </If>
           </View>
         </If>

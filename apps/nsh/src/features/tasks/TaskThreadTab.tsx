@@ -40,11 +40,10 @@ import {
   latestTurnReplyKey,
 } from "../../lib/transcript-follow";
 import {
-  createSelectionHandlers,
   createTranscriptScroller,
   usePaneArea,
 } from "../../lib/transcript-pane";
-import { TranscriptQuoteContext } from "../../lib/transcript-quote";
+import { createTranscriptQuote, TranscriptQuoteContext } from "../../lib/transcript-quote";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { createScopedComposer } from "../../lib/use-scoped-composer";
@@ -645,11 +644,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     quoted.set(snippet);
     focusTaskComposer();
   };
-  const selectionHandlers = createSelectionHandlers(
-    () => selectionSource,
-    (text) => handleQuote({ msgId: "menu", text }),
-    () => void pane.refresh(),
-  );
+  const transcriptQuote = createTranscriptQuote(() => selectionSource, handleQuote, () => void pane.refresh());
 
   const shortcutTargetId = `task-thread:${props.todoId}`;
   cleanup(
@@ -719,7 +714,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   );
 
   return (
-    <TranscriptQuoteContext.Provider value={{ onQuote: handleQuote }}>
+    <TranscriptQuoteContext.Provider value={transcriptQuote}>
       <View
         testID={`task-thread-tab-${props.todoId}`}
         ref={(ref) => {
@@ -792,9 +787,6 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     earlierLoading: () => !helper() && isOar() && thread().earlierLoading,
                     earlierError: () => (!helper() && isOar() ? thread().earlierError : null),
                     onRetryEarlier: () => triggerEarlierLoad(true),
-                    selectionSource,
-                    onQuoteSelection: (text) => handleQuote({ msgId: "menu", text }),
-                    onSelectionRefresh: () => void pane.refresh(),
                     onAssistantView: (key, view) => {
                       if (view) assistantViews.set(key, view);
                       else assistantViews.delete(key);
@@ -829,7 +821,6 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                         firstUserIdx={firstUserIdx}
                         taskOrigin={taskOrigin}
                         drawnPages={taskDrawnPages}
-                        selectionHandlers={selectionHandlers}
                         onAssistantView={(key, el) => {
                           if (el) assistantViews.set(key, el);
                           else assistantViews.delete(key);

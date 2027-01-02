@@ -801,7 +801,7 @@ export function UserBubble(props: {
           label: t("convPane.quoteFollowup"),
           symbol: "quote.bubble",
           onSelect: () => {
-            const snippet = { msgId: props.findKey ?? "user", text: payload.slice(0, 200) };
+            const snippet = { msgId: props.findKey ?? "user", text: payload };
             if (quoteHandler) quoteHandler.onQuote(snippet);
             else quotedSnippet.set(snippet);
           },
@@ -885,7 +885,12 @@ export function UserBubble(props: {
             <SentNotes notes={notes()} onOpen={(note) => void openAttachment(note, notes())} />
           </If>
           <If when={quoted().body.length > 0 || (!quoted().quote && notes().length === 0)}>
-            <View selectable onContextMenu={openBubbleMenu} class="min-w-0 max-w-full">
+            <View
+              selectable
+              onSelectionChange={quoteHandler?.onSelectionChange}
+              onContextMenu={openBubbleMenu}
+              class="min-w-0 max-w-full"
+            >
               <FindableText
                 findKey={props.findKey}
                 plain={wordsOf(quoted().body || (hasBriefing() ? props.briefing!.trim() : ""))}

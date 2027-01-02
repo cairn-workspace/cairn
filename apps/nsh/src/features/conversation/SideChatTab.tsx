@@ -27,11 +27,10 @@ import {
   createTranscriptScrollState,
 } from "../../lib/transcript-follow";
 import {
-  createSelectionHandlers,
   createTranscriptScroller,
   usePaneArea,
 } from "../../lib/transcript-pane";
-import { TranscriptQuoteContext } from "../../lib/transcript-quote";
+import { createTranscriptQuote, TranscriptQuoteContext } from "../../lib/transcript-quote";
 import { createScopedComposer } from "../../lib/use-scoped-composer";
 import { createVoiceInput } from "../../lib/voice-input";
 import {
@@ -326,14 +325,10 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
     quoted.set(snippet);
     composer.editor.focus();
   };
-  const selectionHandlers = createSelectionHandlers(
-    selectionSource,
-    (text) => handleQuote({ msgId: "menu", text }),
-    () => void pane.refresh(),
-  );
+  const transcriptQuote = createTranscriptQuote(selectionSource, handleQuote, () => void pane.refresh());
 
   return (
-    <TranscriptQuoteContext.Provider value={{ onQuote: handleQuote }}>
+    <TranscriptQuoteContext.Provider value={transcriptQuote}>
       <View
         testID="side-chat-tab"
         focusable
@@ -366,7 +361,6 @@ export function SideChatTab(props: { scope?: string; active?: boolean }) {
           <SideChatTranscriptBody
             turns={turns}
             drawnPages={turnPages}
-            selectionHandlers={selectionHandlers}
             onReplyView={(key, el) => {
               if (el) replyViews.set(key, el);
               else replyViews.delete(key);
