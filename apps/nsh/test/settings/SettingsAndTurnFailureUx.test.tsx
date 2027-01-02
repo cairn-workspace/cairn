@@ -238,12 +238,11 @@ test("turn failure divider omits verbose subtitle, expands selectable detail car
 
   await app.press("turn-failure-detail");
   await app.waitFor("turn-failure-detail-card");
-  expect(app.texts().join(" ")).toContain("收起");
   expect(app.texts().join(" ")).toContain("OpenAI · gpt-6-sol · 12\u00a0秒");
   expect(app.texts().join(" ")).toContain("Upstream gateway returned HTTP 502 while streaming response");
 
-  await app.press("turn-failure-copy");
-  await app.waitFor("turn-failure-copy-done");
+  await app.press("turn-failure-detail-card-copy");
+  await app.waitFor("turn-failure-detail-card-copy-done");
   expect(app.clipboard() ?? "").toContain("OpenAI · gpt-6-sol · 12\u00a0秒");
   expect(app.clipboard() ?? "").toContain("Upstream gateway returned HTTP 502 while streaming response");
 

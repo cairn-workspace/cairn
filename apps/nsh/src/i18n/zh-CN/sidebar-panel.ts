@@ -132,7 +132,7 @@ export const zhCNSidebarPanel = {
   "taskLimit.reason.historyCannotMove": "当前会话无法自动迁移",
   "taskLimit.reason.ownerChangedSelection": "已手动切选账号",
   "quotaResume.cancelButton": "不自动继续",
-  "quotaResume.cancelLine": "取消",
+  "quotaResume.cancelLine": "取消自动继续",
   "quotaResume.enableButton": "自动继续",
   "quotaResume.failed": "更新自动继续失败：{message}",
 
