@@ -54,7 +54,6 @@ const start = (network: Record<string, Route>, height = 820) => {
       ...ws.network,
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
-      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       ...network,
     },
@@ -169,38 +168,6 @@ test("an expired cursor reloads the session's records from the server", async ()
   await app.press("worker-row-t1");
   await app.waitFor("重建后的记录");
   expect(app.shows("旧记录")).toBe(false);
-});
-
-test("an open helper keeps updating, and its status follows the server", async () => {
-  let status = "active";
-  const helper = { id: "agent-123456", parentSessionId: "oar-1", kind: "helper", runtime: "pi" };
-  const app = await start({
-    "GET *api/oar/sessions?kind=helper*": () => ({
-      status: 200,
-      body: { sessions: [{ ...helper, status }] },
-    }),
-    "GET *api/oar/sessions/oar-1/records*": page(rec("oar-1", 1, "assistant", { text: "父任务" })),
-    "GET *api/oar/sessions/oar-1/events*": sse([]),
-    "GET *api/oar/sessions/agent-123456/records*": page(
-      rec(helper.id, 1, "tool", { tool: "bash", callId: "b", stage: "started", command: "pwd" }),
-    ),
-    "GET *api/oar/sessions/agent-123456/events*": () => {
-      status = "completed";
-      return sse([
-        {
-          delay: 200,
-          body: frame(
-            rec(helper.id, 2, "tool", { callId: "b", stage: "ended", result: "ok", content: "/helper" }),
-            rec(helper.id, 3, "assistant", { text: "助手已完成" }),
-            rec(helper.id, 4, "lifecycle", { event: "turn_ended" }),
-          ),
-        },
-      ]);
-    },
-  });
-  await app.waitFor("worker-row-t1");
-  await app.press("worker-row-t1");
-  expect(app.shows("show-helpers")).toBe(false);
 });
 
 test("a message sent to a running worker shows once, before and after the worker echoes it", async () => {

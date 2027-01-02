@@ -45,7 +45,6 @@ test("fresh client signs in with owner password, approves a pending machine enro
         return { status: 200, body: BOOTSTRAP };
       },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
-      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       "GET *api/teams/team-demo/machine-enrollments": () => ({
         status: 200,
@@ -117,7 +116,6 @@ test("denying a pending machine enrollment calls reject endpoint and dismisses t
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
-      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       "GET *api/teams/team-demo/machine-enrollments": () => ({
         status: 200,
@@ -172,7 +170,6 @@ test("sign out still clears local credentials when server revoke fails", async (
     network: {
       "GET *api/bootstrap": { status: 200, body: BOOTSTRAP },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
-      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       "GET *api/teams/team-demo/machine-enrollments": { status: 200, body: { enrollments: [] } },
       "POST *api/auth/signout*": { status: 500, body: { error: "server down" } },

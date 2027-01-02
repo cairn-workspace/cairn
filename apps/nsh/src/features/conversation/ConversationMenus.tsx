@@ -6,23 +6,15 @@ import type { CairnTodo, RightTabId } from "../../api/types";
 import { t } from "../../i18n";
 import { taskOriginConversation } from "../../lib/task-origin";
 import { taskStanding } from "../../lib/task-standing";
-import type { TaskAccountState } from "../../lib/task-account";
-import { childrenOf, projectConversationTimeline } from "../../lib/work-trace";
 import {
   activeView,
   RIGHT_TAB_LABELS,
   appZoom,
   bootstrapData,
-  closeTaskThreadHelper,
   currentConversationId,
   currentProject,
   currentTodo,
-  helperSessions,
-  helperView,
-  inspectTaskThreadHelper,
-  taskThreadOf,
   loadCurrentMessages,
-  nativeAgents,
   openPhoneDrawer,
   openSettings,
   pickAndUploadFiles,
@@ -42,21 +34,18 @@ import {
 import { dimmedBehind } from "../../ui/app-focus";
 import { Icon } from "../../ui/icons";
 import { copyThreadLink, renamingTask } from "../../ui/task-menu";
-import { SkeletonMessages } from "../../ui/loading";
 import { NativeTooltip } from "../../ui/native-tooltip";
 import { StateSign } from "../../ui/state-sign";
 import { signOf } from "../tasks/TaskGroup";
 import { OptionDetail, OptionRow } from "../../ui/option-row";
 import { rightSlide, sidebarSlide } from "../../ui/panel-slide";
 import { GlassFill } from "../../ui/glass-fill";
-import { GlassCircleButton, glassCapsuleStyle, NativePopover, NativePressButton } from "../../ui/primitives";
+import { GlassCircleButton, NativePopover, NativePressButton } from "../../ui/primitives";
 import { SearchField } from "../../ui/search-field";
 import { glassOverPage, OPTION_ROW, SURFACE_PRESETS, surfaceShellClass } from "../../ui/surface-tokens";
 import { PhoneBack, TopBar } from "../../ui/top-bar";
 import { hostWindow } from "../../ui/host-window";
-import { OarRecordRow } from "./ConversationMessageParts";
 import { COLLAPSED_ACTIONS_RIGHT } from "../shell/Sidebar";
-import { traceText } from "./WorkTrace";
 
 export interface ComposerAction {
   id: string;
@@ -245,91 +234,6 @@ export function ComposerPlusMenu(props: {
   );
 }
 
-const helperState = (status = "") => traceText().helperStates[status] ?? status;
-
-export function WorkerHelpersMenu() {
-  const sessions = () => childrenOf(currentTodo()?.oarSessionId ?? "", helperSessions());
-  return (
-    <If when={sessions().length > 0 || nativeAgents().length > 0}>
-      <MenuButton
-        testID="show-helpers"
-        style={glassCapsuleStyle}
-        class="group h-7 px-2.5 flex-row items-center gap-1 hover:bg-foreground/[0.055]"
-        items={() => [
-          ...sessions().map((h) => ({
-            label: h.runtime + " · " + helperState(h.status) + " · " + h.id.slice(-6),
-            onSelect: () => {
-              const todo = currentTodo();
-              if (todo) void inspectTaskThreadHelper(todo.id, h);
-            },
-          })),
-          ...nativeAgents().map((path) => ({ label: t("convMenu.builtinPrefix", { path: path.join(" / ") }), disabled: true })),
-        ]}
-      >
-        <GlassFill corner={999} pressable />
-        <Text class="text-[12px] font-medium text-muted-foreground">
-          {[
-            t("convMenu.assistantCount", { count: sessions().length }),
-            ...(nativeAgents().length ? [t("convMenu.builtinCount", { count: nativeAgents().length })] : []),
-          ].join(" · ")}
-        </Text>
-      </MenuButton>
-    </If>
-  );
-}
-
-export function HelperTrace(props: {
-  todo: () => CairnTodo | null | undefined;
-  onAssistantView?: (key: string, view: ViewRef | null) => void;
-}) {
-  const h = () => {
-    const todo = props.todo();
-    return todo ? taskThreadOf(todo.id).helperView : null;
-  };
-  return (
-    <If when={h()}>
-      <View class="gap-3 w-full" testID="helper-inspector">
-        <Button
-          testID="close-helper"
-          onPress={() => {
-            const todo = props.todo();
-            if (todo) closeTaskThreadHelper(todo.id);
-          }}
-          class="self-start flex-row gap-1 items-center"
-        >
-          <Icon name="chevron-left" size={16} tone="muted" />
-          <Text class="text-[14px] text-muted-foreground">
-            {traceText().helperBack}　/　{traceText().helper} · {h()?.session.runtime} · {helperState(h()?.session.status)}
-          </Text>
-        </Button>
-        <If when={h()?.error}>
-          <Text class="text-[14px] text-status-error">{h()?.error}</Text>
-        </If>
-        <If when={h()?.loading}>
-          <SkeletonMessages label={t("convMenu.loadingSessions")} />
-        </If>
-        <If when={!h()?.loading && !h()?.error && !h()?.records.length}>
-          <Text class="text-[14px] text-muted-foreground">{t("convMenu.emptySessions")}</Text>
-        </If>
-        <Each
-          of={projectConversationTimeline({ mode: "worker", records: h()?.records ?? [], active: h()?.session.status === "active" }).items}
-          key={(r) => r.key}
-        >
-          {(item) => (
-            <View
-              ref={(el) => {
-                if (item().kind === "assistant") props?.onAssistantView?.(item().key, el ?? null);
-              }}
-            >
-              <OarRecordRow item={item()} />
-            </View>
-          )}
-        </Each>
-      </View>
-    </If>
-  );
-}
-
 export function ThreadTitleMenu(props: { title: string; onCopyConversation: () => void }) {
   return (
     <MenuButton
@@ -440,9 +344,6 @@ export function ConversationTopBar(props: { title: () => string; onCopyConversat
         <View class="min-w-0 flex-1 flex-row items-center justify-center px-2">
           <ThreadTitleMenu title={props.title()} onCopyConversation={props.onCopyConversation} />
         </View>
-        <If when={activeView().kind === "worker" && currentTodo()}>
-          <WorkerHelpersMenu />
-        </If>
         <View
           testID="phone-top-actions-capsule"
           style={{ ...SURFACE_PRESETS.capsule, ...glassOverPage(), height: 44 }}
@@ -482,7 +383,7 @@ export function ConversationTopBar(props: { title: () => string; onCopyConversat
           <If when={!sidebarOpen()}>
             <View class="shrink-0" style={{ width: collapsedTitleRoom() }} />
           </If>
-          <If when={activeView().kind === "worker" && !helperView() ? taskOriginConversation(currentTodo(), bootstrapData(), traceLocale()) : null}>
+          <If when={activeView().kind === "worker" ? taskOriginConversation(currentTodo(), bootstrapData(), traceLocale()) : null}>
             {(origin) => (
               <View class="flex-row items-center gap-1 shrink-0 max-w-[200px]">
                 <Button
@@ -499,14 +400,11 @@ export function ConversationTopBar(props: { title: () => string; onCopyConversat
             )}
           </If>
           <ThreadTitleMenu title={props.title()} onCopyConversation={props.onCopyConversation} />
-          <If when={activeView().kind === "worker" && currentTodo() && !helperView()}>
+          <If when={activeView().kind === "worker" && currentTodo()}>
             <TaskStateButton todo={currentTodo()!} />
           </If>
         </View>
         <View class="flex-row items-center gap-1.5 shrink-0" style={rightSlide.rider(RIGHT_TOGGLE_ROOM - rightWidth())}>
-          <If when={activeView().kind === "worker" && currentTodo()}>
-            <WorkerHelpersMenu />
-          </If>
           <If when={!rightOpen()}>
             <View class="w-9 shrink-0" />
           </If>

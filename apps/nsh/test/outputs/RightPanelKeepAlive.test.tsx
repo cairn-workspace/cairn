@@ -36,7 +36,6 @@ const makeNetwork = (pageCount: number) => {
         ],
       },
     },
-    "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
     "GET *api/oar/sessions/*/records*": { status: 200, body: { records: [], summary: {}, latestGlobalSeq: 0 } },
     "GET *api/threads/*/design": { status: 200, body: { pages } },
     "GET *api/todos/*/design": { status: 200, body: { pages } },

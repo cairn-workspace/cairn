@@ -1035,13 +1035,9 @@ export type ChildSession = {
   id: string;
   kind: string;
   runtime: string;
-  parentSessionId?: string | null;
   parentChiefThreadId?: string | null;
   status: string;
 };
-export function childrenOf(parent: string, sessions: ChildSession[]) {
-  return sessions.filter((s) => s.kind === "helper" && s.parentSessionId === parent);
-}
 
 export type WorkTraceSource =
   | { kind: "placed"; work: PlacedWork }

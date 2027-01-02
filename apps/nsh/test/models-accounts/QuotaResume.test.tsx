@@ -121,7 +121,6 @@ test("quota-paused task shows recovery time and lets the user cancel and re-enab
       "GET *api/bootstrap": () => ({ status: 200, body: quotaPausedBootstrap(armedAt) }),
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *oar/sessions/sess-1/records*": {
         status: 200,
         body: { records: [], summary: { subagentPaths: [] }, latestGlobalSeq: 0 },
@@ -204,7 +203,6 @@ test("switching the model from a paused task changes that task, and offers to si
       "GET *api/bootstrap": { status: 200, body: bootstrap },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *oar/sessions/sess-1/records*": {
         status: 200,
         body: { records: [], summary: { subagentPaths: [] }, latestGlobalSeq: 0 },

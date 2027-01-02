@@ -45,7 +45,6 @@ const start = () =>
         },
       },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
     },
   });
 

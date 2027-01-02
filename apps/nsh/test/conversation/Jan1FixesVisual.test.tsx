@@ -99,7 +99,6 @@ test("Jan 1 main page fixes: consistent help icon, muted hover duration, visible
       ...ws.network,
       "GET *api/bootstrap": { status: 200, body: bootstrap },
       "GET *api/conversations/*": { status: 200, body: { messages } },
-      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [{ id: "co-1", kind: "coordinator", runtime: "claude", status: "active", parentChiefThreadId: "coord-1" }] } },
       "GET *api/oar/sessions/co-1/records*": {
         status: 200,

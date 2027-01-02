@@ -20,9 +20,7 @@ export const enUSApiStoreB: Record<keyof typeof zhCNApiStoreB, string> = {
   "storeModels.subscriptionConn": "Subscription",
   "storeModels.switchFailed": "Model switch failed: {message}",
 
-  "storeOar.helperLoadFailed": "Failed to load the sub-task",
   "storeOar.stepsLoadFailed": "Failed to load main thread steps",
-  "storeOar.helpersListFailed": "Failed to load the sub-tasks",
   "storeOar.handoffTargetsFailed": "Failed to load available runners: {message}",
   "storeOar.handoffPrefix": "Switched to",
   "storeOar.handoffSuffix": "to continue",

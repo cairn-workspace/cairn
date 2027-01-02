@@ -24,7 +24,6 @@ test("main page renders visible left and right pane divider lines", async () => 
       },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
     },
   });
   await app.waitFor("sidebar-divider", { timeout: 8000 });

@@ -104,7 +104,6 @@ test("visual acceptance: system inputs render as calm expandable dividers instea
       ...ws.network,
       "GET *api/bootstrap": { status: 200, body: bootstrap },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
-      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions/oar-sys-1/records*": {
         status: 200,

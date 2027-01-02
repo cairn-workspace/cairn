@@ -11,7 +11,6 @@ export interface CachedOarSessionSnapshot {
   readonly sessionId: string;
   readonly records: OarStreamRecord[];
   readonly latestGlobalSeq: number;
-  readonly nativeAgents: string[][];
   readonly session: CairnOarSession | null;
   readonly earlierNextBeforeSeq: number | null;
   readonly earlierExhausted: boolean;
@@ -61,7 +60,6 @@ export type IncrementalOarFetchResult =
       readonly mode: "delta";
       readonly records: OarStreamRecord[];
       readonly latestGlobalSeq: number;
-      readonly nativeAgents: string[][];
     }
   | {
       readonly mode: "reset";
@@ -75,21 +73,19 @@ export async function fetchIncrementalOarRecords(
   let cursor = afterSeq;
   let collected: OarStreamRecord[] = [];
   let latestGlobalSeq = afterSeq;
-  let nativeAgents: string[][] = [];
   for (let pageIndex = 0; pageIndex < INCREMENTAL_MAX_PAGES; pageIndex += 1) {
     const page = await fetchOarRecords(host, sessionId, INCREMENTAL_PAGE_LIMIT, undefined, cursor);
     if (page.latestGlobalSeq < afterSeq) {
       return { mode: "reset" };
     }
     latestGlobalSeq = Math.max(latestGlobalSeq, page.latestGlobalSeq);
-    nativeAgents = page.nativeAgents;
     if (page.records.length === 0) {
-      return { mode: "delta", records: collected, latestGlobalSeq, nativeAgents };
+      return { mode: "delta", records: collected, latestGlobalSeq };
     }
     collected = collected.length === 0 ? page.records : mergeRecords(collected, page.records);
     const tailSeq = Math.max(cursor, lastSeqIn(collected));
     if (tailSeq >= page.latestGlobalSeq || page.records.length < INCREMENTAL_PAGE_LIMIT) {
-      return { mode: "delta", records: collected, latestGlobalSeq: Math.max(latestGlobalSeq, tailSeq), nativeAgents };
+      return { mode: "delta", records: collected, latestGlobalSeq: Math.max(latestGlobalSeq, tailSeq) };
     }
     if (tailSeq <= cursor) {
       return { mode: "reset" };

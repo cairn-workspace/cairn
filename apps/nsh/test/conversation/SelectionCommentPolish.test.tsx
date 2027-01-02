@@ -50,7 +50,6 @@ test("SelectionCommentOverlay uses shared composer pill, expands on multiline, a
         return { status: 201, body: {} };
       },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
     },
   });
 

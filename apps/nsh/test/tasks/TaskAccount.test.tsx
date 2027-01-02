@@ -99,7 +99,6 @@ async function openWorkerTask(bootstrap: ReturnType<typeof workerBootstrap>, ext
       "GET *api/bootstrap": { status: 200, body: bootstrap },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *oar/sessions/sess-1/records*": { status: 200, body: { records: [], summary: { subagentPaths: [] }, latestGlobalSeq: 0 } },
       "GET *oar/sessions/sess-1/model": { status: 200, body: { effective: { provider: "anthropic", modelId: "claude-sonnet-4-6" } } },
       "GET *oar/sessions/sess-1": {
@@ -268,7 +267,6 @@ test("signed-in single-account CodeBuddy with a per-model hold hides sign-in but
       "GET *api/bootstrap": { status: 200, body: cbBoot },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *oar/sessions/sess-cb/records*": { status: 200, body: { records: [], summary: { subagentPaths: [] }, latestGlobalSeq: 0 } },
       "GET *oar/sessions/sess-cb/model": { status: 200, body: { effective: { provider: "codebuddy", modelId: "hy4.1-flash" } } },
       "GET *oar/sessions/sess-cb": {

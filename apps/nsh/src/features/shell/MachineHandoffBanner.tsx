@@ -1,4 +1,4 @@
-import { computed, effect, Text, untracked, View } from "nsh";
+import { effect, Text, untracked, View } from "nsh";
 import type { CairnTodo } from "../../api/types";
 import { t } from "../../i18n";
 import { deviceName } from "../../lib/format";
@@ -15,14 +15,13 @@ import { DividerAction, EventDivider } from "../../ui/event-divider";
 export function MachineHandoffBanner(props: { todo: () => CairnTodo | null | undefined }) {
   const todoId = () => props.todo()?.id ?? "";
   const thread = () => taskThreadOf(todoId());
-  const helperOpen = computed(() => Boolean(taskThreadOf(todoId()).helperView));
   const offlineMachine = () =>
     findOfflineWorkerMachine(props.todo() ?? null, bootstrapData()?.machines ?? []);
   let lastKey = "";
 
   effect(() => {
     const todo = props.todo();
-    const sessionId = !helperOpen() ? (todo?.oarSessionId ?? null) : null;
+    const sessionId = todo?.oarSessionId ?? null;
     const offline = offlineMachine();
     const key = `${sessionId ?? ""}|${offline?.id ?? ""}`;
     if (key === lastKey) return;

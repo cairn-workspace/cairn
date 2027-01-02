@@ -61,7 +61,6 @@ test("AccountLoginSheet renders selectable error text, open button, and copy but
       },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *machines/server/accounts": { status: 200, body: { accounts: {} } },
       "POST *machines/m1/accounts/antigravity/login": {
         status: 200,
