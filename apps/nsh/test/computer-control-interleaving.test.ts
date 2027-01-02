@@ -31,19 +31,28 @@ describe("computer-control helpers", () => {
     expect(isLeaseRequiredError(new Error("network timeout"))).toBe(false);
   });
 
-  test("normalizeBrowserUrl normalizes valid URLs and rejects invalid inputs", () => {
+  test("normalizeBrowserUrl matches Chrome omnibox URL vs Google search parsing and rejects unsafe schemes", () => {
     expect(normalizeBrowserUrl("  example.com  ")).toBe("https://example.com/");
     expect(normalizeBrowserUrl("localhost:3000/app")).toBe("http://localhost:3000/app");
+    expect(normalizeBrowserUrl("127.0.0.1:8080/health")).toBe("http://127.0.0.1:8080/health");
+    expect(normalizeBrowserUrl("[::1]:3000/app")).toBe("http://[::1]:3000/app");
     expect(normalizeBrowserUrl("http://mac-mini.tail-demo.example.com/path")).toBe(
       "http://mac-mini.tail-demo.example.com/path",
     );
     expect(normalizeBrowserUrl("https://github.com/cairn-workspace/cairn")).toBe(
       "https://github.com/cairn-workspace/cairn",
     );
+    expect(normalizeBrowserUrl("123")).toBe("https://www.google.com/search?q=123");
+    expect(normalizeBrowserUrl("123.45")).toBe("https://www.google.com/search?q=123.45");
+    expect(normalizeBrowserUrl("999.999.999.999")).toBe("https://www.google.com/search?q=999.999.999.999");
+    expect(normalizeBrowserUrl("hello")).toBe("https://www.google.com/search?q=hello");
+    expect(normalizeBrowserUrl("天气")).toBe("https://www.google.com/search?q=%E5%A4%A9%E6%B0%94");
+    expect(normalizeBrowserUrl("not a url")).toBe("https://www.google.com/search?q=not%20a%20url");
+    expect(normalizeBrowserUrl("user@example.com")).toBe("https://www.google.com/search?q=user%40example.com");
     expect(normalizeBrowserUrl("")).toBeNull();
     expect(normalizeBrowserUrl("   ")).toBeNull();
-    expect(normalizeBrowserUrl("not a url")).toBeNull();
     expect(normalizeBrowserUrl("javascript:alert(1)")).toBeNull();
+    expect(normalizeBrowserUrl("javascript: alert(1)")).toBeNull();
     expect(normalizeBrowserUrl("ftp://example.com/file")).toBeNull();
   });
 

@@ -353,7 +353,7 @@ test("browser toolbar shows blank-page hint on fresh browser, validates URLs, an
     actionButtonTestIds: ["browser-nav-back", "browser-tab-new"],
   });
   await auto.app.clear("browser-url-input");
-  await auto.app.type("browser-url-input", "not a valid url");
+  await auto.app.type("browser-url-input", "javascript:alert(1)");
   await auto.app.keyboard.press("enter");
   await auto.app.waitFor("browser-nav-error");
   assertZeroLayoutShift(
@@ -393,22 +393,41 @@ test("browser toolbar shows blank-page hint on fresh browser, validates URLs, an
   await auto.app.waitFor("browser-tab-t2");
   await auto.app.waitFor("browser-blank-overlay");
 
-  await auto.app.press("browser-tab-t1");
+  const closeT1 = auto.app.layout("browser-tab-close-t1");
+  const titleT1 = auto.app.layout("browser-tab-t1");
+  const closeT2 = auto.app.layout("browser-tab-close-t2");
+  const urlInputRect = auto.app.layout("browser-url-input");
+  if (!closeT1 || !titleT1 || !closeT2 || !urlInputRect) {
+    throw new Error("Expected browser tab close and label rects to be present");
+  }
+  expect(closeT1.x).toBeLessThan(titleT1.x);
+  expect(closeT2.x).toBeLessThan(urlInputRect.x);
+
+  await auto.app.clear("browser-url-input");
+  await auto.app.type("browser-url-input", "123");
+  await auto.app.keyboard.press("enter");
   await auto.app.waitUntil(() => auto.browserActions().length === 6);
-  expect(auto.browserActions()[5]).toEqual({ action: "tab_select", target: "t1" });
+  expect(auto.browserActions()[5]).toEqual({
+    action: "open",
+    url: "https://www.google.com/search?q=123",
+  });
+
+  await auto.app.press("browser-tab-t1");
+  await auto.app.waitUntil(() => auto.browserActions().length === 7);
+  expect(auto.browserActions()[6]).toEqual({ action: "tab_select", target: "t1" });
 
   await auto.app.press("browser-tab-close-t2");
-  await auto.app.waitUntil(() => auto.browserActions().length === 7);
-  expect(auto.browserActions()[6]).toEqual({ action: "tab_close", target: "t2" });
+  await auto.app.waitUntil(() => auto.browserActions().length === 8);
+  expect(auto.browserActions()[7]).toEqual({ action: "tab_close", target: "t2" });
   await auto.app.waitUntil(() => !auto.app.shows("browser-tab-t2"));
 
   // Dedicated shortcut Option+Cmd+T opens a new browser tab instead of hijacking global Cmd+T.
   await auto.app.keyboard.press("mod+alt+t");
-  await auto.app.waitUntil(() => auto.browserActions().length === 8);
-  expect(auto.browserActions()[7]).toEqual({ action: "tab_new" });
+  await auto.app.waitUntil(() => auto.browserActions().length === 9);
+  expect(auto.browserActions()[8]).toEqual({ action: "tab_new" });
   await auto.app.waitFor("browser-tab-t3");
   await auto.app.press("browser-tab-close-t3");
-  await auto.app.waitUntil(() => auto.browserActions().length === 9);
+  await auto.app.waitUntil(() => auto.browserActions().length === 10);
   await auto.app.waitUntil(() => !auto.app.shows("browser-tab-t3"));
 });
 
