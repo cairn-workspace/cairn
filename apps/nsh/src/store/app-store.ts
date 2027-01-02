@@ -287,7 +287,7 @@ export {
   denyMachineEnrollment,
   dismissMachineEnrollment,
 } from "./app-store/machines";
-export { requestQuotaEnsureFresh } from "./app-store/quota-ensure";
+export { refreshQuotaOnShow, requestQuotaEnsureFresh } from "./app-store/quota-ensure";
 export type {
   LoginSheetWindow,
   AccountLogin,

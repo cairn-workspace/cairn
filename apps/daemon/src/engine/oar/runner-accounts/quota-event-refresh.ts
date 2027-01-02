@@ -24,7 +24,9 @@ import {
   normalizeUsageWindows,
 } from './usage-record.js';
 
+/** How long a successful read counts as fresh: for an event nobody asked for, and for an owner who opens the accounts or presses refresh. */
 const EVENT_QUOTA_COOLDOWN_MS = 10 * 60_000;
+const OWNER_ASKED_COOLDOWN_MS = 60_000;
 const EVENT_QUOTA_FAILURE_BASE_COOLDOWN_MS = 60_000;
 const EVENT_QUOTA_FAILURE_MAX_COOLDOWN_MS = 5 * 60_000;
 const EVENT_QUOTA_EXHAUSTED_MIN_INTERVAL_MS = 60_000;
@@ -56,6 +58,12 @@ type QuotaSyncErrorKind = NonNullable<MachineAccountQuotaSync['lastError']>;
 
 export type EventQuotaTrigger =
   'panel_open' | 'workbench_visible' | 'tray_open' | 'manual_refresh' | 'exhausted';
+
+const OWNER_ASKED: ReadonlySet<EventQuotaTrigger> = new Set([
+  'panel_open',
+  'tray_open',
+  'manual_refresh',
+]);
 
 type EventQuotaSkipReason =
   | 'inflight'
@@ -146,7 +154,9 @@ function decideEventQuotaGate(input: EventQuotaGateInput): EventQuotaGateDecisio
   const cooldownMs =
     input.consecutiveFailures > 0
       ? failureCooldownMs(input.consecutiveFailures)
-      : EVENT_QUOTA_COOLDOWN_MS;
+      : OWNER_ASKED.has(input.trigger)
+        ? OWNER_ASKED_COOLDOWN_MS
+        : EVENT_QUOTA_COOLDOWN_MS;
   if (elapsedMs >= cooldownMs) {
     return { action: 'probe' };
   }

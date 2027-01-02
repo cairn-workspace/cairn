@@ -48,6 +48,18 @@ test("createQuotaEnsureGate coalesces open within 30s, foreground within 10m, ma
   expect(sent[3]?.body).toEqual({ trigger: "manual_refresh" });
 });
 
+test("opening one machine never holds back the next one", () => {
+  const clock = 1_000;
+  const sent: QuotaEnsureBody[] = [];
+  const gate = createQuotaEnsureGate({ now: () => clock, post: async (body) => void sent.push(body) });
+  expect(gate.open("panel_open", ["m1"])).toBe(true);
+  expect(gate.open("panel_open", ["m2"])).toBe(true);
+  expect(gate.open("panel_open", ["m1"])).toBe(false);
+  expect(gate.open("panel_open")).toBe(true);
+  expect(gate.open("panel_open", ["m3"])).toBe(false);
+  expect(sent.map((body) => body.machineIds)).toEqual([["m1"], ["m2"], undefined]);
+});
+
 test("createQuotaEnsureGate never self-fires from clock advancement alone without a caller event", async () => {
   let clock = 0;
   let calls = 0;
@@ -74,6 +86,8 @@ test("seeded randomized interleaving property test matches reference oracle and 
     const actual: SentRecord[] = [];
     const expected: SentRecord[] = [];
     let oracleLast: number | null = null;
+    let oracleAll = -Infinity;
+    const oracleTo = new Map<string, number>();
     const gate = createQuotaEnsureGate({
       now: () => clock,
       post: async (body) => {
@@ -87,11 +101,14 @@ test("seeded randomized interleaving property test matches reference oracle and 
       const op = Math.floor(rand() * 5);
       if (op <= 1) {
         const trigger = op === 0 ? "panel_open" : "tray_open";
-        const ids = rand() > 0.5 ? ["m1"] : undefined;
+        const ids = rand() > 0.5 ? [rand() > 0.5 ? "m1" : "m2"] : undefined;
         const fired = gate.open(trigger, ids);
-        const should = oracleLast === null || clock - oracleLast >= 30_000;
+        const should =
+          clock - oracleAll >= 30_000 && (!ids || clock - (oracleTo.get(ids[0]!) ?? -Infinity) >= 30_000);
         expect(fired).toBe(should);
         if (should) {
+          if (ids) oracleTo.set(ids[0]!, clock);
+          else oracleAll = clock;
           expected.push({ t: clock, body: { trigger, ...(ids ? { machineIds: ids } : {}) } });
           oracleLast = clock;
         }
@@ -101,11 +118,13 @@ test("seeded randomized interleaving property test matches reference oracle and 
         expect(fired).toBe(should);
         if (should) {
           expected.push({ t: clock, body: { trigger: "workbench_visible" } });
+          oracleAll = clock;
           oracleLast = clock;
         }
       } else {
         expect(gate.manual()).toBe(true);
         expected.push({ t: clock, body: { trigger: "manual_refresh" } });
+        oracleAll = clock;
         oracleLast = clock;
       }
     }

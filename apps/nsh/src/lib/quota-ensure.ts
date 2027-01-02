@@ -19,11 +19,10 @@ const DEFAULT_COALESCE_MS = 30_000;
 const DEFAULT_FOREGROUND_COOLDOWN_MS = 600_000;
 
 /**
- * Pure, timer-free client coalescer for event-driven Antigravity quota refresh.
- * T1 panel opens coalesce within coalesceMs; T2 foreground focus never fires within
- * foregroundCooldownMs of the last request of any kind; manual top-bar refresh always
- * dispatches and resets both windows. Failures are swallowed by callers and never
- * clear cached bars. No setInterval or trailing timer ever schedules work by itself.
+ * Decides when an account surface asks the runners for fresh quotas. It owns no timer.
+ * Opening a surface asks once per machine within `coalesceMs`; a request for all machines covers each of them.
+ * Window focus asks only when nothing was asked for `foregroundCooldownMs`. The refresh button always asks.
+ * A failed request keeps the last known bars.
  */
 export function createQuotaEnsureGate(options: {
   readonly post: (body: QuotaEnsureBody) => Promise<unknown>;
@@ -34,26 +33,33 @@ export function createQuotaEnsureGate(options: {
   const now = options.now ?? (() => Date.now());
   const coalesceMs = options.coalesceMs ?? DEFAULT_COALESCE_MS;
   const foregroundCooldownMs = options.foregroundCooldownMs ?? DEFAULT_FOREGROUND_COOLDOWN_MS;
-  let lastSentAt: number | null = null;
+  const NEVER = Number.NEGATIVE_INFINITY;
+  const sentTo = new Map<string, number>();
+  let allSentAt = NEVER;
+  let lastSentAt = NEVER;
 
   const send = (body: QuotaEnsureBody) => {
     lastSentAt = now();
+    if (body.machineIds) for (const id of body.machineIds) sentTo.set(id, lastSentAt);
+    else allSentAt = lastSentAt;
     void options.post(body).catch(() => undefined);
   };
+  const isRecent = (at: number) => now() - at < coalesceMs;
 
   return {
     open(trigger, machineIds) {
-      const t = now();
-      if (lastSentAt !== null && t - lastSentAt < coalesceMs) return false;
-      send({
-        trigger,
-        ...(machineIds !== undefined && machineIds.length > 0 ? { machineIds } : {}),
-      });
+      if (isRecent(allSentAt)) return false;
+      if (!machineIds?.length) {
+        send({ trigger });
+        return true;
+      }
+      const due = machineIds.filter((id) => !isRecent(sentTo.get(id) ?? NEVER));
+      if (due.length === 0) return false;
+      send({ trigger, machineIds: due });
       return true;
     },
     foreground() {
-      const t = now();
-      if (lastSentAt !== null && t - lastSentAt < foregroundCooldownMs) return false;
+      if (now() - lastSentAt < foregroundCooldownMs) return false;
       send({ trigger: "workbench_visible" });
       return true;
     },
