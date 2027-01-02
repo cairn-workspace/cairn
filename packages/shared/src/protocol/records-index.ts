@@ -19,7 +19,6 @@ import { userRecordSchema } from './user.js';
 
 export * from '../contracts/capabilities.js';
 export * from '../contracts/global-instructions.js';
-export * from '../contracts/merge-gate.js';
 export * from '../contracts/work-policy.js';
 export * from '../models/account-policy.js';
 export * from '../models/account-suspension.js';
@@ -57,6 +56,11 @@ export * from '../tools/composio.js';
 export * from '../tools/connector-directory.js';
 export * from '../tools/diff-glance.js';
 export * from '../tools/document-diff.js';
+export {
+  COMPARE_FILE_STATUSES,
+  type CompareFile,
+  compareFileSchema,
+} from '../tools/git-ops.js';
 export * from '../tools/mcp-connector.js';
 export * from '../tools/mcp-local.js';
 export * from '../tools/skill.js';

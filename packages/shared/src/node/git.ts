@@ -3,11 +3,11 @@ import { createHash } from 'node:crypto';
 import { existsSync, realpathSync, rmSync } from 'node:fs';
 // biome-ignore lint/style/noRestrictedImports: @cairn/shared/git is the sole simple-git seam per OAR vNext §10.5.3
 import { type SimpleGit, type SimpleGitOptions, simpleGit } from 'simple-git';
-import type { CompareFile } from '../contracts/merge-gate.js';
 import { RETRY_PARKED_MARK } from '../protocol/task-failure.js';
 import type {
   BoundGitCredentials,
   CommitIdentity,
+  CompareFile,
   GitCredentialSource,
   GitFileAtRef,
   GitOps,

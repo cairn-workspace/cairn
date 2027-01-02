@@ -545,8 +545,6 @@
     "apps/server/test/memory-unindexed-dedupe.test.ts": 5547,
     "apps/server/test/memory-update-route.test.ts": 438,
     "apps/server/test/memory-vnext-replacement.test.ts": 65,
-    "apps/server/test/merge-gate-imports.test.ts": 22,
-    "apps/server/test/merge-gate-paths-json.test.ts": 1,
     "apps/server/test/merge-gate-tables.test.ts": 9334,
     "apps/server/test/merge-queue-and-stop-task-recovery.test.ts": 157,
     "apps/server/test/merge-queue.test.ts": 1875,

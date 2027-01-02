@@ -33,13 +33,7 @@ const AUDIT_TESTS = [
       'apps/server/test/server-dedupe-guards.test.ts',
     ],
   ],
-  [
-    /^apps\/server\/(src|drizzle)\//,
-    [
-      'apps/server/test/deleted-tables-unreferenced.test.ts',
-      'apps/server/test/merge-gate-imports.test.ts',
-    ],
-  ],
+  [/^apps\/server\/(src|drizzle)\//, ['apps/server/test/deleted-tables-unreferenced.test.ts']],
   [
     /^(?:scripts\/release\/esbuild-bundle-guard\.|apps\/(?:daemon\/build|server\/(?:build|build-info-resolve|pi-rpc-build))\.mjs$)/,
     ['apps/daemon/test/esbuild-bundle-guard.test.ts'],
