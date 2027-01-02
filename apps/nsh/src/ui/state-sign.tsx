@@ -1,5 +1,5 @@
 import { Canvas, type CanvasRenderingContext2D, cleanup, effect, Path2D, reduceMotion, signal, untracked, View } from "nsh";
-import { isCompletedSidebarTodo } from "../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
+import { isArchivedSidebarTodo, isCompletedSidebarTodo } from "../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import type { CairnTodo } from "../api/types";
 import type { ThreadReportPhase } from "../lib/reported-tasks";
 import { mergeState, resultReady, taskTone } from "../lib/task-standing";
