@@ -96,6 +96,7 @@ export function AddRunnerSheet(props: { open: boolean; onClose: () => void }) {
     pickedOrigin.set(initial[0]?.origin ?? "");
     addTab.set("desktop");
     approveCode.set("");
+    peerErrors.set({});
     const host = hostConfig();
     if (!host) return;
     resolvingRoute.set(true);
@@ -124,7 +125,6 @@ export function AddRunnerSheet(props: { open: boolean; onClose: () => void }) {
     if (props.open) {
       openGeneration += 1;
       openedConsentKeys.clear();
-      peerErrors.set({});
       untracked(prepareAdd);
     } else {
       openGeneration += 1;

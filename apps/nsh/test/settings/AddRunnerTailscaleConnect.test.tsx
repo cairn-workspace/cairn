@@ -1,4 +1,5 @@
 import { expect, test } from "nsh/test";
+import { t } from "../../src/i18n";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { open } from "../open-app";
 
@@ -215,14 +216,21 @@ test("Tailscale one-click connect shows busy state, auto-opens approval, finishe
 
   const bootstrapBefore = bootstrapFetches;
   await app.press("tailnet-add-peer-1");
-  await app.waitForText("Connecting…");
+  await app.waitUntil(() => app.texts().some((line) => line.includes(t("machinesSec.tailnetConnecting"))), {
+    timeout: 4000,
+  });
   await app.screenshot(`${shotDir}/01-tailnet-connecting.png`).catch(() => undefined);
 
   await app.waitFor("tailnet-consent-peer-1", { timeout: 6000 });
-  await app.waitForText("Approve in Tailscale to continue", { timeout: 4000 });
+  await app.waitUntil(
+    () => app.texts().some((line) => line.includes(t("machinesSec.tailnetAwaitingApproval"))),
+    { timeout: 4000 },
+  );
   await app.screenshot(`${shotDir}/02-tailnet-awaiting-approval.png`).catch(() => undefined);
 
-  await app.waitForText("Connected", { timeout: 6000 });
+  await app.waitUntil(() => app.texts().some((line) => line.includes(t("machinesSec.connectedBadge"))), {
+    timeout: 6000,
+  });
   expect(app.shows("tailnet-add-peer-1")).toBe(false);
   expect(app.shows("tailnet-consent-peer-1")).toBe(false);
   expect(bootstrapFetches).toBeGreaterThan(bootstrapBefore);
@@ -230,10 +238,15 @@ test("Tailscale one-click connect shows busy state, auto-opens approval, finishe
 
   await app.press("tailnet-add-peer-2");
   await app.waitFor("tailnet-error-peer-2", { timeout: 6000 });
-  await app.waitForText("Tailscale SSH check was not approved in time.", { timeout: 4000 });
+  await app.waitUntil(
+    () => app.texts().some((line) => line.includes("Tailscale SSH check was not approved in time.")),
+    { timeout: 4000 },
+  );
   await app.screenshot(`${shotDir}/04-tailnet-failed-retry.png`).catch(() => undefined);
 
   await app.press("tailnet-add-peer-2");
-  await app.waitForText("Connecting…", { timeout: 4000 });
+  await app.waitUntil(() => app.texts().some((line) => line.includes(t("machinesSec.tailnetConnecting"))), {
+    timeout: 4000,
+  });
   expect(peer2Starts).toBe(2);
 });
