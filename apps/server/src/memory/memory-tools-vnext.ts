@@ -42,6 +42,11 @@ import { reconcileMemoryFts, searchMemoryFts } from './memory-index.js';
 import { recallTerms } from './memory-recall.js';
 import { isFullySupersededMemoryDoc } from './memory-stale-rules.js';
 import { buildOversizedTopicGuidance, MEMORY_TOPIC_MAX_BYTES } from './memory-topic-split.js';
+import {
+  filterMemoryTextAgainstInstructions,
+  readProjectInstructions,
+  stripDuplicateMemoryLines,
+} from './project-instruction-dedupe.js';
 
 export { buildOversizedTopicGuidance, MEMORY_TOPIC_MAX_BYTES };
 
@@ -475,21 +480,45 @@ function writeResult(scope: MemoryScope, result: ReturnType<typeof writeMemoryDo
   };
 }
 
+function skippedWriteResult(
+  scope: MemoryScope,
+  relPath: string,
+  currentVersion: string | null,
+  skippedAlreadyInInstructions: readonly string[],
+) {
+  return {
+    memoryId: memoryDocumentStableId(scope, relPath),
+    path: relPath,
+    version: currentVersion ?? '',
+    previousVersion: currentVersion,
+    changed: false,
+    redacted: false,
+    redactions: 0,
+    promptInjectionsSanitized: 0,
+    ...(skippedAlreadyInInstructions.length > 0 ? { skippedAlreadyInInstructions } : {}),
+  };
+}
+
 function finalizeWriteResult(
   deps: MemoryToolDeps,
   scope: MemoryScope,
   result: ReturnType<typeof writeMemoryDocumentAtomic>,
   conflicts?: {
-    superseded: readonly SupersededMemoryLine[];
-    protectedConflicts: readonly ProtectedMemoryConflict[];
+    superseded?: readonly SupersededMemoryLine[];
+    protectedConflicts?: readonly ProtectedMemoryConflict[];
+    skippedAlreadyInInstructions?: readonly string[];
   },
 ) {
   const conflictFields = {
-    ...(conflicts !== undefined && conflicts.superseded.length > 0
+    ...(conflicts?.superseded !== undefined && conflicts.superseded.length > 0
       ? { superseded: conflicts.superseded }
       : {}),
-    ...(conflicts !== undefined && conflicts.protectedConflicts.length > 0
+    ...(conflicts?.protectedConflicts !== undefined && conflicts.protectedConflicts.length > 0
       ? { protectedConflicts: conflicts.protectedConflicts }
+      : {}),
+    ...(conflicts?.skippedAlreadyInInstructions !== undefined &&
+    conflicts.skippedAlreadyInInstructions.length > 0
+      ? { skippedAlreadyInInstructions: conflicts.skippedAlreadyInInstructions }
       : {}),
   };
   if (result.document.relPath === WORKSPACE_MARKERS.memoryIndex) {
@@ -566,6 +595,10 @@ export function executeMemoryWriteTool(
   };
   assertNoThirdPartyFence(input.text);
   assertNoThirdPartyFence(input.newText);
+  const projectInstructions =
+    typeof scope.projectId === 'string'
+      ? readProjectInstructions(deps.db, scope.teamId, scope.projectId)
+      : null;
   if (input.op === 'append_index') {
     const text = input.text ?? input.newText;
     if (text === undefined || text.trim() === '')
@@ -574,25 +607,51 @@ export function executeMemoryWriteTool(
     if (input.baseVersion !== undefined && current?.sha256 !== input.baseVersion) {
       throw staleMemoryBase(WORKSPACE_MARKERS.memoryIndex, current?.sha256);
     }
+    const filtered =
+      projectInstructions !== null
+        ? filterMemoryTextAgainstInstructions(text, projectInstructions)
+        : { filteredText: text, skippedLines: [] };
+    const existingStripped =
+      projectInstructions !== null && current !== null
+        ? stripDuplicateMemoryLines(current.content, projectInstructions)
+        : { content: current?.content ?? '', removedLines: [] };
+    if (filtered.filteredText === '' && existingStripped.removedLines.length === 0) {
+      return skippedWriteResult(
+        scope,
+        WORKSPACE_MARKERS.memoryIndex,
+        current?.sha256 ?? null,
+        filtered.skippedLines,
+      );
+    }
     const scopeRoot = memoryScopeRoot(deps.dataDir, scope);
-    const preWrite = resolvePreWriteConflicts({
-      existingContent: current?.content ?? '',
-      incomingText: text,
-      relPath: WORKSPACE_MARKERS.memoryIndex,
-      protectedHashes: protectedMemoryLineHashes(scopeRoot, WORKSPACE_MARKERS.memoryIndex),
-    });
+    const preWrite =
+      filtered.filteredText !== ''
+        ? resolvePreWriteConflicts({
+            existingContent: existingStripped.content,
+            incomingText: filtered.filteredText,
+            relPath: WORKSPACE_MARKERS.memoryIndex,
+            protectedHashes: protectedMemoryLineHashes(scopeRoot, WORKSPACE_MARKERS.memoryIndex),
+          })
+        : { content: existingStripped.content, superseded: [], protectedConflicts: [] };
+    const nextContent =
+      filtered.filteredText !== ''
+        ? appended(preWrite.content, filtered.filteredText)
+        : preWrite.content;
     const result = writeMemoryDocumentAtomic(deps, {
       scope,
       relPath: WORKSPACE_MARKERS.memoryIndex,
-      content: appended(preWrite.content, text),
+      content: nextContent,
       ...(input.baseVersion !== undefined
         ? { expectedBaseVersion: input.baseVersion }
         : current !== null
           ? { expectedBaseVersion: current.sha256 }
           : { createOnly: true }),
-      ...actorInput,
+      ...(existingStripped.removedLines.length > 0 ? { actor: 'migration' as const } : actorInput),
     });
-    return finalizeWriteResult(deps, scope, result, preWrite);
+    return finalizeWriteResult(deps, scope, result, {
+      ...preWrite,
+      skippedAlreadyInInstructions: filtered.skippedLines,
+    });
   }
   if (input.path === undefined) throw new HttpError(400, `memory ${input.op} requires path`);
   const relPath = canonicalMemoryDocumentPath(input.path);
@@ -609,14 +668,27 @@ export function executeMemoryWriteTool(
         code: 'MEMORY_TOPIC_TOO_LARGE',
       });
     }
+    const filteredCreate =
+      relPath === WORKSPACE_MARKERS.memoryIndex && projectInstructions !== null
+        ? filterMemoryTextAgainstInstructions(input.text, projectInstructions)
+        : { filteredText: input.text, skippedLines: [] };
+    if (
+      relPath === WORKSPACE_MARKERS.memoryIndex &&
+      filteredCreate.skippedLines.length > 0 &&
+      filteredCreate.filteredText === ''
+    ) {
+      return skippedWriteResult(scope, relPath, null, filteredCreate.skippedLines);
+    }
     const result = writeMemoryDocumentAtomic(deps, {
       scope,
       relPath,
-      content: input.text,
+      content: filteredCreate.filteredText,
       createOnly: true,
       ...actorInput,
     });
-    return finalizeWriteResult(deps, scope, result);
+    return finalizeWriteResult(deps, scope, result, {
+      skippedAlreadyInInstructions: filteredCreate.skippedLines,
+    });
   }
   if (input.op === 'restore') {
     const version =
@@ -682,18 +754,39 @@ export function executeMemoryWriteTool(
           protectedConflicts: readonly ProtectedMemoryConflict[];
         }
       | undefined;
+    let skippedAlreadyInInstructions: string[] = [];
+    let removedExistingDoubles = false;
     if (input.op === 'append') {
       const text = input.text ?? input.newText;
       if (text === undefined) throw new HttpError(400, 'append requires text');
+      const filtered =
+        relPath === WORKSPACE_MARKERS.memoryIndex && projectInstructions !== null
+          ? filterMemoryTextAgainstInstructions(text, projectInstructions)
+          : { filteredText: text, skippedLines: [] };
+      const existingStripped =
+        relPath === WORKSPACE_MARKERS.memoryIndex && projectInstructions !== null
+          ? stripDuplicateMemoryLines(current.content, projectInstructions)
+          : { content: current.content, removedLines: [] };
+      skippedAlreadyInInstructions = filtered.skippedLines;
+      removedExistingDoubles = existingStripped.removedLines.length > 0;
+      if (filtered.filteredText === '' && !removedExistingDoubles) {
+        return skippedWriteResult(scope, relPath, current.sha256, skippedAlreadyInInstructions);
+      }
       const scopeRoot = memoryScopeRoot(deps.dataDir, scope);
-      const preWrite = resolvePreWriteConflicts({
-        existingContent: current.content,
-        incomingText: text,
-        relPath,
-        protectedHashes: protectedMemoryLineHashes(scopeRoot, relPath),
-      });
+      const preWrite =
+        filtered.filteredText !== ''
+          ? resolvePreWriteConflicts({
+              existingContent: existingStripped.content,
+              incomingText: filtered.filteredText,
+              relPath,
+              protectedHashes: protectedMemoryLineHashes(scopeRoot, relPath),
+            })
+          : { content: existingStripped.content, superseded: [], protectedConflicts: [] };
       appendConflicts = preWrite;
-      content = appended(preWrite.content, text);
+      content =
+        filtered.filteredText !== ''
+          ? appended(preWrite.content, filtered.filteredText)
+          : preWrite.content;
     } else if (input.text !== undefined && input.op === 'replace') {
       content = input.text;
     } else if (input.oldText !== undefined && input.newText !== undefined) {
@@ -720,14 +813,31 @@ export function executeMemoryWriteTool(
         code: 'MEMORY_TOPIC_TOO_LARGE',
       });
     }
+    if (
+      input.op !== 'append' &&
+      relPath === WORKSPACE_MARKERS.memoryIndex &&
+      projectInstructions !== null
+    ) {
+      const stripped = stripDuplicateMemoryLines(content, projectInstructions);
+      if (stripped.removedLines.length > 0) {
+        skippedAlreadyInInstructions = stripped.removedLines;
+        content = stripped.content;
+        if (content === current.content) {
+          return skippedWriteResult(scope, relPath, current.sha256, skippedAlreadyInInstructions);
+        }
+      }
+    }
     const result = writeMemoryDocumentAtomic(deps, {
       scope,
       relPath,
       content,
       expectedBaseVersion: input.baseVersion,
-      ...actorInput,
+      ...(removedExistingDoubles ? { actor: 'migration' as const } : actorInput),
     });
-    return finalizeWriteResult(deps, scope, result, appendConflicts);
+    return finalizeWriteResult(deps, scope, result, {
+      ...(appendConflicts ?? {}),
+      skippedAlreadyInInstructions,
+    });
   }
   throw new HttpError(400, `unknown memory write op ${input.op}`);
 }

@@ -457,7 +457,7 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
     {
       name: TOOL_NAMES.updateProject,
       description:
-        'Update structured project settings (name, description, instructions, shipInstruction, baseBranch, proactivity, maxConcurrent, group, icon, color)—not repo facts/lessons or owner preferences (use memory_write for those). Call get_runtime_and_quota first when inspecting existing project settings. Restricted or high-risk settings (repoKind, githubRepo, localPath, localMachineId, repositories, landingMode, evidenceStore, modelOverrides) are refused and return a direct link button to Project Settings.',
+        'Update standing project rules and structured settings (name, description, instructions, shipInstruction, baseBranch, proactivity, maxConcurrent, group, icon, color). Standing user rules for a project belong in instructions here—not in project MEMORY.md (use memory_write only for facts learned during work or global owner preferences). Call get_runtime_and_quota first when inspecting existing project settings. Restricted or high-risk settings (repoKind, githubRepo, localPath, localMachineId, repositories, landingMode, evidenceStore, modelOverrides) are refused and return a direct link button to Project Settings.',
       inputSchema: {
         type: 'object',
         properties: {

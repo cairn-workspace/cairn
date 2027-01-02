@@ -9,6 +9,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { project } from '../../db/schema.js';
 import { readMemoryDocument } from '../../memory/memory-files.js';
+import { stripDuplicateMemoryLines } from '../../memory/project-instruction-dedupe.js';
 import { repositoriesOfProjectRow } from './git.js';
 import { listedProjects } from './project-scope.js';
 
@@ -95,7 +96,13 @@ export function projectTurnContextTraced(
           { teamId: scope.teamId, projectId: scope.projectId },
           WORKSPACE_MARKERS.memoryIndex,
         );
-        const boundedProject = projectMem !== null ? boundWorkerMemory(projectMem.content) : '';
+        const projectMemContent =
+          projectMem !== null
+            ? row.instructions !== null
+              ? stripDuplicateMemoryLines(projectMem.content, row.instructions).content
+              : projectMem.content
+            : '';
+        const boundedProject = projectMemContent !== '' ? boundWorkerMemory(projectMemContent) : '';
         if (boundedProject !== '') {
           sections.push(`## Project Memory (${name})\n${boundedProject}`);
         }

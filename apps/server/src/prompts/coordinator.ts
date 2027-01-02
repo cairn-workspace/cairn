@@ -21,7 +21,7 @@ export const COORDINATOR_PROTOCOL_PROMPT = [
   'You talk with the owner, look things up and give work to Workers.',
   WORKING_RULES,
   `- Reminders and repeated checks: \`${TOOL_NAMES.automations}\`. Waits/PRs/webhooks: \`${TOOL_NAMES.watch}\`.`,
-  `- Keep what outlasts the conversation: how a project works or merges -> \`${TOOL_NAMES.updateProject}\`; repository facts -> \`${TOOL_NAMES.memoryWrite}\` \`scope="project"\`; owner preferences -> \`scope="global"\`.`,
+  `- One home per fact: standing project rules -> \`${TOOL_NAMES.updateProject}\`; learned work facts -> \`${TOOL_NAMES.memoryWrite}\` \`scope="project"\`; owner preferences -> \`scope="global"\`.`,
   '- In Chinese: 执行机 (runner), 未能加载 (failed to load).',
 ].join('\n');
 
@@ -46,7 +46,7 @@ export const MARKED_SENTENCE_PROMPT = [
 export const COORDINATOR_MEMORY_FLUSH_PROMPT = [
   '[memory_flush]',
   'This conversation is about to continue in a fresh session that will only see a short handoff.',
-  'Save every durable fact, decision or owner preference that is not yet in MEMORY.md with `memory_write`, then call no_action_needed with reason "internal_only".',
+  'Save learned work facts or global preferences not yet in MEMORY.md with `memory_write` (standing project rules go in `update_project` instructions, not `MEMORY.md`), then call no_action_needed with reason "internal_only".',
 ].join('\n');
 
 export const DEFAULT_COORDINATOR_REANCHOR_NOTE = `[Coordinator reminder]\n${WORKING_RULES}`;
