@@ -354,4 +354,10 @@ describe('chief-tools Zod schemas and refinements', () => {
       }).success,
     ).toBe(false);
   });
+
+  it('instructs writing referenced content before calling ask_user', () => {
+    const askUser = CHIEF_REMOTE_TOOLS.find((tool) => tool.name === 'ask_user');
+    expect(askUser?.description).toMatch(/before calling ask_user/i);
+    expect(askUser?.description).toMatch(/never refer to content/i);
+  });
 });

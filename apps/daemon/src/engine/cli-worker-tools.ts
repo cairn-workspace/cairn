@@ -338,7 +338,7 @@ export function createOarHostTools(
       name: 'ask_user',
       alwaysLoad: true,
       description:
-        'Ask the owner structured questions; delivered as a compact Needs You card and keeps the task waiting for the owner instead of closing as finished. Use this whenever a prototype, options comparison, or plan awaits the owner’s pick or approval. Pass worktree file/HTML paths directly in questions[i].files (for per-question inline preview) or top-level files instead of a separate attach_file call; keep standalone attach_file for deliverables/proofs without an ask_user card. Keep question text concise plain/inline prose only—never embed ![...](attachment:...) tokens inside ask_user.',
+        'Ask the owner structured questions; delivered as a compact Needs You card and keeps the task waiting for the owner instead of closing as finished. Use this whenever a prototype, options comparison, or plan awaits the owner’s pick or approval. Pass worktree file/HTML paths directly in questions[i].files (for per-question inline preview) or top-level files instead of a separate attach_file call; keep standalone attach_file for deliverables/proofs without an ask_user card. Write any list, table, or summary the question refers to in the message before calling ask_user—never refer to content "above" that you have not written. Keep question text concise plain/inline prose only—never embed ![...](attachment:...) tokens inside ask_user.',
       inputSchema: ASK_USER_TOOL_INPUT_SCHEMA,
       invoke: async (args) => {
         assertRoleCapability(role, 'ask_owner');
