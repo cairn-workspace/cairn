@@ -88,6 +88,7 @@ async function seedWorkerScenario(
     activeWatch?: boolean;
     withAttachment?: boolean;
     userRecords?: Array<{
+      kind?: 'user' | 'lifecycle';
       runEpoch?: number;
       payload: Record<string, unknown>;
     }>;
@@ -163,7 +164,9 @@ async function seedWorkerScenario(
     await store.append({
       sessionId,
       runEpoch: rec.runEpoch ?? runEpoch,
-      records: [{ oarSeq: epochSeq, at: now + epochSeq, kind: 'user', payload: rec.payload }],
+      records: [
+        { oarSeq: epochSeq, at: now + epochSeq, kind: rec.kind ?? 'user', payload: rec.payload },
+      ],
     });
   }
   if (opts.gitReceipt !== undefined) {
@@ -220,6 +223,7 @@ describe('automation watch silent completion (#9463)', () => {
             origin: { kind: 'user', source: 'coordinator' },
           },
         },
+        { kind: 'lifecycle', payload: { event: 'turn_ended', outcome: 'completed' } },
         {
           payload: {
             text: 'CI check failed on PR #42; inspect and fix.',

@@ -5,6 +5,7 @@ import {
   chiefAutomationThreadId,
   INPUT_ACCEPTING_OAR_WORKER_STATUSES,
   machineOarWorkerInputEventSchema,
+  type ScheduleKind,
   WAITING_PHASES,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -76,6 +77,20 @@ export type SchedulerDeps = BuildDeps & {
 export type DueScheduleRow = ReturnType<typeof dueSchedules>[number];
 
 const SCHEDULE_GATE_PHASES: ReadonlySet<string> = new Set(WAITING_PHASES);
+
+/** A single wait of a Worker ends on time unless its task asks the user something; a repeating one also rests while the task waits for the user to merge. */
+function heldForUser(
+  db: Db,
+  kind: ScheduleKind,
+  task: Pick<typeof todo.$inferSelect, 'phase' | 'mode' | 'latestBuildId'>,
+): boolean {
+  if (isRecurring(kind)) return SCHEDULE_GATE_PHASES.has(task.phase) && !restsOnResult(task);
+  return (
+    task.phase === 'needs_input' &&
+    task.latestBuildId !== null &&
+    hasPendingTaskCard(db, task.latestBuildId)
+  );
+}
 
 function scheduleArmedWhere(id: string, expectedNextRunAt: number | null) {
   return and(
@@ -441,11 +456,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
     const workerCreated = isWorkerSchedule(row.createdBy);
     const history = workerCreated ? workerScheduleRunHistory(deps, row.todoId) : null;
     if (workerCreated && history !== null) {
-      const deferForGate = isTriggerKind(row.kind)
-        ? todoRow.phase === 'needs_input' &&
-          todoRow.latestBuildId !== null &&
-          hasPendingTaskCard(deps.db, todoRow.latestBuildId)
-        : SCHEDULE_GATE_PHASES.has(todoRow.phase) && !restsOnResult(todoRow);
+      const deferForGate = heldForUser(deps.db, row.kind, todoRow);
       if (deferForGate) {
         try {
           const next = isRecurring(row.kind)
@@ -664,13 +675,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
                 .from(todo)
                 .where(eq(todo.id, row.todoId))
                 .get();
-        const deferForGate =
-          task !== undefined &&
-          (isTriggerKind(row.kind)
-            ? task.phase === 'needs_input' &&
-              task.latestBuildId !== null &&
-              hasPendingTaskCard(deps.db, task.latestBuildId)
-            : SCHEDULE_GATE_PHASES.has(task.phase) && !restsOnResult(task));
+        const deferForGate = task !== undefined && heldForUser(deps.db, row.kind, task);
         if (isWorkerSchedule(row.createdBy) && deferForGate) {
           updateNextRunAtIfUnmoved(
             deps,

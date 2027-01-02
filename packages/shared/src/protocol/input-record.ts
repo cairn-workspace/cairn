@@ -30,6 +30,7 @@ const KNOWN_SOURCES: ReadonlySet<string> = new Set(
 );
 
 const SHIP_CLIENT_MESSAGE_PREFIX = 'ship-';
+const SCHEDULE_CLIENT_MESSAGE_PREFIX = 'schedule-';
 const MAIN_CATCH_UP_CLIENT_MESSAGE_PREFIX = 'main-catch-up-';
 
 export function shipClientMessageId(shipId: string): string {
@@ -42,6 +43,52 @@ export function mainCatchUpClientMessageId(baseSha: string, shipId: string): str
 
 export function isMainCatchUpClientMessageId(clientMessageId: string): boolean {
   return clientMessageId.startsWith(MAIN_CATCH_UP_CLIENT_MESSAGE_PREFIX);
+}
+
+export type InputSender = 'owner' | 'coordinator' | 'system';
+
+const COORDINATOR_SOURCES: ReadonlySet<string> = new Set([
+  'coordinator',
+  'synthetic',
+  'message_task',
+  'steer_task',
+  'ship',
+]);
+const COORDINATOR_MESSAGE_PREFIXES = [
+  'steer-followup-',
+  'message_task-',
+  'steer_task-',
+  SHIP_CLIENT_MESSAGE_PREFIX,
+] as const;
+const SENDER_OF_PLAIN_ORIGIN: Readonly<Record<string, InputSender>> = {
+  user: 'owner',
+  owner: 'owner',
+  coordinator: 'coordinator',
+  synthetic: 'coordinator',
+  automation: 'system',
+  notification: 'system',
+  system: 'system',
+};
+
+/** Who wrote a `user` record: the owner, the Coordinator, or Cairn itself. Undefined when the record does not say. */
+export function inputSenderOf(payload: unknown): InputSender | undefined {
+  if (typeof payload !== 'object' || payload === null) return undefined;
+  const { origin, clientMessageId } = payload as { origin?: unknown; clientMessageId?: unknown };
+  const messageId = typeof clientMessageId === 'string' ? clientMessageId : '';
+  if (isMainCatchUpClientMessageId(messageId)) return 'system';
+  if (typeof origin === 'string') {
+    const sender = SENDER_OF_PLAIN_ORIGIN[origin.trim()];
+    if (sender !== undefined) return sender;
+  }
+  const parsed = inputOriginSchema.safeParse(origin);
+  if (parsed.success) {
+    if (parsed.data.kind !== 'user') return 'system';
+    return COORDINATOR_SOURCES.has(parsed.data.source ?? '') ? 'coordinator' : 'owner';
+  }
+  if (COORDINATOR_MESSAGE_PREFIXES.some((prefix) => messageId.startsWith(prefix))) {
+    return 'coordinator';
+  }
+  return messageId.startsWith(SCHEDULE_CLIENT_MESSAGE_PREFIX) ? 'system' : undefined;
 }
 
 export function systemInputSourceOf(payload: unknown): SystemInputSource | null {

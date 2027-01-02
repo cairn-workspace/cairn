@@ -1,7 +1,13 @@
-import { MACHINE_API_ROUTES } from '@cairn/shared';
+import { MACHINE_API_ROUTES, type StreamRecord } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { project, schedule, session as sessionTable, todo } from '../src/db/schema.js';
+import {
+  coordinatorInput,
+  project,
+  schedule,
+  session as sessionTable,
+  todo,
+} from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { renderWakeState } from '../src/runtime/coordinator/wake-state.js';
 import { oarStreamStoreOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
@@ -417,5 +423,149 @@ describe('Todo watch status projection and lifecycle invariants', () => {
     } finally {
       unsubscribe();
     }
+  });
+});
+
+describe('a wait that automations keep going', () => {
+  const NOTE = 'Scheduled follow-up you set earlier:\n\nWait for PR #7 to merge.';
+  const automation = { text: NOTE, origin: 'system', clientMessageId: 'schedule-w1-1' };
+
+  async function endTurn(
+    started: Record<string, unknown>,
+    reply: string,
+    options: {
+      readonly watch?: boolean;
+      readonly followedBy?: Record<string, unknown>;
+      readonly idleBefore?: boolean;
+    } = {},
+  ): Promise<string> {
+    const { s, machineId, token } = boot();
+    const task = await setupTask(
+      s,
+      machineId,
+      `wait-${Math.random().toString(36).slice(2)}`,
+      'active',
+    );
+    const store = oarStreamStoreOf(s.ctx);
+    if (options.watch !== false) {
+      const armed = await postMachine(s, token, MACHINE_API_ROUTES.oarWatch, {
+        action: 'create',
+        kind: 'timer',
+        sessionId: task.workerId,
+        runEpoch: 1,
+        delaySeconds: 180,
+        note: 'Wait for PR #7 to merge.',
+      });
+      expect(armed.status).toBe(200);
+    }
+    s.db.update(todo).set({ hasChanges: true }).where(eq(todo.id, task.todoId)).run();
+    const startedBy = { kind: 'user' as const, payload: started };
+    const append = (
+      runEpoch: number,
+      records: readonly { kind: StreamRecord['kind']; payload: Record<string, unknown> }[],
+    ) =>
+      store.append({
+        sessionId: task.workerId,
+        runEpoch,
+        records: records.map((record, oarSeq) => ({ ...record, oarSeq, at: Date.now() })),
+      });
+    if (options.idleBefore) {
+      await append(1, [
+        {
+          kind: 'user',
+          payload: { text: 'Open the PR.', origin: 'user', clientMessageId: 'earlier' },
+        },
+        { kind: 'assistant', payload: { text: 'PR #7 is open.' } },
+        { kind: 'lifecycle', payload: { event: 'turn_ended', outcome: 'completed' } },
+        startedBy,
+      ]);
+    }
+    s.db.update(sessionTable).set({ runEpoch: 2 }).where(eq(sessionTable.id, task.workerId)).run();
+    await append(2, [
+      ...(options.idleBefore ? [] : [startedBy]),
+      ...(options.followedBy ? [{ kind: 'user' as const, payload: options.followedBy }] : []),
+      { kind: 'assistant', payload: { text: reply } },
+      { kind: 'lifecycle', payload: { event: 'turn_ended', outcome: 'completed' } },
+    ]);
+    s.db
+      .update(sessionTable)
+      .set({ status: 'completed' })
+      .where(eq(sessionTable.id, task.workerId))
+      .run();
+    await syncOarWorkerTodoStatus(
+      { ...s.svc, store },
+      { id: task.workerId, teamId: s.team.id, kind: 'worker', runEpoch: 2 },
+      'completed',
+      { fromStatus: 'active' },
+    );
+    return s.db
+      .select()
+      .from(coordinatorInput)
+      .all()
+      .map((row) => renderWakeState(s.db, row.content))
+      .join('\n');
+  }
+
+  test('the text of a fired watch never passes for words of the user', async () => {
+    const over = await endTurn(automation, 'PR #7 was merged.', { watch: false });
+    expect(over).toContain('PR #7 was merged.');
+    expect(over).not.toContain("The user sent a follow-up in this task's message box");
+
+    const told = await endTurn(
+      { text: 'Push the fix.', origin: 'coordinator' },
+      'Pushed. Waiting for CI.',
+    );
+    expect(told).not.toContain("The user sent a follow-up in this task's message box");
+  });
+
+  test('a watch that wakes an idle Worker, whose next run answers it, stays quiet', async () => {
+    const quiet = await endTurn(automation, 'Still waiting for CI.', { idleBefore: true });
+    expect(quiet).toBe('');
+
+    const answered = await endTurn(
+      { text: 'How is it going?', origin: 'user' },
+      'Two checks are left.',
+      { idleBefore: true },
+    );
+    expect(answered).toContain('How is it going?');
+  });
+
+  test('a user who writes while a watch keeps the turn going gets an answer', async () => {
+    const asked = await endTurn(
+      { text: 'How is it going?', origin: 'user' },
+      'Two checks are left. Waiting for CI.',
+      { followedBy: automation },
+    );
+    expect(asked).toContain('Two checks are left.');
+    expect(asked).toContain(
+      "The user sent a follow-up in this task's message box:\nHow is it going?",
+    );
+  });
+
+  test('a timer of a task that waits for its merge fires on time', async () => {
+    const { s, machineId, token } = boot();
+    const task = await setupTask(s, machineId, 'timer-merge');
+    const armed = await postMachine(s, token, MACHINE_API_ROUTES.oarWatch, {
+      action: 'create',
+      kind: 'timer',
+      sessionId: task.workerId,
+      runEpoch: 1,
+      delaySeconds: 60,
+      note: 'Look at the checks again.',
+    });
+    expect(armed.status).toBe(200);
+    s.db
+      .update(todo)
+      .set({ phase: 'waiting_merge', hasChanges: true })
+      .where(eq(todo.id, task.todoId))
+      .run();
+    const scheduler = createScheduler(
+      { ...s.svc, oarWorkers: () => oarWorkerDispatchOf(s.ctx) },
+      { tickMs: 60_000 },
+    );
+    await scheduler.tick(Date.now() + 61_000);
+    const timer = s.db.select().from(schedule).where(eq(schedule.todoId, task.todoId)).get();
+    expect(timer?.lastRunStepId).toBe(task.workerId);
+    expect(timer?.nextRunAt).toBeNull();
   });
 });

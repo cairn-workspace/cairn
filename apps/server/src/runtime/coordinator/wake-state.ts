@@ -101,6 +101,20 @@ function pendingMergeCardId(
   return null;
 }
 
+/** The user is asked to merge a commit that is no longer the newest one of the task. */
+export function mergeCardIsOutdated(
+  db: Db,
+  threadId: string,
+  sessionId: string,
+  headSha: string | null | undefined,
+): boolean {
+  if (headSha == null) return false;
+  return (
+    pendingMergeCardId(db, threadId, sessionId, undefined) !== null &&
+    pendingMergeCardId(db, threadId, sessionId, headSha) === null
+  );
+}
+
 function closingInstruction(
   phase: string,
   landed: boolean,
