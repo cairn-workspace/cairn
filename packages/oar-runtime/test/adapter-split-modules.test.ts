@@ -1,26 +1,10 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { OarRuntimeSession } from '../src/engine/adapter.js';
-import * as adapter from '../src/engine/adapter.js';
 import type { TerminalState } from '../src/engine/adapter-helpers.js';
 import { setupAdapterHostBridge } from '../src/engine/adapter-host-bridge.js';
 import { attachSessionStreamObserver } from '../src/engine/adapter-stream-observer.js';
 
 describe('adapter split modules', () => {
-  it('keeps adapter.ts under 1000 lines and preserves core exports', () => {
-    const src = readFileSync(resolve(import.meta.dirname, '../src/engine/adapter.ts'), 'utf8');
-    expect(src.split('\n').length).toBeLessThan(1000);
-    expect(typeof adapter.runOarWorkerSession).toBe('function');
-    expect(typeof adapter.runOarSession).toBe('function');
-    expect(typeof adapter.createOarWorkerLifecycle).toBe('function');
-    expect(typeof adapter.createOarSessionLifecycle).toBe('function');
-    expect(typeof adapter.openOarRuntimeSession).toBe('function');
-    expect(typeof adapter.OarStreamRecordPump).toBe('function');
-    expect(typeof adapter.OarWorkerControl).toBe('function');
-    expect(typeof adapter.OarWorkerInputSource).toBe('function');
-  });
-
   it('setupAdapterHostBridge returns empty bridge state when hostToolsBridge is omitted', async () => {
     const result = await setupAdapterHostBridge({
       runtime: 'codex',

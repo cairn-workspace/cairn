@@ -33,7 +33,6 @@
     "./github-create-gate": "./src/node/github-create-gate.ts",
     "./genai-conventions": "./src/node/genai-conventions.ts",
     "./node": "./src/node/index.ts",
-    "./merge-gate": "./src/contracts/merge-gate.ts",
     "./provider-preset-meta": "./src/models/provider-preset-meta.ts",
     "./skill-frontmatter": "./src/contracts/skill-frontmatter.ts",
     "./loopback": "./src/tools/loopback.ts",

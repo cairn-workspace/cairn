@@ -1,10 +1,34 @@
-import type { CompareFile } from '../contracts/merge-gate.js';
+import { z } from 'zod';
 import type { WorkspaceHookNoteData } from '../protocol/executor.js';
 import type { LocalFolderActionResult, PlainFolderStepMeta } from '../protocol/machine-wire.js';
 import type { LocalErrorReason, ProjectRepoKind } from '../protocol/project.js';
 import type { StepKind } from '../protocol/step.js';
 import type { OarPreparingStep } from '../protocol/stream.js';
 import { RETRY_PARKED_MARK } from '../protocol/task-failure.js';
+
+export const COMPARE_FILE_STATUSES = [
+  'added',
+  'removed',
+  'modified',
+  'renamed',
+  'copied',
+  'changed',
+  'unchanged',
+] as const;
+
+export const compareFileSchema = z.object({
+  status: z.enum(COMPARE_FILE_STATUSES),
+  filename: z.string().min(1),
+  previousFilename: z.string().min(1).nullable(),
+  sha: z.string().nullable(),
+  additions: z.number().int().nonnegative(),
+  deletions: z.number().int().nonnegative(),
+  patchSha: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .nullable(),
+});
+export type CompareFile = z.infer<typeof compareFileSchema>;
 
 export interface GitTreeEntry {
   name: string;

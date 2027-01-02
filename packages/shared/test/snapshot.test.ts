@@ -31,7 +31,6 @@ import {
   MCP_CAPABILITY_GROUPS,
   MCP_TOOLS_READ,
   MCP_TOOLS_WRITE,
-  MERGE_BLOCKERS,
   machineClaimBodySchema,
   machineClaimResponseSchema,
   machineDoneBodySchema,
@@ -244,9 +243,5 @@ describe('protocol vocabulary snapshot (02 §5/§6 canonical)', () => {
 
   it('storage table list (01 §6)', () => {
     expect(DB_TABLES).toMatchSnapshot();
-  });
-
-  it('merge-gate blocker vocabulary: codes, categories, and copy, in fixed order (#1404; S5-S9 routed by category, first blocker is the status description)', () => {
-    expect(MERGE_BLOCKERS.map((b) => `${b.code}: ${b.class}, ${b.label}`)).toMatchSnapshot();
   });
 });
