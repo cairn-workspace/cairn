@@ -4,6 +4,9 @@ import { t } from "../i18n";
 export const REPLY_BLOCK_RADIUS = 14;
 export const REPLY_BLOCK_BORDER_WIDTH = 0.5;
 
+/** The letters of code in a sentence, selected or not: any difference moves the words after it. */
+export const INLINE_CODE_TEXT = { fontFamily: "monospace", fontSize: 13 };
+
 export const codeBlockActions = (): TextViewCodeAction[] => [{ id: "copy", label: t("convParts.copy") }];
 
 export function buildReplyMarkdownStyles(borderColor: string, extra?: TextViewStyles): TextViewStyles {
@@ -38,9 +41,7 @@ export function buildReplyMarkdownStyles(borderColor: string, extra?: TextViewSt
       marginTop: 16,
       marginBottom: 4,
     },
-    code: {
-      fontSize: 13,
-    },
+    code: INLINE_CODE_TEXT,
     codeBlockCode: {
       fontSize: 13,
       lineHeight: 20,
