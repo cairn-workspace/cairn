@@ -83,6 +83,7 @@ import {
   failureTextOf,
   gitReceiptHasChanges,
   hasUnmergedRepoChanges,
+  isAutomationStartedTurn,
   isZeroFileNoChangeReceipt,
   joinAssistantText,
   latestGitReceiptEntry,
@@ -244,6 +245,7 @@ async function syncOarWorkerTodoStatusInner(
       runEpoch: session.runEpoch,
       ship: session.ship,
       parentChiefThreadId: session.parentChiefThreadId,
+      dispatchClientMessageId: session.dispatchClientMessageId,
       closedAt: session.closedAt,
     })
     .from(session)
@@ -308,31 +310,35 @@ async function syncOarWorkerTodoStatusInner(
   const parentThreadId = sessionRow.parentChiefThreadId ?? dbSession?.parentChiefThreadId;
   const threadId = wakeThreadOf(deps, currentRecord, parentThreadId);
   const catchingUp = isCatchUpTurn(deps, sessionRow.id, targetEpoch);
-  const surfaced =
-    deps.quietWakes === true
-      ? []
-      : surfaceWorkerDeliverables(deps, {
-          sessionId: sessionRow.id,
-          record: currentRecord,
-          threadId,
-        });
-  const inspectedDeliverables = enrichDeliverablesWithVisualInspection(
-    deps.attachmentsDir,
-    surfaced,
-  );
-  const announce = () => announceDeliverables(deps.store, sessionRow.id, surfaced);
   const epochRecords = recordsForEpoch(records, targetEpoch);
   const verification = extractVerificationEvidence(epochRecords) ?? null;
-  deliverWorkerReplyDiagrams(deps, {
-    sessionId: sessionRow.id,
-    record: currentRecord,
-    text: joinAssistantText(epochRecords),
-  });
+  const surfaceChatOutputs = () => {
+    const nextSurfaced =
+      deps.quietWakes === true
+        ? []
+        : surfaceWorkerDeliverables(deps, {
+            sessionId: sessionRow.id,
+            record: currentRecord,
+            threadId,
+          });
+    const nextInspected = enrichDeliverablesWithVisualInspection(deps.attachmentsDir, nextSurfaced);
+    deliverWorkerReplyDiagrams(deps, {
+      sessionId: sessionRow.id,
+      record: currentRecord,
+      text: joinAssistantText(epochRecords),
+    });
+    return {
+      surfaced: nextSurfaced,
+      inspectedDeliverables: nextInspected,
+      announce: () => announceDeliverables(deps.store, sessionRow.id, nextSurfaced),
+    };
+  };
   if (status === 'completed') {
     if (
       hasPendingParkedOarQuestion(deps.db, sessionRow.id) ||
       hasPendingQuestionFollowup(deps.db, sessionRow.id)
     ) {
+      surfaceChatOutputs();
       return parkOarWorkerTodoForQuestion(deps, {
         id: sessionRow.id,
         teamId: sessionRow.teamId,
@@ -341,6 +347,7 @@ async function syncOarWorkerTodoStatusInner(
     }
     const result = assistantTextOf(records, targetEpoch);
     if (catchingUp) {
+      surfaceChatOutputs();
       const handBack = parseWorkerHandBack(result);
       const stuckReason =
         parseWorkerNeedsOwner(result) ?? (handBack?.scope === 'whole' ? handBack.reason : null);
@@ -372,6 +379,7 @@ async function syncOarWorkerTodoStatusInner(
     const landedOnBase = receiptLandedOnBase(gitReceipt, baseBranch, latestRecord.hasChanges);
     const handBack = parseWorkerHandBack(result);
     if (handBack?.scope === 'whole') {
+      const { inspectedDeliverables, announce } = surfaceChatOutputs();
       return settleWorkerFailed(deps, {
         record,
         currentRecord,
@@ -391,26 +399,46 @@ async function syncOarWorkerTodoStatusInner(
         ? 'needs_input'
         : unmerged
           ? 'waiting_merge'
-          : activeWatch !== null
-            ? currentRecord.phase === 'building'
-              ? null
-              : 'building'
-            : settledShip?.state === 'shipped' ||
-                currentRecord.hasChanges ||
-                landedOnBase ||
-                currentRecord.phase === 'waiting_merge'
-              ? 'done'
-              : currentRecord.mode === 'plan' ||
-                  currentRecord.mode === 'lookup' ||
-                  deps.quietWakes === true ||
-                  (sessionRow.parentChiefThreadId === null &&
-                    !hasWatchingCoordinator(deps.db, currentRecord.teamId, currentRecord.id))
-                ? 'needs_input'
-                : currentRecord.phase === 'needs_input'
-                  ? 'building'
-                  : currentRecord.phase === 'stopped'
-                    ? 'done'
-                    : null;
+          : settledShip?.state === 'shipped' || landedOnBase
+            ? 'done'
+            : activeWatch !== null
+              ? currentRecord.phase === 'building'
+                ? null
+                : 'building'
+              : currentRecord.hasChanges || currentRecord.phase === 'waiting_merge'
+                ? 'done'
+                : currentRecord.mode === 'plan' ||
+                    currentRecord.mode === 'lookup' ||
+                    deps.quietWakes === true ||
+                    (sessionRow.parentChiefThreadId === null &&
+                      !hasWatchingCoordinator(deps.db, currentRecord.teamId, currentRecord.id))
+                  ? 'needs_input'
+                  : currentRecord.phase === 'needs_input'
+                    ? 'building'
+                    : currentRecord.phase === 'stopped'
+                      ? 'done'
+                      : null;
+    const hasOpenQuestionCard =
+      openWorkerCard(deps.db, {
+        threadId,
+        sessionId: sessionRow.id,
+        markerPrefix: OAR_QUESTION_SESSION_PREFIX,
+      }) !== null;
+    const quietAutomationWatchWait =
+      isAutomationStartedTurn(records, targetEpoch, dbSession?.dispatchClientMessageId) &&
+      activeWatch !== null &&
+      handBack === null &&
+      parseWorkerNeedsOwner(result) === null &&
+      !hasOpenQuestionCard &&
+      !landedOnBase &&
+      completedPhase !== 'done' &&
+      completedPhase !== 'needs_input';
+    const { surfaced, inspectedDeliverables } = quietAutomationWatchWait
+      ? {
+          surfaced: [] as SurfacedDeliverable[],
+          inspectedDeliverables: [] as SurfacedDeliverable[],
+        }
+      : surfaceChatOutputs();
     let effectiveResult = result;
     let effectiveSurfaced = surfaced;
     let effectiveInspected = inspectedDeliverables;
@@ -496,7 +524,9 @@ async function syncOarWorkerTodoStatusInner(
           {
             silentNotification: true,
             silentSettleThreadId: threadId,
-            ...(options.skipOwnerNotify === true ? { skipOwnerNotify: true } : {}),
+            ...(options.skipOwnerNotify === true || quietAutomationWatchWait
+              ? { skipOwnerNotify: true }
+              : {}),
           },
         );
       } else {
@@ -520,6 +550,9 @@ async function syncOarWorkerTodoStatusInner(
       } catch {
         staleMemoryOutcome = null;
       }
+    }
+    if (quietAutomationWatchWait) {
+      return getTodo(deps, record.id);
     }
     wakeUnlessQuiet(deps, threadId, {
       todoId: currentRecord.id,
@@ -554,6 +587,7 @@ async function syncOarWorkerTodoStatusInner(
     return getTodo(deps, record.id);
   }
 
+  const { inspectedDeliverables, announce } = surfaceChatOutputs();
   if (status === 'disposed') {
     const keepParked = hasPendingParkedOarQuestion(deps.db, sessionRow.id);
     closeTaskCardsForSession(
