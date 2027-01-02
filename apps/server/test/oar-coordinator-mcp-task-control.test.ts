@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { session, todo } from '../src/db/schema.js';
+import { oarSessionFollowup, session, todo } from '../src/db/schema.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import {
   createCoordinatorDispatchRuntime,
@@ -11,6 +11,27 @@ import {
 import { createTodo } from '../src/runtime/tasks/todos.js';
 import { bootServer, postProject } from './helpers.js';
 
+function seedWorkerSession(
+  srv: Awaited<ReturnType<typeof bootServer>>,
+  args: { id: string; status: 'rate_limited' | 'stopping' | 'active'; machineId?: string | null },
+) {
+  const now = Date.now();
+  srv.db
+    .insert(session)
+    .values({
+      id: args.id,
+      teamId: srv.team.id,
+      kind: 'worker',
+      runtime: 'acp',
+      machineId: args.machineId ?? null,
+      status: args.status,
+      runEpoch: 1,
+      epochCursors: {},
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+}
 describe('oar-coordinator-mcp-task-control', () => {
   test('dispatchOncePerTurn deduplicates identical calls within one turn and resets on new turn', async () => {
     const srv = await bootServer();
@@ -214,6 +235,71 @@ describe('oar-coordinator-mcp-task-control', () => {
       expect(afterNeedsInput?.mergeRequestMessageId).toBeNull();
       expect(afterWaitingMerge?.phase).toBe('building');
       expect(afterWaitingMerge?.mergeRequestMessageId).toBe('msg-mr-waiting-merge');
+    } finally {
+      srv.dispose();
+    }
+  });
+
+  test('message_task rejects rate_limited sessions and model/account arguments with dispatch_task guidance', async () => {
+    const srv = await bootServer();
+    try {
+      const projectId = await postProject(srv.app);
+      const pausedTodo = createTodo(srv.svc, {
+        teamId: srv.team.id,
+        projectId,
+        title: 'Quota paused task for message_task',
+        spec: 'original spec',
+        createdBy: null,
+        ownerId: null,
+      });
+      seedWorkerSession(srv, { id: 'sess-paused-msg-1', status: 'rate_limited' });
+      srv.db
+        .update(todo)
+        .set({ phase: 'building', latestBuildId: 'sess-paused-msg-1' })
+        .where(eq(todo.id, pausedTodo.id))
+        .run();
+
+      const deps = {
+        db: srv.db,
+        teamId: srv.team.id,
+        store: oarStreamStoreOf(srv),
+        machineHub: srv.machineHub,
+        convHub: srv.convHub,
+        hub: srv.hub,
+        user: srv.user,
+        secretBox: srv.secretBox,
+        sessionId: 'chief-test-9459',
+        attachmentsDir: srv.attachmentsDir,
+      };
+      const runtime = createCoordinatorDispatchRuntime(deps);
+
+      await expect(
+        handleMessageTask(deps, runtime, {
+          taskId: pausedTodo.id,
+          text: 'Switch to another model and continue',
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringMatching(/dispatch_task[\s\S]*supersedesTaskId/i),
+      });
+
+      const queuedFollowups = srv.db
+        .select()
+        .from(oarSessionFollowup)
+        .where(eq(oarSessionFollowup.sessionId, 'sess-paused-msg-1'))
+        .all();
+      expect(queuedFollowups).toHaveLength(0);
+
+      await expect(
+        handleMessageTask(deps, runtime, {
+          taskId: pausedTodo.id,
+          text: 'Switch model',
+          model: 'opencode/gemfree/gemini-3.5-flash-lite',
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: expect.stringMatching(/dispatch_task[\s\S]*supersedesTaskId/i),
+      });
     } finally {
       srv.dispose();
     }

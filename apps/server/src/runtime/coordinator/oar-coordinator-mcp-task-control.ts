@@ -20,6 +20,7 @@ import { stopOarWorker } from '../../runtime/tasks/build-stop.js';
 import { isEndedOarSessionStatus } from '../../runtime/tasks/queued-send.js';
 import { endMergeOfStoppedSession, startOarSessionShip } from '../../runtime/tasks/task-ship.js';
 import { writeTodoPhase } from '../../runtime/tasks/todo-writers.js';
+import { shipFollowupOwningEpoch } from '../oar/worker-dispatch-followup-store.js';
 import { closeMergeCardsForSession } from './coordinator-question-store.js';
 import { linkedTaskRefForSession, resolveTaskSessionId } from './coordinator-task-list.js';
 import { describeSteerOutcome, describeStopOutcome } from './coordinator-tool-summary.js';
@@ -288,6 +289,12 @@ export async function handleMessageTask(
   assertRoleCapability(role, 'mutate_durable_state');
   assertRoleTrustTier(role, 'state_mutation');
   const { dispatchDeps, machineNameOf, reopenSteeredTodo, addChiefWatchForResumedTodo } = runtime;
+  if (args.model !== undefined || args.accountId !== undefined) {
+    throw new HttpError(
+      400,
+      'message_task cannot change model or account; call dispatch_task with supersedesTaskId and the target model/accountId instead',
+    );
+  }
   const rawText = str(args, 'text');
   if (rawText !== undefined && containsAttachmentToken(rawText)) {
     throw new HttpError(
@@ -483,6 +490,15 @@ export async function handleMessageTask(
   }
   if (row.status === 'stopping') {
     throw new HttpError(409, 'Worker is stopping');
+  }
+  if (
+    row.status === 'rate_limited' &&
+    shipFollowupOwningEpoch(dispatchDeps, row.id, row.runEpoch) == null
+  ) {
+    throw new HttpError(
+      409,
+      'Task is paused on provider quota and message_task cannot change its model, account, or provider. To move it to another model or account, call dispatch_task with supersedesTaskId and the target model/accountId (this stops and archives the paused task automatically).',
+    );
   }
   const combinedBody = bodyParts.join('\n\n');
   const wouldPromote =
