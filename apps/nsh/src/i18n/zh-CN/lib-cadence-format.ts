@@ -123,6 +123,7 @@ export const zhCNLibCadenceFormat = {
   "format.durationMinutes": "{count}分",
   "format.durationDaysHours": "{days}天{hours}时",
   "format.durationHoursMinutes": "{hours}时{minutes}分",
+  "format.waitMomentWithRemaining": "{moment}（还有 {remaining}）",
   "format.resetsAtTime": "今天 {time} 刷新",
   "format.resetsAtWeekday": "{weekday} {time} 刷新",
   "format.resetsAtDate": "{date} {time} 刷新",

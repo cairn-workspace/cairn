@@ -80,6 +80,10 @@ import {
   type QuotaWaitDeps,
   releaseOarQuotaWaitForHandoff,
 } from './quota-wait.js';
+import {
+  refreshAndSelectSwitchTargetAccount,
+  shouldRefreshSwitchCandidate,
+} from './switch-target-quota-refresh.js';
 
 export {
   accountVendorOfHarnessRuntime,
@@ -300,6 +304,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     dispatchDeps: OarWorkerDispatchDeps;
     quotaDeps: QuotaWaitDeps;
     recordFailure: (row: SessionRow, payload: Record<string, unknown>) => void;
+    quotaRefreshTimeoutMs?: number | undefined;
   },
 ): Promise<{ kind: 'switched' | 'parked_rate_limited'; session: SessionRow } | null> {
   if (input.row.kind !== 'worker') return null;
@@ -526,9 +531,16 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
   if (turnAttempt.capReached || breaker.tripped) {
     return abortOrBlock('blocked', 'no-account');
   }
-  const vendorAccounts = caps?.accounts?.[vendor];
-  const candidateAccount = resolveNextRunnerVendorAccount(
-    vendorAccounts,
+  const collectInFlight = (at: number) =>
+    collectSharedInFlightByAccountId(ctx.db, input.store, {
+      teamId,
+      machineId: machineRow.id,
+      runtime: currentRow.runtime as HarnessRuntime,
+      vendor,
+      now: at,
+    });
+  const initialCandidate = resolveNextRunnerVendorAccount(
+    caps?.accounts?.[vendor],
     fromAccountId,
     now,
     quotaScope,
@@ -536,15 +548,28 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
       role: 'worker',
       machineId: machineRow.id,
       excludeAccountIds: turnAttempt.triedAccountIds,
-      inFlightByAccountId: collectSharedInFlightByAccountId(ctx.db, input.store, {
-        teamId,
-        machineId: machineRow.id,
-        runtime: currentRow.runtime as HarnessRuntime,
-        vendor,
-        now,
-      }),
+      inFlightByAccountId: collectInFlight(now),
     },
   );
+  const candidateAccount =
+    initialCandidate !== null &&
+    shouldRefreshSwitchCandidate(ctx, {
+      machineId: machineRow.id,
+      caps,
+      candidate: initialCandidate,
+      now,
+    })
+      ? await refreshAndSelectSwitchTargetAccount(ctx, {
+          machineId: machineRow.id,
+          vendor,
+          fromAccountId,
+          quotaScope,
+          triedAccountIds: turnAttempt.triedAccountIds,
+          collectInFlight,
+          initialCandidate,
+          refreshTimeoutMs: input.quotaRefreshTimeoutMs,
+        })
+      : initialCandidate;
 
   if (candidateAccount === null) {
     return abortOrBlock('blocked', 'no-account');
@@ -568,6 +593,14 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     }
     return abortOrBlock('blocked', 'no-account');
   }
+  const latestVendorAccounts = parseStoredCapabilities(
+    ctx.db
+      .select({ capabilities: machine.capabilities })
+      .from(machine)
+      .where(eq(machine.id, machineRow.id))
+      .get()?.capabilities,
+  )?.accounts?.[vendor];
+  const vendorAccounts = latestVendorAccounts ?? caps?.accounts?.[vendor];
   const nextAccount = validated.account;
   const releaseReservation = acquireAccountDispatchReservation({
     teamId,
