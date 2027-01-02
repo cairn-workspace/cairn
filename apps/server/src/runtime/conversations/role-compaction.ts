@@ -1,6 +1,12 @@
 import { type CompactionRole, redactSecrets } from '@cairn/shared';
 import { historyExcerpt } from '../coordinator/handoff-text.js';
-import { formatShadowIncrementalTurns, type ShadowIncrementalTurn } from './shadow-compaction.js';
+import {
+  formatShadowIncrementalTurns,
+  INCREMENTAL_TURNS_FOOTER,
+  INCREMENTAL_TURNS_HEADER,
+  MAX_INCREMENTAL_BLOCK_CHARS,
+  type ShadowIncrementalTurn,
+} from './shadow-compaction.js';
 
 /**
  * Role-neutral compaction decisions shared by Coordinator and Worker.
@@ -20,10 +26,31 @@ export function decideRoleCompactionRoute(_input: {
   return 'handoff';
 }
 
+function fitIncrementalText(incrementalRaw: string, budget: number): string {
+  if (budget <= 0) return '';
+  if (incrementalRaw.length <= budget) return incrementalRaw;
+  const headerPrefix = `${INCREMENTAL_TURNS_HEADER}\n`;
+  const footerSuffix = `\n${INCREMENTAL_TURNS_FOOTER}`;
+  const envelopeLen = headerPrefix.length + footerSuffix.length;
+  if (
+    incrementalRaw.startsWith(headerPrefix) &&
+    incrementalRaw.endsWith(footerSuffix) &&
+    budget > envelopeLen + 8
+  ) {
+    const inner = incrementalRaw.slice(
+      headerPrefix.length,
+      incrementalRaw.length - footerSuffix.length,
+    );
+    const trimmedInner = historyExcerpt(inner, budget - envelopeLen, 'incremental turns');
+    return `${headerPrefix}${trimmedInner}${footerSuffix}`;
+  }
+  return historyExcerpt(incrementalRaw, budget, 'incremental turns');
+}
+
 /**
  * Single Brief composer for shadow compaction, idle compaction, account switch,
- * and manual handoff. Preserves `Original task request:` and appends incremental
- * turns that arrived while a shadow summary was being prepared.
+ * and manual handoff. Preserves `Original task request:` and reserves budget
+ * for incremental turns first so newest turns spoken during compaction are never dropped.
  */
 export function composeRoleHandoffBrief(input: {
   readonly goal: string;
@@ -40,12 +67,17 @@ export function composeRoleHandoffBrief(input: {
       ? input.incrementalTurnsText.trim()
       : null;
 
-  const appendIncremental = (base: string): string => {
-    if (incrementalRaw === null) return base.slice(0, maxChars);
-    const remaining = maxChars - base.length - 2;
-    if (remaining <= 40) return `${base.slice(0, maxChars - 1)}…`;
-    const inc = historyExcerpt(incrementalRaw, remaining, 'incremental turns');
-    return `${base}\n\n${inc}`.slice(0, maxChars);
+  const incCap = Math.min(6_000, Math.max(1, Math.floor(maxChars * 0.35)));
+  const incPart =
+    incrementalRaw !== null && maxChars > 4
+      ? fitIncrementalText(incrementalRaw, Math.min(incrementalRaw.length, incCap))
+      : null;
+  const baseMaxChars =
+    incPart !== null && incPart !== '' ? Math.max(1, maxChars - incPart.length - 2) : maxChars;
+  const joinWithIncremental = (base: string): string => {
+    const boundedBase =
+      base.length <= baseMaxChars ? base : historyExcerpt(base, baseMaxChars, 'brief clipped');
+    return incPart !== null && incPart !== '' ? `${boundedBase}\n\n${incPart}` : boundedBase;
   };
 
   const raw =
@@ -53,7 +85,7 @@ export function composeRoleHandoffBrief(input: {
       ? String(redactSecrets(input.rawSummaryText).value ?? '').trim()
       : '';
   if (raw === '') {
-    return { brief: appendIncremental(input.fallbackBrief), summaryKind: 'deterministic' };
+    return { brief: joinWithIncremental(input.fallbackBrief), summaryKind: 'deterministic' };
   }
 
   const redactedGoal =
@@ -64,35 +96,42 @@ export function composeRoleHandoffBrief(input: {
       : '';
   const header = goalBlock !== '' ? 'Original task request:\n' : '';
   const divider = goalBlock !== '' ? '\n\nHandoff summary:\n' : '';
-  const incBudget = incrementalRaw !== null ? Math.min(6_000, Math.floor(maxChars * 0.35)) : 0;
   const summaryBudget = Math.max(
     1,
-    maxChars -
-      header.length -
-      goalBlock.length -
-      divider.length -
-      (incBudget > 0 ? incBudget + 2 : 0),
+    baseMaxChars - header.length - goalBlock.length - divider.length,
   );
   const cleaned = historyExcerpt(raw, summaryBudget, 'summary clipped');
   const base = `${header}${goalBlock}${divider}${cleaned}`;
-  return { brief: appendIncremental(base), summaryKind: 'native' };
+  return { brief: joinWithIncremental(base), summaryKind: 'native' };
 }
 
 /**
  * Appends incremental turns at apply time (after preparation completes) so turns
- * that finish while a slot waits in `ready` are never lost. Preserves the
- * `Original task request:` head of the brief when trimming overflow.
+ * that finish while a slot waits in `ready` are never lost. Reserves space for
+ * newest incremental turns first and trims older brief text while keeping the
+ * `Original task request:` head intact.
  */
 export function appendIncrementalTurnsToBrief(
   baseBrief: string,
   turns: readonly ShadowIncrementalTurn[],
   maxChars: number,
 ): string {
-  const block = formatShadowIncrementalTurns(turns);
-  if (!block || block.trim() === '') return baseBrief;
-  const combined = `${baseBrief}\n\n${block}`;
-  if (combined.length <= maxChars) return combined;
-  const budget = Math.max(0, maxChars - baseBrief.length - 2);
-  const tail = block.slice(Math.max(0, block.length - budget));
-  return `${baseBrief}\n\n${tail}`;
+  const safeMax = Math.max(1, maxChars);
+  const incCap = Math.min(
+    MAX_INCREMENTAL_BLOCK_CHARS,
+    Math.max(80, Math.floor(safeMax * 0.35)),
+    Math.max(0, safeMax - 3),
+  );
+  const block = formatShadowIncrementalTurns(turns, incCap);
+  if (!block || block.trim() === '') {
+    return baseBrief.length <= safeMax
+      ? baseBrief
+      : historyExcerpt(baseBrief, safeMax, 'brief clipped');
+  }
+  if (baseBrief.length + 2 + block.length <= safeMax) {
+    return `${baseBrief}\n\n${block}`;
+  }
+  const baseBudget = Math.max(1, safeMax - block.length - 2);
+  const trimmedBase = historyExcerpt(baseBrief, baseBudget, 'brief clipped');
+  return `${trimmedBase}\n\n${block}`;
 }

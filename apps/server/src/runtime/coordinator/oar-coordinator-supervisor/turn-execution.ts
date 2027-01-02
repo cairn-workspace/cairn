@@ -22,6 +22,7 @@ import { HttpError } from '../../../lib/errors.js';
 import { newRecordId, nowMs } from '../../../lib/ids.js';
 import { markSessionMemoryDelivered } from '../../../memory/memory-prefix-cache.js';
 import { COORDINATOR_MEMORY_FLUSH_PROMPT } from '../../../prompts/coordinator.js';
+import { summarizeIncrementalToolAction } from '../../../runtime/conversations/shadow-compaction.js';
 import { writeTurnLockFile } from '../../../runtime/oar/oar-pi-turn-lock-extension.js';
 import { emitLangfuseScore } from '../../../system/runtime-otel.js';
 import { recordTurnInjection } from '../context-inspection.js';
@@ -1125,9 +1126,15 @@ export async function executeTurn(
       input.prompt !== COORDINATOR_MEMORY_FLUSH_PROMPT &&
       managed.shadowCompaction !== null
     ) {
+      const toolActions = toolOrder
+        .map((id) => toolCalls.get(id))
+        .filter((entry): entry is TurnToolCallEntry => entry !== undefined)
+        .map((entry) => summarizeIncrementalToolAction(entry.name, entry.arguments))
+        .filter((summary) => summary !== '');
       managed.shadowCompaction.incrementalTurns.push({
         prompt: promptText,
         assistantText: finalAssistantText,
+        ...(toolActions.length > 0 ? { toolActions } : {}),
         completedAt: nowMs(),
       });
     }
