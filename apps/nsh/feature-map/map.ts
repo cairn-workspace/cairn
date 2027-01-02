@@ -369,7 +369,7 @@ export const FEATURES: readonly Feature[] = [
     use: "How many limit resets this account has and when the nearest one ends. `limit-reset-use-<id>` asks each time, then spends the one that ends first.",
     code: ["src/features/settings/LimitResetRow.tsx", "src/features/settings/ModelsSection.tsx"],
   },
-  settings("machines", "设备", "settings-machines-section", "Connected devices plus unified local capabilities: CuaDriver desktop permissions and Browser / Browser MCP control.", ["src/features/settings/MachinesSection.tsx", "src/ui/cua-permissions-card.tsx", "src/lib/local-capabilities.ts"]),
+  settings("machines", "设备", "settings-machines-section", "Connected devices, CuaDriver desktop permissions for this Mac, and one My Chrome row per device showing whether the agent may drive that machine's Chrome.", ["src/features/settings/MachinesSection.tsx", "src/ui/cua-permissions-card.tsx", "src/lib/local-capabilities.ts"]),
   {
     id: "runtime-list-updates", title: "设备 → 运行环境更新与补齐弹窗", given: "runtime-tells-more", after: "settings-machines", window: "settings", enter: [{ press: "runtime-list-update-trigger" }], shows: "runtime-list-update-popover",
     use: "Compact glass popover matching General updates: lists available runtime updates and cross-machine union gaps with muted missing entries, unified 3px progress bar, and one-click sync/update actions.",

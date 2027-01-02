@@ -103,8 +103,7 @@ test("settings global search matches devices keywords and keeps apps searchable"
   await app.waitFor("settings-global-search");
   const deviceQueries = [
     "browser",
-    "browser mcp",
-    "Browser MCP",
+    "chrome",
     "cua",
     "cua-driver",
     "权限",

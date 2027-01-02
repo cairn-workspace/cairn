@@ -44,7 +44,7 @@ test("describeBrowserCapability reflects ownBrowser readiness and active app bro
   expect(pending.activeAppBrowsers).toBe(0);
 });
 
-test("Settings Devices shows CuaDriver permissions and Browser control, and no phone control", async () => {
+test("Settings Devices shows CuaDriver permissions and per-machine My Chrome rows, and no phone control", async () => {
   const app = await open("../../App.tsx", {
     platform: "macos",
     colorScheme: "light",
@@ -114,9 +114,13 @@ test("Settings Devices shows CuaDriver permissions and Browser control, and no p
   await app.press("settings-nav-machines");
   await app.waitFor("settings-machines-section");
   await app.waitFor("cua-permissions-card");
-  await app.waitFor("browser-control-section");
+  await app.waitFor("own-chrome-section");
   expect(app.texts().join(" ")).not.toContain("应用浏览器");
-  expect(app.texts().join(" ")).toContain("Browser MCP");
+  expect(app.texts().join(" ")).not.toContain("Browser MCP");
+  expect(app.texts().join(" ")).toContain("我的 Chrome");
+  expect(app.shows("own-chrome-m-self")).toBe(true);
+  expect(app.shows("own-chrome-m-ios")).toBe(false);
+  expect(app.shows("own-chrome-m-android")).toBe(false);
   expect(app.shows("cua-grant-screen")).toBe(true);
   expect(app.texts().join(" ")).not.toContain("Mobile MCP");
   expect(app.texts().join(" ")).not.toContain("iPhone Use");

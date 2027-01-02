@@ -8,27 +8,23 @@ import {
 } from "../../lib/runtime-updates";
 import { fieldWidth, isPhone } from "../../lib/phone";
 import { t } from "../../i18n";
-import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
+import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Input } from "nsh/base";
 import { AddRunnerSheet } from "./AddRunnerSheet";
 import { confirmRemoveMachine, machineSpecLine, onlineNote } from "./machines-section-helpers";
 import { openServerConnectionSheet } from "./ServerConnectionSheet";
-import browserMcpIcon from "../../../assets/browser-mcp.svg";
 import type { CairnMachine } from "../../api/types";
 import { MachinesEmptyOrLoading, machineCollectionState } from "../shell/AsyncCollection";
 import { accountDisplay } from "../../lib/accounts";
 import { deviceName, machineActivity, providerName, versionNumber } from "../../lib/format";
 import { machineOfflineCheckHint } from "../../lib/machine-offline";
 import { machineSubtitleLine } from "../../lib/machine-subtitle";
-import {
-  describeBrowserCapability,
-} from "../../lib/local-capabilities";
+import { isMobileOrSimulatorMachine } from "../../lib/local-capabilities";
 import { MANAGED_UPDATE_RUNTIMES } from "../../../../../packages/shared/src/models/model-source";
 import {
   appZoom,
   bootstrapData,
   checkMachineRuntimeUpdates,
-  computers,
   refreshBootstrapQuiet,
   refreshQuotaOnShow,
   requestQuotaEnsureFresh,
@@ -51,7 +47,7 @@ import {
 } from "../../store/app-store";
 import { ClippedText } from "../../ui/clipped-text";
 import { CuaDriverPermissionsCard } from "../../ui/cua-permissions-card";
-import { Icon, MachineMark, Mark, SourceMark, UpdateProgressRing } from "../../ui/icons";
+import { Icon, MachineMark, SourceMark, UpdateProgressRing } from "../../ui/icons";
 import { Spinner } from "../../ui/loading";
 import { NativePressButton } from "../../ui/floating-primitives";
 import { GlassIconButton, GlassPillGroup, MacButton, NativePopover, PopoverDetailRow, SettingsGroup, SettingsPressRow, SettingsRow, StatusBadge, StatusDot } from "../../ui/primitives";
@@ -105,12 +101,17 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
   const renameValue = signal("");
   const renameAccAction = useFallibleAction({ resetOn: () => [renameAcc()?.accountId, renameValue()] });
 
-  const browserCap = () =>
-    describeBrowserCapability({
-      machines: list(),
-      computers: computers(),
-      selfMachineId: selfMachineId(),
-    });
+  // Own Chrome is a per-machine capability: each device row shows its own state, so nothing repeats per machine.
+  const ownChromeMachines = () => list().filter((m) => !isMobileOrSimulatorMachine(m));
+  const ownChromeState = (m: CairnMachine): { label: string; tone: "running" | "neutral" } => {
+    if (m.capabilities?.ownBrowser === true) {
+      return { label: t("machinesSec.ownChromeConnected"), tone: "running" };
+    }
+    return {
+      label: m.online ? t("machinesSec.ownChromeOff") : t("machinesSec.ownChromeOffline"),
+      tone: "neutral",
+    };
+  };
 
   effect(() => {
     const entry = settingsCache().apps;
@@ -476,35 +477,34 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
 
         <CuaDriverPermissionsCard variant="settings" testIdPrefix="cua" />
 
-        <View testID="browser-control-section">
-          <SettingsGroup title={t("machinesSec.browserGroup")}>
+        <View testID="own-chrome-section">
+          <SettingsGroup title={t("machinesSec.ownChromeGroup")}>
             <View class="min-h-[52px] flex-row items-center gap-3 py-2.5">
               <View
                 class="h-8 w-8 shrink-0 items-center justify-center rounded-[9px] border-[0.5px] border-hairline bg-card"
                 style={{ borderCurve: "continuous" }}
               >
-                <Mark src={browserMcpIcon} style={{ width: 22, height: 22 }} />
+                <Icon name="globe" size={18} tone="muted" />
               </View>
               <View class="flex-1 min-w-0 gap-0.5">
-                <Text class="text-[13px] font-medium text-foreground">{t("machinesSec.browserMcpTitle")}</Text>
-                <Text class="text-[12px] text-muted-foreground">
-                  {browserCap().ownChromeReady
-                    ? t("machinesSec.browserReadyDesc")
-                    : t("machinesSec.browserPendingDesc")}
-                </Text>
-              </View>
-              <View class="shrink-0 flex-row items-center gap-2">
-                <StatusBadge
-                  label={browserCap().ownChromeReady ? t("machinesSec.browserReady") : t("machinesSec.browserPending")}
-                  tone={browserCap().ownChromeReady ? "running" : "neutral"}
-                />
-                <MacButton
-                  testID="browser-mcp-install-btn"
-                  label={browserCap().ownChromeReady ? t("machinesSec.browserExtensions") : t("machinesSec.browserInstall")}
-                  onPress={() => void openUrl(browserCap().extensionUrl)}
-                />
+                <Text class="text-[13px] font-medium text-foreground">{t("machinesSec.ownChromeTitle")}</Text>
+                <Text class="text-[12px] text-muted-foreground">{t("machinesSec.ownChromeDesc")}</Text>
               </View>
             </View>
+            <Each of={ownChromeMachines()} key={(m) => m.id}>
+              {(m) => (
+                <View
+                  testID={`own-chrome-${m().id}`}
+                  class="flex-row items-center gap-3 border-t border-hairline py-2.5"
+                >
+                  <MachineMark machine={m()} size={24} />
+                  <Text class="flex-1 min-w-0 text-[13px] text-foreground" style={{ numberOfLines: 1 }}>
+                    {deviceName(m())}
+                  </Text>
+                  <StatusBadge label={ownChromeState(m()).label} tone={ownChromeState(m()).tone} />
+                </View>
+              )}
+            </Each>
           </SettingsGroup>
         </View>
       </If>
