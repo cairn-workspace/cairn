@@ -1,4 +1,4 @@
-import type { QuotaBlock } from '@cairn/shared';
+import { type QuotaBlock, RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -7,7 +7,7 @@ import {
   releaseParkedSteps,
   sweepQuotaWaitSteps,
 } from '../src/accounts/providers/quota-wait.js';
-import { session } from '../src/db/schema.js';
+import { machine, session } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { relayOarWorkerInput } from '../src/runtime/oar/oar-worker-dispatch.js';
@@ -64,6 +64,54 @@ function world() {
 }
 
 describe('a quota-parked task continues once', () => {
+  test('a message to a task that waits for quota says so, while its runner is online', async () => {
+    const w = world();
+    const deps = oarWorkerDispatchOf(w.s.ctx);
+    const task = await w.dispatch({ prompt: 'task A' });
+    w.park({ ...w.s.svc, oarWorkers: () => deps } as never, task.workerSessionId);
+    w.s.db
+      .update(machine)
+      .set({
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+          accounts: {
+            antigravity: {
+              activeAccountId: 'acct-a',
+              accounts: [
+                {
+                  id: 'acct-a',
+                  label: 'a@cairn.test',
+                  state: 'limited',
+                  paused: false,
+                  limitedUntil: Date.now() + 3_600_000,
+                },
+              ],
+            },
+          },
+        } as never,
+      })
+      .run();
+    w.s.db
+      .update(session)
+      .set({ runtime: 'antigravity' })
+      .where(eq(session.id, task.workerSessionId))
+      .run();
+    const sent = await relayOarWorkerInput(deps, task.workerSessionId, {
+      text: 'continue',
+      clientMessageId: 'cm-continue',
+      origin: 'user',
+    } as never);
+    expect(sent).toMatchObject({ ok: true });
+    const waiting = deps.store
+      .readAll(task.workerSessionId)
+      .map((record) => record.payload as { event?: string; reason?: string })
+      .find((payload) => payload.event === 'followup_waiting_for_runner');
+    expect(waiting?.reason).toContain('quota');
+    expect(waiting?.reason).not.toContain('offline');
+  });
+
   test('a task the owner released while the sweep waited on another task is not resumed again', async () => {
     const w = world();
     const first = await w.dispatch({ prompt: 'task A' });

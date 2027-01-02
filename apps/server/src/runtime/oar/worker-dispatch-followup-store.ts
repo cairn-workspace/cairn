@@ -138,6 +138,8 @@ const SETTLED_OAR_FOLLOWUP_STATUSES = new Set<string>([
 ]);
 
 const OFFLINE_FOLLOWUP_REASON = 'Runner is offline; queued to run as soon as it reconnects.';
+const NO_ACCOUNT_FOLLOWUP_REASON =
+  'No account can run this now; queued to run as soon as one has quota again.';
 
 export function isLiveOarInputStatus(status: string): status is LiveOarInputStatus {
   return (LIVE_OR_WARM_OAR_SESSION_STATUSES as readonly string[]).includes(status);
@@ -923,7 +925,7 @@ function appendFollowupUserRecordToSupersededEpochSync(
 }
 
 async function appendFollowupWaitingRecord(
-  deps: Pick<OarWorkerDispatchDeps, 'store'>,
+  deps: Pick<OarWorkerDispatchDeps, 'store' | 'machineHub'>,
   row: SessionRow,
   followup: FollowupRow,
 ): Promise<void> {
@@ -937,7 +939,10 @@ async function appendFollowupWaitingRecord(
           event: 'followup_waiting_for_runner',
           machineId: row.machineId,
           ...(followup.clientMessageId ? { clientMessageId: followup.clientMessageId } : {}),
-          reason: OFFLINE_FOLLOWUP_REASON,
+          reason:
+            row.machineId !== null && deps.machineHub.isConnected(row.machineId)
+              ? NO_ACCOUNT_FOLLOWUP_REASON
+              : OFFLINE_FOLLOWUP_REASON,
         },
       },
     ],
