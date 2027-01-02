@@ -23,7 +23,7 @@ import {
   resolveTopModelRef,
   validateLiveModelRef,
 } from '../../accounts/providers/top-models.js';
-import { chiefThread, machine } from '../../db/schema.js';
+import { chiefThread, machine, session } from '../../db/schema.js';
 import { HttpError, notFound, taskArchived } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import {
@@ -32,6 +32,9 @@ import {
   inheritTodoRequestState,
 } from '../../runtime/oar/dispatch-request-lineage.js';
 import { dispatchOarWorker } from '../../runtime/oar/oar-worker-dispatch.js';
+import { stopOarWorker } from '../../runtime/tasks/build-stop.js';
+import { isEndedOarSessionStatus } from '../../runtime/tasks/queued-send.js';
+import { endMergeOfStoppedSession } from '../../runtime/tasks/task-ship.js';
 import { getTodoRow } from '../../runtime/tasks/todo-read.js';
 import { upsertChiefMessage } from './coordinator-store.js';
 import { describeDispatchOutcome, sanitizeDisplayMachineName } from './coordinator-tool-summary.js';
@@ -915,6 +918,33 @@ async function dispatchTask(
         }
       : {};
   const deduplicated = dispatched.deduplicated === true;
+  if (
+    !deduplicated &&
+    supersedesTodoId !== undefined &&
+    lineageTodoRow !== null &&
+    lineageTodoRow.latestBuildId !== null
+  ) {
+    const priorSession = deps.db
+      .select()
+      .from(session)
+      .where(and(eq(session.id, lineageTodoRow.latestBuildId), eq(session.teamId, deps.teamId)))
+      .get();
+    if (priorSession !== undefined && priorSession.status === 'rate_limited') {
+      const stopped = stopOarWorker(
+        {
+          db: deps.db,
+          machineHub: deps.machineHub,
+          convHub: deps.convHub,
+          oarWorkers: () => dispatchDeps,
+        },
+        priorSession,
+        'Superseded by replacement task',
+      );
+      if (isEndedOarSessionStatus(stopped.status)) {
+        endMergeOfStoppedSession(dispatchDeps, priorSession.id);
+      }
+    }
+  }
   if (
     !deduplicated &&
     linkedTodo !== null &&

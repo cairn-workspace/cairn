@@ -7,7 +7,7 @@ import {
   type TodoRecord,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
-import { chiefThread, todo } from '../../db/schema.js';
+import { chiefThread, session, todo } from '../../db/schema.js';
 import { HttpError, notFound, taskArchived } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import {
@@ -79,11 +79,19 @@ export function supersedePriorFailedTodos(
         ),
       )
       .get();
-    if (
-      explicitPrior !== undefined &&
-      (explicitPrior.phase === 'failed' || explicitPrior.phase === 'stopped')
-    ) {
-      matched.push(explicitPrior);
+    if (explicitPrior !== undefined) {
+      let eligible = explicitPrior.phase === 'failed' || explicitPrior.phase === 'stopped';
+      if (!eligible && explicitPrior.latestBuildId !== null) {
+        const priorSession = deps.db
+          .select({ status: session.status })
+          .from(session)
+          .where(and(eq(session.id, explicitPrior.latestBuildId), eq(session.teamId, deps.teamId)))
+          .get();
+        eligible = priorSession?.status === 'rate_limited' || priorSession?.status === 'stopping';
+      }
+      if (eligible) {
+        matched.push(explicitPrior);
+      }
     }
   }
   if (matched.length === 0) return [];
