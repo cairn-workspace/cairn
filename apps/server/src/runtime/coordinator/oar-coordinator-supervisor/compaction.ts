@@ -14,10 +14,7 @@ import {
   scheduleCompactionSummary,
   summarizeUpToNow,
 } from '../../../runtime/conversations/compaction-summary.js';
-import {
-  armRoleIdlePreTtlCompaction,
-  modelCacheTtlMs,
-} from '../../../runtime/conversations/compaction-window.js';
+import { modelCacheTtlMs } from '../../../runtime/conversations/compaction-window.js';
 import { decideRoleCompactionRoute } from '../../../runtime/conversations/role-compaction.js';
 import type {
   ShadowCompactionSlot,
@@ -43,11 +40,12 @@ import {
 } from './scratch-session.js';
 import {
   clearBackgroundCompactionTimer,
-  clearIdleCompactionTimer,
   openFreshManagedLiveSession,
   oweHandoff,
   reopenFreshSession,
   resolveFreshSessionCredentials,
+  systemPromptSnapshotPath,
+  writeSystemPromptSnapshot,
 } from './session-lifecycle.js';
 import type {
   CoordinatorCompactionRecord,
@@ -90,45 +88,6 @@ export function resolveModelCacheTtlMs(
   });
 }
 
-export function schedulePreTtlIdleCompaction(
-  state: SupervisorState,
-  managed: ManagedThreadSession,
-): void {
-  clearIdleCompactionTimer(state, managed);
-  const armed = armRoleIdlePreTtlCompaction({
-    role: 'coordinator',
-    ttlMs: resolveModelCacheTtlMs(state, managed),
-    contextTokens: managed.lastContextTokens,
-    cacheRead: managed.lastTurnCacheRead,
-    ...(state.deps.preTtlIdleLeadMs !== undefined ? { leadMs: state.deps.preTtlIdleLeadMs } : {}),
-    ...(state.deps.preTtlIdleDelayOverrideMs !== undefined
-      ? { delayOverrideMs: state.deps.preTtlIdleDelayOverrideMs }
-      : {}),
-    isStillIdle: () => {
-      managed.idleCompactTimer = null;
-      return (
-        state.threads.get(managed.threadId) === managed &&
-        managed.inFlight === null &&
-        !managed.processingQueue &&
-        managed.queue.length === 0
-      );
-    },
-    onFire: () => {
-      void compactThread(state, managed.threadId, 'idle_pre_ttl').catch((error: unknown) => {
-        state.deps.logger?.warn(
-          {
-            event: 'oar_coordinator_idle_pre_ttl_compaction_failed',
-            threadId: managed.threadId,
-            error,
-          },
-          'Wave 3 pre-TTL idle compaction failed; continuing on the current session',
-        );
-      });
-    },
-  });
-  managed.idleCompactTimer = armed.timer;
-}
-
 export function shadowCompactionState(
   state: SupervisorState,
   threadId: string,
@@ -161,6 +120,14 @@ export function applyReadyShadowSwap(
   recordNativeSessionAccount(state.deps.store, prepared.live.sessionId, prepared.accountId);
   managed.live = prepared.live;
   managed.sessionId = prepared.live.sessionId;
+  if (prepared.appendSystemPrompt !== undefined) {
+    managed.openedSystemPrompt = prepared.appendSystemPrompt;
+    writeSystemPromptSnapshot(
+      systemPromptSnapshotPath(state.deps.streamsDir, managed.sessionId),
+      prepared.appendSystemPrompt,
+    );
+  }
+  state.lastCacheAuditSnapshotByThread.delete(managed.threadId);
   managed.credentialFingerprint = prepared.credentialFingerprint;
   if (prepared.accountId !== undefined) managed.accountId = prepared.accountId;
   if (prepared.accountMachineId !== undefined) {
@@ -209,7 +176,7 @@ export function applyReadyShadowSwap(
 export function startShadowCompaction(
   state: SupervisorState,
   managed: ManagedThreadSession,
-  trigger: 'context_threshold' | 'idle_pre_ttl',
+  trigger: 'context_threshold',
 ): void {
   if (state.threads.get(managed.threadId) !== managed) return;
   if (managed.shadowCompaction !== null) return;
@@ -255,6 +222,7 @@ export function startShadowCompaction(
                 summarize: (prompt) => scratch.ask(prompt),
               },
               managed,
+              { inSession: usedFork },
             );
             flushResult = await flushMemory(
               state,
@@ -322,6 +290,7 @@ export function startShadowCompaction(
             ...(written !== null ? { written } : {}),
             route: 'handoff' as const,
             memoryPrefixKey,
+            appendSystemPrompt,
             onDiscard: () => {
               clearSessionMemoryPrefix(memoryPrefixKey, state.deps.db);
             },
@@ -501,7 +470,7 @@ export function noteCompaction(
 export async function compactThread(
   state: SupervisorState,
   threadId: string,
-  trigger: 'context_threshold' | 'idle_pre_ttl',
+  trigger: 'context_threshold',
 ): Promise<CoordinatorCompactionRecord> {
   const managed = state.threads.get(threadId);
   if (!managed) throw notFound(`coordinator session for thread ${threadId}`);
@@ -511,9 +480,8 @@ export async function compactThread(
 export async function compactIdleThread(
   state: SupervisorState,
   managed: ManagedThreadSession,
-  trigger: 'context_threshold' | 'idle_pre_ttl',
+  trigger: 'context_threshold',
 ): Promise<CoordinatorCompactionRecord> {
-  clearIdleCompactionTimer(state, managed);
   clearBackgroundCompactionTimer(state, managed);
   const beforeCount = managed.compactions.length;
   if (managed.shadowCompaction === null) {

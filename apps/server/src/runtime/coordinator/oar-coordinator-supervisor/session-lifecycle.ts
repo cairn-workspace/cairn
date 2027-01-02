@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { RawEvent } from '@cairn/oar-runtime';
 import { getRoleProfile } from '@cairn/oar-runtime';
 import {
@@ -79,14 +80,24 @@ import type {
   SupervisorState,
 } from './types.js';
 
-export function clearIdleCompactionTimer(
-  _state: SupervisorState,
-  managed: ManagedThreadSession,
-): void {
-  if (managed.idleCompactTimer !== null) {
-    clearTimeout(managed.idleCompactTimer);
-    managed.idleCompactTimer = null;
+export function systemPromptSnapshotPath(streamsDir: string, sessionId: string): string {
+  return join(streamsDir, `${sessionId}.system-prompt.txt`);
+}
+
+export function readSystemPromptSnapshot(filePath: string): string | null {
+  try {
+    return readFileSync(filePath, 'utf8');
+  } catch {
+    return null;
   }
+}
+
+export function writeSystemPromptSnapshot(filePath: string, text: string | null): void {
+  if (text === null) return;
+  try {
+    mkdirSync(dirname(filePath), { recursive: true });
+    writeFileSync(filePath, text, { encoding: 'utf8', mode: 0o600 });
+  } catch {}
 }
 
 export function clearBackgroundCompactionTimer(
@@ -564,16 +575,30 @@ export async function openManagedSession(
   const threadRawListeners = new Set<(record: RawEvent) => void>();
   const threadFailureListeners = new Set<(evidence: ExtractedProviderFailure) => void>();
   try {
-    // Snapshot before the prompt is built: a write in between then shows up as a tail, never gets lost.
-    clearSessionMemoryPrefix(input.threadId, state.deps.db);
-    freezeMemoryPrefix(state, input.threadId, input.teamId, input.projectId ?? null);
-    const appendSystemPrompt = await state.loadAppendSystemPrompt({
-      teamId: input.teamId,
-      threadId: input.threadId,
-      projectId: input.projectId ?? null,
-      runtime,
-      cwd,
-    });
+    const attemptingNativeResume =
+      change.returnTo !== null ||
+      (!change.switched &&
+        !change.accountChanged &&
+        state.lifecycleStore.load(sessionId)?.nativeSessionId !== undefined);
+    const promptSnapshotFile = systemPromptSnapshotPath(state.deps.streamsDir, sessionId);
+    const savedSystemPrompt = attemptingNativeResume
+      ? readSystemPromptSnapshot(promptSnapshotFile)
+      : null;
+    let appendSystemPrompt: string | null;
+    if (savedSystemPrompt !== null) {
+      appendSystemPrompt = savedSystemPrompt;
+    } else {
+      clearSessionMemoryPrefix(input.threadId, state.deps.db);
+      freezeMemoryPrefix(state, input.threadId, input.teamId, input.projectId ?? null);
+      appendSystemPrompt = await state.loadAppendSystemPrompt({
+        teamId: input.teamId,
+        threadId: input.threadId,
+        projectId: input.projectId ?? null,
+        runtime,
+        cwd,
+      });
+      writeSystemPromptSnapshot(promptSnapshotFile, appendSystemPrompt);
+    }
     const live = await openCoordinatorOarSession({
       sessionId,
       runtime,
@@ -622,6 +647,10 @@ export async function openManagedSession(
       writeToolSnapshot(snapshotFile, currentToolSnapshot);
     }
     const returned = change.returnTo !== null && live.recoveredFreshNative !== true;
+    const openedFreshNative = !attemptingNativeResume || live.recoveredFreshNative === true;
+    if (openedFreshNative) {
+      state.lastCacheAuditSnapshotByThread.delete(input.threadId);
+    }
     recordHarnessOpened(
       state.deps.store,
       sessionId,
@@ -672,12 +701,12 @@ export async function openManagedSession(
       turnIdRef,
       turnProjectIdRef,
       turnAbortControllerRef,
-      idleCompactTimer: null,
       backgroundCompactTimer: null,
       live,
       pendingHandoff: owedHandoff(state.deps.store, sessionId),
       pendingToolsChangedNotice,
       currentToolSnapshot,
+      openedSystemPrompt: appendSystemPrompt,
       toolCallAt: null,
       compactDue: false,
       shadowCompactDue: false,
@@ -823,7 +852,6 @@ export async function reopenFreshSession(
   managed: ManagedThreadSession,
   options?: { readonly dropStickiness?: boolean | undefined },
 ): Promise<void> {
-  clearIdleCompactionTimer(state, managed);
   clearBackgroundCompactionTimer(state, managed);
   await managed.live.dispose().catch((error: unknown) => {
     state.deps.logger?.warn?.(
@@ -860,6 +888,12 @@ export async function reopenFreshSession(
       accountEnv: managed.accountEnv,
       appendSystemPrompt,
     });
+    managed.openedSystemPrompt = appendSystemPrompt;
+    writeSystemPromptSnapshot(
+      systemPromptSnapshotPath(state.deps.streamsDir, managed.sessionId),
+      appendSystemPrompt,
+    );
+    state.lastCacheAuditSnapshotByThread.delete(managed.threadId);
   } catch (error) {
     await disposeManagedSession(state, managed.threadId, managed).catch(() => undefined);
     throw error;
@@ -896,7 +930,6 @@ export function disposeManagedSession(
   managed.inFlight?.abort('Session disposed');
   abortShadowCompactionSlot(managed.shadowCompaction, (live) => live.dispose());
   managed.shadowCompaction = null;
-  clearIdleCompactionTimer(state, managed);
   clearBackgroundCompactionTimer(state, managed);
   state.reanchorTracker.reset(threadId);
   clearSessionMemoryPrefix(threadId, state.deps.db);
