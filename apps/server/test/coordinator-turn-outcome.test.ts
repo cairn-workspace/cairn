@@ -213,32 +213,19 @@ describe('coordinator turn outcome and closing tools (#7972)', () => {
       ref: 'task-1',
       todoId: 'task-1',
       headlineToken: 'failed',
-      ownerShapedDeliverableRule: '',
       errorMessage: 'timeout',
     });
-    expect(failedFact).toContain('no_action_needed');
+    expect(failedFact).toContain('failed: timeout');
     expect(failedFact).not.toContain('<noop/>');
-
-    const settleFact = formatWakeFactText({
-      kind: 'settle',
-      ref: 'task-2',
-      todoId: 'task-2',
-      headlineToken: 'finished',
-      ownerShapedDeliverableRule: '',
-      errorMessage: null,
-    });
-    expect(settleFact).toContain('reply_to_owner');
-    expect(settleFact).not.toContain('Your reply goes into the conversation');
-    expect(settleFact).not.toContain('end the turn without a message');
 
     const closePrompt = formatTurnPrompt({
       kind: 'worker_completion',
       prompt: 'Task finished.',
     } as Parameters<typeof formatTurnPrompt>[0]);
-    expect(closePrompt).toContain('reply_to_owner');
+    expect(closePrompt).toContain('What you write now reaches the user');
     expect(closePrompt).toContain('no_action_needed');
     expect(closePrompt).not.toContain('<noop/>');
-    expect(TURN_CLOSING_PROMPT).toContain('reply_to_owner');
+    expect(TURN_CLOSING_PROMPT).toContain('no_action_needed');
     expect(TURN_CLOSING_PROMPT).not.toMatch(/reply (with|exactly)\s+`?<noop\/>`/i);
     expect(handBackInstruction()).toContain('no_action_needed');
     expect(handBackInstruction()).not.toContain('<noop/>');

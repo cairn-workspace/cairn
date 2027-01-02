@@ -21,9 +21,8 @@ import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { attachOarWorkerFile } from '../src/runtime/conversations/agent-attachments.js';
 import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
-import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
 import { settleWakePrompt } from '../src/runtime/coordinator/prompts.js';
-import { renderWakeState, wakeStateToken } from '../src/runtime/coordinator/wake-state.js';
+import { renderWakeState } from '../src/runtime/coordinator/wake-state.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { syncOarWorkerTodoStatus } from '../src/runtime/oar/oar-worker-todo-sync.js';
 import {
@@ -32,7 +31,6 @@ import {
   formatWorkerArtifactCheckLines,
   inspectHtmlDeliverableMedia,
   isNshUiGitFile,
-  WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER,
   WORKER_ARTIFACT_CHECK_HEADER,
 } from '../src/runtime/oar/worker-artifact-check.js';
 import { getTodo } from '../src/runtime/tasks/todo-read.js';
@@ -70,7 +68,7 @@ function seedThread(s: ReturnType<typeof bootServer>, threadId = THREAD_ID) {
     .run();
 }
 
-function makeFakeEchoRuntime(capturedPrompts: string[]): Runtime {
+function _makeFakeEchoRuntime(capturedPrompts: string[]): Runtime {
   const basePiRuntime = createCoordinatorRuntimeRegistry().get('pi');
   return {
     ...basePiRuntime,
@@ -228,7 +226,6 @@ describe('worker artifact self-check', () => {
     const lines = formatWorkerArtifactCheckLines(result).join('\n');
     expect(lines).toContain(`${WORKER_ARTIFACT_CHECK_HEADER} status=warn`);
     expect(lines).toContain('desktop-light.png (UI screenshot)');
-    expect(lines).toContain('tell the user in plain words');
   });
 
   test('catches non-UI tasks with screenshots, explicit format mismatches, and missing screenshots without false positives', () => {
@@ -425,7 +422,6 @@ describe('worker artifact self-check', () => {
     expect(replyIdx).toBeGreaterThan(debugIdx);
     expect(turn1Rendered).toContain('desktop-light.png (UI screenshot)');
     expect(turn1Rendered).toContain('4 UI screenshot(s)');
-    expect(turn1Rendered).toContain('Use message_task if the right file is still missing');
 
     s.db
       .update(sessionTable)
@@ -547,54 +543,6 @@ describe('worker artifact self-check', () => {
     const renderedSettle = renderWakeState(s.db, settleWakePrompt(s.db, record));
     expect(renderedSettle).toContain(`${WORKER_ARTIFACT_CHECK_HEADER} status=warn`);
     expect(renderedSettle).toContain('mobile-dark.png (UI screenshot)');
-
-    const renderedClosing = renderWakeState(
-      s.db,
-      wakeStateToken('closing', 'todo-art-1', { sessionId: 'sess-art-1' }),
-    );
-    expect(renderedClosing).toContain('[artifact check] above found a wrong or mismatched file');
-    expect(renderedClosing).toContain('Use message_task if the right file is still missing');
-  });
-
-  test('formatTurnPrompt appends fallback self-check reminder only when missing from worker_completion', async () => {
-    const s = bootServer();
-    disposables.push(() => s.dispose());
-    seedThread(s, 'thread-fallback-check');
-    const streamsDir = join(s.homeDir, 'streams');
-    const store = new OarStreamStore({ db: s.db, streamsDir });
-    const capturedPrompts: string[] = [];
-    const registry = createCoordinatorRuntimeRegistry({
-      overrides: { pi: makeFakeEchoRuntime(capturedPrompts) },
-    });
-    const supervisor = new OarCoordinatorSupervisor({
-      box: s.secretBox,
-      db: s.db,
-      store,
-      streamsDir,
-      attachmentsDir: s.attachmentsDir,
-      machineHub: s.machineHub,
-      registry,
-    });
-    disposables.push(() => supervisor.disposeAll());
-
-    await supervisor.runTurn({
-      teamId: s.team.id,
-      threadId: 'thread-fallback-check',
-      kind: 'worker_completion',
-      prompt: 'Worker finished build without receipt',
-    });
-    expect(capturedPrompts.at(-1)).toContain(WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER);
-
-    await supervisor.runTurn({
-      teamId: s.team.id,
-      threadId: 'thread-fallback-check',
-      kind: 'worker_completion',
-      prompt: `${WORKER_ARTIFACT_CHECK_HEADER} status=ok (no files)\nWorker finished`,
-    });
-    expect(capturedPrompts.at(-1)).not.toContain('status=check_required');
-    expect(capturedPrompts.at(-1)).toContain(
-      `${WORKER_ARTIFACT_CHECK_HEADER} status=ok (no files)`,
-    );
   });
 
   test('redacts secrets and strips brackets/newlines in artifact names and reply snippets', () => {
@@ -799,8 +747,6 @@ describe('worker artifact self-check', () => {
 
     const plainRendered = await makeRun('plain', '<html><body><p>Text only</p></body></html>');
     expect(plainRendered).toContain(`${WORKER_ARTIFACT_CHECK_HEADER} status=warn`);
-    expect(plainRendered).toContain('[artifact check] above found a wrong or mismatched file');
-    expect(plainRendered).toContain('Use message_task if the right file is still missing');
 
     const embeddedPng =
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';

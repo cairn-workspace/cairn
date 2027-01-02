@@ -281,7 +281,7 @@ describe('verification-evidence', () => {
     );
   });
 
-  test('directs transient runtime crashes in failedWakePrompt to auto-retry without interrupting the owner', () => {
+  test('names a passing fault as one, and nothing else', () => {
     const todo: TodoRecord = {
       id: 'todo-crash',
       teamId: 'team-1',
@@ -314,25 +314,18 @@ describe('verification-evidence', () => {
       todo,
       'Runtime exited unexpectedly (exit code 137) before the task reported a result',
     );
-    expect(runtimeCrashPrompt).toContain(
-      'transient runtime/infrastructure interruption (runtime_exited)',
-    );
-    expect(runtimeCrashPrompt).toContain('message_task (taskId: "todo-crash")');
-    expect(runtimeCrashPrompt).toContain('no_action_needed (reason "internal_only")');
-    expect(runtimeCrashPrompt).not.toContain('whether they need to decide something');
+    expect(runtimeCrashPrompt).toContain('This is a passing fault (runtime_exited).');
 
     const ownerDecisionPrompt = failedWakePrompt(
       todo,
       'Cannot proceed without owner decision: use Redis or SQLite?',
     );
-    expect(ownerDecisionPrompt).toContain('whether they need to decide something');
-    expect(ownerDecisionPrompt).not.toContain('transient runtime/infrastructure interruption');
+    expect(ownerDecisionPrompt).not.toContain('passing fault');
 
     const workspaceBusyPrompt = failedWakePrompt(
       todo,
       'Workspace is busy: another task holds this repository checkout',
     );
-    expect(workspaceBusyPrompt).toContain('whether they need to decide something');
-    expect(workspaceBusyPrompt).not.toContain('transient runtime/infrastructure interruption');
+    expect(workspaceBusyPrompt).not.toContain('passing fault');
   });
 });

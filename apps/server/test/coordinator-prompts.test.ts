@@ -58,14 +58,11 @@ describe('wakeFacts text', () => {
 
   test('settle distinguishes task completion from merging and failed restricts Coordinator planning', () => {
     const settle = wakeFacts('settle', todo({ phase: 'done' }), null);
-    expect(settle).toContain('done describes the task, not the branch or PR');
     expect(settle).not.toContain('confirm_builds');
 
     const failed = wakeFacts('failed', todo(), 'ENOENT: no such file');
     expect(failed).toContain('failed');
-    expect(failed).toContain('inspect_task');
-    expect(failed).toContain('message_task');
-    expect(failed).toContain('the technical choice is theirs');
+    expect(failed).toContain('ENOENT: no such file');
     expect(failed).not.toContain('confirm_builds');
 
     const answerDesc = describeTool('answer_question');
@@ -132,16 +129,6 @@ describe('Coordinator protocol prompt, plain words, and tool rules', () => {
       ),
     );
     expect(text).toContain('no code changes, no commit and no PR');
-  });
-
-  test('a finished task whose owner fixed the deliverable shape is relayed as that deliverable, with no wrapper line', () => {
-    const settle = wakeFacts('settle', todo({ phase: 'done' }), null);
-    expect(settle).toContain('your reply is the result itself');
-    expect(settle).toContain('its first character is the first character of that format');
-    expect(settle).toContain('The task card already carries the link');
-    expect(settle.indexOf('your reply is the result itself')).toBeLessThan(
-      settle.indexOf('report it as a colleague would'),
-    );
   });
 
   describe('settleWakePrompt delivery fact comes from the ship record', () => {
@@ -240,7 +227,7 @@ describe('Coordinator protocol prompt, plain words, and tool rules', () => {
         todo({ title: 'Migrate orders index', phase: 'failed' }),
         'duplicate key idx_orders_uid',
       );
-      expect(text).toContain('say in statements');
+      expect(text).not.toContain('?');
     });
   });
 });

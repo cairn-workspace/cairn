@@ -235,7 +235,7 @@ describe('#7819 dual-view ask_user delivery, bootstrap payload, supersede & pref
     expect(handoff).toContain('Postgres');
   });
 
-  test('wake-state forbids duplicate ask_user when open worker card exists and suggests targetSessionId fallback when none exists', async () => {
+  test('a wake says whether a card already asks the user what the Worker needs', async () => {
     const t = await board();
     const chiefDeps = { db: t.srv.db, hub: t.srv.hub, user: t.srv.user };
     const threadId = coordinatorThreadRow(chiefDeps, ensureChief(chiefDeps, t.srv.team.id)).id;
@@ -263,9 +263,8 @@ describe('#7819 dual-view ask_user delivery, bootstrap payload, supersede & pref
       },
     );
     const withCard = renderWakeState(t.srv.db, token, { threadId, stepId: 'step-2' });
-    expect(withCard).toContain('Do NOT call ask_user again');
-    expect(withCard).toContain('no_action_needed');
-    expect(withCard).toContain('already_reported');
+    expect(withCard).toContain('The user is being asked right now');
+    expect(withCard).not.toContain('targetSessionId');
   });
 
   test('Coordinator fallback ask_user({ targetSessionId }) binds todoId and worker session marker', async () => {

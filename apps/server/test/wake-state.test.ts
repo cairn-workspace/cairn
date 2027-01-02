@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { RawEvent, Runtime } from '@cairn/oar-runtime';
-import type { TaskShip } from '@cairn/shared';
+import type { TaskShip, TodoRecord } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -15,7 +15,7 @@ import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { startCoordinator } from '../src/runtime/coordinator/index.js';
 import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
-import { settleWakePrompt } from '../src/runtime/coordinator/prompts.js';
+import { settleWakePrompt, wakeFacts } from '../src/runtime/coordinator/prompts.js';
 import {
   buildSettleFallbackNotice,
   mergeCardIsOutdated,
@@ -24,6 +24,10 @@ import {
 } from '../src/runtime/coordinator/wake-state.js';
 import { enqueueCoalescedWorkerWake } from '../src/runtime/oar/oar-worker-wake-coalesce.js';
 import { WORKER_ARTIFACT_CHECK_HEADER } from '../src/runtime/oar/worker-artifact-check.js';
+import {
+  completedWakePrompt,
+  failedWakePrompt,
+} from '../src/runtime/oar/worker-todo-sync-prompts.js';
 import { getTodo } from '../src/runtime/tasks/todo-read.js';
 import { bootServer, seedRoute } from './helpers.js';
 
@@ -286,7 +290,7 @@ describe('renderWakeState resolves each token from the current todo', () => {
   const SHA = '5ffd14fd86d5e16fe79164e13db9b277bac72c80';
 
   function render(
-    todoState: { phase: 'done' | 'waiting_merge' | 'stopped'; hasChanges: boolean },
+    todoState: { phase: TodoRecord['phase']; hasChanges: boolean },
     ship: TaskShip | null,
     kinds: Array<'headline-chief' | 'headline-worker' | 'delivery' | 'closing'>,
   ) {
@@ -343,21 +347,47 @@ describe('renderWakeState resolves each token from the current todo', () => {
     expect(stopped).toContain('the task is in state stopped, which is not done');
   });
 
-  test('closing instruction follows phase and landed state', () => {
+  test('the last line says what is open between the task and the user, and nothing when nothing is', () => {
     const landed: TaskShip = { state: 'shipped', target: 'main', headSha: SHA, at: 1 };
-    expect(render({ phase: 'done', hasChanges: true }, landed, ['closing'])).toContain(
-      'Confirm it in one short sentence',
+    const at = (phase: TodoRecord['phase']) =>
+      render({ phase, hasChanges: phase === 'waiting_merge' }, null, ['closing']);
+    expect(at('waiting_merge')).toBe(
+      'The user has not agreed to the merge, and no card asks them (mergeSessionId=sess-r).',
     );
-    expect(render({ phase: 'done', hasChanges: true }, null, ['closing'])).toContain(
-      'where it is unknown, say so',
+    expect(at('needs_input')).toBe(
+      "The Worker waits for the user's decision, and no card asks for it (targetSessionId=sess-r).",
     );
-    const waitingClosing = render({ phase: 'waiting_merge', hasChanges: true }, null, ['closing']);
-    expect(waitingClosing).toContain('ask_user');
-    expect(waitingClosing).toContain('mergeSessionId=sess-r');
-    expect(waitingClosing).toContain('starts the merge itself when the user agrees');
-    expect(render({ phase: 'stopped', hasChanges: true }, landed, ['closing'])).toContain(
-      'The task is unfinished, in state stopped',
-    );
+    expect(render({ phase: 'done', hasChanges: true }, landed, ['closing'])).toBe('');
+    expect(at('done')).toBe('');
+    expect(at('stopped')).toBe('');
+  });
+
+  test('a wake gives facts: it names no closing tool and no form of the answer (#9482)', () => {
+    const record = {
+      id: 't-r',
+      title: 'x',
+      spec: '',
+      projectId: 'p1',
+      latestBuildId: 'sess-r',
+      hasChanges: true,
+    } as TodoRecord;
+    const wakes = [
+      completedWakePrompt(record, 'Done.', [], [], 'sess-r'),
+      completedWakePrompt(record, null, [], [], 'sess-r', null, 'How is it going?'),
+      failedWakePrompt(record, 'fetch failed: ECONNRESET'),
+      failedWakePrompt(record, 'The emails are not unique.'),
+      wakeFacts('settle', record, null),
+      wakeFacts('failed', record, 'timeout'),
+      wakeFacts('blocked', record, 'an earlier task'),
+      ...(['done', 'waiting_merge', 'needs_input', 'failed', 'stopped'] as const).map((phase) =>
+        render({ phase, hasChanges: true }, null, ['headline-worker', 'delivery', 'closing']),
+      ),
+    ];
+    for (const wake of wakes) {
+      expect(wake).not.toMatch(
+        /reply_to_owner|no_action_needed|ask_user|message_task|ship_task|sentence|\bCall\b/,
+      );
+    }
   });
 
   test('delivery after a landed ship plus new work is unmerged; no change carries the buildId guard', () => {
@@ -391,12 +421,7 @@ describe('renderWakeState resolves each token from the current todo', () => {
     );
   });
 
-  test('clean no-diff done and direct-note waiting_merge closings forbid silent internal_only suppression', () => {
-    const noDiffClosing = render({ phase: 'done', hasChanges: false }, null, ['closing']);
-    expect(noDiffClosing).toContain('no code changes, no commit, and no PR');
-    expect(noDiffClosing).toContain('do not silently close with no_action_needed("internal_only")');
-    expect(noDiffClosing).not.toContain('call message_task to have this session fix it');
-
+  test('a result without a diff and one after a follow-up have a notice to fall back on', () => {
     const s = bootServer();
     disposables.push(() => s.dispose());
     s.db.insert(projectTable).values({ id: 'p-dn', teamId: s.team.id, name: 'api' }).run();
@@ -443,9 +468,6 @@ describe('renderWakeState resolves each token from the current todo', () => {
         wakeStateToken('closing', 'todo-dn', { sessionId: 'sess-dn' }),
       ].join('\n'),
     );
-    expect(renderedDirectNote).toContain('direct follow-up');
-    expect(renderedDirectNote).toContain('do not suppress this update');
-
     const directFallback = buildSettleFallbackNotice(renderedDirectNote);
     expect(directFallback).toContain('[更新会话存储方案](todo:todo-dn)');
     expect(directFallback).toContain('Postgres');

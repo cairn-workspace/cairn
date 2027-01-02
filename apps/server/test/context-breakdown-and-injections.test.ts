@@ -5,6 +5,7 @@ import { contextBreakdownResponseSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefThread, chiefTurnUsage } from '../src/db/schema.js';
+import { formatCoordinatorWakeTurnPrompt } from '../src/prompts/coordinator-wakes.js';
 import {
   buildContextBreakdownResponse,
   contextInjectionLedgerPath,
@@ -100,8 +101,10 @@ describe('context-inspection', () => {
   });
 
   test('decomposeCoordinatorTurnPrompt unwraps worker_completion wrapper instructions', () => {
-    const composed =
-      '[worker_completion]\nPR #8853 passed checks.\nClose this turn by calling reply_to_owner when ready.';
+    const composed = formatCoordinatorWakeTurnPrompt({
+      kind: 'worker_completion',
+      prompt: 'PR #8853 passed checks.',
+    });
     const turn = decomposeCoordinatorTurnPrompt({
       rawUserPrompt: 'PR #8853 passed checks.',
       composedPrompt: composed,

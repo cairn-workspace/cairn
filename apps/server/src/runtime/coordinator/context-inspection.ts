@@ -9,6 +9,7 @@ import type {
   ContextTurnInjectionPart,
 } from '@cairn/shared';
 import { redactSecrets } from '@cairn/shared';
+import { WAKE_ENDING_LEAD } from '../../prompts/coordinator-wakes.js';
 
 export const MAX_CONTEXT_INJECTION_PREVIEW_CHARS = 1500;
 export const MAX_CONTEXT_TURN_INJECTIONS = 12;
@@ -195,7 +196,7 @@ function classifyWrapperTrigger(
     const prefix = `[${tag}]`;
     if (composedBody.startsWith(prefix)) {
       const rest = composedBody.slice(prefix.length).trim();
-      const closeIdx = rest.indexOf('\nClose this turn by calling ');
+      const closeIdx = rest.lastIndexOf(WAKE_ENDING_LEAD);
       if (closeIdx !== -1) {
         return {
           kind: 'system_wrapper',

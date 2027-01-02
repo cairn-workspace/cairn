@@ -515,7 +515,6 @@ describe('worker-todo-sync-lifecycle', () => {
       `${wakeStateToken('headline-worker', rested.id)} ${wakeStateToken('closing', rested.id)}`,
     );
     expect(wake).toContain('its result is ready');
-    expect(wake).toContain('archive_tasks');
     expect(wake).not.toContain('ask_user');
 
     const afterDispose = await syncOarWorkerTodoStatus(

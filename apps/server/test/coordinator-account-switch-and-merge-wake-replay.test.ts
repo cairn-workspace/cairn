@@ -623,9 +623,8 @@ describe('coordinator cross-account resume & wake replay fixes', () => {
       }),
       { threadId, stepId: 'step-replay' },
     );
-    expect(sameCommit).not.toContain('Then call ask_user');
     expect(sameCommit).toContain('ask-open-merge');
-    expect(sameCommit).toContain('no_action_needed');
+    expect(sameCommit).not.toContain('no card asks them');
 
     const block = compactionStateBlock(t.srv.db, { teamId: t.srv.team.id, threadId });
     expect(block).toContain('sess_box');
@@ -640,7 +639,7 @@ describe('coordinator cross-account resume & wake replay fixes', () => {
       { threadId, stepId: 'step-new-commit' },
     );
     expect(newerCommit).toContain(
-      'Then call ask_user to ask whether to merge: mergeSessionId=sess_box',
+      'The user has not agreed to the merge, and no card asks them (mergeSessionId=sess_box).',
     );
   });
 
