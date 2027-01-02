@@ -38,8 +38,6 @@ export function readRunnerPackages(dir: string | null | undefined): RunnerPackag
   return { ok: true, manifest: parsed.data };
 }
 
-const inflightHydrations = new Map<string, Promise<RunnerPackages>>();
-
 function atomicWrite(targetPath: string, data: string | Buffer): void {
   const tmpPath = `${targetPath}.${randomBytes(6).toString('hex')}.tmp`;
   try {
@@ -109,6 +107,7 @@ export async function hydrateRunnerPackages(opts: {
   upstreamBase: string | null;
   fetchImpl?: typeof fetch;
   archiveName?: string;
+  inflight?: Map<string, Promise<RunnerPackages>>;
 }): Promise<RunnerPackages> {
   const dir = opts.dir;
   const local = readRunnerPackages(dir);
@@ -120,7 +119,7 @@ export async function hydrateRunnerPackages(opts: {
   const upstreamBase = opts.upstreamBase?.trim() ?? '';
   if (upstreamBase === '') return local;
   const key = `${dir}:${opts.archiveName ?? RUNNER_MANIFEST_NAME}`;
-  const existing = inflightHydrations.get(key);
+  const existing = opts.inflight?.get(key);
   if (existing !== undefined) return existing;
   const run = (async (): Promise<RunnerPackages> => {
     const fetchImpl = opts.fetchImpl ?? fetch;
@@ -145,8 +144,8 @@ export async function hydrateRunnerPackages(opts: {
     }
     return ready;
   })().finally(() => {
-    inflightHydrations.delete(key);
+    opts.inflight?.delete(key);
   });
-  inflightHydrations.set(key, run);
+  opts.inflight?.set(key, run);
   return run;
 }

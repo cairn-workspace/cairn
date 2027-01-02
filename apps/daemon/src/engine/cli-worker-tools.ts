@@ -35,6 +35,7 @@ import {
 } from '@cairn/shared';
 import { workerBrowserScopeKey } from '@cairn/shared/agent-browser-session';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
+import { readDeviceKey } from '@cairn/shared/runner-credential';
 import { prepareFileAttachment } from '../machine/attach-file.js';
 import {
   abortableSleep,
@@ -225,7 +226,7 @@ export function workerToolTransport(
       if (access !== undefined) {
         token = access.bearerHint();
         fetchImpl = access.fetch(fetchBase);
-      } else {
+      } else if (readDeviceKey(paths.home) !== undefined) {
         starting ??= startRunnerAccess({
           home: paths.home,
           origin: config.serverUrl,

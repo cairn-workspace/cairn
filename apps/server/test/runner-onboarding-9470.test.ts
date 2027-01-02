@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { RUNNER_PROTOCOL_VERSION } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/testing/test-tmpdir.mjs';
@@ -33,7 +34,9 @@ describe('Runner onboarding fixes (#9470)', () => {
   test('release-manifest.mjs writes protocol: RUNNER_PROTOCOL_VERSION in runner-latest.json', () => {
     const dir = tempDir('cairn-release-manifest-');
     writeFileSync(join(dir, 'cairn-runner-0.2.0-linux-x64.tar.gz'), 'runner-tarball');
-    const scriptPath = resolve(process.cwd(), '../../scripts/ops/release/release-manifest.mjs');
+    const scriptPath = fileURLToPath(
+      new URL('../../../scripts/ops/release/release-manifest.mjs', import.meta.url),
+    );
     const res = spawnSync(
       process.execPath,
       [scriptPath, '0.2.0', dir, '--runner-only', '--tag', 'runner-artifacts'],

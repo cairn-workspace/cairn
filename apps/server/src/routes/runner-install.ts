@@ -10,6 +10,7 @@ import {
   RUNNER_FEED_PREFIX,
   RUNNER_FEED_TAG,
   RUNNER_MANIFEST_NAME,
+  type RunnerPackages,
 } from '../machines/runner-packages.js';
 import type { AppContext } from '../system/context.js';
 
@@ -18,6 +19,7 @@ const ARCHIVE_NAME = /^cairn-runner-[0-9A-Za-z.+-]+\.tar\.gz$/;
 
 /** Public, like the install script itself: a new computer has no credential yet. */
 export function createRunnerInstallRoutes(ctx: AppContext) {
+  const inflightHydrations = new Map<string, Promise<RunnerPackages>>();
   return new Hono()
     .get('/install-runner.sh', (c) => {
       const script = buildInstallRunnerScript(requestOrigin(c, ctx.webOrigin, ctx.trustedProxies));
@@ -37,6 +39,7 @@ export function createRunnerInstallRoutes(ctx: AppContext) {
       const packages = await hydrateRunnerPackages({
         dir: ctx.runnerPackagesDir,
         upstreamBase,
+        inflight: inflightHydrations,
         ...(ctx.runnerFeedFetch !== undefined ? { fetchImpl: ctx.runnerFeedFetch } : {}),
         ...(requestedArchive !== undefined ? { archiveName: requestedArchive } : {}),
       });
