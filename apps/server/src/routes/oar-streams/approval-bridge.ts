@@ -161,11 +161,27 @@ export async function forwardRuntimeApprovalRecords(
   row: typeof session.$inferSelect,
   records: ReadonlyArray<{ kind: string; payload: unknown }>,
 ): Promise<void> {
+  let hasPendingApproval = false;
+  let hasAppAnswered = false;
+  for (const record of records) {
+    if (!isRecord(record.payload)) continue;
+    const payload = record.payload as Record<string, unknown>;
+    const requestId = typeof payload.requestId === 'string' ? payload.requestId.trim() : '';
+    if (requestId.length === 0) continue;
+    if (record.kind === 'approval' && payload.stage !== 'answered') {
+      hasPendingApproval = true;
+    } else if (record.kind === 'lifecycle' && payload.event === 'app_answered') {
+      hasAppAnswered = true;
+    }
+  }
+  if (!hasPendingApproval && !hasAppAnswered) return;
   const epochRecords = oarStreamStoreOf(ctx)
     .readAll(row.id)
     .filter((r) => r.runEpoch === row.runEpoch);
-  const answeredIds = collectAnsweredApprovalRequestIds([...epochRecords, ...records]);
-  const linked = isSessionLinkedToOwnerConversation(ctx.db, row);
+  const answeredIds = hasPendingApproval
+    ? collectAnsweredApprovalRequestIds([...epochRecords, ...records])
+    : new Set<string>();
+  const linked = hasPendingApproval ? isSessionLinkedToOwnerConversation(ctx.db, row) : false;
   for (const record of records) {
     if (record.kind !== 'approval' || !isRecord(record.payload)) continue;
     const payload = record.payload as Record<string, unknown>;
@@ -216,7 +232,9 @@ export async function forwardRuntimeApprovalRecords(
       }
     }
   }
-  await settleAutoAnsweredApprovals(ctx, row, records, epochRecords);
+  if (hasAppAnswered) {
+    await settleAutoAnsweredApprovals(ctx, row, records, epochRecords);
+  }
 }
 
 async function appendSettledApprovalRecord(
