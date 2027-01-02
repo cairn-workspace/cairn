@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>按机器的能力模型 · 前端原型（2027-01-02）</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --win: #ffffff; --side: #f7f8fa; --line: #e4e7ec;
+    --ink: #16181d; --muted: #6a7381; --card: #fafbfc; --accent: #2f7bf6;
+    --ok-bg: #e3f6ea; --ok-ink: #14663a; --off-bg: #eef0f4; --off-ink: #4b5563;
+    --warn-bg: #fff3dd; --warn-ink: #8a5300;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px 16px 60px; background: var(--bg); color: var(--ink);
+         font: 14px/1.6 -apple-system, "PingFang SC", "Helvetica Neue", Arial, sans-serif; }
+  .wrap { max-width: 1060px; margin: 0 auto; }
+  header.top { margin: 0 0 14px; }
+  header.top h1 { font-size: 20px; margin: 0 0 4px; }
+  header.top p { margin: 0; color: var(--muted); font-size: 13px; }
+  nav.screens { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 18px; }
+  nav.screens button { border: 1px solid var(--line); background: #fff; color: var(--ink);
+    border-radius: 999px; padding: 6px 14px; font-size: 13px; cursor: pointer; }
+  nav.screens button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .win { background: var(--win); border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+         box-shadow: 0 10px 30px rgba(16,24,40,.06); display: grid; grid-template-columns: 200px 1fr; min-height: 520px; }
+  .side { background: var(--side); border-right: 1px solid var(--line); padding: 14px 10px; }
+  .traffic { display: flex; gap: 7px; padding: 2px 6px 12px; }
+  .traffic i { width: 11px; height: 11px; border-radius: 50%; background: #ff5f57; display: block; }
+  .traffic i:nth-child(2) { background: #febc2e; } .traffic i:nth-child(3) { background: #28c840; }
+  .search { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px;
+            color: var(--muted); font-size: 12.5px; margin-bottom: 10px; }
+  .side .item { padding: 7px 10px; border-radius: 8px; font-size: 13.5px; color: #2b313a; }
+  .side .item.on { background: #e8ebf0; font-weight: 600; }
+  .pane { padding: 18px 22px 26px; }
+  .pane h2 { font-size: 17px; margin: 0 0 2px; }
+  .pane .crumb { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; }
+  .group { border: 1px solid var(--line); border-radius: 12px; background: var(--card); margin: 0 0 16px; }
+  .group > .gt { padding: 12px 14px 0; font-size: 13px; font-weight: 600; color: #2b313a; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-top: 1px solid var(--line); }
+  .row:first-of-type { border-top: 0; }
+  .ico { width: 32px; height: 32px; border-radius: 9px; background: #fff; border: 1px solid var(--line);
+         display: grid; place-items: center; font-size: 16px; flex: none; }
+  .txt { flex: 1; min-width: 0; }
+  .txt b { display: block; font-size: 13.5px; font-weight: 600; }
+  .txt span { display: block; font-size: 12.5px; color: var(--muted); }
+  .badge { font-size: 11.5px; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+  .b-ok { background: var(--ok-bg); color: var(--ok-ink); }
+  .b-off { background: var(--off-bg); color: var(--off-ink); }
+  .b-warn { background: var(--warn-bg); color: var(--warn-ink); }
+  .btn { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 5px 12px;
+         font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+  .switch { width: 40px; height: 23px; border-radius: 999px; background: #cfd5de; position: relative;
+            cursor: pointer; border: 0; padding: 0; flex: none; }
+  .switch[aria-checked="true"] { background: #34c759; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 19px; height: 19px;
+                   border-radius: 50%; background: #fff; transition: left .15s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+  .switch[aria-checked="true"]::after { left: 19px; }
+  .note { font-size: 12.5px; color: var(--muted); margin: 6px 2px 16px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: #47505e; }
+  .chip.on { border-color: #b7e3c6; background: var(--ok-bg); color: var(--ok-ink); }
+  .call { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
+          background: #0f1720; color: #e6edf3; border-radius: 10px; padding: 12px 14px; overflow-x: auto; }
+  .call .k { color: #7ee787; } .call .v { color: #ffa657; } .call .c { color: #8b949e; }
+  .screen { display: none; } .screen.on { display: block; }
+  .legend { font-size: 12.5px; color: var(--muted); margin-top: 10px; }
+  .del { text-decoration: line-through; color: #9aa3b0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>按机器的能力模型 · 前端原型</h1>
+    <p>2027-01-02 · 只画新模型下的界面，代码未改。点上面的按钮切换屏幕；「我的 Chrome」开关可点。</p>
+  </header>
+
+  <nav class="screens" role="tablist">
+    <button role="tab" aria-selected="true" data-s="list">① 设备列表</button>
+    <button role="tab" aria-selected="false" data-s="mac">② Mac（本机）详情</button>
+    <button role="tab" aria-selected="false" data-s="box">③ gcloud-devbox 详情</button>
+    <button role="tab" aria-selected="false" data-s="agent">④ agent 调用示意</button>
+  </nav>
+
+  <div class="win">
+    <aside class="side">
+      <div class="traffic"><i></i><i></i><i></i></div>
+      <div class="search">搜索设置…</div>
+      <div class="item">通用</div>
+      <div class="item">项目</div>
+      <div class="item">模型与账号</div>
+      <div class="item on">设备</div>
+      <div class="item">连接与迁移</div>
+      <div class="item">应用</div>
+      <div class="item">技能</div>
+      <div class="item">自动化</div>
+      <div class="item">用量</div>
+      <div class="item">高级</div>
+    </aside>
+
+    <main class="pane">
+      <!-- ① 设备列表 -->
+      <section class="screen on" id="s-list">
+        <h2>设备</h2>
+        <p class="crumb">已连接的设备 · 1 台在线，1 台离线</p>
+
+        <div class="group">
+          <div class="gt">我的 Chrome</div>
+          <div class="row">
+            <div class="ico">🧭</div>
+            <div class="txt">
+              <b>已开启的机器：Mac</b>
+              <span>只有开启的机器才能让 agent 操控你的 Chrome；其它执行机默认关闭。</span>
+            </div>
+            <button class="btn" data-go="mac">查看</button>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="gt">设备</div>
+          <div class="row">
+            <div class="ico">💻</div>
+            <div class="txt">
+              <b>Mac <span class="badge b-ok" style="display:inline">本机</span></b>
+              <span>macOS · arm64 · 8 核 · 16 GB</span>
+              <div class="chips" style="margin-top:6px">
+                <span class="chip on">桌面控制 · 已就绪</span>
+                <span class="chip on">我的 Chrome · 已连接</span>
+                <span class="chip">测试浏览器 · 空闲</span>
+              </div>
+            </div>
+            <span class="badge b-ok">空闲</span>
+            <button class="btn" data-go="mac">打开</button>
+          </div>
+          <div class="row">
+            <div class="ico">🖥️</div>
+            <div class="txt">
+              <b>gcloud-devbox <span class="badge b-off" style="display:inline">默认执行机</span></b>
+              <span>Linux · x64</span>
+              <div class="chips" style="margin-top:6px">
+                <span class="chip">桌面控制 · 未安装桌面</span>
+                <span class="chip">我的 Chrome · 未开启</span>
+                <span class="chip">测试浏览器 · 空闲</span>
+              </div>
+            </div>
+            <span class="badge b-off">离线</span>
+            <button class="btn" data-go="box">打开</button>
+          </div>
+        </div>
+
+        <p class="note">
+          改动：设置里那一行全局「浏览器控制 · Browser MCP（我的 Chrome）」<span class="del">删除</span>；
+          「桌面控制」不再是本机专属的一张卡，而是每台设备各有一张（见详情）。
+        </p>
+      </section>
+
+      <!-- ② Mac 详情 -->
+      <section class="screen" id="s-mac">
+        <h2>Mac</h2>
+        <p class="crumb">设备 · 本机 · macOS · arm64</p>
+
+        <div class="group">
+          <div class="gt">桌面控制</div>
+          <div class="row">
+            <div class="ico">🤖</div>
+            <div class="txt">
+              <b>CuaDriver</b>
+              <span>桌面点击、输入与读屏驱动。每台执行机默认开启。</span>
+            </div>
+            <span class="badge b-ok">已就绪</span>
+            <button class="btn">打开桌面</button>
+          </div>
+          <div class="row">
+            <div class="ico">♿</div>
+            <div class="txt"><b>辅助功能</b><span>点击和输入</span></div>
+            <span class="badge b-ok">已授权</span>
+          </div>
+          <div class="row">
+            <div class="ico">🎥</div>
+            <div class="txt"><b>屏幕录制</b><span>看到窗口里的内容</span></div>
+            <span class="badge b-ok">已授权</span>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="gt">我的 Chrome</div>
+          <div class="row">
+            <div class="ico">🧭</div>
+            <div class="txt">
+              <b>让 agent 操控这台机器上的 Chrome</b>
+              <span>不装扩展。agent 通过 Chrome 自己的远程调试连上你正在跑的 Chrome，只碰它自己开的标签页。</span>
+            </div>
+            <button class="switch" role="switch" aria-checked="true" data-toggle="mac"></button>
+          </div>
+          <div class="row" id="mac-chrome-on">
+            <div class="ico">✅</div>
+            <div class="txt">
+              <b>已连接 · agent 管理 0 个标签页</b>
+              <span>需要这台机器的 Chrome 开着远程调试（chrome://inspect/#remote-debugging）。</span>
+            </div>
+            <span class="badge b-ok">已连接</span>
+            <button class="btn">在 Chrome 里允许一次</button>
+          </div>
+          <div class="row" id="mac-chrome-off" style="display:none">
+            <div class="ico">⏸️</div>
+            <div class="txt">
+              <b>已关闭</b>
+              <span>这台机器不会让 agent 操控 Chrome；需要时再打开。</span>
+            </div>
+            <span class="badge b-off">未开启</span>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="gt">测试浏览器</div>
+          <div class="row">
+            <div class="ico">🧪</div>
+            <div class="txt">
+              <b>自带浏览器（跑测试用）</b>
+              <span>Runner 下载的 Chrome for Testing，隔离 profile，没有你的登录态。agent 用它跑测试、截图、点按钮。</span>
+            </div>
+            <span class="badge b-off">空闲</span>
+            <button class="btn">打开</button>
+          </div>
+        </div>
+        <p class="note">「我的 Chrome」和「测试浏览器」是两个东西：前者是你真实的 Chrome（有登录态，agent 只能碰它自己开的标签页），后者是干净环境。</p>
+      </section>
+
+      <!-- ③ devbox 详情 -->
+      <section class="screen" id="s-box">
+        <h2>gcloud-devbox</h2>
+        <p class="crumb">设备 · 默认执行机 · Linux · x64 · 离线</p>
+
+        <div class="group">
+          <div class="gt">桌面控制</div>
+          <div class="row">
+            <div class="ico">🤖</div>
+            <div class="txt">
+              <b>CuaDriver</b>
+              <span>这台执行机还没装图形桌面。装好后桌面控制就能用。</span>
+            </div>
+            <span class="badge b-warn">未安装桌面</span>
+            <button class="btn">安装桌面</button>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="gt">我的 Chrome</div>
+          <div class="row">
+            <div class="ico">🧭</div>
+            <div class="txt">
+              <b>让 agent 操控这台机器上的 Chrome</b>
+              <span>默认关闭：这台是执行机，通常不需要操控你的 Chrome。</span>
+            </div>
+            <button class="switch" role="switch" aria-checked="false" data-toggle="box"></button>
+          </div>
+          <div class="row" id="box-chrome-off">
+            <div class="ico">⏸️</div>
+            <div class="txt"><b>未开启</b><span>打开后 agent 才能操控这台机器上的 Chrome（需要那台机器的 Chrome 开着远程调试）。</span></div>
+            <span class="badge b-off">未开启</span>
+          </div>
+          <div class="row" id="box-chrome-on" style="display:none">
+            <div class="ico">⚠️</div>
+            <div class="txt"><b>已开启，但没连上</b><span>这台机器的 Chrome 没开，或者没开远程调试。</span></div>
+            <span class="badge b-warn">未连接</span>
+            <button class="btn">怎么开</button>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="gt">测试浏览器</div>
+          <div class="row">
+            <div class="ico">🧪</div>
+            <div class="txt"><b>自带浏览器（跑测试用）</b><span>隔离 profile，没有登录态。agent 用它跑测试。</span></div>
+            <span class="badge b-off">空闲</span>
+            <button class="btn">打开</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ④ agent 调用示意 -->
+      <section class="screen" id="s-agent">
+        <h2>agent 怎么调用</h2>
+        <p class="crumb">工具带机器参数；不带就用本机</p>
+        <div class="call">
+<span class="c">// 用本机（默认）</span>
+user_computer_browser {
+  <span class="k">machine</span>: <span class="v">"Mac"</span>,
+  <span class="k">commands</span>: <span class="v">"goto https://example.com\nsnapshot -i"</span>
+}
+
+<span class="c">// 指定另一台开了「我的 Chrome」的机器</span>
+user_computer_browser {
+  <span class="k">machine</span>: <span class="v">"gcloud-devbox"</span>,
+  <span class="k">commands</span>: <span class="v">"goto https://example.com"</span>
+}
+
+<span class="c">// 没开启的机器：什么都不执行，返回一句引导</span>
+<span class="c">// [own-browser-setup: not-connected] 这台机器没开启「我的 Chrome」…</span>
+
+<span class="c">// 跑测试仍然用自带浏览器（干净环境）</span>
+browser_navigate { url: <span class="v">"http://localhost:5173"</span> }
+        </div>
+        <p class="note">
+          安全边界：提交表单 / 购买 / 删除 / 发帖前必须先问你；agent 只碰它自己绑定的标签页（你关掉就失败，不换页）；
+          附加模式下不能用域名白名单，所以审批是唯一的闸门。
+        </p>
+      </section>
+    </main>
+  </div>
+
+  <p class="legend">对照：现在设置里只有一行全局「浏览器控制 · Browser MCP（我的 Chrome）」，桌面控制卡片只画本机；新模型把两者都变成「每台设备各一份」。</p>
+</div>
+
+<script>
+  const tabs = [...document.querySelectorAll('nav.screens button')];
+  const show = (id) => {
+    tabs.forEach((b) => b.setAttribute('aria-selected', String(b.dataset.s === id)));
+    document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('on', s.id === 's-' + id));
+  };
+  tabs.forEach((b) => b.addEventListener('click', () => show(b.dataset.s)));
+  document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => show(b.dataset.go)));
+
+  document.querySelectorAll('[data-toggle]').forEach((sw) => {
+    sw.addEventListener('click', () => {
+      const on = sw.getAttribute('aria-checked') !== 'true';
+      sw.setAttribute('aria-checked', String(on));
+      const who = sw.dataset.toggle;
+      document.getElementById(who + '-chrome-on').style.display = on ? '' : 'none';
+      document.getElementById(who + '-chrome-off').style.display = on ? 'none' : '';
+    });
+  });
+</script>
+</body>
+</html>
