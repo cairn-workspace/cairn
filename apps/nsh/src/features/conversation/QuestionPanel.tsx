@@ -431,6 +431,8 @@ export function QuestionPanel(props: {
   onReturnToOptions?: () => void;
   onActivateQuestionMode?: () => void;
   onToggleCollapse?: () => void;
+  onCollapsedPillEnter?: () => void;
+  onCollapsedPillLeave?: () => void;
 }) {
   const open = () => !props.session.collapsed();
   const card = () => props.session.card;
@@ -512,9 +514,14 @@ export function QuestionPanel(props: {
     else props.session.setCollapsed(open());
   };
   return (
-    <SmoothDockSwitch stateKey={open()} class="w-full">
+    <SmoothDockSwitch
+      stateKey={open()}
+      class="w-full"
+      style={open() ? undefined : { pointerEvents: "box-none" }}
+    >
       <View
         class="w-full"
+        style={open() ? undefined : { pointerEvents: "box-none" }}
         onFileDrop={(e) => {
           if (open() && canAttach()) void uploadDroppedUris(e.uris, askScope());
         }}
@@ -522,7 +529,7 @@ export function QuestionPanel(props: {
         <If
           when={open()}
           else={
-            <View class="w-full items-end">
+            <View class="w-full items-end" style={{ pointerEvents: "box-none" }}>
               <FloatingSurface
                 preset="pill"
                 testID="question-panel"
@@ -531,6 +538,8 @@ export function QuestionPanel(props: {
                 <Button
                   testID="question-collapse"
                   accessibilityLabel={t("question.expand")}
+                  onMouseEnter={props.onCollapsedPillEnter}
+                  onMouseLeave={props.onCollapsedPillLeave}
                   onPress={toggleCollapse}
                   class="h-8 flex-row items-center gap-1.5 rounded-full pl-2.5 pr-2 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
                 >

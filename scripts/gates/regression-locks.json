@@ -80,5 +80,10 @@
       "fn macos_update_from_a_version_that_keeps_its_state_in_the_bundle_stays()",
       "fn macos_update_from_a_version_that_keeps_its_state_in_the_data_folder_stays()"
     ]
+  },
+  {
+    "issue": "#9184",
+    "keeps": "The Ask User card floating over an expanded HTML preview stays open and selectable when hovering options outside the bottom composer",
+    "tests": ["apps/nsh/test/conversation/AskUserOverHtmlHover.test.tsx"]
   }
 ]
