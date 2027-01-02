@@ -14,6 +14,8 @@ const USED_UP_PHRASES = [
   'Free usage limit reached. Connect a provider to keep going.',
   'Free usage exceeded, subscribe to continue',
   "You've run out of usage",
+  '已达到 Token Plan 用量上限：请升级 Token Plan 套餐或购买积分补充用量。 (2056)',
+  '已达本月使用上限',
 ] as const;
 
 describe('used-up allowance SSOT recognition', () => {
