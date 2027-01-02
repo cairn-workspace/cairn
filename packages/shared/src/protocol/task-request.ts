@@ -284,6 +284,12 @@ export function extractCoordinatorBriefing(prompt: string): string | undefined {
   return blocks.length > 0 ? blocks.join('\n\n') : undefined;
 }
 
+export function carriesOwnerWords(prompt: string): boolean {
+  const lines = prompt.split('\n');
+  const open = lines.indexOf(FORWARDED_OWNER_OPEN);
+  return open !== -1 && lines.indexOf(FORWARDED_OWNER_CLOSE, open) !== -1;
+}
+
 export function ownerWordsOfWorkerPrompt(prompt: string): string {
   const blocks: string[] = [];
   let open: string[] | null = null;

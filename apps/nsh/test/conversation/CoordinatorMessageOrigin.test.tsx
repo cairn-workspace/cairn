@@ -140,7 +140,7 @@ function start(platform: "macos" | "ios" = "macos", legacyMessages: readonly unk
   });
 }
 
-test("task conversation marks Coordinator-relayed follow-ups with origin link while owner messages carry none", async () => {
+test("a follow-up the Coordinator wrote is one line with its origin, while owner messages carry none", async () => {
   const app = await start("macos");
   await app.waitFor("started-task-t-oar");
 
@@ -149,8 +149,8 @@ test("task conversation marks Coordinator-relayed follow-ups with origin link wh
   await app.waitFor("已补充失败重登测试，全部通过。");
 
   expect(app.count("task-origin-link")).toBe(1);
-  expect(app.count("coordinator-message-origin")).toBe(1);
-  expect(app.shows("来自 Coordinator")).toBe(true);
+  expect(app.count("coordinator-message-origin")).toBe(0);
+  expect(app.texts().some((line) => line.startsWith("来自 Coordinator · Coordinator 转达"))).toBe(true);
   await maybeShoot(app, "coordinator-message-origin-oar");
 
   await app.press("started-task-t-legacy");

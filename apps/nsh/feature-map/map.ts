@@ -174,16 +174,16 @@ export const FEATURES: readonly Feature[] = [
     use: "Continue the task on another computer that is online.", code: ["src/features/shell/MachineHandoffBanner.tsx"],
   },
   {
-    id: "task-account-limit", title: "任务的账号到达上限", given: "task-account-at-its-limit", enter: [{ press: "worker-row-t-merge" }], shows: "task-account-limit-notice",
-    use: "A card, because there is something to decide: one button per account that still has room moves the task there. `task-quota-resume-enable` turns the automatic continue back on.", code: ["src/features/tasks/TaskLimitNotice.tsx", "src/features/tasks/TaskAccountControls.tsx"],
+    id: "task-account-limit", title: "任务的账号到达上限", given: "task-account-at-its-limit", enter: [{ press: "worker-row-t-merge" }, { press: "task-limit-detail" }], shows: "task-limit-detail-card",
+    use: "The quiet line says the quota is used up; its detail holds what there is to decide: one button per account that still has room moves the task there. `task-quota-resume-enable` turns the automatic continue back on.", code: ["src/features/tasks/TaskLimitNotice.tsx", "src/features/tasks/TaskAccountControls.tsx"],
   },
   {
     id: "task-limit-line", title: "任务等额度恢复", given: "task-waits-for-quota", enter: [{ press: "worker-row-t-merge" }], shows: "task-limit-line",
-    use: "Nothing to decide, so one grey line at the end of the task says when it continues. `task-account-limit-model` opens the task with its model picker, which also offers to sign in to another account; `task-quota-resume-cancel` stops the automatic continue.", code: ["src/features/tasks/TaskLimitNotice.tsx", "src/features/conversation/ModelPickerControl.tsx"],
+    use: "Nothing to decide, so one quiet line at the end of the task says the quota is used up. Its detail says when the task continues, and `task-quota-resume-cancel` stops the automatic continue.", code: ["src/features/tasks/TaskLimitNotice.tsx"],
   },
   {
-    id: "task-limit-models", title: "任务等额度时换模型", after: "task-limit-line", enter: [{ press: "task-account-limit-model" }], shows: "model-picker-notice",
-    use: "The task opens with its model picker. The first row says which account ran out; `model-picker-sign-in` signs in to another one.", code: ["src/features/conversation/ModelPickerControl.tsx", "src/features/tasks/TaskLimitNotice.tsx"],
+    id: "task-limit-models", title: "任务等额度时换模型", after: "task-limit-line", enter: [{ press: "task-model-picker-trigger" }], shows: "model-picker-notice",
+    use: "The model picker of the task. The first row says which account ran out; `model-picker-sign-in` signs in to another one.", code: ["src/features/conversation/ModelPickerControl.tsx", "src/features/tasks/TaskLimitNotice.tsx"],
   },
   {
     id: "task-waiting", title: "还没开工的任务", after: "panel-tasks", enter: [{ press: "task-row-t-queue" }], shows: "task-before-log",

@@ -231,9 +231,9 @@ test("B2/B3/B4: coordinator briefing fuses origin link with collapse toggle, and
   await app.waitFor("coordinator-briefing-tooltip");
   await app.waitUntil(() => app.texts().join("\n").includes("第五行隐藏内容"));
 
-  // Hovering origin badge without briefing shows 没有附注.
+  // A message without a briefing has nothing to show on hover.
   await app.hover("task-origin-link");
-  await app.waitUntil(() => app.texts().join("\n").includes("没有附注"));
+  await app.waitUntil(() => !app.shows("coordinator-briefing-tooltip"));
 
   // B4: clickable timestamp copies formatted timestamp to clipboard.
   expect(app.shows("copy-reply-time")).toBe(true);

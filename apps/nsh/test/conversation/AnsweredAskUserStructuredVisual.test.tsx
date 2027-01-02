@@ -185,19 +185,15 @@ test("visual acceptance: answered Ask User renders localized structured Q&A with
     expect(visible).not.toContain("The owner answered the question");
     expect(visible).not.toContain("Use that answer and resume the work");
     expect(visible).not.toContain("Approved PR landing workflow");
-    expect(visible).toContain("已回答提问");
-    expect(visible).toContain("2 个问题");
-    expect(visible).toContain("提问");
-    expect(visible).toContain("答复");
+    expect(app.texts().filter((line) => line === "已回答")).toHaveLength(2);
     expect(app.shows("message-image-img-ans-1")).toBe(true);
     expect(app.shows("message-image-img-ans-2")).toBe(true);
     expect(visible).not.toContain("preview.svg");
     expect(visible).not.toContain("legacy.svg");
 
-    // Exercise collapse -> summary -> re-expand toggle on the second answered receipt.
+    // The second answer closes and opens again.
     await app.press("worker-question-receipt-toggle >> nth=1");
-    await app.wait(300);
-    expect(app.shows("question-receipt-summary")).toBe(true);
+    await app.waitUntil(() => !app.shows("message-image-img-ans-2"));
     await captureStep(app, "02-worker-qa-collapsed", { holdMs: 2200 });
     await app.press("worker-question-receipt-toggle >> nth=1");
     await app.wait(300);
