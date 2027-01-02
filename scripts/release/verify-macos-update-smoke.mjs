@@ -13,7 +13,13 @@ import fs, { realpathSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { QUIT_ON_CLOSE_STORAGE } from './verify-windows-update-smoke.mjs';
+
+/** The same keys as in verify-windows-update-smoke.mjs; a test keeps them equal. The release jobs
+ * check out only the script they run, so this file imports nothing from the repository. */
+export const QUIT_ON_CLOSE_STORAGE = {
+  'cairn.release-check.quit-on-close': '1',
+  'cairn.close-behavior.v1': 'quit',
+};
 
 export const DEFAULT_TIMEOUTS = Object.freeze({
   stageMs: 180_000,
