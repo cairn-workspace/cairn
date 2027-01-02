@@ -219,7 +219,7 @@ export const attachment = sqliteTable('attachment', {
   grantId: text('grantId').notNull(),
   scope: text('scope').$type<'spec' | 'message' | 'deliverable' | 'design'>().notNull(),
   status: text('status')
-    .$type<'pending' | 'received' | 'ready' | 'failed'>()
+    .$type<'pending' | 'received' | 'ready' | 'failed' | 'expired'>()
     .notNull()
     .default('pending'),
   createdAt: epochMs('createdAt').notNull(),

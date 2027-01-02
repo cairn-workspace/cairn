@@ -1,14 +1,15 @@
 import { existsSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { ATTACHMENT_KEY_SOURCE } from '@cairn/shared';
-import { and, eq, sql } from 'drizzle-orm';
+import { ATTACHMENT_KEY_SOURCE, isReportName, OAR_SESSION_PREFIX } from '@cairn/shared';
+import { and, eq, like, lt, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { attachment, session } from '../../db/schema.js';
+import { attachment, session, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 
 export const ATTACHMENT_PENDING_TTL_MS = 24 * 60 * 60 * 1000;
 export const ATTACHMENT_ORPHAN_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
-export const TEAM_ATTACHMENTS_QUOTA_BYTES = 1024 * 1024 * 1024;
+export const REPORT_RETENTION_DAYS = 30;
+export const TEAM_ATTACHMENTS_QUOTA_BYTES = 3 * 1024 * 1024 * 1024;
 export const ATTACHMENT_GC_INTERVAL_MS = 60 * 60 * 1000;
 const UPLOAD_PART_GRACE_MS = 30 * 60 * 1000;
 const UPLOAD_PART_RE = /\.part-[0-9a-f]{16}$/;
@@ -21,6 +22,7 @@ export interface GcLogger {
 export interface AttachmentGcStats {
   pending: number;
   orphan: number;
+  expired: number;
   reclaimedBytes: number;
 }
 
@@ -65,16 +67,68 @@ export function teamAttachmentBytes(db: Db, teamId: string): number {
   return total;
 }
 
+/** An expired report keeps its row, so that a link to it can say what happened. */
+function isStored(row: { status: string }): boolean {
+  return row.status === 'ready' || row.status === 'expired';
+}
+
+function expireArchivedReports(
+  deps: { db: Db; attachmentsDir: string; logger: GcLogger },
+  now: number,
+  stats: AttachmentGcStats,
+): void {
+  const archivedBefore = now - REPORT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+  const reports = deps.db
+    .select({
+      id: attachment.id,
+      fileName: attachment.fileName,
+      storageKey: attachment.storageKey,
+      sizeBytes: attachment.sizeBytes,
+    })
+    .from(attachment)
+    .innerJoin(todo, and(eq(todo.id, attachment.todoId), eq(todo.teamId, attachment.teamId)))
+    .where(
+      and(
+        eq(attachment.status, 'ready'),
+        like(attachment.createdBy, `${OAR_SESSION_PREFIX}%`),
+        lt(todo.archivedAt, archivedBefore),
+      ),
+    )
+    .all()
+    .filter((row) => isReportName(row.fileName));
+  for (const report of reports) {
+    try {
+      unlinkSync(join(deps.attachmentsDir, report.storageKey));
+    } catch (err) {
+      if (!isMissingFile(err)) {
+        deps.logger.info(
+          { attachmentId: report.id, err: String(err) },
+          'report removal failed (kept for the next sweep)',
+        );
+        continue;
+      }
+    }
+    deps.db
+      .update(attachment)
+      .set({ status: 'expired', sizeBytes: 0 })
+      .where(eq(attachment.id, report.id))
+      .run();
+    stats.expired += 1;
+    stats.reclaimedBytes += report.sizeBytes;
+  }
+}
+
 export function* sweepAttachmentBatches(
   deps: { db: Db; attachmentsDir: string; logger: GcLogger },
   now: number = nowMs(),
 ): Generator<void, AttachmentGcStats> {
-  const stats: AttachmentGcStats = { pending: 0, orphan: 0, reclaimedBytes: 0 };
+  const stats: AttachmentGcStats = { pending: 0, orphan: 0, expired: 0, reclaimedBytes: 0 };
+  expireArchivedReports(deps, now, stats);
   const rows = deps.db.select().from(attachment).all();
   const pendingCutoff = now - ATTACHMENT_PENDING_TTL_MS;
   const orphanCutoff = now - ATTACHMENT_ORPHAN_GRACE_MS;
-  const pendingVictims = rows.filter((r) => r.status !== 'ready' && r.createdAt < pendingCutoff);
-  const orphanCandidates = rows.filter((r) => r.status === 'ready' && r.createdAt < orphanCutoff);
+  const pendingVictims = rows.filter((r) => !isStored(r) && r.createdAt < pendingCutoff);
+  const orphanCandidates = rows.filter((r) => isStored(r) && r.createdAt < orphanCutoff);
   let orphans: typeof rows = [];
   if (orphanCandidates.length > 0) {
     const initialChanges = deps.db.get<{ changes: number }>(
@@ -187,8 +241,8 @@ export function* sweepAttachmentBatches(
   reap(pendingVictims, 'pending');
   reap(orphans, 'orphan');
   deps.logger.info(
-    { pending: stats.pending, orphan: stats.orphan, reclaimedBytes: stats.reclaimedBytes },
-    `attachment gc: ${stats.pending} pending, ${stats.orphan} orphan, ${stats.reclaimedBytes} bytes reclaimed`,
+    { ...stats },
+    `attachment gc: ${stats.pending} pending, ${stats.orphan} orphan, ${stats.expired} expired, ${stats.reclaimedBytes} bytes reclaimed`,
   );
   return stats;
 }

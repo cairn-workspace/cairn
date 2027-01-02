@@ -42,6 +42,7 @@ export const enUSApiStoreB: Record<keyof typeof zhCNApiStoreB, string> = {
   "storePanels.newTab": "New",
   "storePanels.artifactVersion": "{fileName} · v{seq}",
   "storePanels.previewFailed": "Could not load preview; please retry",
+  "storePanels.reportExpired": "This report was removed 30 days after its task was archived",
   "storePanels.openFileFailed": "Could not open file; please retry",
   "storePanels.chart": "Chart",
   "storePanels.controlReclaimed": "Control reclaimed: {message}",

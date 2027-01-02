@@ -1,4 +1,5 @@
 import { COORDINATOR_NOT_READY } from "../../../../packages/shared/src/protocol/chief";
+import { REPORT_EXPIRED } from "../../../../packages/shared/src/protocol/artifact";
 import { t } from "../i18n";
 import { hostLabel } from "./sign-in";
 
@@ -105,6 +106,7 @@ export const isLoginExpired = hasStatus(401);
 export const isNotFound = hasStatus(404);
 export const isConflict = hasStatus(409);
 export const needsModel = (err: unknown): boolean => err instanceof RequestError && err.reason === COORDINATOR_NOT_READY;
+export const isReportExpired = (err: unknown): boolean => err instanceof RequestError && err.reason === REPORT_EXPIRED;
 export const isNoCapableRunnerError = (err: unknown): boolean =>
   err instanceof RequestError &&
   (err.code === "no_capable_runner" || err.fallback === "system-speech");

@@ -40,6 +40,7 @@ export const zhCNApiStoreB = {
   "storePanels.newTab": "新建",
   "storePanels.artifactVersion": "{fileName} · 版本 {seq}",
   "storePanels.previewFailed": "无法加载预览，请重试",
+  "storePanels.reportExpired": "任务归档已满 30 天，这份报告已清理",
   "storePanels.openFileFailed": "无法打开文件，请重试",
   "storePanels.chart": "图表",
   "storePanels.controlReclaimed": "控制权已收回：{message}",
