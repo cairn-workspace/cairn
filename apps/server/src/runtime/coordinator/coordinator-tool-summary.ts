@@ -13,7 +13,7 @@ export interface DispatchOutcomeInput {
 }
 
 export interface SteerOutcomeInput {
-  readonly mode: 'live_steer' | 'followup_resume' | 'followup_queued';
+  readonly mode: 'live_steer' | 'followup_resume' | 'followup_queued' | 'deduplicated';
   readonly machineName?: string | null;
   readonly offlineReason?: MachineOfflineReason | null;
   readonly parkedOffline?: boolean;
@@ -119,6 +119,9 @@ export function describeSteerOutcome(input: SteerOutcomeInput): string {
 }
 
 function describeSteerDelivery(input: SteerOutcomeInput): string {
+  if (input.mode === 'deduplicated') {
+    return 'Skipped duplicate: this exact message was already sent to this task.';
+  }
   const host = sanitizeDisplayMachineName(input.machineName);
   if (input.mode === 'live_steer') {
     return host

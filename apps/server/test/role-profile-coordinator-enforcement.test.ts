@@ -23,6 +23,7 @@ function makeStubRuntime(): CoordinatorDispatchRuntime {
     dispatchDeps: {} as CoordinatorDispatchRuntime['dispatchDeps'],
     machineNameOf: () => null,
     dispatchOncePerTurn: (_args, run) => run(),
+    messageOncePerTurn: (_args, run) => run(),
     reopenSteeredTodo: () => {},
     addChiefWatchForResumedTodo: () => {},
     getUnscopedTurnDispatch: () => undefined,
