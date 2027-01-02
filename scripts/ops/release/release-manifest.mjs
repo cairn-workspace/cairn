@@ -2,6 +2,19 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+function readRunnerProtocolVersion() {
+  const protocolPath = new URL(
+    '../../../packages/shared/src/protocol/runner-protocol.ts',
+    import.meta.url,
+  );
+  const match = /export\s+const\s+RUNNER_PROTOCOL_VERSION\s*=\s*(\d+)\s*;/.exec(
+    readFileSync(protocolPath, 'utf8'),
+  );
+  if (!match) throw new Error('missing RUNNER_PROTOCOL_VERSION in runner-protocol.ts');
+  return Number.parseInt(match[1], 10);
+}
+
+const RUNNER_PROTOCOL_VERSION = readRunnerProtocolVersion();
 const ARCHS = ['arm64', 'x64'];
 const RUNNER_ARCHIVES = [
   { key: 'darwin-arm64', ext: 'tar.gz' },
@@ -86,12 +99,13 @@ if (Object.keys(runnerFiles).length > 0) {
   const manifest = runnerOnly
     ? {
         version,
+        protocol: RUNNER_PROTOCOL_VERSION,
         ...(runnerTag !== undefined ? { tag: runnerTag } : {}),
         ...(runnerSha !== undefined ? { sha: runnerSha } : {}),
         publishedAt: publishedAt ?? new Date().toISOString(),
         files: runnerFiles,
       }
-    : { version, files: runnerFiles };
+    : { version, protocol: RUNNER_PROTOCOL_VERSION, files: runnerFiles };
   writeFileSync(runnerTarget, `${JSON.stringify(manifest, null, 2)}\n`);
   console.log(`wrote ${runnerTarget}`);
 }

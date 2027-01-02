@@ -35,7 +35,6 @@ import {
 } from '@cairn/shared';
 import { workerBrowserScopeKey } from '@cairn/shared/agent-browser-session';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
-import { readDeviceKey } from '@cairn/shared/runner-credential';
 import { prepareFileAttachment } from '../machine/attach-file.js';
 import {
   abortableSleep,
@@ -43,7 +42,7 @@ import {
   TRANSIENT_MACHINE_HTTP_STATUSES,
 } from '../machine/client.js';
 import type { DaemonConfig } from '../machine/config.js';
-import { RunnerAccess } from '../machine/credential.js';
+import { type RunnerAccess, startRunnerAccess } from '../machine/credential.js';
 import { loadMachineJson, type StatePaths } from '../machine/state.js';
 import type { MachineToolService } from '../machine/tools/service.js';
 import { withRunnerProgram } from '../sync/mcp-programs.js';
@@ -210,22 +209,47 @@ export function workerToolTransport(
   fetchBase: typeof fetch = fetch,
 ): WorkerToolTransport {
   let access: RunnerAccess | undefined;
+  let accessMachineId: string | undefined;
+  let starting: Promise<{ token: string; fetchImpl: typeof fetch }> | undefined;
   return {
     async post<T>(path: string, body: unknown): Promise<T> {
       const machine = loadMachineJson(paths);
       if (machine === null) throw new Error('the runner is not enrolled; host tools cannot post');
-      const key = readDeviceKey(paths.home);
+      if (access !== undefined && accessMachineId !== machine.machineId) {
+        access.stop();
+        access = undefined;
+        accessMachineId = undefined;
+      }
       let token = machine.token ?? '';
       let fetchImpl: typeof fetch = fetchBase;
-      if (key !== undefined) {
-        access ??= new RunnerAccess({
-          origin: config.serverUrl,
-          machineId: machine.machineId,
-          key,
-          fetchImpl: fetchBase,
-        });
+      if (access !== undefined) {
         token = access.bearerHint();
         fetchImpl = access.fetch(fetchBase);
+      } else {
+        starting ??= startRunnerAccess({
+          home: paths.home,
+          origin: config.serverUrl,
+          machineId: machine.machineId,
+          pairingToken: machine.token,
+          fetchImpl: fetchBase,
+        })
+          .then((started) => {
+            if (started.kind === 'device-key') {
+              access = started.access;
+              accessMachineId = machine.machineId;
+              return {
+                token: started.access.bearerHint(),
+                fetchImpl: started.access.fetch(fetchBase),
+              };
+            }
+            return { token: started.token, fetchImpl: fetchBase };
+          })
+          .finally(() => {
+            starting = undefined;
+          });
+        const resolved = await starting;
+        token = resolved.token;
+        fetchImpl = resolved.fetchImpl;
       }
       const response = await fetchImpl(new URL(path, config.serverUrl), {
         method: 'POST',

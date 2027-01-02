@@ -1,14 +1,15 @@
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
+import { resolveUpdateFeedBase } from '@cairn/shared';
 import { Hono } from 'hono';
 import { requestOrigin } from '../lib/request-origin.js';
 import { buildInstallRunnerScript } from '../machines/install-runner-script.js';
 import {
+  hydrateRunnerPackages,
   RUNNER_FEED_PREFIX,
   RUNNER_FEED_TAG,
   RUNNER_MANIFEST_NAME,
-  readRunnerPackages,
 } from '../machines/runner-packages.js';
 import type { AppContext } from '../system/context.js';
 
@@ -25,12 +26,23 @@ export function createRunnerInstallRoutes(ctx: AppContext) {
         'cache-control': 'no-store',
       });
     })
-    .get(`${FEED_ROOT}/:file`, (c) => {
-      const packages = readRunnerPackages(ctx.runnerPackagesDir);
+    .get(`${FEED_ROOT}/:file`, async (c) => {
+      const file = c.req.param('file');
+      const upstreamBase =
+        ctx.runnerFeedUpstreamBase !== undefined
+          ? ctx.runnerFeedUpstreamBase
+          : resolveUpdateFeedBase().releasesBase;
+      const requestedArchive =
+        file !== RUNNER_MANIFEST_NAME && ARCHIVE_NAME.test(file) ? file : undefined;
+      const packages = await hydrateRunnerPackages({
+        dir: ctx.runnerPackagesDir,
+        upstreamBase,
+        ...(ctx.runnerFeedFetch !== undefined ? { fetchImpl: ctx.runnerFeedFetch } : {}),
+        ...(requestedArchive !== undefined ? { archiveName: requestedArchive } : {}),
+      });
       if (!packages.ok) {
         return c.json({ error: `no runner packages: ${packages.reason}` }, 503);
       }
-      const file = c.req.param('file');
       if (file === RUNNER_MANIFEST_NAME) {
         return c.json(packages.manifest, 200, { 'cache-control': 'no-cache' });
       }

@@ -134,6 +134,17 @@ export function pollEnrollment(
   };
 }
 
+export function lookupPendingEnrollment(
+  enrollments: EnrollmentBook,
+  input: { enrollId?: string; code?: string },
+): EnrollmentEntry | undefined {
+  return input.enrollId !== undefined
+    ? enrollments.get(input.enrollId)
+    : [...enrollments.values()].find(
+        (candidate) => candidate.code === normalizeEnrollCode(input.code ?? ''),
+      );
+}
+
 export function confirmEnrollment(
   deps: MachineDeps,
   enrollments: EnrollmentBook,
@@ -148,12 +159,7 @@ export function confirmEnrollment(
   },
   now = Date.now(),
 ) {
-  const entry =
-    input.enrollId !== undefined
-      ? enrollments.get(input.enrollId)
-      : [...enrollments.values()].find(
-          (candidate) => candidate.code === normalizeEnrollCode(input.code ?? ''),
-        );
+  const entry = lookupPendingEnrollment(enrollments, input);
   if (entry === undefined || now - entry.createdAt > MACHINE_ENROLL_TTL_MS) {
     throw new HttpError(404, 'enrollment unknown or expired');
   }
