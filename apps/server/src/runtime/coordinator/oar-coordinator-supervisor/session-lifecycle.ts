@@ -77,6 +77,13 @@ import {
   writeToolSnapshot,
 } from './prompts.js';
 import { runManagedTitleRefine } from './title-oneshot.js';
+import {
+  currentTopModelsSnapshot,
+  extractTopModelsSnapshotFromSystemPrompt,
+  readTopModelsSnapshot,
+  topModelsSnapshotPath,
+  writeTopModelsSnapshot,
+} from './top-models-sync.js';
 import type {
   CoordinatorSessionInput,
   CoordinatorTurnInput,
@@ -589,8 +596,12 @@ export async function openManagedSession(
       ? readSystemPromptSnapshot(promptSnapshotFile)
       : null;
     let appendSystemPrompt: string | null;
+    let initialTopModelsSnapshot = currentTopModelsSnapshot(state.deps.db, input.teamId);
     if (savedSystemPrompt !== null) {
       appendSystemPrompt = savedSystemPrompt;
+      initialTopModelsSnapshot =
+        readTopModelsSnapshot(topModelsSnapshotPath(state.deps.streamsDir, sessionId)) ??
+        extractTopModelsSnapshotFromSystemPrompt(savedSystemPrompt);
     } else {
       clearSessionMemoryPrefix(input.threadId, state.deps.db);
       freezeMemoryPrefix(state, input.threadId, input.teamId, input.projectId ?? null);
@@ -602,6 +613,10 @@ export async function openManagedSession(
         cwd,
       });
       writeSystemPromptSnapshot(promptSnapshotFile, appendSystemPrompt);
+      writeTopModelsSnapshot(
+        topModelsSnapshotPath(state.deps.streamsDir, sessionId),
+        initialTopModelsSnapshot,
+      );
     }
     const live = await openCoordinatorOarSession({
       sessionId,
@@ -711,6 +726,7 @@ export async function openManagedSession(
       pendingToolsChangedNotice,
       currentToolSnapshot,
       openedSystemPrompt: appendSystemPrompt,
+      deliveredTopModelsSnapshot: initialTopModelsSnapshot,
       toolCallAt: null,
       compactDue: false,
       shadowCompactDue: false,
@@ -865,6 +881,7 @@ export async function reopenFreshSession(
   });
   clearSessionMemoryPrefix(managed.threadId, state.deps.db);
   freezeMemoryPrefix(state, managed.threadId, managed.teamId, managed.projectId);
+  const freshTopModels = currentTopModelsSnapshot(state.deps.db, managed.teamId);
   const appendSystemPrompt = await state.loadAppendSystemPrompt({
     teamId: managed.teamId,
     threadId: managed.threadId,
@@ -893,9 +910,14 @@ export async function reopenFreshSession(
       appendSystemPrompt,
     });
     managed.openedSystemPrompt = appendSystemPrompt;
+    managed.deliveredTopModelsSnapshot = freshTopModels;
     writeSystemPromptSnapshot(
       systemPromptSnapshotPath(state.deps.streamsDir, managed.sessionId),
       appendSystemPrompt,
+    );
+    writeTopModelsSnapshot(
+      topModelsSnapshotPath(state.deps.streamsDir, managed.sessionId),
+      freshTopModels,
     );
     state.lastCacheAuditSnapshotByThread.delete(managed.threadId);
   } catch (error) {

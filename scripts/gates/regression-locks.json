@@ -99,5 +99,10 @@
     "cases": [
       "browser toolbar shows blank-page hint on fresh browser, validates URLs, and dispatches browser actions"
     ]
+  },
+  {
+    "issue": "#9480",
+    "keeps": "Removed 常用模型 (team_top_models) are reported via turn-tail updates on warm or resumed Coordinator sessions and rejected by dispatch_task unless explicitly authorized",
+    "tests": ["apps/server/test/coordinator-removed-top-model.test.ts"]
   }
 ]

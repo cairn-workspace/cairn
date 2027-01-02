@@ -43,6 +43,7 @@ export interface PreparedShadowSession<TLive> {
   readonly route: 'handoff';
   readonly memoryPrefixKey?: string;
   readonly appendSystemPrompt?: string | null;
+  readonly topModelsSnapshot?: { readonly section: string; readonly refs: readonly string[] };
   readonly onDiscard?: () => void;
 }
 

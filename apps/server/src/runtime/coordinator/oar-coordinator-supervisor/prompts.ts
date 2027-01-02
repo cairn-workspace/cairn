@@ -57,6 +57,11 @@ import {
   formatSettledWorkerDecision,
   settledWorkerDecisionsBlock,
 } from '../settled-worker-decisions.js';
+import {
+  currentTopModelsSnapshot,
+  formatTopModelsChangedNotice,
+  type TopModelsPromptSnapshot,
+} from './top-models-sync.js';
 import type {
   AppendSystemPromptLoader,
   CoordinatorTurnInput,
@@ -499,7 +504,11 @@ export function composeTurnPrompt(
   managed: ManagedThreadSession,
   promptText: string,
   opts: { handoff: { readonly since: number | null } | null; includeMemoryTail: boolean },
-): { text: string; memoryCurrent: MemoryPromptEntry[] | null } {
+): {
+  text: string;
+  memoryCurrent: MemoryPromptEntry[] | null;
+  topModelsCurrent: TopModelsPromptSnapshot | null;
+} {
   let body = promptText;
   if (opts.handoff !== null) {
     state.reanchorTracker.reset(managed.threadId);
@@ -533,6 +542,12 @@ export function composeTurnPrompt(
   }
   const memoryTail = opts.includeMemoryTail ? memoryTailForTurn(state, managed) : null;
   if (memoryTail !== null) parts.push(memoryTail.text);
+  const currentTopModels = currentTopModelsSnapshot(state.deps.db, managed.teamId);
+  const topModelsNotice = formatTopModelsChangedNotice(
+    managed.deliveredTopModelsSnapshot,
+    currentTopModels,
+  );
+  if (topModelsNotice !== null) parts.push(topModelsNotice);
   const subdirDeltas = state.subdirAgentsTracker.drainTailDeltas(managed.threadId);
   if (subdirDeltas.length > 0) parts.push(...subdirDeltas);
   if (opts.handoff !== null) {
@@ -547,5 +562,9 @@ export function composeTurnPrompt(
     }
   }
   parts.push(body);
-  return { text: parts.join('\n\n'), memoryCurrent: memoryTail?.current ?? null };
+  return {
+    text: parts.join('\n\n'),
+    memoryCurrent: memoryTail?.current ?? null,
+    topModelsCurrent: topModelsNotice !== null ? currentTopModels : null,
+  };
 }

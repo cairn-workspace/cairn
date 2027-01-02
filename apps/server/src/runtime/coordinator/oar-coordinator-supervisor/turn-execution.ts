@@ -76,6 +76,7 @@ import {
   NO_TOOLS_ERROR,
   probeCoordinatorToolAccess,
 } from './tool-access-probe.js';
+import { topModelsSnapshotPath, writeTopModelsSnapshot } from './top-models-sync.js';
 import { recordTurnTelemetry, type TurnToolCallEntry } from './turn-telemetry.js';
 import type {
   CoordinatorTurnInput,
@@ -784,6 +785,13 @@ export async function executeTurn(
       }
       if (attempt === 0 && initial.memoryCurrent !== null && outcome.kind !== 'rejected') {
         markSessionMemoryDelivered(managed.threadId, initial.memoryCurrent, state.deps.db);
+      }
+      if (attempt === 0 && initial.topModelsCurrent !== null && outcome.kind !== 'rejected') {
+        managed.deliveredTopModelsSnapshot = initial.topModelsCurrent;
+        writeTopModelsSnapshot(
+          topModelsSnapshotPath(state.deps.streamsDir, managed.sessionId),
+          initial.topModelsCurrent,
+        );
       }
       if (outcome.kind === 'rejected' && !turnAbortController.signal.aborted) {
         terminalStatus = 'failed';

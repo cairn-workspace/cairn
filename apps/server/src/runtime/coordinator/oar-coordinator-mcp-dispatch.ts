@@ -35,6 +35,7 @@ import { dispatchOarWorker } from '../../runtime/oar/oar-worker-dispatch.js';
 import { getTodoRow } from '../../runtime/tasks/todo-read.js';
 import { upsertChiefMessage } from './coordinator-store.js';
 import { describeDispatchOutcome, sanitizeDisplayMachineName } from './coordinator-tool-summary.js';
+import { assertDispatchModelAuthorized } from './dispatch-model-guard.js';
 import { quotedOwnerMessage, recordMergeRequest } from './merge-authority.js';
 import {
   type CoordinatorDispatchRuntime,
@@ -350,6 +351,23 @@ async function dispatchTask(
             const resolved = resolveTopModelRef(deps.db, deps.teamId, modelArg, {
               ...(machineId !== undefined ? { machineId } : {}),
             });
+            if (resolved !== null) {
+              assertDispatchModelAuthorized({
+                deps,
+                parsedModel: resolved,
+                ownerModel: null,
+                projectId:
+                  str(args, 'projectId') ??
+                  targetTodoRow?.projectId ??
+                  lineageTodoRow?.projectId ??
+                  deps.projectId ??
+                  undefined,
+                machineId,
+                explicitOwnerSegments: explicitOwner.segments,
+                targetTodoRow,
+                lineageTodoRow,
+              });
+            }
             return resolved === null
               ? null
               : {
@@ -564,6 +582,18 @@ async function dispatchTask(
         ? ` Valid models: ${preview.join(', ')}${hint.validModels.length > preview.length ? ` (+${hint.validModels.length - preview.length} more)` : ''}. Call list_models to inspect the live catalog.`
         : ' No live models are currently advertised for this provider. Call list_models to inspect available models.';
     throw new HttpError(400, `Unknown or invalid model: ${modelArg}.${suffix}`);
+  }
+  if (modelArg !== undefined && parsedModel !== null) {
+    assertDispatchModelAuthorized({
+      deps,
+      parsedModel,
+      ownerModel,
+      projectId,
+      machineId,
+      explicitOwnerSegments: explicitOwner.segments,
+      targetTodoRow,
+      lineageTodoRow,
+    });
   }
   const inheritedModel =
     parsedModel === null && targetTodoRow?.routeOverride?.model !== undefined

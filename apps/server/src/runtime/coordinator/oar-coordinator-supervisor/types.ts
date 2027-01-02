@@ -25,6 +25,7 @@ import type {
 } from '../oar-coordinator-runtime.js';
 import type { PromptReanchorTracker } from '../prompt-split.js';
 import type { createTtftMetricsTracker } from '../ttft-metrics.js';
+import type { TopModelsPromptSnapshot } from './top-models-sync.js';
 
 export interface ScratchSession {
   ask(prompt: string): Promise<string | null>;
@@ -190,6 +191,7 @@ export interface ManagedThreadSession {
   pendingToolsChangedNotice: string | null;
   currentToolSnapshot: readonly string[];
   openedSystemPrompt: string | null;
+  deliveredTopModelsSnapshot: TopModelsPromptSnapshot;
   /** When this session last called a tool, or null. An account can lose its tools at any time. */
   toolCallAt: number | null;
   compactDue: boolean;

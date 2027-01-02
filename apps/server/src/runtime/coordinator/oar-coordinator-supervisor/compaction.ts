@@ -47,6 +47,11 @@ import {
   systemPromptSnapshotPath,
   writeSystemPromptSnapshot,
 } from './session-lifecycle.js';
+import {
+  currentTopModelsSnapshot,
+  topModelsSnapshotPath,
+  writeTopModelsSnapshot,
+} from './top-models-sync.js';
 import type {
   CoordinatorCompactionRecord,
   ManagedThreadSession,
@@ -125,6 +130,13 @@ export function applyReadyShadowSwap(
     writeSystemPromptSnapshot(
       systemPromptSnapshotPath(state.deps.streamsDir, managed.sessionId),
       prepared.appendSystemPrompt,
+    );
+  }
+  if (prepared.topModelsSnapshot !== undefined) {
+    managed.deliveredTopModelsSnapshot = prepared.topModelsSnapshot;
+    writeTopModelsSnapshot(
+      topModelsSnapshotPath(state.deps.streamsDir, managed.sessionId),
+      prepared.topModelsSnapshot,
     );
   }
   state.lastCacheAuditSnapshotByThread.delete(managed.threadId);
@@ -253,6 +265,7 @@ export function startShadowCompaction(
           shadowMemoryPrefixKey = memoryPrefixKey;
           clearSessionMemoryPrefix(memoryPrefixKey, state.deps.db);
           freezeMemoryPrefix(state, memoryPrefixKey, managed.teamId, managed.projectId);
+          const topModelsSnapshot = currentTopModelsSnapshot(state.deps.db, managed.teamId);
           const appendSystemPrompt = await state.loadAppendSystemPrompt({
             teamId: managed.teamId,
             threadId: managed.threadId,
@@ -298,6 +311,7 @@ export function startShadowCompaction(
             route: 'handoff' as const,
             memoryPrefixKey,
             appendSystemPrompt,
+            topModelsSnapshot,
             onDiscard: () => {
               clearSessionMemoryPrefix(memoryPrefixKey, state.deps.db);
             },
