@@ -57,6 +57,7 @@ export {
   computerScreenSessions,
   quotedSnippet,
   selectionQuote,
+  selectionMark,
   artifacts,
   artifactStatus,
   memories,

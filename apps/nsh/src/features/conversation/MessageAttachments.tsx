@@ -13,6 +13,7 @@ import { type Attachment, fileTypeName, isPageFile, isVideoFile, LOCAL_IMAGE, lo
 import { mentionsAsText } from "../../lib/mentions";
 import { dispatchOpenOutput, type Output } from "../../lib/outputs";
 import { pageThumbnailDocument } from "../../lib/output-preview";
+import type { SelectionHandlers } from "../../lib/transcript-pane";
 import { TranscriptQuoteContext } from "../../lib/transcript-quote";
 import { annotating, hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, openInDefaultApp, openNativeMenu, openReplyFile, openTaskApp, pageHtml, quotedSnippet, removePendingAttachment, retryPendingAttachment } from "../../store/app-store";
 import { AppScroll } from "../../ui/app-scroll";
@@ -754,6 +755,7 @@ export function UserBubble(props: {
   briefing?: string;
   at?: string | number | null;
   findKey?: string;
+  selectionHandlers?: SelectionHandlers;
   origin?: { label: string; testID?: string; onPress?: () => void } | null;
   queued?: boolean;
   queuedId?: string;
@@ -801,7 +803,7 @@ export function UserBubble(props: {
           label: t("convPane.quoteFollowup"),
           symbol: "quote.bubble",
           onSelect: () => {
-            const snippet = { msgId: props.findKey ?? "user", text: payload.slice(0, 200) };
+            const snippet = { msgId: props.findKey ?? "user", text: payload };
             if (quoteHandler) quoteHandler.onQuote(snippet);
             else quotedSnippet.set(snippet);
           },
@@ -885,7 +887,7 @@ export function UserBubble(props: {
             <SentNotes notes={notes()} onOpen={(note) => void openAttachment(note, notes())} />
           </If>
           <If when={quoted().body.length > 0 || (!quoted().quote && notes().length === 0)}>
-            <View selectable onContextMenu={openBubbleMenu} class="min-w-0 max-w-full">
+            <View selectable onSelectionChange={props.selectionHandlers?.forMessage(props.findKey)} onContextMenu={openBubbleMenu} class="min-w-0 max-w-full">
               <FindableText
                 findKey={props.findKey}
                 plain={wordsOf(quoted().body || (hasBriefing() ? props.briefing!.trim() : ""))}

@@ -177,8 +177,15 @@ export const quotedSnippet = signal<{ msgId: string; text: string } | null>(null
 
 export const selectionQuote = signal<{
   source: string;
+  msgKey?: string;
   text: string;
   pageBounds?: { origin: { x: number; y: number }; size: { width: number; height: number } };
+} | null>(null);
+
+export const selectionMark = signal<{
+  source: string;
+  msgKey?: string;
+  text: string;
 } | null>(null);
 
 export const artifacts = signal<CairnArtifact[]>([]);

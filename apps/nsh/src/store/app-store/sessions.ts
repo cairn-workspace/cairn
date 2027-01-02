@@ -19,7 +19,7 @@ import type { ActiveView, CairnMessage, HostConfig } from "../../api/types";
 import { extractMessageText } from "../../lib/format";
 import { applyIncomingStreamMessage, shouldClearActiveRunOnSettledMessage } from "../../lib/thread-ledger";
 import { resolveDefaultMachineId } from "./machines";
-import { hostConfig, bootstrapData, selectedMachineId, settingsMachineId, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, liveActivity, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, allTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge, activeAccountSwitches } from "./state";
+import { hostConfig, bootstrapData, selectedMachineId, settingsMachineId, todoDetails, activeView, viewRequest, messages, messagesError, activeRun, traceLocale, liveActivity, liveStreamText, liveStreamThinking, streamConnected, rightTabs, selectionQuote, selectionMark, selectedModelChoice, artifacts, artifactStatus, onboardingOpen, allTodos, currentTodo, currentConversationId, recentlyClosed, backgroundNotifications, notificationPermission, sameView, githubCode, sessionBridge, activeAccountSwitches } from "./state";
 import { currentPresenceClientId } from "./local-host";
 import { closeCoordinatorStream, loadCoordinatorRecords } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
@@ -522,6 +522,7 @@ function showView(view: ActiveView) {
     liveActivity.set("");
     activeRun.set(null);
     selectionQuote.set(null);
+    selectionMark.set(null);
   });
   void syncFollowedConversation();
   void sessionBridge.loadCurrentMessages();

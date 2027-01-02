@@ -26,6 +26,23 @@ export function hitsIn(blocks: readonly FindBlock[], query: string): FindHit[] {
   return blocks.flatMap(({ key, text }) => rangesOf(text, query).map((range) => ({ key, ...range })));
 }
 
+export function selectionMarkRange(text: string, selected: string): FindRange | null {
+  const trimmed = selected.trim();
+  if (trimmed.length === 0 || text.length === 0) return null;
+  const exact = text.indexOf(trimmed);
+  if (exact >= 0) return { start: exact, end: exact + trimmed.length };
+  const pattern = trimmed.split(/\s+/).map(escaped).join("\\s+");
+  const match = new RegExp(pattern, "u").exec(text);
+  if (!match || match.index === undefined) return null;
+  return { start: match.index, end: match.index + match[0].length };
+}
+
+export function matchesSelectionMarkKey(findKey: string | undefined, msgKey: string | undefined): boolean {
+  if (msgKey === undefined) return true;
+  if (!findKey) return false;
+  return findKey === msgKey || findKey.startsWith(`${msgKey}:`);
+}
+
 export function stepHit(index: number, by: number, count: number): number {
   return count === 0 ? 0 : (index + by + count) % count;
 }

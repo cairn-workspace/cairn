@@ -140,7 +140,7 @@ function ReplyText(props: {
       contextMenu={textViewMenu()}
       onContextMenuSelect={(e) => {
         if (e.id === "quote") {
-          const snippet = { msgId: props.msgId, text: withoutMarks(props.text).slice(0, 200) };
+          const snippet = { msgId: props.msgId, text: withoutMarks(props.text) };
           if (quoteHandler) quoteHandler.onQuote(snippet);
           else quotedSnippet.set(snippet);
         }
@@ -370,7 +370,7 @@ export function AssistantReply(props: {
           label: t("convPane.quoteFollowup"),
           symbol: "quote.bubble",
           onSelect: () => {
-            const snippet = { msgId: props.msgId, text: readableReply(props.text).slice(0, 200) };
+            const snippet = { msgId: props.msgId, text: readableReply(props.text) };
             if (quoteHandler) quoteHandler.onQuote(snippet);
             else {
               quotedSnippet.set(snippet);
@@ -576,6 +576,7 @@ export function OarRecordRow(props: {
               briefing={it().briefing}
               at={it().at}
               findKey={it().key}
+              selectionHandlers={props.selectionHandlers}
               origin={coordOrigin()}
               groupedPrev={props.groupState ? props.groupState.groupedPrev : props.groupedPrev}
               groupedNext={props.groupState ? props.groupState.groupedNext : props.groupedNext}
@@ -614,7 +615,7 @@ export function OarRecordRow(props: {
       <If when={it().kind === "assistant"}>
         <View
           selectable={Boolean(props.selectionHandlers)}
-          onSelectionChange={props.selectionHandlers?.onSelectionChange}
+          onSelectionChange={props.selectionHandlers?.forMessage(it().key)}
           contextMenu={props.selectionHandlers?.contextMenu}
           class="w-full"
         >

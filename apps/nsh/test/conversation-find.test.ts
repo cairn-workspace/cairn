@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { hitsIn, rangesOf, screensFromEnd, stepHit } from "../src/lib/conversation-find";
+import { hitsIn, matchesSelectionMarkKey, rangesOf, screensFromEnd, selectionMarkRange, stepHit } from "../src/lib/conversation-find";
 
 test("ranges ignore case, keep UTF-16 offsets and treat the query as plain text", () => {
   expect(rangesOf("Done, then done", "done")).toEqual([
@@ -27,4 +27,23 @@ test("distance from the newest message is counted in screens", () => {
   expect(screensFromEnd({ offset: 2000, viewport: 800, content: 2800 })).toBe(0);
   expect(screensFromEnd({ offset: 0, viewport: 800, content: 2800 })).toBe(2.5);
   expect(screensFromEnd({ offset: 0, viewport: 0, content: 2800 })).toBe(0);
+});
+
+
+test("selectionMarkRange locates exact and whitespace-normalized selections", () => {
+  expect(selectionMarkRange("Keep these words marked while replying.", "these words")).toEqual({ start: 5, end: 16 });
+  expect(selectionMarkRange("First line\n\nsecond line", "line second")).toEqual({ start: 6, end: 18 });
+  expect(selectionMarkRange("Cost is (100+20)", "(100+20)")).toEqual({ start: 8, end: 16 });
+  expect(selectionMarkRange("Hello world", "")).toBeNull();
+  expect(selectionMarkRange("Hello world", "   ")).toBeNull();
+  expect(selectionMarkRange("Hello world", "missing")).toBeNull();
+});
+
+test("matchesSelectionMarkKey scopes mark to exact user message or reply part prefix", () => {
+  expect(matchesSelectionMarkKey("u1", "u1")).toBe(true);
+  expect(matchesSelectionMarkKey("a1:text-0", "a1")).toBe(true);
+  expect(matchesSelectionMarkKey("a10:text-0", "a1")).toBe(false);
+  expect(matchesSelectionMarkKey("u2", "u1")).toBe(false);
+  expect(matchesSelectionMarkKey(undefined, "u1")).toBe(false);
+  expect(matchesSelectionMarkKey("a1:text-0", undefined)).toBe(true);
 });

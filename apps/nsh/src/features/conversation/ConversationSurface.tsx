@@ -70,6 +70,7 @@ import { LoadingLine, ShimmerText, SkeletonMessages } from "../../ui/loading";
 import { NoticeCard } from "../../ui/notice-card";
 import { ReplyChips } from "../../ui/reply-chips";
 import { Arriving } from "../../ui/reveal";
+import { LIVE_REPLY } from "../../lib/reply-ui/memory";
 import { TEXT_SELECTION_CLASS } from "../../ui/surface-tokens";
 import { TimeDivider } from "../../ui/time-divider";
 import { CodeCard } from "../preview/CodeCard";
@@ -831,6 +832,7 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
                               text={text()}
                               at={m().createdAt}
                               findKey={m().id}
+                              selectionHandlers={selectionHandlers}
                               groupedPrev={groupedPrev()}
                               groupedNext={groupedNext()}
                               hideFooter={groupedNext()}
@@ -872,7 +874,7 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
                           <If when={!isUser() && !isCardMessage(m().content) && !takeoverCard() && text().length > 0}>
                             <View
                               selectable={!e().pureAttachments}
-                              onSelectionChange={e().pureAttachments ? undefined : selectionHandlers.onSelectionChange}
+                              onSelectionChange={e().pureAttachments ? undefined : selectionHandlers.forMessage(m().id)}
                               contextMenu={e().pureAttachments ? undefined : selectionHandlers.contextMenu}
                               class="w-full"
                             >
@@ -941,7 +943,7 @@ function ConversationChiefTranscript(props: ConversationChiefTranscriptProps) {
             <If when={liveStreamText().length > 0}>
               <View
                 selectable
-                onSelectionChange={selectionHandlers.onSelectionChange}
+                onSelectionChange={selectionHandlers.forMessage(LIVE_REPLY)}
                 contextMenu={selectionHandlers.contextMenu}
                 class="w-full"
               >

@@ -89,13 +89,13 @@ export function SideChatTranscriptBody(props: {
         <Each of={props.turns()} key={(turn) => String(turn.id)}>
           {(turn) => (
             <View testID={`side-chat-turn-${turn().id}`} class="w-full gap-3">
-              <View class="items-end"><UserBubble text={turn().question} at={turn().createdAt} /></View>
+              <View class="items-end"><UserBubble text={turn().question} at={turn().createdAt} findKey={`side-chat-user-${turn().id}`} selectionHandlers={props.selectionHandlers} /></View>
               <If when={turn().loading && !turn().answer}><LoadingLine testID="side-chat-loading" label={t("btw.thinking")} /></If>
               <If when={turn().answer}>
                 {(answer) => (
                   <View
                     selectable
-                    onSelectionChange={props.selectionHandlers.onSelectionChange}
+                    onSelectionChange={props.selectionHandlers.forMessage(`side-chat-${turn().id}`)}
                     contextMenu={props.selectionHandlers.contextMenu}
                     ref={(el) => { props.onReplyView(`side-chat-${turn().id}`, el); }}
                   >
@@ -199,6 +199,7 @@ export function LegacyTaskMessagesBody(props: {
                     text={text()}
                     at={msg().createdAt}
                     findKey={msg().id}
+                    selectionHandlers={props.selectionHandlers}
                     origin={isCoordMsg() ? coordinatorOriginProps(props.taskOrigin(), { isFirst: idx() === props.firstUserIdx() }) : null}
                     groupedPrev={groupedPrev()}
                     groupedNext={groupedNext()}
@@ -211,7 +212,7 @@ export function LegacyTaskMessagesBody(props: {
                 <If when={!isUser() && text().length > 0}>
                   <View
                     selectable
-                    onSelectionChange={props.selectionHandlers.onSelectionChange}
+                    onSelectionChange={props.selectionHandlers.forMessage(msg().id)}
                     contextMenu={props.selectionHandlers.contextMenu}
                     class="w-full"
                   >

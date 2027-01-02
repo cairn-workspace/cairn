@@ -48,6 +48,7 @@ import {
   selectedModelLabel,
   selectedThinkingLevel,
   selectionQuote,
+  selectionMark,
   sendingMessage,
   setSideChatModelOverride,
   settledQuestions,
@@ -501,9 +502,12 @@ export function SelectionCommentOverlay(props: {
   const source = () => props.source ?? "main";
   // The box takes the keyboard as it opens, and macOS then clears the selection. So a cleared
   // selection does not close it: Escape, a press outside and sending do.
-  const commentTarget = signal<{ source: string; text: string; pageBounds?: Bounds } | null>(null);
+  const commentTarget = signal<{ source: string; msgKey?: string; text: string; pageBounds?: Bounds } | null>(null);
   const sendAction = useFallibleAction({ resetOn: () => commentTarget()?.text ?? "" });
   let writtenFor = "";
+  const clearMark = () => {
+    if (untracked(selectionMark)?.source === source()) selectionMark.set(null);
+  };
   const close = () => {
     commentEditor.setText("");
     hide();
@@ -513,6 +517,7 @@ export function SelectionCommentOverlay(props: {
     writtenFor = untracked(commentTarget)?.text ?? "";
     commentTarget.set(null);
     if (untracked(selectionQuote)?.source === source()) selectionQuote.set(null);
+    clearMark();
     sendAction.clearError();
   };
   const sendSelectionComment = async () => {
@@ -566,7 +571,10 @@ export function SelectionCommentOverlay(props: {
           : undefined,
       }),
   });
-  cleanup(voice.leave);
+  cleanup(() => {
+    voice.leave();
+    clearMark();
+  });
   const note = commentEditor.text;
   effect(() => {
     const sel = selectionQuote();
@@ -576,6 +584,9 @@ export function SelectionCommentOverlay(props: {
           if (untracked(selectionQuote) !== sel) return;
           if (sel.text !== writtenFor && !untracked(commentTarget)) commentEditor.setText("");
           commentTarget.set(sel);
+          if (sel.pageBounds) {
+            selectionMark.set({ source: sel.source, ...(sel.msgKey ? { msgKey: sel.msgKey } : {}), text: sel.text });
+          }
         });
       }
       cleanup(

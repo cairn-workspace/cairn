@@ -3,7 +3,8 @@ import { cleanup, computed, effect, type JSX, keymap, signal, Text, token, untra
 import { Button, Input, TextView, type TextViewBlock, type TextViewCustomNode, type TextViewDocument, type TextViewInline, type TextViewProps, type TextViewRef } from "nsh/base";
 import type { CairnTodo } from "../../api/types";
 import { t } from "../../i18n";
-import { type FindBlock, hitsIn, stepHit } from "../../lib/conversation-find";
+import { type FindBlock, type FindRange, hitsIn, matchesSelectionMarkKey, selectionMarkRange, stepHit } from "../../lib/conversation-find";
+import { selectionMark } from "../../store/app-store";
 import { type Mention, mentionPieces, parseMentionLink } from "../../lib/mentions";
 import type { QuestionAttachment } from "../../lib/pending-question";
 import { isPhone } from "../../lib/phone";
@@ -227,7 +228,12 @@ export function markdownText(markdown: string): string {
   return TextView.plainText(markdownDocumentOf(markdown, REPLY_MARKDOWN));
 }
 
-export const foundIn = (key: string): boolean => hits().some((hit) => hit.key === key);
+export const isSelectionMarked = (key: string): boolean => {
+  const mark = selectionMark();
+  return Boolean(mark && matchesSelectionMarkKey(key, mark.msgKey));
+};
+
+export const foundIn = (key: string): boolean => hits().some((hit) => hit.key === key) || isSelectionMarked(key);
 
 export function markerRuns(markdown: string): MarkerRun[] | null {
   const { blocks } = TextView.parse(markdown, REPLY_MARKDOWN);
@@ -376,17 +382,36 @@ export function FindableText(
 ) {
   const own = () => hits().filter((hit) => hit.key === props.findKey);
   const hasTrailing = () => Boolean(props.trailingAttachments && props.trailingAttachments.items.length > 0);
-  const simple = () =>
-    props.plain !== undefined &&
-    !hasTrailing() &&
-    own().length === 0 &&
-    mentionPieces(props.plain).every((piece) => "text" in piece);
   const doc = () =>
     props.plain !== undefined
       ? documentOf(props.plain, props.trailingAttachments)
       : props.markdown !== undefined
         ? markdownDocumentOf(props.markdown, props.options, undefined, props.scope)
         : undefined;
+  const markRange = (): FindRange | null => {
+    const mark = selectionMark();
+    if (!mark || !matchesSelectionMarkKey(props.findKey, mark.msgKey)) return null;
+    const d = doc();
+    if (!d) return null;
+    return selectionMarkRange(TextView.plainText(d), mark.text);
+  };
+  const matches = () => {
+    const f = own();
+    const m = markRange();
+    return m ? [...f, m] : f;
+  };
+  const resolvedStyles = () => {
+    const base = matchStyles();
+    return own().length === 0 && markRange() !== null
+      ? { ...base, searchMatch: { backgroundColor: token("selection") } }
+      : base;
+  };
+  const simple = () =>
+    props.plain !== undefined &&
+    !hasTrailing() &&
+    own().length === 0 &&
+    markRange() === null &&
+    mentionPieces(props.plain).every((piece) => "text" in piece);
   const at = () => {
     const hit = current();
     return hit?.key === props.findKey ? own().indexOf(hit) : null;
@@ -424,9 +449,9 @@ export function FindableText(
           selectable={props.selectable}
           contextMenu={props.contextMenu}
           onContextMenuSelect={props.onContextMenuSelect}
-          searchMatches={own()}
+          searchMatches={matches()}
           currentSearchMatch={at()}
-          styles={matchStyles()}
+          styles={resolvedStyles()}
           class={props.class}
         />
       </If>
