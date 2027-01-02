@@ -1,4 +1,5 @@
 import type { OarEntryGroupState } from "../../lib/message-grouping";
+import { wakeStory } from "../../lib/pr-watch-wake";
 import { Clipboard, computed, type JSX, signal, Text, View } from "nsh";
 import { ACCOUNT_SWITCHED_KIND, type AccountSwitchedContent } from "../../../../../packages/shared/src/models/runner-accounts";
 import { renderAttachmentTokensToLabels } from "../../../../../packages/shared/src/protocol/attachment-token";
@@ -440,15 +441,17 @@ export function SystemInputDivider(props: {
   text: string;
 }) {
   const isCatchUp = () => props.kind === "main-catch-up";
+  const story = computed(() => (isCatchUp() ? { detail: props.text } : wakeStory(props.text)));
   const label = () => {
     if (props.kind === "main-catch-up") return t("convParts.mainCatchUpTitle");
     const custom = props.title?.trim();
     if (custom) return custom;
+    if (story().title) return story().title!;
     if (props.kind === "schedule") return t("convParts.systemScheduleTitle");
     if (props.kind === "notification") return t("convParts.systemNotificationTitle");
     return t("convParts.systemInputTitle");
   };
-  const hasDetail = () => props.text.trim().length > 0;
+  const hasDetail = () => story().detail.trim().length > 0;
   const dividerTestID = () => (isCatchUp() ? "oar-main-catch-up-divider" : "oar-system-input-divider");
   const detailTestID = () =>
     isCatchUp() ? `oar-main-catch-up-detail-${props.itemKey}` : `oar-system-input-detail-${props.itemKey}`;
@@ -461,7 +464,7 @@ export function SystemInputDivider(props: {
       toggleTestID={detailTestID()}
       label={label()}
       hasDetail={hasDetail()}
-      detail={() => <PlainDetail testID={cardTestID()} text={props.text} />}
+      detail={() => <PlainDetail testID={cardTestID()} text={story().detail} />}
     />
   );
 }

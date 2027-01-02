@@ -534,7 +534,7 @@ export function QuestionPanel(props: {
                   onPress={toggleCollapse}
                   class="h-8 flex-row items-center gap-1.5 rounded-full pl-2.5 pr-2 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
                 >
-                  <Icon name={approval() ? "shield" : card().merge ? "git-merge" : "help"} size={16} tone="fg" />
+                  <Icon name={approval() ? "shield" : "help"} size={16} tone="fg" />
                   <Text
                     testID="question-heading"
                     class="min-w-0 shrink text-[12px] font-medium text-foreground"
@@ -599,7 +599,7 @@ export function QuestionPanel(props: {
         />
       </If>
       <View class="h-8 flex-row items-center gap-2 px-2">
-        <Icon name={approval() ? "shield" : card().merge ? "git-merge" : "help"} size={16} tone="fg" />
+        <Icon name={approval() ? "shield" : "help"} size={16} tone="fg" />
         <If
           when={showWorkerChip()}
           else={

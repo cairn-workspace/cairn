@@ -101,9 +101,7 @@ export function watchStanding(todo: CairnTodo, now = Date.now()): string {
   const watch = todo.waitingOn?.on === "watch" ? todo.waitingOn.watch : undefined;
   if (!watch) return t("standing.watchTimer");
   if (watch.kind === "pr" && watch.prNumber !== undefined) {
-    return todo.phase === "waiting_merge"
-      ? t("standing.watchPrMerge", { number: watch.prNumber })
-      : t("standing.watchPr", { number: watch.prNumber });
+    return t("standing.watchPr", { number: watch.prNumber });
   }
   const time = watch.nextRunAt !== null ? formatResetMoment(watch.nextRunAt, now) : "";
   if (watch.kind === "script") {
