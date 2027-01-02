@@ -1,7 +1,7 @@
 import { token, type TextStyle } from "nsh";
 import { TextView, type TextViewDocument, type TextViewProps, type TextViewStyles } from "nsh/base";
 import { buildReplyMarkdownStyles, codeBlockActions } from "./reply-markdown-styles";
-import { TEXT_SELECTION_CLASS } from "./surface-tokens";
+import { TEXT_SELECTION_CLASS, TRANSPARENT_TEXT_SELECTION_CLASS } from "./surface-tokens";
 
 const COMPACT_STYLES: TextViewStyles = {
   heading1: { fontSize: 16, lineHeight: 22, marginTop: 10, marginBottom: 4 },
@@ -25,7 +25,7 @@ export function MarkdownBody(props: MarkdownBodyProps) {
   const actions = () => props.codeBlockActions ?? codeBlockActions();
   const className = () => {
     const base = props.class ?? "";
-    return base.includes("selection:bg-") ? base : `${base} ${TEXT_SELECTION_CLASS}`.trim();
+    return base.includes(TEXT_SELECTION_CLASS) || base.includes(TRANSPARENT_TEXT_SELECTION_CLASS) ? base : `${base} ${TEXT_SELECTION_CLASS}`.trim();
   };
   const links = () => props.links ?? "open";
   const selectable = () => props.selectable ?? true;

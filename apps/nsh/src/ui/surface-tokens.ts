@@ -32,6 +32,7 @@ export const OPTION_ROW = {
 export const READING = TYPE.reading;
 
 export const TEXT_SELECTION_CLASS = "selection:bg-selection";
+export const TRANSPARENT_TEXT_SELECTION_CLASS = "selection:bg-transparent";
 export const EDITOR_SELECTION_CLASS = "bg-selection";
 export const textSelectionStyle = () => ({ selectionColor: token("selection") });
 

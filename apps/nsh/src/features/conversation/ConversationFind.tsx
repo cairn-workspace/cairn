@@ -18,7 +18,7 @@ import { Icon } from "../../ui/icons";
 import { SentMention } from "../../ui/mention-chip";
 import { FloatingSurface } from "../../ui/floating-primitives";
 import { GlassFill } from "../../ui/glass-fill";
-import { FILL, SURFACE_PRESETS, surfaceShellClass, TEXT_SELECTION_CLASS, textSelectionStyle } from "../../ui/surface-tokens";
+import { FILL, SURFACE_PRESETS, surfaceShellClass, TEXT_SELECTION_CLASS, TRANSPARENT_TEXT_SELECTION_CLASS, textSelectionStyle } from "../../ui/surface-tokens";
 import { MarkdownBody } from "../../ui/markdown";
 import { InlineUiPart } from "./InlineReplyUi";
 
@@ -417,7 +417,7 @@ export function FindableText(
     return markSelectedDocument(content, TextView.plainText(content), range, MENTION);
   };
   const bodyClass = () =>
-    quote ? `${props.class.replaceAll(TEXT_SELECTION_CLASS, "").trim()} selection:bg-transparent`.trim() : props.class;
+    quote ? `${props.class.replaceAll(TEXT_SELECTION_CLASS, "").trim()} ${TRANSPARENT_TEXT_SELECTION_CLASS}`.trim() : props.class;
   const bodyStyle = (): TextStyle | undefined => {
     const base =
       props.style && typeof props.style === "object" && !Array.isArray(props.style)
