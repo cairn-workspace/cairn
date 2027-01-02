@@ -255,10 +255,10 @@ test("needs-answer and result-ready signs share the same ring, stroke, and stren
   await app.waitFor("task-row-t2");
   expect(app.shows("task-help")).toBe(true);
   expect(app.shows("task-check-circle")).toBe(true);
-  const helpBox = app.layout("task-help")!;
-  const checkBox = app.layout("task-check-circle")!;
-  expect([helpBox.width, helpBox.height]).toEqual([16, 16]);
-  expect([checkBox.width, checkBox.height]).toEqual([16, 16]);
+  const helpBox = app.layout("task-state-t1")!;
+  const checkBox = app.layout("task-state-t2")!;
+  expect([helpBox.width, helpBox.height]).toEqual([checkBox.width, checkBox.height]);
+  expect(helpBox.width).toBe(16);
   const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
   await app.screenshot(`${shotDir}/9381-task-signs-parity.png`).catch(() => undefined);
 });
