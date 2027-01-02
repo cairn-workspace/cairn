@@ -26,7 +26,14 @@ const SELF_COMMENT_MARKER = '<!-- cairn-task:';
 
 export interface PrSubscriptionEventItem {
   deliveryId: string;
-  eventKind: 'merged' | 'comment' | 'review' | 'review-comment' | 'check_failed' | 'checks_passed';
+  eventKind:
+    | 'merged'
+    | 'unmergeable'
+    | 'comment'
+    | 'review'
+    | 'review-comment'
+    | 'check_failed'
+    | 'checks_passed';
   author: string | null;
   body: string;
   checkName?: string | undefined;
@@ -186,6 +193,24 @@ export function evaluatePrSubscriptionEvent(
     const headSha = asString(asRecord(pr.head).sha);
     if (action === 'synchronize' || action === 'opened' || action === 'reopened') {
       return headSha !== null ? { outcome: 'update_head', headSha } : { outcome: 'ignore' };
+    }
+    if (action === 'unmergeable') {
+      if (!spec.events.includes('merged')) return { outcome: 'ignore' };
+      const reason =
+        asString(rawPayload.unmergeable_reason) ?? `PR #${spec.prNumber} cannot be merged.`;
+      return {
+        outcome: 'match',
+        terminal: false,
+        debounceMs: spec.debounceMs,
+        item: {
+          deliveryId: normalized.deliveryId,
+          eventKind: 'unmergeable',
+          author: normalized.actor,
+          body: reason,
+          ...(headSha !== null ? { headSha } : {}),
+          createdAt: options.at,
+        },
+      };
     }
     if (action === 'closed') {
       if (pr.merged === true && spec.events.includes('merged')) {
@@ -384,6 +409,7 @@ export function formatPrSubscriptionWakePrompt(
   const prLabel = spec.repo ? `${spec.repo}#${spec.prNumber}` : `PR #${spec.prNumber}`;
 
   const feedbackItems: GithubFeedback[] = [];
+  const unmergeableLines: string[] = [];
   const checkLines: string[] = [];
   const passedCheckLines: string[] = [];
   let merged = false;
@@ -393,6 +419,9 @@ export function formatPrSubscriptionWakePrompt(
     if (ev === undefined) continue;
     if (ev.eventKind === 'merged') {
       merged = true;
+    } else if (ev.eventKind === 'unmergeable') {
+      const safeReason = tidyText(redactSecrets(ev.body).value as string);
+      unmergeableLines.push(`- ${safeReason}`);
     } else if (ev.eventKind === 'check_failed') {
       const safeName = tidyText(redactSecrets(ev.checkName ?? 'CI check').value as string);
       const conclusion = ev.conclusion ?? 'failure';
@@ -417,6 +446,9 @@ export function formatPrSubscriptionWakePrompt(
 
   if (merged) {
     sections.push(`PR ${prLabel} was merged.`);
+  }
+  if (unmergeableLines.length > 0) {
+    sections.push(`PR ${prLabel} cannot be merged:\n${unmergeableLines.join('\n')}`);
   }
   if (checkLines.length > 0) {
     sections.push(`Failed checks on ${prLabel}:\n${checkLines.join('\n')}`);

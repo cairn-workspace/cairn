@@ -15,6 +15,7 @@ import {
   githubPullReviews,
 } from '../../lib/github.js';
 import type { AppToken, UserToken } from '../../lib/github-token.js';
+import { newRecordId } from '../../lib/ids.js';
 import {
   type CheckTally,
   checkTallyOf,
@@ -24,6 +25,8 @@ import { getTodo } from '../../runtime/tasks/todo-read.js';
 import { githubRepoOfProject } from '../../state/projects/git.js';
 import type { TeamStreamHub } from '../../system/events.js';
 import { ingestExternalEventTrigger, isScheduleTargetActive } from './event-triggers.js';
+import { serializePrUnmergeablePayload, unmergeableReasonOf } from './pr-unmergeable.js';
+import { clearScheduleDueEvent, notifyScheduleClock } from './schedules.js';
 
 const FAILED_CHECK_CONCLUSIONS: ReadonlySet<string> = new Set([
   'failure',
@@ -46,7 +49,10 @@ export interface PrSubscriptionPollTarget {
 }
 
 export interface PrSubscriptionPollCaches {
-  readonly pulls: Map<string, { etag: string | null; pull: GithubPullPanel }>;
+  readonly pulls: Map<
+    string,
+    { etag: string | null; pull: GithubPullPanel; autoMergeSha?: string | null }
+  >;
   readonly checks: Map<string, { sha: string; etag: string | null; runs: GithubCheckRun[] }>;
   readonly issueComments: Map<string, { etag: string | null; items: GithubPrCommentItem[] }>;
   readonly reviews: Map<string, { etag: string | null; items: GithubPrReviewItem[] }>;
@@ -261,7 +267,14 @@ export async function pollPrSubscriptionTargets(deps: {
       tally.notModified += 1;
       pull = cached?.pull ?? null;
     } else if (pull !== null) {
-      caches.pulls.set(key, { etag: page.etag, pull });
+      const prevAutoMergeSha = cached?.autoMergeSha ?? null;
+      const autoMergeSha =
+        pull.autoMerge === true && pull.headSha !== null
+          ? pull.headSha
+          : prevAutoMergeSha === pull.headSha
+            ? prevAutoMergeSha
+            : null;
+      caches.pulls.set(key, { etag: page.etag, pull, autoMergeSha });
     }
     if (pull === null) {
       tally.unreadable += 1;
@@ -319,6 +332,10 @@ export async function pollPrSubscriptionTargets(deps: {
     if (pull.merged) {
       const deliveryId = `poll:pr-sub:${target.scheduleId}:merged:${pull.headSha ?? 'unknown'}`;
       if (target.mode === 'merge_only') {
+        db.update(schedule)
+          .set({ lastWebhookPayload: null })
+          .where(eq(schedule.id, target.scheduleId))
+          .run();
         ingestExternalEventTrigger(
           { db, hub },
           {
@@ -377,9 +394,81 @@ export async function pollPrSubscriptionTargets(deps: {
       continue;
     }
 
-    if (target.mode === 'merge_only' || sub === undefined) continue;
-
     const headSha = pull.headSha ?? '';
+    const watchesMerge = target.mode === 'merge_only' || sub?.events.includes('merged') === true;
+    if (watchesMerge) {
+      const cachedPull = caches.pulls.get(key);
+      const leftMergeQueue =
+        headSha !== '' && cachedPull?.autoMergeSha === headSha && pull.autoMerge === false;
+      const prLabel = `${target.fullName}#${target.prNumber}`;
+      const unmergeableReason = unmergeableReasonOf({ prLabel, pull, leftMergeQueue });
+      if (unmergeableReason !== null) {
+        const deliveryId = `poll:pr-sub:${target.scheduleId}:unmergeable:${headSha || 'unknown'}`;
+        if (!alreadyRoutedDelivery(db, target.scheduleId, deliveryId)) {
+          if (target.mode === 'subscription') {
+            ingestExternalEventTrigger(
+              { db, hub },
+              {
+                source: 'github',
+                teamId: target.teamId,
+                projectId: target.projectId ?? undefined,
+                targetScheduleId: target.scheduleId,
+                deliveryId,
+                headers: { 'x-github-event': 'pull_request' },
+                payload: {
+                  action: 'unmergeable',
+                  repository: { full_name: target.fullName },
+                  unmergeable_reason: unmergeableReason,
+                  pull_request: {
+                    number: target.prNumber,
+                    merged: false,
+                    title: pull.title,
+                    head: { sha: pull.headSha },
+                  },
+                },
+                now,
+              },
+            );
+          } else {
+            db.transaction((tx) => {
+              tx.update(schedule)
+                .set({
+                  nextRunAt: now,
+                  retryNotBefore: null,
+                  lastTriggerKey: deliveryId,
+                  lastWebhookPayload: serializePrUnmergeablePayload(
+                    unmergeableReason,
+                    pull.headSha,
+                  ),
+                })
+                .where(eq(schedule.id, target.scheduleId))
+                .run();
+              clearScheduleDueEvent(tx, target.scheduleId);
+              tx.insert(automationDeliveryLog)
+                .values({
+                  id: newRecordId(),
+                  teamId: target.teamId,
+                  projectId: target.projectId,
+                  scheduleId: target.scheduleId,
+                  source: 'github',
+                  topic: 'github.pull_request',
+                  deliveryId,
+                  status: 'routed',
+                  reason: null,
+                  actor: null,
+                  repository: target.fullName,
+                  summary: unmergeableReason,
+                  createdAt: now,
+                })
+                .run();
+            });
+            notifyScheduleClock(db);
+          }
+        }
+      }
+    }
+
+    if (target.mode === 'merge_only' || sub === undefined) continue;
     if (headSha !== '' && sub.headSha !== headSha) {
       ingestExternalEventTrigger(
         { db, hub },

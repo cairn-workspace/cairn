@@ -38,6 +38,7 @@ import {
   type PrSubscriptionBatch,
   parsePrSubscriptionBatch,
 } from './pr-subscription.js';
+import { parsePrUnmergeablePayload } from './pr-unmergeable.js';
 import { isScheduleTargetRunning } from './schedule-crud.js';
 import {
   ARCHIVED_SCHEDULE_PAUSE_REASON,
@@ -101,7 +102,7 @@ function formatScheduleWakePrompt(
   row: Pick<DueScheduleRow, 'kind' | 'lastWebhookPayload' | 'triggerSpec'>,
   triggerKind: string,
   basePrompt: string,
-): { prompt: string; prBatch: PrSubscriptionBatch | null } {
+): { prompt: string; prBatch: PrSubscriptionBatch | null; keepEnabled?: boolean } {
   const prSub = row.triggerSpec?.prSubscription;
   if (row.kind === 'event' && prSub !== undefined) {
     const prBatch = parsePrSubscriptionBatch(row.lastWebhookPayload);
@@ -110,6 +111,16 @@ function formatScheduleWakePrompt(
       return {
         prompt: formatPrSubscriptionWakePrompt(basePrompt, prSub, prBatch, limitReached),
         prBatch,
+      };
+    }
+  }
+  if (row.kind === 'event' && prSub === undefined) {
+    const unmergeable = parsePrUnmergeablePayload(row.lastWebhookPayload);
+    if (unmergeable !== null) {
+      return {
+        prompt: unmergeable.reason,
+        prBatch: null,
+        keepEnabled: true,
       };
     }
   }
@@ -380,10 +391,18 @@ export function createScheduleRunner(deps: SchedulerDeps): {
         recurring:
           isRecurring(row.kind) ||
           row.triggerSpec?.prSubscription !== undefined ||
+          formattedChief.keepEnabled === true ||
           (triggerKind === 'manual' && (row.kind === 'event' || row.kind === 'webhook')),
         triggerKind,
       });
       if (outcome === 'fired') {
+        if (formattedChief.keepEnabled === true && row.lastWebhookPayload !== null) {
+          deps.db
+            .update(schedule)
+            .set({ lastWebhookPayload: null })
+            .where(eq(schedule.id, row.id))
+            .run();
+        }
         finalizePrSubscriptionAfterFire(deps, row, formattedChief.prBatch);
         if (
           row.triggerSpec?.scriptProbe !== undefined &&
@@ -628,7 +647,7 @@ export function createScheduleRunner(deps: SchedulerDeps): {
         .run();
     } else if (row.triggerSpec?.prSubscription !== undefined) {
       finalizePrSubscriptionAfterFire(deps, row, formattedWake.prBatch);
-    } else if (shouldDisableScheduleAfterFire(row, { triggerKind })) {
+    } else if (!formattedWake.keepEnabled && shouldDisableScheduleAfterFire(row, { triggerKind })) {
       deps.db
         .update(schedule)
         .set({ enabled: false, nextRunAt: null })

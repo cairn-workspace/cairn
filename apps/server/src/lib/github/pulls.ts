@@ -123,7 +123,9 @@ export interface GithubPullPanel {
   baseRef?: string | null;
   headSha: string | null;
   headRef: string;
+  mergeable?: boolean | null;
   mergeableState: string | null;
+  autoMerge?: boolean;
   additions: number;
   deletions: number;
   labels?: string[];
@@ -159,7 +161,9 @@ export async function githubPullPanel(
     title?: unknown;
     body?: unknown;
     html_url?: unknown;
+    mergeable?: unknown;
     mergeable_state?: unknown;
+    auto_merge?: unknown;
     additions?: unknown;
     deletions?: unknown;
     labels?: unknown;
@@ -183,7 +187,9 @@ export async function githubPullPanel(
       baseRef: optString(raw.base?.ref),
       headSha: typeof raw.head?.sha === 'string' ? raw.head.sha : null,
       headRef: typeof raw.head?.ref === 'string' ? raw.head.ref : '',
+      mergeable: typeof raw.mergeable === 'boolean' ? raw.mergeable : null,
       mergeableState: optString(raw.mergeable_state),
+      autoMerge: raw.auto_merge !== null && raw.auto_merge !== undefined,
       additions: typeof raw.additions === 'number' ? raw.additions : 0,
       deletions: typeof raw.deletions === 'number' ? raw.deletions : 0,
       labels: Array.isArray(raw.labels)
