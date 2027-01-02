@@ -1,4 +1,5 @@
 import { expect, test } from "nsh/test";
+import { assertZeroLayoutShift, captureLayoutSnapshot } from "../assert-layout-stability";
 import { open } from "../open-app";
 
 const said = (id: string, content: string) => ({ id, role: "assistant", content, createdAt: "2026-12-22T09:00:00.000Z" });
@@ -55,6 +56,13 @@ test("a page that cannot be loaded says so and can be tried again", async () => 
   await app.waitFor("page-block-error");
   await app.waitFor("重试");
   expect(app.shows("page-block-gone")).toBe(false);
+  const around = { siblingTestIds: ["composer-input", "page-block-error"] };
+  const failed = captureLayoutSnapshot(app, around);
+  await app.press("重试");
+  await app.wait(400);
+  await app.waitFor("page-block-error");
+  await app.wait(400);
+  assertZeroLayoutShift(failed, captureLayoutSnapshot(app, around));
 });
 
 test("a diagram is drawn and opens on the right, one that cannot be drawn shows its source", async () => {
