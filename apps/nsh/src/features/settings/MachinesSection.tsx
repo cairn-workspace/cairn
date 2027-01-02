@@ -30,6 +30,7 @@ import {
   checkMachineRuntimeUpdates,
   computers,
   refreshBootstrapQuiet,
+  refreshQuotaOnShow,
   requestQuotaEnsureFresh,
   dropMachineAccount,
   hostConfig,
@@ -125,6 +126,7 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
     (MANAGED_UPDATE_RUNTIMES as readonly string[]).includes(runtime);
 
   const selected = () => list().find((m) => m.id === settingsMachineId()) ?? null;
+  refreshQuotaOnShow(selected);
 
   effect(() => {
     if (!selected()) untracked(() => detailUpdatePopoverOpen.set(false));

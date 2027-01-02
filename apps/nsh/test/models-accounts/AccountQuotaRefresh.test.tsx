@@ -312,6 +312,28 @@ test("Sidebar device drill-down targets only that machine, drops 已登录 subti
   await maybeShoot(popWinIds.length > 0 ? app.window(popWinIds[0]!) : app, "7845-sidebar-quota-v2");
 });
 
+test("a machine's page asks for its quotas like the sidebar does, and the next machine is not held back", async () => {
+  setLocale("zh-CN");
+  const app = await openApp();
+  await app.keyboard.press("mod+,");
+  await app.waitFor("settings-nav-machines");
+  await app.press("settings-nav-machines");
+  await app.waitFor("inspect-m1");
+  await app.press("inspect-m1");
+  await app.waitUntil(() => scopedMachineIds(app).length === 1);
+  await app.press("machine-detail-back");
+  await app.waitFor("inspect-m2");
+  await app.press("inspect-m2");
+  await app.waitUntil(() => scopedMachineIds(app).length === 2);
+  expect(scopedMachineIds(app)).toEqual([["m1"], ["m2"]]);
+
+  await app.press("machine-detail-back");
+  await app.waitFor("inspect-m1");
+  await app.press("inspect-m1");
+  await app.waitFor("machine-detail-back");
+  expect(scopedMachineIds(app).length).toBe(2);
+});
+
 test("Tray popover sends tray_open, shows weekly remaining without false exhausted labels", async () => {
   setLocale("zh-CN");
   const app = await openApp();

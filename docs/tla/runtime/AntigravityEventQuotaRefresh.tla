@@ -137,10 +137,15 @@ FocusBaseGateOk ==
   /\ ~probeBackoff
   /\ ~unsupportedLatch
 
-FocusPanelCooldownOk ==
-  LET open == IF Mut = "cooldownIgnoresFailure"
-              THEN attemptAge >= 2
-              ELSE (IF failCount >= 2 THEN attemptAge >= 3 ELSE attemptAge >= 2)
+\* A read the owner asks for (opening the accounts, pressing refresh) waits for one minute after the
+\* last one; a read on window focus waits for ten. Repeated failures make both wait longer.
+OwnerAskedAge == 1
+WindowFocusAge == 2
+
+FocusCooldownOk(minAge) ==
+  LET open == IF Mut /= "cooldownIgnoresFailure" /\ failCount >= 2
+              THEN attemptAge >= 3
+              ELSE attemptAge >= minAge
   IN open \/ resetSettled
 
 FocusExhaustGateOk ==
@@ -156,12 +161,12 @@ FocusStartAssigns ==
   /\ attemptAge' = 0
   /\ resetSettled' = FALSE
 
-FocusPanelOpen ==
+FocusAsk(minAge) ==
   LET dedupOk == IF Mut = "dupSameAccount" THEN inFlight["a1"] < 2 ELSE inFlight["a1"] = 0 /\ ~queued["a1"]
       startsNow == HasMachineSlot \/ (Mut = "dupSameAccount" /\ inFlight["a1"] >= 1)
   IN
     /\ FocusBaseGateOk
-    /\ FocusPanelCooldownOk
+    /\ FocusCooldownOk(minAge)
     /\ dedupOk
     /\ IF startsNow
        THEN FocusStartAssigns
@@ -171,6 +176,9 @@ FocusPanelOpen ==
          (badFailureCooldownProbe \/
            (startsNow /\ failCount >= 2 /\ attemptAge < 3 /\ ~resetSettled))
     /\ UNCHANGED <<accState, obsSeq, failCount, probeBackoff, unsupportedLatch, exhaustTimer, exhaustRetries, nativeWindowsPresent, placeholderRow, bucket5hPct, weeklyPct, badProbe429Limited, badTickPoll, badBackoffProbeStart, badWeeklyFrom5hNotice, badStaleClobber, badMissingTailExhaust, localToken, agyChild, badTokenlessUsageSpawn>>
+
+FocusPanelOpen == FocusAsk(OwnerAskedAge)
+FocusWindowFocus == FocusAsk(WindowFocusAge)
 
 \* Sibling a2 activity (never blocked by a1's cooldown or probe backoff).
 SiblingPanelOpen ==
@@ -372,6 +380,7 @@ SpawnTokenlessUsageChild ==
 
 Next ==
   \/ FocusPanelOpen
+  \/ FocusWindowFocus
   \/ SiblingPanelOpen
   \/ StartQueuedA1
   \/ StartQueuedSibling
