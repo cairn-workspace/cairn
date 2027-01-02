@@ -122,11 +122,14 @@ describe('RunnerAccountsManager event quota integration', () => {
       snap.antigravity?.accounts.find((a) => a.id === secondId)?.usage?.windows[0]?.usedPercent,
     ).toBe(68);
 
-    // Immediate second trigger inside 10m cooldown skips both accounts.
-    clock += 60_000;
+    clock += 30_000;
     const second = manager.ensureFreshQuota({ trigger: 'tray_open' });
     expect(second.scheduled).toEqual([]);
     expect(Object.keys(second.skipped)).toHaveLength(2);
+
+    clock += 30_000;
+    const third = manager.ensureFreshQuota({ trigger: 'tray_open' });
+    expect(third.scheduled).toEqual(expect.arrayContaining([firstId, secondId]));
   });
 
   test('repeated exhaustion on an already-limited account (unchanged fingerprint) still refreshes lastObservedAt and reschedules T3', async () => {
