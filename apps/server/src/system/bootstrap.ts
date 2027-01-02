@@ -352,11 +352,7 @@ export async function buildBootstrapPayload(
   const archivedProjectIds = new Set(
     allProjectRows.filter((row) => row.archivedAt !== null).map((row) => row.id),
   );
-  const activeMachines = ctx.db
-    .select()
-    .from(machine)
-    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
-    .all();
+  const activeMachines = selectActiveTeamMachines(ctx.db, teamId);
   const activeMachinesByName = [...activeMachines].sort((a, b) =>
     a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
   );

@@ -1,22 +1,17 @@
 import { join } from 'node:path';
 import {
   type AvailableInstallation,
-  type OarRuntimeClient,
   type RawEvent,
   type Runtime,
   type SessionOptions,
   UnsupportedOptionError,
 } from '@cairn/oar-runtime';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefThread } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
-import {
-  createWorkerForkSummarizer,
-  WorkerCompactionEngine,
-} from '../src/runtime/oar/worker-compaction.js';
 import { bootServer } from './helpers.js';
 
 const disposables: Array<() => Promise<void> | void> = [];
@@ -253,7 +248,7 @@ describe('fork-first zero-blocking shadow compaction (#8575)', () => {
     });
     expect(first.status).toBe('completed');
 
-    const compactPromise = supervisor.compactThread(threadId, 'idle_pre_ttl');
+    const compactPromise = supervisor.compactThread(threadId, 'context_threshold');
     await forkStarted.promise;
 
     expect(harness.forkedSessionIds.length).toBe(1);
@@ -273,7 +268,7 @@ describe('fork-first zero-blocking shadow compaction (#8575)', () => {
 
     forkGate.resolve();
     const record = await compactPromise;
-    expect(record.trigger).toBe('idle_pre_ttl');
+    expect(record.trigger).toBe('context_threshold');
 
     const afterSwap = await supervisor.runTurn({
       teamId: server.team.id,
@@ -336,7 +331,7 @@ describe('fork-first zero-blocking shadow compaction (#8575)', () => {
     });
     expect(first.status).toBe('completed');
 
-    const record = await supervisor.compactThread(threadId, 'idle_pre_ttl');
+    const record = await supervisor.compactThread(threadId, 'context_threshold');
     expect(record.route).toBe('handoff');
     expect(harness.openedOptions.some((o) => o.fork !== undefined)).toBe(true);
     expect(harness.forkedSessionIds.length).toBe(0);
@@ -349,191 +344,5 @@ describe('fork-first zero-blocking shadow compaction (#8575)', () => {
     });
     expect(next.status).toBe('completed');
     expect(next.assistantText).not.toContain('main-sess-1');
-  });
-
-  test('WorkerCompactionEngine prefers Path 1 forkSummarize and falls back to Path 2 on fork_unsupported', async () => {
-    const appliedBriefs: string[] = [];
-    let path2Calls = 0;
-    const enginePath1 = new WorkerCompactionEngine({
-      readContext: () => ({
-        contextTokens: 400_000,
-        contextWindow: 500_000,
-        cacheRead: 100_000,
-        ttlMs: 3_600_000,
-        model: 'claude-sonnet-4-6',
-      }),
-      buildHandoffInput: async () => ({
-        goal: 'Finish feature X',
-        tail: 'ran tests',
-        diffStat: '1 file',
-        rateLimitLine: '',
-        fallbackBrief: 'deterministic fallback',
-      }),
-      forkSummarize: async () => ({ ok: true, summary: 'Forked worker brief summary' }),
-      summarize: async () => {
-        path2Calls += 1;
-        return 'Path 2 summary';
-      },
-      readIncrementalTurns: () => [
-        {
-          prompt: 'also check windows parity',
-          assistantText: 'checked windows parity',
-          completedAt: Date.now(),
-        },
-      ],
-      isIdleForEpoch: () => true,
-      applyHandoff: async (input) => {
-        appliedBriefs.push(input.brief);
-        return true;
-      },
-    });
-    disposables.push(() => enginePath1.dispose());
-
-    enginePath1.onStatus('worker-sess-1', 'warm_idle', 1);
-    await vi.waitFor(() => expect(appliedBriefs.length).toBe(1));
-    expect(path2Calls).toBe(0);
-    expect(appliedBriefs[0]).toContain('Forked worker brief summary');
-    expect(appliedBriefs[0]).toContain('also check windows parity');
-
-    const fallbackBriefs: string[] = [];
-    let fallbackPath2Calls = 0;
-    const enginePath2 = new WorkerCompactionEngine({
-      readContext: () => ({
-        contextTokens: 400_000,
-        contextWindow: 500_000,
-        cacheRead: 100_000,
-        ttlMs: 3_600_000,
-        model: 'claude-sonnet-4-6',
-      }),
-      buildHandoffInput: async () => ({
-        goal: 'Finish feature Y',
-        tail: 'ran tests',
-        diffStat: '2 files',
-        rateLimitLine: '',
-        fallbackBrief: 'deterministic fallback Y',
-      }),
-      forkSummarize: async () => ({
-        ok: false,
-        code: 'fork_unsupported',
-        reason: 'runtime has no fork',
-      }),
-      summarize: async () => {
-        fallbackPath2Calls += 1;
-        return 'Path 2 fallback brief';
-      },
-      readIncrementalTurns: () => [],
-      isIdleForEpoch: () => true,
-      applyHandoff: async (input) => {
-        fallbackBriefs.push(input.brief);
-        return true;
-      },
-    });
-    disposables.push(() => enginePath2.dispose());
-
-    enginePath2.onStatus('worker-sess-2', 'warm_idle', 1);
-    await vi.waitFor(() => expect(fallbackBriefs.length).toBe(1));
-    expect(fallbackPath2Calls).toBe(1);
-    expect(fallbackBriefs[0]).toContain('Path 2 fallback brief');
-  });
-
-  test('createWorkerForkSummarizer invokes forkOarRuntimeSession and returns fork_unsupported cleanly', async () => {
-    const observers = new Set<(record: RawEvent) => void>();
-    const disposed: string[] = [];
-    const inst: AvailableInstallation = {
-      kind: 'available',
-      via: 'executable',
-      command: '/bin/fake',
-      version: '1.0.0',
-    };
-    const supportedClient: OarRuntimeClient = {
-      probeInstallation: async () => inst,
-      openSession: async (_i, opts) => {
-        expect(opts.fork).toBeDefined();
-        expect(opts.resume).toBe('native-worker-1');
-        return {
-          id: 'forked-worker-1',
-          rawEvents(observer: (record: RawEvent) => void) {
-            observers.add(observer);
-            return () => {
-              observers.delete(observer);
-            };
-          },
-          async prompt() {
-            for (const fn of [...observers]) {
-              fn({
-                kind: 'frame',
-                seq: 1,
-                receivedAt: nowMs(),
-                sessionId: 'forked-worker-1',
-                agentPath: [],
-                body: {
-                  type: 'assistant',
-                  native: {},
-                  events: [
-                    { kind: 'text_delta', text: 'Worker fork summary output' },
-                    { kind: 'turn_ended', outcome: { kind: 'completed' } },
-                  ],
-                },
-              });
-            }
-            return { kind: 'accepted' as const, inputId: 'in-1', seq: 1 };
-          },
-          async deliver() {
-            return {
-              landed: 'queued' as const,
-              inputId: 'in-d',
-              result: { kind: 'accepted' as const, inputId: 'in-d', seq: 1 },
-            };
-          },
-          async abort() {
-            return { kind: 'accepted' as const };
-          },
-          async dispose() {
-            disposed.push('forked-worker-1');
-          },
-        };
-      },
-    };
-    const summarizer = createWorkerForkSummarizer({
-      resolveTarget: async () => ({
-        client: supportedClient,
-        installation: inst,
-        sourceSessionId: 'native-worker-1',
-        baseOptions: { cwd: '/tmp/w' },
-      }),
-    });
-    const okRes = await summarizer({
-      sessionId: 'sess-w1',
-      goal: 'Ship PR',
-      tail: 'green tests',
-      diffStat: '1 file',
-      rateLimitLine: '',
-    });
-    expect(okRes).toEqual({ ok: true, summary: 'Worker fork summary output' });
-    expect(disposed).toEqual(['forked-worker-1']);
-
-    const unsupportedClient: OarRuntimeClient = {
-      probeInstallation: async () => inst,
-      openSession: async () => {
-        throw new UnsupportedOptionError('fork', 'not supported');
-      },
-    };
-    const fallbackSummarizer = createWorkerForkSummarizer({
-      resolveTarget: async () => ({
-        client: unsupportedClient,
-        installation: inst,
-        sourceSessionId: 'native-worker-2',
-        baseOptions: { cwd: '/tmp/w' },
-      }),
-    });
-    const unsupRes = await fallbackSummarizer({
-      sessionId: 'sess-w2',
-      goal: 'Ship PR',
-      tail: 'green tests',
-      diffStat: '1 file',
-      rateLimitLine: '',
-    });
-    expect(unsupRes.ok).toBe(false);
-    if (!unsupRes.ok) expect(unsupRes.code).toBe('fork_unsupported');
   });
 });

@@ -22,11 +22,7 @@ import {
 } from '../coordinator-inputs.js';
 import { settleChiefActiveRun } from '../coordinator-turns.js';
 import { restrictedTurnKind } from '../report-turn.js';
-import {
-  applyReadyShadowSwap,
-  scheduleBackgroundCompaction,
-  schedulePreTtlIdleCompaction,
-} from './compaction.js';
+import { applyReadyShadowSwap, scheduleBackgroundCompaction } from './compaction.js';
 import { disposeManagedSession, ensureManagedSession } from './session-lifecycle.js';
 import type {
   CoordinatorHarnessReport,
@@ -129,8 +125,6 @@ export async function drainQueue(
     ) {
       if (managed.compactDue) {
         scheduleBackgroundCompaction(state, managed);
-      } else {
-        schedulePreTtlIdleCompaction(state, managed);
       }
     }
   }

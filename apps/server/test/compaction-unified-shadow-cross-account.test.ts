@@ -199,7 +199,7 @@ describe('issue #8153 unified single-source shadow compaction and cross-account 
     expect(compactionEntry?.mode).toBe('handoff');
 
     for (const role of ['coordinator', 'worker'] as const) {
-      for (const trigger of ['context_threshold', 'idle_pre_ttl', 'account_switch'] as const) {
+      for (const trigger of ['context_threshold', 'account_switch'] as const) {
         expect(
           decideRoleCompactionRoute({
             role,
@@ -281,7 +281,7 @@ describe('issue #8153 unified single-source shadow compaction and cross-account 
       { route: 'handoff', trigger: 'context_overflow', flush: 'skipped_overflow' },
     ]);
 
-    const idleRecord = await supervisor.compactThread(threadId, 'idle_pre_ttl');
+    const idleRecord = await supervisor.compactThread(threadId, 'context_threshold');
     expect(idleRecord.route).toBe('handoff');
     expect(scripted.compactCalls()).toBe(0);
   });

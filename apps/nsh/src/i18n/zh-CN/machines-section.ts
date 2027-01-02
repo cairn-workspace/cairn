@@ -122,6 +122,8 @@ export const zhCNMachinesSection = {
   "machinesSec.tailnetManual": "需手动安装",
   "machinesSec.tailnetConsentBtn": "去 Tailscale 确认",
   "machinesSec.oneClickConnect": "一键接入",
+  "machinesSec.tailnetConnecting": "正在接入…",
+  "machinesSec.tailnetAwaitingApproval": "请在 Tailscale 中确认以继续",
   "machinesSec.cliStep1": "1. 安装 CLI（适用于无桌面 Linux / VPS）",
   "machinesSec.copyInstall": "复制安装命令",
   "machinesSec.copiedInstall": "已复制安装命令",

@@ -172,18 +172,13 @@ export function formatMachinesRoutingPromptSection(db: Db, teamId: string): stri
   );
   if (annotated.length === 0) return '';
   const lines = annotated.map((m) => {
-    const status = !m.online
-      ? 'offline'
-      : m.acceptsAutoDispatch
-        ? 'online'
-        : 'online, auto-dispatch paused';
     const tagPart = m.tags.length > 0 ? ` [${m.tags.join(', ')}]` : '';
     const notePart = m.roleNote !== null && m.roleNote !== '' ? ` — ${m.roleNote}` : '';
-    return `- \`${m.name}\` (${status})${tagPart}${notePart}`;
+    return `- \`${m.name}\`${tagPart}${notePart}`;
   });
   return [
     '## Execution Machines',
-    'Structured runner roles and tags for routing decisions (call `list_machines` for live memory/disk/cached projects):',
+    'Structured runner roles and tags for routing decisions (call `list_machines` for live online status/memory/disk/cached projects):',
     ...lines,
   ].join('\n');
 }

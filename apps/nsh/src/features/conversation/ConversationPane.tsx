@@ -41,7 +41,7 @@ import { type ThreadLine, threadTranscript } from "../../lib/thread-steps";
 import { placeReportedTasks } from "../../lib/reported-tasks";
 import { placeStartedTasks } from "../../lib/started-tasks";
 import { taskOriginConversation } from "../../lib/task-origin";
-import { resolveTaskAccountState } from "../../lib/task-account";
+import { isSessionRateLimited, resolveTaskAccountState } from "../../lib/task-account";
 import { type VoiceInput } from "../../lib/voice-input";
 import {
   latestSpokenReplyFromTranscript,
@@ -345,7 +345,8 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     () =>
       activeView().kind === "worker" &&
       Boolean(currentTodo()?.oarSessionId) &&
-      phaseTone(currentTodo()?.phase) === "running",
+      phaseTone(currentTodo()?.phase) === "running" &&
+      !isSessionRateLimited(currentOarSession(), oarRecords()),
   );
   const unechoedInputs = computed(() =>
     pendingInputs().filter((p) => p.sessionId === currentTodo()?.oarSessionId),

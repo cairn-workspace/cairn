@@ -52,6 +52,7 @@ import {
   epochHasRecords,
   type FollowupDrainOptions,
   type FollowupRow,
+  followupWaitingReason,
   getFollowup,
   insertFollowup,
   isLiveOarInputStatus,
@@ -165,7 +166,7 @@ export function deliverParkedQuestionOutcome(
     clientMessageId: string;
     grantAttachmentTexts?: readonly string[];
   },
-): Promise<{ ok: true; queued?: boolean }> {
+): Promise<{ ok: true; queued?: boolean; reason?: string }> {
   return relayOarWorkerInput(
     deps,
     input.sessionId,
@@ -372,7 +373,7 @@ async function resumeSettledSessionWithFollowup(
   row: SessionRow,
   followup: FollowupRow,
   options: { reopenTodo?: boolean } = {},
-): Promise<{ ok: true; queued?: boolean }> {
+): Promise<{ ok: true; queued?: boolean; reason?: string }> {
   const fresh = sessionRow(deps.db, row.id);
   if (!fresh || fresh.teamId !== deps.teamId) throw notFound(`OAR session ${row.id}`);
   if (isLiveOarInputStatus(fresh.status)) {
@@ -515,7 +516,7 @@ async function relayFollowupToLiveSession(
   row: SessionRow,
   followup: FollowupRow,
   options: { reopenTodo?: boolean; interruptWith?: string | undefined } = {},
-): Promise<{ ok: true; queued?: boolean }> {
+): Promise<{ ok: true; queued?: boolean; reason?: string }> {
   const machineId = row.machineId;
   if (machineId === null || !deps.machineHub.isConnected(machineId)) {
     return queueFollowupOffline(deps, row, followup);
@@ -696,7 +697,13 @@ export async function drainOarSessionFollowups(
         }
         return;
       }
-      if (followup.userRecordEmitted === 1) {
+      if (
+        followup.userRecordEmitted === 1 ||
+        (followup.state === 'queued_offline' &&
+          followup.targetEpoch !== null &&
+          followup.targetEpoch < row.runEpoch &&
+          options.interruptWith !== followup.clientMessageId)
+      ) {
         if (row.status === 'warm_idle') {
           deps.machineHub.sendToMachine(
             machineId,
@@ -930,7 +937,7 @@ export async function relayOarWorkerInput(
     grantAttachmentIds?: readonly string[];
     grantAttachmentTexts?: readonly string[];
   },
-): Promise<{ ok: true; queued?: boolean }> {
+): Promise<{ ok: true; queued?: boolean; reason?: string }> {
   const origin = opts?.origin ?? 'user';
   const row = sessionRow(deps.db, sessionId);
   if (!row || row.teamId !== deps.teamId) throw notFound(`OAR session ${sessionId}`);
@@ -1025,18 +1032,35 @@ export async function relayOarWorkerInput(
   }
   const interruptWith = body.arrival === 'interrupt' ? clientMessageId : undefined;
   const existing = getFollowup(deps.db, sessionId, clientMessageId);
+  const resultForQueuedFollowup = (): { ok: true; queued?: boolean; reason?: string } => {
+    const after = getFollowup(deps.db, sessionId, clientMessageId);
+    if (after?.state !== 'queued_offline') return { ok: true };
+    const freshRow = sessionRow(deps.db, sessionId) ?? row;
+    if (
+      isStoppingOarStatus(freshRow.status) ||
+      (isLiveOarInputStatus(freshRow.status) &&
+        freshRow.machineId !== null &&
+        deps.machineHub.isConnected(freshRow.machineId))
+    ) {
+      return { ok: true, queued: true };
+    }
+    return { ok: true, queued: true, reason: followupWaitingReason(deps, freshRow) };
+  };
+
   if (existing?.state === 'queued_turn') {
     releaseQueuedFollowup(deps, row.teamId, existing);
     await drainOarSessionFollowups(deps, sessionId, { allowTerminalRetry: true, interruptWith });
-    return { ok: true };
+    return resultForQueuedFollowup();
   }
   if (existing) {
     const runnerOnline = deps.machineHub.isConnected(machineId);
     if (existing.state === 'delivered') return { ok: true };
-    if (!runnerOnline) return { ok: true, queued: true };
+    if (!runnerOnline) {
+      return { ok: true, queued: true, reason: followupWaitingReason(deps, row) };
+    }
     if (existing.state === 'queued_offline') {
       await drainOarSessionFollowups(deps, sessionId, { allowTerminalRetry: true });
-      return { ok: true };
+      return resultForQueuedFollowup();
     }
 
     if (existing.targetEpoch === row.runEpoch) {
@@ -1045,7 +1069,7 @@ export async function relayOarWorkerInput(
     }
     updateFollowup(deps.db, existing.id, { state: 'queued_offline', targetEpoch: null });
     await drainOarSessionFollowups(deps, sessionId, { allowTerminalRetry: true });
-    return { ok: true };
+    return resultForQueuedFollowup();
   }
   if (!deps.machineHub.isConnected(machineId)) {
     let effectiveRow = row;
@@ -1067,7 +1091,7 @@ export async function relayOarWorkerInput(
   if (isSettledOarFollowupStatus(row.status)) {
     insertNewFollowup('queued_offline', null);
     await drainOarSessionFollowups(deps, sessionId, { allowTerminalRetry: true });
-    return { ok: true };
+    return resultForQueuedFollowup();
   }
 
   if (!isLiveOarInputStatus(row.status)) {
@@ -1083,10 +1107,9 @@ export async function relayOarWorkerInput(
   }
 
   if (listPendingFollowupsForSession(deps.db, sessionId).length > 0) {
-    const followup = insertNewFollowup('queued_offline', null);
+    insertNewFollowup('queued_offline', null);
     await drainOarSessionFollowups(deps, sessionId, { interruptWith });
-    const drained = getFollowup(deps.db, sessionId, followup.clientMessageId);
-    return { ok: true, ...(drained?.state === 'queued_offline' ? { queued: true } : {}) };
+    return resultForQueuedFollowup();
   }
 
   const followup = insertNewFollowup('relayed', row.runEpoch);

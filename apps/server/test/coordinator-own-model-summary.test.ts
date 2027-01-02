@@ -150,14 +150,14 @@ test('the session that saves the memory stays open until it is done', async () =
 test('an idle compaction is summarized by the conversation model as well', async () => {
   const { supervisor, say, summaries } = boot();
   await say('talk about the button');
-  await supervisor.compactThread(THREAD, 'idle_pre_ttl');
+  await supervisor.compactThread(THREAD, 'context_threshold');
   await expect.poll(summaries, { timeout: 5_000 }).toMatchObject([{ source: 'model' }]);
 });
 
 test('stopping the server ends a summary that is still being written', async () => {
   const { supervisor, say, log } = boot(null);
   await say('talk about the button');
-  const pendingCompact = supervisor.compactThread(THREAD, 'idle_pre_ttl').catch(() => null);
+  const pendingCompact = supervisor.compactThread(THREAD, 'context_threshold').catch(() => null);
   await expect
     .poll(() => log.some((entry) => isSummary(entry.text)), { timeout: 5_000 })
     .toBe(true);
