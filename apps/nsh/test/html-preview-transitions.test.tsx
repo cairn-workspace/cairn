@@ -345,15 +345,17 @@ test("right panel transitions smoothly across HTML, Tasks, Markdown, fluid resiz
   });
 
   // 1. Initial conversation with right panel collapsed.
-  await app.waitFor("page-card-att-v3");
+  await app.waitFor("page-block-att-v3");
   await app.waitFor("reply-file-att-md-1");
   await app.waitFor("message-image-att-img-1");
   await app.wait(settleMs(1400));
 
-  // 2. Open HTML attachment into 480px right workbench.
-  await app.press("page-card-att-v3");
+  // 2. A page opens over the stage; back beside the chat it is the 480px right workbench.
+  await app.press("id:page-block-att-v3 >> page-block-open");
   await app.waitFor("sandbox-webview");
-  await app.waitFor("right-expand-btn");
+  await app.waitFor("stage-portal-root");
+  await app.press("right-expand-btn");
+  await app.waitUntil(() => !app.shows("stage-portal-root"));
   await app.waitFor("right-output-menu");
   await app.waitFor("output-preview-bar");
   await app.waitFor("output-preview-stage");

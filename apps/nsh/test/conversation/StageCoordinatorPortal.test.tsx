@@ -429,13 +429,12 @@ test("Stage Coordinator Portal v2 visual acceptance across HTML, TaskApp, and Me
     audit.push({ surface, control, testID, action, result });
   };
   const { app, sent } = await bootApp(TASK_APP_PORT);
-    await app.waitFor("page-card-spec-1");
+    await app.waitFor("page-block-spec-1");
     await app.wait(settleMs(250));
 
     if (IS_BEFORE) {
-      await app.press("page-card-spec-1");
+      await app.press("id:page-block-spec-1 >> page-block-open");
       await app.waitFor("sandbox-webview");
-      await app.press("right-expand-btn");
       await app.wait(settleMs(600));
       await maybeShoot(app, "01-before-html-expanded");
 
@@ -466,9 +465,8 @@ test("Stage Coordinator Portal v2 visual acceptance across HTML, TaskApp, and Me
     }
 
     // 1. Expand HTML preview -> Quiet compact glass pill by default (hover opens composer)
-    await app.press("page-card-spec-1");
+    await app.press("id:page-block-spec-1 >> page-block-open");
     await app.waitFor("sandbox-webview");
-    await app.press("right-expand-btn");
     await app.waitFor("stage-portal-compact-pill");
     await app.waitFor("stage-portal-history-btn");
     expect(app.shows("stage-portal-composer")).toBe(false);
@@ -722,12 +720,12 @@ for (const surface of ["page", "picture"] as const) {
     await app.scroll("conversation-scroll", -2000);
     await app.wait(settleMs(200));
     if (surface === "page") {
-      await app.waitFor("page-card-spec-1");
-      await app.press("page-card-spec-1");
+      await app.waitFor("page-block-spec-1");
+      await app.press("id:page-block-spec-1 >> page-block-open");
       await app.waitFor("sandbox-webview");
-      await app.press("right-expand-btn");
     } else {
       await app.waitFor("message-image-chart-1");
+      await app.scroll("conversation-scroll", 300);
       await app.press("message-image-chart-1");
       await app.waitFor("media-viewer");
     }
@@ -756,6 +754,7 @@ test("Esc over a picture closes the picture and leaves the waiting question alon
   await app.waitFor("question-panel");
   await app.scroll("conversation-scroll", -2000);
   await app.waitFor("message-image-chart-1");
+  await app.scroll("conversation-scroll", 300);
   await app.press("message-image-chart-1");
   await app.waitFor("stage-portal-needs-you-dot");
   await app.keyboard.press("escape");
@@ -766,11 +765,10 @@ test("Esc over a picture closes the picture and leaves the waiting question alon
 test("an unsent message does not open the dock; the pill says it is there", async () => {
   if (IS_BEFORE) return;
   const { app } = await bootApp(TASK_APP_PORT);
-  await app.waitFor("page-card-spec-1");
+  await app.waitFor("page-block-spec-1");
   await app.type("composer-input", "half a thought");
-  await app.press("page-card-spec-1");
+  await app.press("id:page-block-spec-1 >> page-block-open");
   await app.waitFor("sandbox-webview");
-  await app.press("right-expand-btn");
   await app.waitFor("stage-portal-compact-pill");
   await app.wait(settleMs(500));
   expect(app.shows("stage-portal-composer")).toBe(false);

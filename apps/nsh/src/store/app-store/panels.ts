@@ -465,6 +465,12 @@ export function leaveQuestionPage(requestId: string) {
 export const pageOpenInPanel = (attachmentId: string) =>
   rightOpen() && activeRightTabObj()?.outputItem?.artifact.attachmentId === attachmentId;
 
+/** Whether this task is in front of the owner in the right panel, where its question has its own card. */
+export const taskOpenInPanel = (todoId: string) => {
+  const tab = rightOpen() ? activeRightTabObj() : null;
+  return tab?.kind === "task-thread" && tab.todoId === todoId;
+};
+
 const pageTexts = new Map<string, Promise<string>>();
 
 /** The converter keeps an older page it finds in its folder, so nothing may be left there. */

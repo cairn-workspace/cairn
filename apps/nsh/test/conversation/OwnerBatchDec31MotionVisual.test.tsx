@@ -221,10 +221,9 @@ test("Owner Dec 31 Round 3 motion: AskUser Tab decoupling, HTML hover/drawer ani
 
   // 2. HTML preview smart glass capsule: compact -> hover expand -> mouse-leave collapse -> click 对话 · N smooth drawer
   await app.wait(150);
-  await app.waitFor("page-card-spec-1");
-  await app.press("page-card-spec-1");
+  await app.waitFor("page-block-spec-1");
+  await app.press("id:page-block-spec-1 >> page-block-open");
   await app.waitFor("sandbox-webview");
-  await app.press("right-expand-btn");
   await app.waitFor("stage-portal-compact-pill");
   await captureStep(app, "m3-html-compact", { label: "HTML 静默透明玻璃胶囊", holdMs: hold(900) });
 

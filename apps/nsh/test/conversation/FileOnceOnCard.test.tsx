@@ -61,7 +61,7 @@ test("files on a question stand on the question only", async () => {
   await app.waitFor("text:检查记录.html");
   await app.waitFor("question-panel");
   await app.wait(600);
-  // Once in the question's line of the conversation; the open question adds its own file, never the other's.
+  // The first question shows its page in the card, the second waits in the question's line of the conversation.
   const times = (label: string) => app.texts().filter((text) => text === label).length;
-  expect([times(PLAN.label), times(LAYOUT.label), times("检查记录.html")]).toEqual([2, 1, 1]);
+  expect([times(PLAN.label), times(LAYOUT.label), times("检查记录.html")]).toEqual([1, 1, 1]);
 });

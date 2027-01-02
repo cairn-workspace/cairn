@@ -394,8 +394,8 @@ test("HTML preview workbench covers desktop/mobile toggle, version compare, rest
     },
   });
 
-  await app.waitFor("page-card-att-v3");
-  await app.press("page-card-att-v3");
+  await app.waitFor("page-block-att-v3");
+  await app.press("id:page-block-att-v3 >> page-block-open");
   await app.waitFor("sandbox-webview");
   await app.waitFor("right-expand-btn");
   await app.waitFor("right-output-menu");
@@ -403,7 +403,6 @@ test("HTML preview workbench covers desktop/mobile toggle, version compare, rest
   await app.waitFor("output-preview-stage");
   expect(app.shows("right-viewport-btn")).toBe(false);
   expect(app.shows("output-preview-mobile-frame")).toBe(false);
-  await app.press("right-expand-btn");
   await app.waitFor("stage-portal-root");
   await app.wait(settleMs(1200));
   await captureShot(app, "01-desktop-version-bar");

@@ -13,6 +13,7 @@ import {
   stagePointerDownFromMessage,
   stageScrollFromMessage,
 } from "../../lib/output-preview";
+import { isReportExpired } from "../../lib/request-error";
 import { notifyStageCanvasPress, notifyStageScroll } from "../../lib/stage-portal";
 import { APP_LINK_BRIDGE } from "../../lib/task-app";
 import { streamingWidgetHtml, widgetDocument } from "../../lib/widget";
@@ -66,7 +67,7 @@ export function PageView(props: {
 /** A delivered page shown where it is talked about. It opens large from its bar; one that does not scroll in place opens from anywhere. */
 export function PageBlock(props: { file: { attachmentId: string; label: string }; maxHeight: number; scrollable: boolean; onOpen: () => void }) {
   const html = signal<string | null>(null);
-  const failed = signal(false);
+  const failed = signal<"expired" | "failed" | null>(null);
   const tries = signal(0);
   const pageHeight = signal<number | null>(null);
   effect(() => {
@@ -75,14 +76,14 @@ export function PageBlock(props: { file: { attachmentId: string; label: string }
     tries();
     untracked(() => {
       html.set(null);
-      failed.set(false);
+      failed.set(null);
       pageHeight.set(null);
     });
     if (!host) return;
     let live = true;
     pageHtml(host, attachmentId, label).then(
       (text) => live && html.set(text),
-      () => live && failed.set(true),
+      (err) => live && failed.set(isReportExpired(err) ? "expired" : "failed"),
     );
     cleanup(() => {
       live = false;
@@ -115,8 +116,8 @@ export function PageBlock(props: { file: { attachmentId: string; label: string }
         <InlineErrorSlot
           testID="page-block-error"
           compact
-          message={t("attachments.loadFailed", { label: props.file.label })}
-          onRetry={() => tries.update((n) => n + 1)}
+          message={failed() === "expired" ? t("storePanels.reportExpired") : t("attachments.loadFailed", { label: props.file.label })}
+          onRetry={failed() === "expired" ? undefined : () => tries.update((n) => n + 1)}
         />
       </If>
     </View>

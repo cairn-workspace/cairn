@@ -123,6 +123,7 @@ import {
   appZoom,
   sidebarLaidWidth,
   sidebarOpen,
+  taskOpenInPanel,
 } from "../../store/app-store";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
@@ -497,7 +498,9 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         : [];
     }
     const threadId = currentConversationId();
-    return threadId ? pendingQuestions(messages(), settledQuestions()).map((card) => ({ card, threadId })) : [];
+    return threadId
+      ? pendingQuestions(messages(), settledQuestions()).flatMap((card) => (card.todoId && taskOpenInPanel(card.todoId) ? [] : [{ card, threadId }]))
+      : [];
   });
 
   const nonNoiseMessages = computed(() => messages().filter((m) => !isPureSystemNoise(m)));

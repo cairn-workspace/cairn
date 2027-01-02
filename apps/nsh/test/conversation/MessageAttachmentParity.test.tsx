@@ -214,22 +214,22 @@ test("after parity screenshots and full behavioral assertions for owner vs coord
   // 3. Owner single .html & chief single .html BOTH render live PageCard; list-prefixed image parses cleanly.
   const s3 = await openApp(HTML_AND_LIST_MESSAGES, "light");
   await s3.waitFor("page-card-u-html-1");
-  await s3.waitFor("page-card-a-html-1");
+  await s3.waitFor("page-block-a-html-1");
   await s3.waitFor("message-image-inline-1");
   await s3.waitFor("output-thumbnail-u-html-1");
-  await s3.waitFor("output-thumbnail-a-html-1");
+  await s3.waitFor("page-block-view");
   await s3.wait(900);
-  expect(s3.layout("page-card-u-html-1")!.x).toBeGreaterThan(s3.layout("page-card-a-html-1")!.x + 150);
+  expect(s3.layout("page-card-u-html-1")!.x).toBeGreaterThan(s3.layout("page-block-a-html-1")!.x + 150);
   await captureStep(s3, "03-after-light-html-and-list", { settleFrames: 0 });
 
   // 3b. Unclipped full-viewport HTML PageCard parity (owner right vs chief left, both 320x180 thumbnails 100% visible).
   const s3b = await openApp(HTML_PARITY_ONLY, "light");
   await s3b.waitFor("page-card-u-html-1");
-  await s3b.waitFor("page-card-a-html-1");
+  await s3b.waitFor("page-block-a-html-1");
   await s3b.waitFor("output-thumbnail-u-html-1");
-  await s3b.waitFor("output-thumbnail-a-html-1");
+  await s3b.waitFor("page-block-view");
   await s3b.wait(900);
-  expect(s3b.layout("page-card-u-html-1")!.x).toBeGreaterThan(s3b.layout("page-card-a-html-1")!.x + 150);
+  expect(s3b.layout("page-card-u-html-1")!.x).toBeGreaterThan(s3b.layout("page-block-a-html-1")!.x + 150);
   await captureStep(s3b, "03b-after-light-html-parity", { settleFrames: 0 });
 
   // 3c. Inline image chips: right-click shows 复制图片, click opens MediaViewer with 1 / 2 -> 2 / 2.

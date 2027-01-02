@@ -95,8 +95,17 @@ test("a task's steps stay in sight for as long as its question waits", async () 
   await app.press(`worker-row-${TODO}`);
   await app.waitFor("text:等待你的决定。");
   await app.wait(400);
+  // One card: beside the steps while the task is in front, else in the Coordinator chat.
+  expect(app.count("question-panel")).toBe(1);
+  await app.screenshot("dist/nsh-screenshots/one-card-task.png").catch(() => undefined);
   expect(app.texts().join(" ")).toContain("运行 2 条命令");
   expect(app.shows("trace-turn")).toBe(false);
+
+  await app.press("right-close-btn");
+  await app.waitUntil(() => !app.shows("task-thread-composer-input") && app.count("question-panel") === 1);
+  await app.screenshot("dist/nsh-screenshots/one-card-chat.png").catch(() => undefined);
+  await app.press(`worker-row-${TODO}`);
+  await app.waitFor("text:等待你的决定。");
 
   await app.press("text:不回答");
   await app.waitFor("trace-turn");

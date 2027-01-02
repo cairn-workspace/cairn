@@ -107,17 +107,17 @@ test("a question shows its own page inside the card, enlarges it, and gives the 
   await app.waitFor("question-panel");
   await app.wait(1500);
   await shot(app, "question-page-1");
-  expect(app.shows("id:question-page >> page-block-plan")).toBe(true);
+  expect(app.shows("id:question-page-block >> page-block-plan")).toBe(true);
   expect(app.shows("id:question-panel >> question-attachment-plan")).toBe(false);
 
   await app.press("question-next");
-  await app.waitFor("id:question-page >> page-block-layout");
+  await app.waitFor("id:question-page-block >> page-block-layout");
   await app.wait(1200);
   await shot(app, "question-page-2");
   expect(app.shows("page-block-plan")).toBe(false);
 
   await app.press("question-prev");
-  await app.waitFor("id:question-page >> page-block-plan");
+  await app.waitFor("id:question-page-block >> page-block-plan");
   await app.press("page-block-open");
   await app.waitFor("right-panel");
   await app.wait(1500);
@@ -147,7 +147,7 @@ for (const [name, words, asked, id] of [
     await app.waitFor("question-panel");
     await app.wait(1500);
     await shot(app, `mode-${name}`);
-    expect(app.shows(`id:question-page >> page-block-${id}`)).toBe(true);
+    expect(app.shows(`id:question-page-block >> page-block-${id}`)).toBe(true);
   });
 }
 

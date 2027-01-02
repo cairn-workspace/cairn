@@ -712,7 +712,7 @@ export function QuestionPanel(props: {
         </AppScroll>
         <If when={page()}>
           {(file) => (
-            <View testID="question-page" class="w-full px-2 pb-2.5">
+            <View testID="question-page-block" class="w-full px-2 pb-2.5">
               <PageBlock
                 file={file()}
                 maxHeight={PAGE_HEIGHT}

@@ -429,6 +429,7 @@ export {
   openArtifact,
   openPageLarge,
   pageOpenInPanel,
+  taskOpenInPanel,
   localCopyOf,
   openInDefaultApp,
   openReplyFile,
