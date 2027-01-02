@@ -664,6 +664,10 @@ export function resolveSteerOwnerAttachments(
   readonly grantAttachmentIds: readonly string[];
   /** Every file named in the owner's words that go along, also one the task already has. */
   readonly ownerAttachmentIds: readonly string[];
+  /** Stable source IDs (`chat:<id>` or `answer:<id>`) of the forwarded owner messages. */
+  readonly ownerMessageIds: readonly string[];
+  /** Pre-stripping owner display texts so retries after attachment grant hash identically. */
+  readonly canonicalOwnerTexts: readonly string[];
   /** The owner message(s) of this turn go along complete. */
   readonly wholeTurn: boolean;
 } {
@@ -676,6 +680,8 @@ export function resolveSteerOwnerAttachments(
       text: renderForwardedSteerText({ ownerMessages: [], coordinatorNote: text }),
       grantAttachmentIds: [],
       ownerAttachmentIds: [],
+      ownerMessageIds: [],
+      canonicalOwnerTexts: [],
       wholeTurn: false,
     };
   }
@@ -689,6 +695,8 @@ export function resolveSteerOwnerAttachments(
       : currentTurnOwnerMessageIds(deps, threadId);
   const missingTokens: string[] = [];
   const forwardedOwnerTexts: string[] = [];
+  const canonicalOwnerTexts: string[] = [];
+  const ownerSourceIds = new Set<string>();
   const ownerMessages = resolveOwnerMessages(deps, ownerIds, explicitOwnerMessageIds !== undefined);
   if (scopeQuotes === undefined && explicitOwnerMessageIds === undefined) {
     if (ownerMessages.length > 0 && text.trim() !== '') {
@@ -710,6 +718,13 @@ export function resolveSteerOwnerAttachments(
           attachmentTokens: attachmentTokenByIdInOwnerText(segment.text, deps.teamId),
         }));
   for (const entry of resolvedEntries) {
+    if (entry.segment.source.kind === 'chat') {
+      ownerSourceIds.add(`chat:${entry.segment.source.messageId}`);
+    } else if (entry.segment.source.kind === 'answer') {
+      ownerSourceIds.add(`answer:${entry.segment.source.requestId}`);
+    }
+    const rawDisplay = entry.displayText.trim();
+    if (rawDisplay !== '') canonicalOwnerTexts.push(rawDisplay);
     const alreadyGrantedTokens: string[] = [];
     for (const [id, token] of entry.attachmentTokens) {
       if (alreadyGranted.has(id)) {
@@ -737,6 +752,8 @@ export function resolveSteerOwnerAttachments(
     text: relayedText,
     grantAttachmentIds: [...granted],
     ownerAttachmentIds: resolvedEntries.flatMap((entry) => [...entry.attachmentTokens.keys()]),
+    ownerMessageIds: [...ownerSourceIds].sort(),
+    canonicalOwnerTexts,
     wholeTurn:
       scopeQuotes === undefined &&
       explicitOwnerMessageIds === undefined &&
