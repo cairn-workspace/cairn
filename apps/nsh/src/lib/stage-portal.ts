@@ -292,6 +292,75 @@ export function requestStagePortalToggleTail(): void {
   activeCommands?.toggleTail();
 }
 
+export type StageHoverZone = "dock" | "question";
+
+export interface StageHoverTracker {
+  enter: (zone: StageHoverZone) => void;
+  leave: (zone: StageHoverZone) => void;
+  drop: (zone: StageHoverZone) => void;
+  cancelLeave: () => void;
+  reset: () => void;
+  isHovered: () => boolean;
+}
+
+export function createStageHoverTracker(options: {
+  delayMs: number;
+  onEnter: () => void;
+  onLeave: () => void;
+  schedule?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  cancel?: (id: ReturnType<typeof setTimeout>) => void;
+}): StageHoverTracker {
+  const schedule = options.schedule ?? ((fn, ms) => setTimeout(fn, ms));
+  const cancel = options.cancel ?? ((id) => clearTimeout(id));
+  const activeZones = new Set<StageHoverZone>();
+  let hovered = false;
+  let leaveTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const clearLeave = () => {
+    if (leaveTimer !== undefined) {
+      cancel(leaveTimer);
+      leaveTimer = undefined;
+    }
+  };
+
+  const scheduleLeaveIfIdle = () => {
+    if (activeZones.size > 0 || !hovered) return;
+    clearLeave();
+    leaveTimer = schedule(() => {
+      leaveTimer = undefined;
+      if (activeZones.size > 0 || !hovered) return;
+      hovered = false;
+      options.onLeave();
+    }, options.delayMs);
+  };
+
+  return {
+    enter: (zone) => {
+      clearLeave();
+      activeZones.add(zone);
+      hovered = true;
+      options.onEnter();
+    },
+    leave: (zone) => {
+      activeZones.delete(zone);
+      scheduleLeaveIfIdle();
+    },
+    drop: (zone) => {
+      if (!activeZones.delete(zone)) return;
+      scheduleLeaveIfIdle();
+    },
+    cancelLeave: () => {
+      clearLeave();
+    },
+    reset: () => {
+      clearLeave();
+      activeZones.clear();
+      hovered = false;
+    },
+    isHovered: () => hovered,
+  };
+}
+
 export function tuckStagePortalTail(): void {
   activeCommands?.tuckTail();
 }

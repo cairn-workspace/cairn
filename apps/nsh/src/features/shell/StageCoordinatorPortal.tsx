@@ -26,6 +26,7 @@ import { SHORTCUTS } from "../../lib/shortcuts";
 import {
   bindStagePortalRuntime,
   createInitialStagePortalState,
+  createStageHoverTracker,
   decideStageSwipe,
   reduceStagePortal,
   registerStagePortalCommands,
@@ -294,12 +295,17 @@ export function StageCoordinatorPortal() {
   const popoverOpen = () =>
     plusOpen() || stageModelPickerOpen() || suggestions.activeKey() !== null;
 
+  const isAnyEditorFocused = () =>
+    Boolean(composer.editor.isFocused) ||
+    questionBridge.editorFocused() ||
+    Boolean(questionBridge.editor.editor.isFocused);
+
   const isEditorFocusedInFullDock = () =>
     inputFocused() ||
-    (untracked(portalState).dock === "full" && Boolean(composer.editor.isFocused));
+    (untracked(portalState).dock === "full" && isAnyEditorFocused());
 
   const pinGuards = (): StagePinGuards => ({
-    inputFocused: isEditorFocusedInFullDock(),
+    inputFocused: isEditorFocusedInFullDock() || questionInteracted(),
     popoverOpen: popoverOpen(),
     hoveringDock: hoveringDock(),
     tailOpen: portalState().tailOpen,
@@ -325,47 +331,16 @@ export function StageCoordinatorPortal() {
     portalState.set(next);
   };
 
-  const blurAndRetractIfClickOnly = () => {
-    inputFocused.set(false);
-    hoveringDock.set(false);
-    if (composer.editor.isFocused) composer.editor.blur();
-    if (untracked(surface)) {
-      dispatch({ type: "retract" }, { ...untracked(pinGuards), inputFocused: false, hoveringDock: false });
-    }
-  };
-
-  let hoverLeaveTimer: ReturnType<typeof setTimeout> | undefined;
-  cleanup(() => clearTimeout(hoverLeaveTimer));
-
-  const expandAndFocus = () => {
-    clearTimeout(hoverLeaveTimer);
-    hoverLeaveTimer = undefined;
-    dispatch({ type: "expand-and-focus" });
-    inputFocused.set(true);
-    markActiveShortcutTarget("stage-portal");
-    queueMicrotask(() => composer.editor.focus());
-  };
-
-  const openTail = () => {
-    syncViewForStageTail(untracked(targetView));
-    dispatch({ type: "open-tail" });
-  };
-
-  const handleDockEnter = () => {
-    clearTimeout(hoverLeaveTimer);
-    hoverLeaveTimer = undefined;
-    if (!untracked(surface) || untracked(isAnnotatingCurrent)) return;
-    hoveringDock.set(true);
-    if (untracked(portalState).dock === "compact" && activeOrWarmSurface().expandOnHover) {
-      dispatch({ type: "hover-enter" });
-    }
-  };
-
-  const handleDockLeave = () => {
-    if (!untracked(surface)) return;
-    clearTimeout(hoverLeaveTimer);
-    hoverLeaveTimer = setTimeout(() => {
-      hoverLeaveTimer = undefined;
+  const hoverTracker = createStageHoverTracker({
+    delayMs: 180,
+    onEnter: () => {
+      if (!untracked(surface) || untracked(isAnnotatingCurrent)) return;
+      hoveringDock.set(true);
+      if (untracked(portalState).dock === "compact" && activeOrWarmSurface().expandOnHover) {
+        dispatch({ type: "hover-enter" });
+      }
+    },
+    onLeave: () => {
       if (!untracked(surface)) return;
       hoveringDock.set(false);
       if (activeOrWarmSurface().expandOnHover) {
@@ -374,7 +349,42 @@ export function StageCoordinatorPortal() {
           { ...untracked(pinGuards), hoveringDock: false },
         );
       }
-    }, 180);
+    },
+  });
+  cleanup(() => hoverTracker.reset());
+
+  const enterDock = () => hoverTracker.enter("dock");
+  const leaveDock = () => hoverTracker.leave("dock");
+  const enterQuestion = () => hoverTracker.enter("question");
+  const leaveQuestion = () => hoverTracker.leave("question");
+
+  const blurAndRetractIfClickOnly = () => {
+    hoverTracker.reset();
+    inputFocused.set(false);
+    questionInteracted.set(false);
+    hoveringDock.set(false);
+    if (composer.editor.isFocused) composer.editor.blur();
+    if (questionBridge.editor.editor.isFocused || untracked(questionBridge.editorFocused)) {
+      questionBridge.blurEditor();
+    }
+    if (untracked(surface)) {
+      dispatch({ type: "retract" }, { ...untracked(pinGuards), inputFocused: false, hoveringDock: false });
+    }
+  };
+
+  const expandAndFocus = () => {
+    hoverTracker.cancelLeave();
+    dispatch({ type: "expand-and-focus" });
+    inputFocused.set(true);
+    markActiveShortcutTarget("stage-portal");
+    queueMicrotask(() => {
+      if (!untracked(questionBridge.editingQuestion)) composer.editor.focus();
+    });
+  };
+
+  const openTail = () => {
+    syncViewForStageTail(untracked(targetView));
+    dispatch({ type: "open-tail" });
   };
 
   const toggleTail = () => {
@@ -408,8 +418,13 @@ export function StageCoordinatorPortal() {
     );
     if (decision === "collapse") {
       swipeStart = null;
+      hoverTracker.reset();
       composer.editor.blur();
+      if (questionBridge.editor.editor.isFocused || untracked(questionBridge.editorFocused)) {
+        questionBridge.blurEditor();
+      }
       inputFocused.set(false);
+      questionInteracted.set(false);
       hoveringDock.set(false);
       dispatch({ type: "swipe-collapse" });
     } else if (decision === "expand") {
@@ -474,6 +489,30 @@ export function StageCoordinatorPortal() {
     return createInitialStagePortalState();
   });
 
+  const questionShown = () =>
+    portalVisible() && portalState().dock === "full" && !isAnnotatingCurrent() ? question() : null;
+
+  const activeQuestionKey = computed(() => {
+    const q = questionShown();
+    if (!q || q.collapsed()) return null;
+    return q.card.requestId;
+  });
+
+  const questionInteracted = linkedSignal(() => {
+    void surfaceKey();
+    void activeQuestionKey();
+    return false;
+  });
+
+  effect(() => {
+    void surfaceKey();
+    hoverTracker.reset();
+  });
+
+  effect(() => {
+    if (questionShown() === null) hoverTracker.drop("question");
+  });
+
   cleanup(
     bindStagePortalRuntime({
       active: () => Boolean(surface()),
@@ -481,7 +520,7 @@ export function StageCoordinatorPortal() {
       capturingKeys: () =>
         Boolean(surface()) &&
         (inputFocused() ||
-          (portalState().dock === "full" && Boolean(composer.editor.isFocused)) ||
+          (portalState().dock === "full" && isAnyEditorFocused()) ||
           popoverOpen() ||
           portalState().tailOpen),
     }),
@@ -818,9 +857,17 @@ export function StageCoordinatorPortal() {
           </If>
 
           <OnDarkBackdrop.Provider value={activeOrWarmSurface().kind === "media"}>
-          <If when={portalVisible() && portalState().dock === "full" ? question() : null}>
+          <If when={questionShown()}>
             {(session) => (
-              <View class="pb-1.5">
+              <View
+                class="pb-1.5"
+                style={session().collapsed() ? { pointerEvents: "box-none" } : undefined}
+                onMouseEnter={enterQuestion}
+                onMouseLeave={leaveQuestion}
+                onTouchStartCapture={() => {
+                  if (!session().collapsed()) questionInteracted.set(true);
+                }}
+              >
                 <QuestionPanel
                   session={session()}
                   live={questionBridge.editingQuestion()}
@@ -830,6 +877,8 @@ export function StageCoordinatorPortal() {
                   onReturnToOptions={questionBridge.blurEditor}
                   onActivateQuestionMode={questionBridge.activateQuestionMode}
                   onToggleCollapse={questionBridge.toggleMode}
+                  onCollapsedPillEnter={enterQuestion}
+                  onCollapsedPillLeave={leaveQuestion}
                 />
               </View>
             )}
@@ -848,8 +897,8 @@ export function StageCoordinatorPortal() {
           <View
             class="min-h-11 justify-end"
             style={{ pointerEvents: "box-none" }}
-            onMouseEnter={handleDockEnter}
-            onMouseLeave={handleDockLeave}
+            onMouseEnter={enterDock}
+            onMouseLeave={leaveDock}
           >
           <If
             when={portalState().dock === "full" && !isAnnotatingCurrent()}
@@ -882,7 +931,7 @@ export function StageCoordinatorPortal() {
                           <Button
                             testID="stage-portal-compact-btn"
                             accessibilityLabel={t("stagePortal.expandDockLabel")}
-                            onMouseEnter={handleDockEnter}
+                            onMouseEnter={enterDock}
                             onMouseMove={handleDockSwipeMove}
                             onMouseUp={resetSwipe}
                             onPress={() => {
