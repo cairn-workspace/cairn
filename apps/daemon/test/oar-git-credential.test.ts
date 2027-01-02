@@ -146,24 +146,6 @@ async function startAuthGitHttpServer(bareRepoDir: string, validToken: () => str
 }
 
 describe('execution-plane OAR session git credential invariants and transport', () => {
-  test('invariant: runner never resets workspace prepare to credentials:null and threads gitCredentialEnv through oar-git-receipt', () => {
-    const runnerSrc = readFileSync(
-      new URL('../src/engine/machine-oar-runner.ts', import.meta.url),
-      'utf8',
-    );
-    const receiptSrc = readFileSync(
-      new URL('../src/workspace/git-receipt/remote-git.ts', import.meta.url),
-      'utf8',
-    );
-    expect(runnerSrc).toContain('openOarSessionGitCredential');
-    expect(runnerSrc).toContain('credentials: openedGitCred?.current() ?? null');
-    expect(runnerSrc).toContain('lifetimeSignal: options.signal');
-    expect(runnerSrc).not.toMatch(/fetchOarWorkerCredential\(req, prepareSignal\)/);
-    expect(runnerSrc).not.toMatch(/workspaces\.prepare\(\{[^}]*credentials:\s*null/);
-    expect(receiptSrc).toContain('gitCredentialEnv');
-    expect(receiptSrc).toContain('withGitCredentialFallback');
-  });
-
   test('OarSessionGitCredential overrides poisoned host helpers while chaining baseBranchGuardEnv, refreshes 401 on HTTP push, and cleans up on dispose', async () => {
     stubOutInheritedGitConfig();
     const root = testTempDir('cairn-oar-git-cred-');

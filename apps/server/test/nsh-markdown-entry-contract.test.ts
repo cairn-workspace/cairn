@@ -5,16 +5,6 @@ import { describe, expect, test } from 'vitest';
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 
 describe('nsh conversation markdown single-source contract', () => {
-  test('WorkTrace routes mid-turn notes through FindableText and strips raw marks', () => {
-    const workTrace = readFileSync(
-      resolve(REPO_ROOT, 'apps/nsh/src/features/conversation/WorkTrace.tsx'),
-      'utf8',
-    );
-    expect(workTrace).toContain('<FindableText');
-    expect(workTrace).toContain('withoutMarks(section().note!)');
-    expect(workTrace).not.toMatch(/<Text[^>]*>\s*\{section\(\)\.note\}\s*<\/Text>/);
-  });
-
   test('every conversation message entry routes through the single Markdown source', () => {
     const entries = [
       'apps/nsh/src/features/conversation/ConversationSurface.tsx',

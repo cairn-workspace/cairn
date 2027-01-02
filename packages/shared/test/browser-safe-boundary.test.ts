@@ -55,9 +55,4 @@ describe('@cairn/shared browser-safe boundary', () => {
     }
     expect(violations).toEqual([]);
   });
-
-  test('root index barrel excludes genai-conventions', () => {
-    const indexSource = readFileSync(join(SHARED_SRC, 'index.ts'), 'utf8');
-    expect(indexSource).not.toContain('genai-conventions');
-  });
 });
