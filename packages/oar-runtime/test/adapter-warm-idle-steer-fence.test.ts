@@ -192,4 +192,140 @@ describe('holdWarmIdle steer fence (#9014)', () => {
     expect(control.warmIdle).toBe(false);
     expect(session.delivered).toEqual(['turn 1', 'owner steer arriving during warm_idle report']);
   });
+
+  test('mid-turn input clears pendingInput so keepalive expiry ends the run cleanly (#9443)', async () => {
+    let observer: ((record: RawEvent) => void) | undefined;
+    let seq = 0;
+    let resolvePromptHold!: () => void;
+    const promptHold = new Promise<void>((r) => {
+      resolvePromptHold = r;
+    });
+    let resolveDeliverSeen!: () => void;
+    const deliverSeen = new Promise<void>((r) => {
+      resolveDeliverSeen = r;
+    });
+    const delivered: string[] = [];
+    const mkReq = (input: string): RequestRecord => ({
+      sessionId: 'rt-mid',
+      agentPath: [],
+      seq: seq++,
+      receivedAt: 1,
+      kind: 'request',
+      id: `r-${seq}`,
+      direction: 'toRuntime',
+      body: { kind: 'prompt', input } as RequestBody,
+    });
+    const mkRes = (requestId: string): ResponseRecord => ({
+      sessionId: 'rt-mid',
+      agentPath: [],
+      seq: seq++,
+      receivedAt: 2,
+      kind: 'response',
+      requestId,
+      body: { kind: 'accepted' },
+    });
+    const session: OarRuntimeSession = {
+      id: 'rt-mid',
+      rawEvents(cb) {
+        observer = cb;
+        return () => {
+          if (observer === cb) observer = undefined;
+        };
+      },
+      async prompt(input) {
+        delivered.push(input);
+        const req = mkReq(input);
+        observer?.(req);
+        const res = mkRes(req.id);
+        observer?.(res);
+        void promptHold.then(() => {
+          observer?.({
+            sessionId: 'rt-mid',
+            agentPath: [],
+            seq: seq++,
+            receivedAt: 3,
+            kind: 'frame',
+            body: {
+              type: 'fake/frame',
+              native: { fake: true },
+              events: [{ kind: 'turn_ended', outcome: { kind: 'completed' } }],
+            },
+          } as Frame);
+        });
+        return { kind: 'accepted', seq: req.seq, requestId: req.id, request: req, response: res };
+      },
+      async deliver(input) {
+        delivered.push(input);
+        const req = mkReq(input);
+        const res = mkRes(req.id);
+        resolveDeliverSeen();
+        return {
+          landed: 'steered' as const,
+          inputId: `d-${seq}`,
+          result: {
+            kind: 'accepted',
+            seq: req.seq,
+            requestId: req.id,
+            request: req,
+            response: res,
+          },
+        };
+      },
+      async abort() {
+        return { kind: 'accepted' } as ControlOutcome;
+      },
+      async dispose() {},
+    };
+    const client: OarRuntimeClient = {
+      probeInstallation: async () => INSTALLATION,
+      openSession: async () => session,
+    };
+    const inputQueue = new TestInputQueue();
+    const control = new OarWorkerControl();
+    let warmIdleSawTrue = false;
+    const runPromise = runOarSession(
+      { sessionId: 'sess-mid-turn', runEpoch: 1, runtime: 'pi', prompt: 'turn 1', cwd: '/tmp' },
+      {
+        createClient: () => client,
+        retryBaseMs: 0,
+        retryMaxMs: 0,
+        sleep: async () => {},
+        lifecycle: { keepaliveTtlMs: 30 },
+        control,
+        inputs: inputQueue,
+        append: async (req) => ({
+          sessionId: req.sessionId,
+          runEpoch: req.runEpoch,
+          accepted: req.records.length,
+          duplicates: 0,
+          lastGlobalSeq: req.records.length,
+        }),
+        reportStatus: async (body) => {
+          if (body.status === 'active') {
+            control.noteInputActivity();
+            inputQueue.push({ text: 'mid-turn steer', clientMessageId: 'msg-mid-1' });
+            void deliverSeen.then(() => resolvePromptHold());
+          }
+          if (body.status === 'warm_idle') return { ok: true, warmRetention: 'reclaim_promptly' };
+          return { ok: true };
+        },
+      },
+    );
+    const poll = setInterval(() => {
+      if (control.warmIdle) warmIdleSawTrue = true;
+    }, 5);
+    const outcome = await Promise.race([
+      runPromise.then((res) => ({ timedOut: false as const, res })),
+      new Promise<{ timedOut: true }>((r) => setTimeout(() => r({ timedOut: true }), 400)),
+    ]);
+    clearInterval(poll);
+    if (outcome.timedOut) {
+      await control.dispose();
+      await runPromise;
+    }
+    expect(outcome.timedOut).toBe(false);
+    if (!outcome.timedOut) expect(outcome.res.status).toBe('completed');
+    expect(warmIdleSawTrue).toBe(true);
+    expect(delivered).toEqual(['turn 1', 'mid-turn steer']);
+  });
 });

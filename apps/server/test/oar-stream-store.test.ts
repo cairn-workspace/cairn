@@ -1663,4 +1663,95 @@ describe('OAR stream store', () => {
     expect(page.records.at(-1)?.kind).toBe('assistant');
     expect(page.nextBeforeSeq).toBe(402);
   });
+
+  test('reconcileOpeningSessions fails stuck epoch 2+ openings while preserving prior epoch records and skipping active epoch 2 (#9443)', async () => {
+    const { db, teamId } = world();
+    const dir = streamDir();
+    db.insert(machineTable)
+      .values(
+        readyMachine({ id: 'm-1', teamId, name: 'm-1', online: true, claudeCodeReport: null }),
+      )
+      .run();
+    let now = 1_000;
+    const store = new OarStreamStore({
+      db,
+      streamsDir: dir,
+      now: () => now,
+      openingTimeoutMs: 500,
+    });
+    const stuckEpoch2 = await store.createSession({
+      teamId,
+      kind: 'worker',
+      runtime: 'pi',
+      machineId: 'm-1',
+    });
+    const activeEpoch2 = await store.createSession({
+      teamId,
+      kind: 'worker',
+      runtime: 'pi',
+      machineId: 'm-1',
+    });
+    await store.append({
+      sessionId: stuckEpoch2.id,
+      runEpoch: 1,
+      records: [{ oarSeq: 0, at: 1_000, kind: 'assistant', payload: { text: 'epoch-1-output' } }],
+    });
+    await store.append({
+      sessionId: activeEpoch2.id,
+      runEpoch: 1,
+      records: [{ oarSeq: 0, at: 1_000, kind: 'assistant', payload: { text: 'epoch-1-output' } }],
+    });
+    db.update(sessionTable)
+      .set({ runEpoch: 2, status: 'opening', updatedAt: 2_000 })
+      .where(eq(sessionTable.id, stuckEpoch2.id))
+      .run();
+    db.update(sessionTable)
+      .set({ runEpoch: 2, status: 'opening', updatedAt: 2_000 })
+      .where(eq(sessionTable.id, activeEpoch2.id))
+      .run();
+    await store.appendServerOwned({
+      sessionId: stuckEpoch2.id,
+      runEpoch: 2,
+      records: [{ oarSeq: 0, at: 2_000, kind: 'user', payload: { text: 'follow-up-msg' } }],
+    });
+    await store.append({
+      sessionId: activeEpoch2.id,
+      runEpoch: 2,
+      records: [{ oarSeq: 0, at: 2_100, kind: 'assistant', payload: { text: 'epoch-2-streamed' } }],
+    });
+    db.update(sessionTable)
+      .set({ status: 'opening', updatedAt: 2_000 })
+      .where(eq(sessionTable.id, activeEpoch2.id))
+      .run();
+
+    now = 3_000;
+    const fresh = new OarStreamStore({
+      db,
+      streamsDir: dir,
+      now: () => now,
+      openingTimeoutMs: 500,
+    });
+    const reconciled = fresh.reconcileOpeningSessions({
+      kind: 'worker',
+      teamId,
+      isMachineConnected: () => true,
+    });
+    expect(reconciled).toEqual([
+      { sessionId: stuckEpoch2.id, machineId: 'm-1', reason: 'opening_timeout' },
+    ]);
+    await new Promise((r) => setTimeout(r, 25));
+    const records = fresh.readAll(stuckEpoch2.id);
+    expect(records.some((r) => r.runEpoch === 1 && r.kind === 'assistant')).toBe(true);
+    expect(
+      records.some(
+        (r) =>
+          r.runEpoch === 2 &&
+          r.kind === 'error' &&
+          (r.payload as Record<string, unknown>).code === 'opening_timeout',
+      ),
+    ).toBe(true);
+    expect(
+      db.select().from(sessionTable).where(eq(sessionTable.id, activeEpoch2.id)).get()?.status,
+    ).toBe('opening');
+  });
 });

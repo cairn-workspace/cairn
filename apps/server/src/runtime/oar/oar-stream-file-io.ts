@@ -218,6 +218,7 @@ export function readFullSnapshot(
 export function probeFirstDurableRecord(
   path: string,
   sessionId: string,
+  options?: { runnerOnly?: boolean },
 ): 'durable' | 'empty_or_torn' | 'cap_exceeded' {
   const fd = openSync(path, 'r');
   try {
@@ -236,9 +237,11 @@ export function probeFirstDurableRecord(
         const firstLine = Buffer.concat(chunks).toString('utf8');
         if (firstLine.trim() === '') return 'empty_or_torn';
         const record = streamFileRecordSchema.parse(JSON.parse(firstLine));
-        return record.sessionId === sessionId && record.globalSeq === 1
-          ? 'durable'
-          : 'empty_or_torn';
+        if (record.sessionId !== sessionId || record.globalSeq !== 1) return 'empty_or_torn';
+        if (options?.runnerOnly && (record.serverOwned === true || record.runEpoch !== 1)) {
+          return 'cap_exceeded';
+        }
+        return 'durable';
       }
       chunks.push(slice);
       total += read;

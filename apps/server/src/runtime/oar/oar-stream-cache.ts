@@ -84,6 +84,36 @@ export class OarStreamCache {
     }
   }
 
+  hasDurableRunnerRecordsForEpoch(sessionId: string, runEpoch: number): boolean {
+    const path = oarStreamPath(this.streamsDir, sessionId);
+    const fp = statFingerprint(path);
+    if (fp === null || fp.fileSize === 0) return false;
+    const cachedPos = this.positions.get(sessionId);
+    if (
+      cachedPos !== undefined &&
+      cachedPos.fileFingerprint !== null &&
+      sameFileIdentity(cachedPos.fileFingerprint, fp)
+    ) {
+      return cachedPos.runnerCursors[String(runEpoch)] !== undefined;
+    }
+    const cached = this.readCache.get(sessionId);
+    if (cached !== undefined && sameFileIdentity(cached.fingerprint, fp)) {
+      return cached.records.some((r) => r.runEpoch === runEpoch && r.serverOwned !== true);
+    }
+    try {
+      if (runEpoch === 1) {
+        const probe = probeFirstDurableRecord(path, sessionId, { runnerOnly: true });
+        if (probe === 'durable') return true;
+        if (probe === 'empty_or_torn') return false;
+      }
+      return readOarStreamFileRecords(this.streamsDir, sessionId, { healTornTail: true }).some(
+        (r) => r.runEpoch === runEpoch && r.serverOwned !== true,
+      );
+    } catch {
+      return false;
+    }
+  }
+
   positionFor(row: SessionRow, options?: { assumeEmpty?: boolean }): StreamPosition {
     const path = oarStreamPath(this.streamsDir, row.id);
     const fp = statFingerprint(path);

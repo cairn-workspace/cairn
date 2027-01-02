@@ -344,10 +344,6 @@ export async function runOarWorkerSession(
         options.control?.terminalState !== undefined ||
         options.control?.warmForbidden === true;
       if (settled()) return null;
-      if (hasPendingInput()) {
-        const followUp = await Promise.race([inputSource.nextUnless(stopped), stopped]);
-        return followUp !== null && settled() ? null : followUp;
-      }
       const followUp = await Promise.race([inputSource.nextUnless(ended), ended]);
       return followUp !== null && settled() ? null : followUp;
     } finally {
@@ -588,6 +584,8 @@ export async function runOarWorkerSession(
             }).catch((error) => failRun(error));
       await terminalSeen;
       if (inputForwarder !== undefined) await inputForwarder;
+      if (inputSource === undefined || !inputSource.hasPending())
+        options.control?.clearPendingInput();
       if (
         !holdWarm ||
         options.control?.warmForbidden === true ||
