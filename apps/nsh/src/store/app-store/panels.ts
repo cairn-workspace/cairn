@@ -446,7 +446,10 @@ async function clearFolder(path: string): Promise<void> {
 
 const documentHost: DocumentHost = {
   convertCommand: documentConvertCommand,
-  cacheDir: `${homedir()}/Library/Caches/dev.cairn.nsh/documents`,
+  /** Read on use: a browser has no home folder. */
+  get cacheDir() {
+    return `${homedir()}/Library/Caches/dev.cairn.nsh/documents`;
+  },
   emptyDir: async (path) => {
     await mkdir(path, { recursive: true });
     await clearFolder(path);
