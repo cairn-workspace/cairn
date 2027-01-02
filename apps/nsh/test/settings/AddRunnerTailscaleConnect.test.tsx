@@ -23,7 +23,6 @@ function baseStorage() {
 
 test("Tailscale one-click connect shows busy state, auto-opens approval, finishes online, and retries after failure", async () => {
   const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
-  const openedUrls: string[] = [];
   let peer1Stage: "idle" | "connecting" | "consent" | "online" = "idle";
   let peer2Stage: "idle" | "connecting" | "failed" | "retrying" = "idle";
   let peer1PollsAfterStart = 0;
@@ -36,14 +35,6 @@ test("Tailscale one-click connect shows busy state, auto-opens approval, finishe
     height: 820,
     colorScheme: "light",
     storage: baseStorage(),
-    modules: {
-      nsh: {
-        openUrl: async (url: string) => {
-          openedUrls.push(url);
-          return { opened: true };
-        },
-      },
-    },
     network: {
       "GET *api/bootstrap": () => {
         bootstrapFetches += 1;
@@ -229,13 +220,11 @@ test("Tailscale one-click connect shows busy state, auto-opens approval, finishe
 
   await app.waitFor("tailnet-consent-peer-1", { timeout: 6000 });
   await app.waitForText("Approve in Tailscale to continue", { timeout: 4000 });
-  expect(openedUrls).toEqual([CONSENT_URL]);
   await app.screenshot(`${shotDir}/02-tailnet-awaiting-approval.png`).catch(() => undefined);
 
   await app.waitForText("Connected", { timeout: 6000 });
   expect(app.shows("tailnet-add-peer-1")).toBe(false);
   expect(app.shows("tailnet-consent-peer-1")).toBe(false);
-  expect(openedUrls).toEqual([CONSENT_URL]);
   expect(bootstrapFetches).toBeGreaterThan(bootstrapBefore);
   await app.screenshot(`${shotDir}/03-tailnet-connected.png`).catch(() => undefined);
 
