@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { open } from "../open-app";
+import { createRichTimelineFixture } from "./rich-timeline-fixture";
 
 const file = (id: string, label: string) => ({ attachmentId: id, key: `team-demo/${id}.html`, label, ext: "html", mimeType: "text/html" });
 const PLAN = file("plan", "上线步骤.html");
@@ -171,4 +172,26 @@ test("a research result is a short summary with one page and suggested replies",
   await app.wait(1800);
   await shot(app, "research-result");
   expect(app.shows(`page-block-${REPORT.attachmentId}`)).toBe(true);
+});
+
+test("a page stands under its own reply in a long conversation, after steps, code and tables", async () => {
+  const earlier = createRichTimelineFixture({ now: 1_770_000_000_000 }).coordinatorMessages;
+  const app = await openChat(() => [
+    ...earlier,
+    {
+      id: "late-r",
+      role: "assistant",
+      content: `推荐用系统自带的预览。
+
+![${REPORT.label}](attachment:team-demo/${REPORT.attachmentId}.html)`,
+      createdAt: 1_770_000_001_000,
+    },
+  ]);
+  const block = `page-block-${REPORT.attachmentId}`;
+  await app.waitFor(block);
+  await app.wait(1200);
+  const reply = app.layout("text:推荐用系统自带的预览。");
+  const drawn = app.layout(block);
+  expect(reply !== null && drawn !== null && drawn.y > reply.y).toBe(true);
+  expect(app.count(block)).toBe(1);
 });
