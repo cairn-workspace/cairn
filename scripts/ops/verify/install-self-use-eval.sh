@@ -12,5 +12,5 @@ systemctl --user daemon-reload
 
 "$HOME/cairn-eval/eval-checkout.sh" --install
 
-systemctl --user enable --now cairn-unknown-bugs-nightly.timer cairn-agent-soak.timer
-systemctl --user list-timers cairn-unknown-bugs-nightly.timer cairn-agent-soak.timer --no-pager
+systemctl --user enable --now cairn-ui-walk-nightly.timer cairn-agent-soak.timer
+systemctl --user list-timers cairn-ui-walk-nightly.timer cairn-agent-soak.timer --no-pager

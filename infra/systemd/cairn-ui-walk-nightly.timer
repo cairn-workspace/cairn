@@ -1,5 +1,5 @@
 [Unit]
-Description=Run Cairn unknown-bug discovery suite nightly
+Description=Run the Cairn client walk every night
 
 [Timer]
 OnCalendar=*-*-* 04:15:00 UTC

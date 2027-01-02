@@ -23,8 +23,8 @@ export const EVAL_UNITS = [
   'cairn-agent-soak.timer',
   'cairn-self-use-scorecard.service',
   'cairn-self-use-scorecard.timer',
-  'cairn-unknown-bugs-nightly.service',
-  'cairn-unknown-bugs-nightly.timer',
+  'cairn-ui-walk-nightly.service',
+  'cairn-ui-walk-nightly.timer',
 ];
 
 export function groupUnits(group, treeRoot = REPO_ROOT) {
