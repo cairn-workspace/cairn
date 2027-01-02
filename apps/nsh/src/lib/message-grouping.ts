@@ -1,5 +1,6 @@
 import { t } from "../i18n";
 import { MONTH_SHORT_KEYS } from "./format";
+import type { TraceItem } from "./work-trace-types";
 
 export const TIME_DIVIDER_GAP_MS = 5 * 60 * 1000;
 
@@ -174,3 +175,9 @@ export function oarEntryGroupState(
 }
 
 export type OarEntryGroupState = ReturnType<typeof oarEntryGroupState>;
+
+/** The runner reports the working folder before it repeats the request, so the request comes from the task until then. */
+export function withFirstRequest(items: TraceItem[], request: { text: string; at?: string | number | null; partial: boolean }): TraceItem[] {
+  if (request.partial || !request.text || items.some((item) => item.kind === "user")) return items;
+  return [{ key: "first-request", kind: "user", text: request.text, at: request.at == null ? undefined : new Date(request.at).getTime() }, ...items];
+}

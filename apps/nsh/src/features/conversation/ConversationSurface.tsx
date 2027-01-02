@@ -7,7 +7,7 @@ import { extractAccountSwitchedNotice, extractAutomationTrigger, extractCompacti
 import { coalesceChiefAttachmentMessages, type ConversationSurfaceMode } from "./conversation-timeline";
 export type { ConversationSurfaceMode };
 import { imageFileNameOf, LOCAL_IMAGE, readReply } from "../../lib/message-attachments";
-import { isGroupedUserPair, oarEntryGroupState, shouldShowChiefTimeDivider } from "../../lib/message-grouping";
+import { isGroupedUserPair, oarEntryGroupState, shouldShowChiefTimeDivider, withFirstRequest } from "../../lib/message-grouping";
 import { questionCardOf, settledCard } from "../../lib/pending-question";
 import type { placeReportedTasks } from "../../lib/reported-tasks";
 import { secretCardOf } from "../../lib/secret-card";
@@ -16,7 +16,7 @@ import { takeoverCardOf } from "../../lib/takeover-card";
 import type { resolveTaskAccountState } from "../../lib/task-account";
 import { anchorTaskArtifacts } from "../../lib/task-artifact-anchors";
 import type { taskOriginConversation } from "../../lib/task-origin";
-import { preparingLabel, watchStanding, withLatinSpaces } from "../../lib/task-standing";
+import { awaitsFirstRecord, watchStanding, withLatinSpaces } from "../../lib/task-standing";
 import { extractChangedFiles } from "../../lib/turn-summary";
 import { type PlacedWork, interleaveCoordinatorWork, projectWorkTrace, type TraceItem, type WorkStep, hasCheckoutWorkStep, oneQuotaNotice, quotaRoleOf, type StepTokenUsage } from "../../lib/work-trace";
 import { activeRun, activeView, artifacts, connectionState, currentConversationId, type currentOarSession, currentTodo, earlierError, earlierLoading, hasEarlierRecords, helperView, liveActivity, liveStreamText, loadCurrentMessages, messages, messagesError, messagesLoading, type modelSwitchMarks, oarError, oarLoading, oarRecords, type outboxForConversation, type outboxForWorker, type pendingInputs, retryOfflineMessage, sendingMessage, sendQueuedChiefMessage, sendQueuedTaskThreadInput, settledQuestions, submitMessage, withdrawOfflineMessage, withdrawQueuedChiefMessage, withdrawQueuedTaskThreadInput } from "../../store/app-store";
@@ -84,7 +84,7 @@ export function ConversationSurface(props: ConversationSurfaceProps) {
       {beforeLog ? (
         <TaskBeforeLogSection
           show={beforeLog.show}
-          request={beforeLog.request}
+          request={() => (props.mode() === "worker" ? "" : beforeLog.request())}
           origin={beforeLog.origin}
           todo={beforeLog.todo}
         />
@@ -122,7 +122,7 @@ export function MainConversationSurface(props: MainConversationSurfaceProps) {
             !oarError() &&
             props.groupedOar().length === 0 &&
             props.unechoedInputs().length === 0 &&
-            Boolean(preparingLabel(currentTodo()?.execution?.preparing)))),
+            awaitsFirstRecord(currentTodo()))),
     );
 
   return (
@@ -203,10 +203,21 @@ export interface OarTranscriptProps {
 }
 
 function OarTranscript(source: OarTranscriptProps) {
+  const requested = computed(() =>
+    withFirstRequest(source.groupedOar(), {
+      text: source.taskRequest(),
+      at: source.todo()?.lastRunAt,
+      partial:
+        source.recordsLoading() ||
+        Boolean(source.recordsError()) ||
+        (source.hasEarlier?.() ?? false) ||
+        source.unechoedInputs().some((input) => input.text.trim() === source.taskRequest()),
+    }),
+  );
   const limited = () => taskLimitShown(source.todo(), source.taskAccount());
-  const shown = computed(() => oneQuotaNotice(source.groupedOar(), quotaRoleOf, limited()));
+  const groupedOar = computed(() => oneQuotaNotice(requested(), quotaRoleOf, limited()));
   const limitReason = () => source.groupedOar().findLast((item) => quotaRoleOf(item) === "quota")?.text.trim() ?? "";
-  const props: OarTranscriptProps = { ...source, groupedOar: shown };
+  const props: OarTranscriptProps = { ...source, groupedOar };
   let mounted = false;
   const mountedTimer = setTimeout(() => {
     mounted = true;

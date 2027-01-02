@@ -29,7 +29,7 @@ import { drawnPagesOf } from "../../lib/message-attachments";
 import { t as tr } from "../../i18n";
 import { isSessionRateLimited, resolveTaskAccountState } from "../../lib/task-account";
 import { taskMessageItems } from "../../lib/task-message-items";
-import { preparingLabel } from "../../lib/task-standing";
+import { awaitsFirstRecord } from "../../lib/task-standing";
 import { registerTraceScrollHold } from "../../lib/trace-scroll-hold";
 import {
   createTranscriptScrollState,
@@ -171,7 +171,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       !thread().recordsError &&
       groupedOar().length === 0 &&
       unechoedInputs().length === 0 &&
-      Boolean(preparingLabel(t.execution?.preparing))
+      awaitsFirstRecord(t)
     );
   };
 

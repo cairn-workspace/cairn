@@ -165,3 +165,9 @@ export function rowDetail(todo: CairnTodo, projectName: string): string {
   const parts = [projectName, state, ended ? formatRelativeAge(ageAt) : ""].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : standing;
 }
+
+/** Work has begun and the runner has sent nothing yet. */
+export function awaitsFirstRecord(todo: CairnTodo | null | undefined): boolean {
+  if (!todo) return false;
+  return preparingLabel(todo.execution?.preparing) !== "" || (phaseTone(todo.phase) === "running" && !todo.waitingOn && !todo.quotaWait);
+}
