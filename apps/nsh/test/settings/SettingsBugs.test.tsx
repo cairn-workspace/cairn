@@ -105,6 +105,7 @@ test("settings global search matches devices keywords and keeps apps searchable"
     "browser",
     "browser mcp",
     "Browser MCP",
+    "chrome",
     "cua",
     "cua-driver",
     "权限",

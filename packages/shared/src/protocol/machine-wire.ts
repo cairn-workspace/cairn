@@ -656,6 +656,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('acp.agent.add'), agent: acpAgentSpecSchema }),
   z.object({ type: z.literal('acp.agent.remove'), agentId: z.string().min(1).max(100) }),
   z.object({ type: z.literal('machine.desktop.install') }),
+  z.object({ type: z.literal('machine.own_browser.check') }),
   z.object({
     type: z.literal('machine.desktop.permission_settings'),
     permission: z.enum(['accessibility', 'screenRecording']).optional(),

@@ -152,6 +152,7 @@ export async function connectOarMachineRunner(
     triggerPresenceIfConnected(),
   );
   options.bindDesktopStateChange?.(() => triggerPresenceIfConnected());
+  options.bindOwnBrowserStateChange?.(() => triggerPresenceIfConnected());
 
   const accounts =
     options.accounts ??
@@ -174,6 +175,7 @@ export async function connectOarMachineRunner(
     probeCapabilities: options.probeCapabilities,
     machineTools: options.machineTools,
     desktop,
+    ...(options.ownBrowser !== undefined ? { ownBrowser: options.ownBrowser } : {}),
     accountProber,
     client: authenticated.client,
     machineId: authenticated.machineId,
@@ -203,6 +205,7 @@ export async function connectOarMachineRunner(
     authHeader: authenticated.authHeader,
     client: authenticated.client,
     desktop,
+    ...(options.ownBrowser !== undefined ? { ownBrowser: options.ownBrowser } : {}),
     taskApps,
     scriptWatches,
     machineTools: options.machineTools,

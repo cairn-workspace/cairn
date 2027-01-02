@@ -468,6 +468,89 @@ describe('machine tools replace the retired boolean computer capability flags', 
     });
   });
 
+  it('parses ownBrowserStatus across valid states, drops invalid status, and does not carry stale connected status on merge', () => {
+    const validStates = [
+      {
+        state: 'connected',
+        layer: 'authoritative',
+        daemonRunning: true,
+        daemonVersion: '2.5.0',
+        browserCount: 1,
+        tabCount: 23,
+        browserLabel: 'Chrome',
+        checkedAt: 1000,
+      },
+      {
+        state: 'pairing',
+        layer: 'authoritative',
+        daemonRunning: true,
+        pairingCode: '482 910',
+        checkedAt: 1001,
+      },
+      {
+        state: 'paused',
+        layer: 'authoritative',
+        daemonRunning: true,
+        checkedAt: 1002,
+      },
+      {
+        state: 'not-connected',
+        layer: 'passive',
+        daemonRunning: false,
+        reason: 'daemon-stopped',
+        checkedAt: 1003,
+      },
+    ] as const;
+
+    for (const ownBrowserStatus of validStates) {
+      expect(
+        parseReportedCapabilities({
+          mcpServers: [],
+          skills: [],
+          ...(ownBrowserStatus.state === 'connected' ? { ownBrowser: true } : {}),
+          ownBrowserStatus,
+        }),
+      ).toEqual({
+        mcpServers: [],
+        skills: [],
+        ...(ownBrowserStatus.state === 'connected' ? { ownBrowser: true } : {}),
+        ownBrowserStatus,
+      });
+    }
+
+    expect(
+      parseReportedCapabilities({
+        mcpServers: [],
+        skills: [],
+        ownBrowserStatus: {
+          state: 'pairing',
+          layer: 'authoritative',
+          daemonRunning: true,
+          pairingCode: 'bad-code',
+          checkedAt: 1000,
+        },
+      }),
+    ).toEqual({ mcpServers: [], skills: [] });
+
+    const prev = parseReportedCapabilities({
+      mcpServers: [],
+      skills: [],
+      ownBrowser: true,
+      ownBrowserStatus: validStates[0],
+    });
+    const next = parseReportedCapabilities({
+      mcpServers: [],
+      skills: [],
+      ownBrowserStatus: validStates[3],
+    });
+    if (!next) throw new Error('expected next capabilities to parse');
+    expect(mergeReportedCapabilities(prev, next, 2000)).toEqual({
+      mcpServers: [],
+      skills: [],
+      ownBrowserStatus: validStates[3],
+    });
+  });
+
   it('negative control: the schema no longer has any of the eight deleted flag fields', () => {
     for (const flag of [
       'computer',

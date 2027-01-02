@@ -275,6 +275,20 @@ export function createSchedulesAndMachinesRoutes(ctx: AppContext) {
       return c.json({ ok: true as const }, 202);
     })
 
+    .post('/api/machines/:id/own-browser/check', (c) => {
+      const id = c.req.param('id');
+      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
+      if (!row || row.retiredAt !== null) throw notFound(`machine ${id}`);
+      requireTeam(ctx, row.teamId);
+      if (!row.online || !ctx.machineHub.isConnected(row.id)) {
+        throw new HttpError(409, 'machine is offline');
+      }
+      if (!ctx.machineHub.sendToMachine(row.id, { type: 'machine.own_browser.check' })) {
+        throw new HttpError(409, 'machine is offline');
+      }
+      return c.json({ ok: true as const }, 202);
+    })
+
     .on(['POST', 'DELETE'], '/api/machines/:id/speech-models/:modelId', (c) => {
       const id = c.req.param('id');
       const modelId = c.req.param('modelId');

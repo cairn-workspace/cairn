@@ -542,6 +542,32 @@ export const machineTtsCapabilitySchema = z.object({
 });
 export type MachineTtsCapability = z.infer<typeof machineTtsCapabilitySchema>;
 
+export const OWN_BROWSER_STATUS_STATES = [
+  'connected',
+  'pairing',
+  'paused',
+  'not-connected',
+] as const;
+export type OwnBrowserStatusState = (typeof OWN_BROWSER_STATUS_STATES)[number];
+export const ownBrowserStatusStateSchema = z.enum(OWN_BROWSER_STATUS_STATES);
+
+export const machineOwnBrowserStatusSchema = z.object({
+  state: ownBrowserStatusStateSchema,
+  layer: z.enum(['passive', 'authoritative']),
+  daemonRunning: z.boolean(),
+  daemonVersion: z.string().min(1).max(32).optional(),
+  browserCount: z.number().int().nonnegative().max(64).optional(),
+  tabCount: z.number().int().nonnegative().max(10_000).optional(),
+  browserLabel: z.string().min(1).max(120).optional(),
+  pairingCode: z
+    .string()
+    .regex(/^\d{3} \d{3}$/)
+    .optional(),
+  reason: z.string().min(1).max(300).optional(),
+  checkedAt: z.number().int().nonnegative(),
+});
+export type MachineOwnBrowserStatus = z.infer<typeof machineOwnBrowserStatusSchema>;
+
 export const machineCapabilitiesSchema = z.object({
   osPlatform: machineOsPlatformSchema.optional(),
   osDistribution: osDistributionSchema.optional(),
@@ -563,6 +589,7 @@ export const machineCapabilitiesSchema = z.object({
     machineExecutorSchema.optional(),
   ),
   ownBrowser: z.literal(true).optional(),
+  ownBrowserStatus: machineOwnBrowserStatusSchema.optional(),
   computerKind: z.preprocess(
     (value) => (value === 'host' ? 'host' : undefined),
     z.literal('host').optional(),
@@ -639,6 +666,9 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const workspaceDisk = machineWorkspaceDiskSchema.safeParse(rec.workspaceDisk);
   const cleanup = machineCapabilitiesSchema.shape.cleanup.safeParse(rec.cleanup);
   const machineTools = machineCapabilitiesSchema.shape.machineTools.safeParse(rec.machineTools);
+  const ownBrowserStatus = machineCapabilitiesSchema.shape.ownBrowserStatus.safeParse(
+    rec.ownBrowserStatus,
+  );
   const desktop = machineDesktopSchema.safeParse(rec.desktop);
   const openBrowsers = machineCapabilitiesSchema.shape.openBrowsers.safeParse(rec.openBrowsers);
   const harnesses = Array.isArray(rec.harnesses)
@@ -691,6 +721,9 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     ...(hardware.success ? { hardware: hardware.data } : {}),
     ...(executor.success ? { executor: executor.data } : {}),
     ...(rec.ownBrowser === true ? { ownBrowser: true as const } : {}),
+    ...(ownBrowserStatus.success && ownBrowserStatus.data !== undefined
+      ? { ownBrowserStatus: ownBrowserStatus.data }
+      : {}),
     ...(rec.computerKind === 'host' ? { computerKind: 'host' as const } : {}),
     ...(rec.mcpConnectors === true ? { mcpConnectors: true as const } : {}),
     ...(rec.claimGeneration === true ? { claimGeneration: true as const } : {}),

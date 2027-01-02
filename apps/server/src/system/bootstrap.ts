@@ -275,6 +275,9 @@ function summarizeMachineCapabilities(
     ...(capabilities.hardware !== undefined ? { hardware: capabilities.hardware } : {}),
     ...(capabilities.executor !== undefined ? { executor: capabilities.executor } : {}),
     ...(capabilities.ownBrowser !== undefined ? { ownBrowser: capabilities.ownBrowser } : {}),
+    ...(capabilities.ownBrowserStatus !== undefined
+      ? { ownBrowserStatus: capabilities.ownBrowserStatus }
+      : {}),
     ...(capabilities.computerKind !== undefined ? { computerKind: capabilities.computerKind } : {}),
     ...(capabilities.runnerProtocolVersion !== undefined
       ? { runnerProtocolVersion: capabilities.runnerProtocolVersion }

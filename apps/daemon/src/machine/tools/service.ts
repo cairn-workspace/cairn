@@ -4,7 +4,10 @@ import {
   AGENT_BROWSER_OWNER_CONTROL_REFUSED,
   computerRemoteTools,
   fenceMachineToolText,
+  formatOwnBrowserSetup,
   type MachineTool,
+  OWN_BROWSER_TOOL,
+  OWN_BROWSER_TOOL_DEF,
   redactSecrets,
 } from '@cairn/shared';
 import { agentBrowserScopeOfScreen } from '@cairn/shared/agent-browser-session';
@@ -22,6 +25,7 @@ import {
   type BrowserToolResult,
   runAgentBrowserTool,
 } from '../browser/agent-browser.js';
+import type { OwnBrowserController } from '../browser/own-browser-mcp.js';
 import {
   CuaDriverMcpClient,
   isCuaDriverToolName,
@@ -86,6 +90,7 @@ export interface MachineToolServiceOptions {
   readonly cairnHome?: string;
   readonly resolveInstall?: () => MachineToolResolution;
   readonly resolveDesktop?: () => MachineDesktopToolResolution;
+  readonly ownBrowser?: OwnBrowserController;
   readonly mcpClient?: CuaDriverMcpClient;
   readonly run?: (
     name: BrowserToolName,
@@ -206,7 +211,35 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
       ready: desktopRes.binary !== null,
       unavailableReason: desktopRes.unavailableReason,
     });
-    return [...browserTools, ...cuaTools];
+    const ownBrowserTools: MachineTool[] =
+      options.ownBrowser === undefined
+        ? []
+        : (() => {
+            const st = options.ownBrowser.status();
+            const ready = st?.state === 'connected';
+            const unavailableReason = ready
+              ? undefined
+              : st?.state === 'pairing'
+                ? 'Browser MCP is waiting for Allow in the extension popup'
+                : st?.state === 'paused'
+                  ? 'Browser MCP is paused in the extension popup'
+                  : st?.reason === 'daemon-stopped'
+                    ? 'Browser MCP daemon is stopped'
+                    : 'Browser MCP extension is not connected';
+            return [
+              {
+                name: OWN_BROWSER_TOOL,
+                description: OWN_BROWSER_TOOL_DEF.description,
+                inputSchema: structuredClone(OWN_BROWSER_TOOL_DEF.parameters) as Record<
+                  string,
+                  unknown
+                >,
+                ready,
+                ...(unavailableReason !== undefined ? { unavailableReason } : {}),
+              },
+            ];
+          })();
+    return [...browserTools, ...cuaTools, ...ownBrowserTools];
   };
 
   let reportChange: MachineToolProvisionStartOptions['onChange'];
@@ -217,9 +250,28 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
     ctx: { scopeKey: string; signal: AbortSignal; workspaceDir?: string },
   ): Promise<MachineToolOutcome> => {
     const isBrowser = MACHINE_BROWSER_TOOLS.includes(name as BrowserToolName);
-    const isCua = !isBrowser && isCuaDriverToolName(name);
-    if (!isBrowser && !isCua) {
+    const isOwnBrowser = name === OWN_BROWSER_TOOL && options.ownBrowser !== undefined;
+    const isCua = !isBrowser && !isOwnBrowser && isCuaDriverToolName(name);
+    if (!isBrowser && !isOwnBrowser && !isCua) {
       return { ok: false, reason: 'tool_failed', message: 'unknown tool' };
+    }
+    if (isOwnBrowser && options.ownBrowser !== undefined) {
+      const commands = typeof args.commands === 'string' ? args.commands : '';
+      try {
+        const outcome = await options.ownBrowser.runCommands(commands, {
+          signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(MACHINE_TOOL_TIMEOUT_MS)]),
+          ...(ctx.workspaceDir !== undefined ? { workspaceDir: ctx.workspaceDir } : {}),
+        });
+        if (outcome.kind === 'done') {
+          return { ok: true, text: fenceMachineToolText(name, outcome.text) };
+        }
+        if (outcome.kind === 'setup') {
+          return { ok: true, text: formatOwnBrowserSetup(outcome.setup) };
+        }
+        return { ok: false, reason: 'tool_failed', message: outcomeMessage(outcome.text) };
+      } catch (error) {
+        return { ok: false, reason: 'tool_failed', message: outcomeMessage(error) };
+      }
     }
     if (isBrowser) {
       const resolution = resolveInstall();
