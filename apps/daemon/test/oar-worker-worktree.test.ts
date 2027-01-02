@@ -630,6 +630,26 @@ describe('OAR worker runner worktree preparation', () => {
     expect(JSON.stringify(appendBodies)).not.toContain('workspace_checkout');
   });
 
+  test('a resumed session on a new runEpoch that reuses its existing worktree skips emitting workspace_checkout again', async () => {
+    const sessionId = '01a0b880-7475-7000-8000-000000000009';
+    const first = await runFramesThroughRunner([localWorkspaceFrame(sessionId, 'Start round 1')], {
+      expectInvocations: 1,
+      preexistingRecords: 0,
+    });
+    expect(JSON.stringify(first.appendBodies)).toContain('workspace_checkout');
+
+    const secondFrame = {
+      ...localWorkspaceFrame(sessionId, 'Resume round 2'),
+      runEpoch: 2,
+    };
+    const second = await runFramesThroughRunner([secondFrame], {
+      expectInvocations: 1,
+      preexistingRecords: 1,
+    });
+    expect(second.receivedEvents).toHaveLength(1);
+    expect(JSON.stringify(second.appendBodies)).not.toContain('workspace_checkout');
+  });
+
   test('pushes a worker-created commit to the owner repo and appends a git receipt before the terminal status', async () => {
     const sessionId = '01a0b880-6666-7000-8000-000000000006';
     const branch = `cairn/task-${sessionId}`;

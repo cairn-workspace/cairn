@@ -220,4 +220,20 @@ describe('workspace_checkout stream record (#6664)', () => {
     expect(workspaceCheckoutOfStreamPayload(payload)).toEqual(checkout);
     expect(workspaceCheckoutOfStreamPayload({ type: 'git_receipt', output: {} })).toBeNull();
   });
+
+  test('preserves optional reused flag on ok checkout payloads', () => {
+    const checkout = {
+      branch: 'cairn/task-123',
+      baseBranch: 'main',
+      cwd: '/tmp/ws/task-123',
+      status: 'ok' as const,
+      reason: null,
+      reused: true,
+    };
+    const payload = workspaceCheckoutStreamPayload(checkout);
+    expect(payload.text).toBe(
+      'Workspace checkout: branch=cairn/task-123 base=main cwd=/tmp/ws/task-123 reused=true',
+    );
+    expect(workspaceCheckoutOfStreamPayload(payload)).toEqual(checkout);
+  });
 });

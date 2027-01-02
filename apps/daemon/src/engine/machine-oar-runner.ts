@@ -464,7 +464,7 @@ export async function connectOarMachineRunner(
             await preparing.flush();
             return reportWorkerRefusal(event, ctx, disposedWorkerResult.error, 'runtime_exited');
           }
-          if (!continuesEpoch) {
+          if (!continuesEpoch && !prepared.reused) {
             initialNextOarSeq = await appendAtNextOarSeq(ctx.append, {
               sessionId: event.sessionId,
               runEpoch: event.runEpoch,
@@ -477,6 +477,7 @@ export async function connectOarMachineRunner(
                   cwd: prepared.cwd,
                   status: 'ok',
                   reason: null,
+                  reused: false,
                 }),
               },
             });
