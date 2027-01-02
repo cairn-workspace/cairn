@@ -110,7 +110,6 @@ export interface ConversationSurfaceProps {
   chief?: ConversationChiefTranscriptProps;
   worker?: OarTranscriptProps;
   beforeLog?: ConversationSurfaceBeforeLogProps;
-  legacySlot?: JSX.Element;
 }
 
 export function ConversationSurface(props: ConversationSurfaceProps) {
@@ -133,7 +132,6 @@ export function ConversationSurface(props: ConversationSurfaceProps) {
           todo={beforeLog.todo}
         />
       ) : null}
-      {props.legacySlot}
     </View>
   );
 }

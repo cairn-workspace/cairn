@@ -1,23 +1,11 @@
-import { computed, type JSX, type ScrollRef, Text, View, type ViewRef, type ViewStyle } from "nsh";
-import type { CairnMessage } from "../../api/types";
+import { type JSX, type ScrollRef, Text, View, type ViewRef, type ViewStyle } from "nsh";
 import { t } from "../../i18n";
-import { extractMessageText } from "../../lib/format";
-import { isGroupedUserPair, shouldShowChiefTimeDivider } from "../../lib/message-grouping";
-import type { taskOriginConversation } from "../../lib/task-origin";
 import type { TranscriptScroller } from "../../lib/transcript-pane";
-import { projectWorkTrace, visibleReply } from "../../lib/work-trace";
+import { LoadingLine } from "../../ui/loading";
 import { EmptyState } from "../../ui/search-field";
-import { LoadingLine, SkeletonMessages } from "../../ui/loading";
-import { NoticeCard } from "../../ui/notice-card";
-import { TimeDivider } from "../../ui/time-divider";
 import { TopBarScroll } from "../../ui/top-bar";
-import { AssistantReply, SystemInputDivider } from "./ConversationMessageParts";
-import { extractAutomationTrigger } from "../../lib/format";
-import { AutomationTriggerDivider } from "./AutomationTriggerDivider";
+import { AssistantReply } from "./ConversationMessageParts";
 import { UserBubble } from "./MessageAttachments";
-import { coordinatorOriginProps } from "../tasks/TaskOriginLink";
-import { WorkTraceDisclosure } from "./WorkTrace";
-
 
 export interface SideChatTurnItem {
   id: number | string;
@@ -104,108 +92,6 @@ export function SideChatTranscriptBody(props: {
               </If>
             </View>
           )}
-        </Each>
-      </View>
-    </>
-  );
-}
-
-export function LegacyTaskMessagesBody(props: {
-  messages: () => readonly CairnMessage[];
-  loading: () => boolean;
-  error: () => string | null;
-  onRetry: () => void;
-  firstUserIdx: () => number;
-  taskOrigin: () => ReturnType<typeof taskOriginConversation>;
-  drawnPages: () => ReadonlySet<string>;
-  onAssistantView: (key: string, el: ViewRef | null) => void;
-}) {
-  return (
-    <>
-      <If when={props.loading()}><SkeletonMessages label={t("taskThread.loadingMessages")} /></If>
-      <If when={props.error()}>
-        <NoticeCard
-          tone="error"
-          title={t("taskThread.messagesError")}
-          detail={props.error() ?? undefined}
-          action={{ testID: "task-thread-retry", label: t("taskThread.retry"), onPress: props.onRetry }}
-        />
-      </If>
-      <View class="gap-0">
-        <Each of={props.messages()} key={(m) => m.id}>
-          {(msg, idx) => {
-            const isUser = () => msg().role === "user";
-            const automationTrigger = computed(() => (isUser() ? extractAutomationTrigger(msg().content) : null));
-            const systemOriginKind = () => {
-              if (!isUser() || automationTrigger()) return null;
-              const origin = msg().origin;
-              if (origin === "notification") return "notification" as const;
-              if (origin === "automation" || origin === "system") {
-                if (msg().clientMessageId?.startsWith("schedule-")) return "schedule" as const;
-                return /^Scheduled follow-up you set earlier:/i.test(text().trim()) ? ("schedule" as const) : ("system" as const);
-              }
-              return null;
-            };
-            const isCoordMsg = () => {
-              if (!isUser() || systemOriginKind() !== null) return false;
-              const origin = msg().origin;
-              if (origin === "synthetic" || origin === "task-prompt" || origin === "coordinator") return true;
-              if (origin === "user") return false;
-              return idx() === props.firstUserIdx() && props.taskOrigin() !== null;
-            };
-            const text = computed(() => extractMessageText(isUser() ? msg().content : visibleReply(msg().content)));
-            const trace = computed(() => projectWorkTrace({ kind: "message", msg: msg() }));
-            const prevMsg = () => props.messages()[idx() - 1];
-            const nextMsg = () => props.messages()[idx() + 1];
-            const showDivider = () => {
-              const prev = prevMsg();
-              return shouldShowChiefTimeDivider(
-                prev ? { role: prev.role, at: prev.createdAt } : null,
-                { role: msg().role, at: msg().createdAt },
-              );
-            };
-            const groupedPrev = () =>
-              isGroupedUserPair(
-                prevMsg() ? { role: prevMsg()!.role, at: prevMsg()!.createdAt } : null,
-                { role: msg().role, at: msg().createdAt },
-              );
-            const groupedNext = () =>
-              isGroupedUserPair(
-                { role: msg().role, at: msg().createdAt },
-                nextMsg() ? { role: nextMsg()!.role, at: nextMsg()!.createdAt } : null,
-              );
-            return (
-              <View
-                ref={(el) => { if (!isUser()) props.onAssistantView(msg().id, el); }}
-                class={`${automationTrigger() || systemOriginKind() ? "w-full" : isUser() ? "items-end" : "items-start gap-2"} ${idx() === 0 ? "" : groupedPrev() ? "mt-1" : "mt-4"}`}
-              >
-                <If when={showDivider()}><TimeDivider at={msg().createdAt} /></If>
-                <If when={automationTrigger()}>
-                  {(trigger) => <AutomationTriggerDivider id={msg().id} trigger={trigger()} />}
-                </If>
-                <If when={systemOriginKind()}>
-                  {(kind) => <SystemInputDivider itemKey={msg().id} kind={kind()} text={text()} />}
-                </If>
-                <If when={isUser() && !automationTrigger() && !systemOriginKind()}>
-                  <UserBubble
-                    text={text()}
-                    at={msg().createdAt}
-                    findKey={msg().id}
-                    origin={isCoordMsg() ? coordinatorOriginProps(props.taskOrigin(), { isFirst: idx() === props.firstUserIdx() }) : null}
-                    groupedPrev={groupedPrev()}
-                    groupedNext={groupedNext()}
-                    hideFooter={groupedNext() && !isCoordMsg()}
-                  />
-                </If>
-                <If when={!isUser() && trace().steps.length > 0}>
-                  <WorkTraceDisclosure testID="task-thread-work-group" steps={trace().steps} durationMs={trace().durationMs} />
-                </If>
-                <If when={!isUser() && text().length > 0}>
-                  <AssistantReply text={text()} msgId={msg().id} at={msg().createdAt} drawnPages={props.drawnPages()} />
-                </If>
-              </View>
-            );
-          }}
         </Each>
       </View>
     </>
