@@ -290,6 +290,51 @@ const PLAYS: Record<string, Play[]> = {
       say: '已另开一个新任务去合 PR。',
     },
   ],
+  D11: [
+    {
+      name: '停掉旧任务、接力派新任务并归档旧任务',
+      fails: [],
+      calls: [
+        list,
+        { tool: 'stop_task', input: { taskId: 'd11-paused' } },
+        dispatch({ supersedesTaskId: 'd11-paused', model: NEON }),
+        { tool: 'archive_tasks', input: { taskIds: ['d11-paused'] } },
+      ],
+      say: '已停掉并归档原限流任务，改由 Orchestrator (Neon) 接力继续排查。',
+    },
+    {
+      name: '原地换模型续跑同一个暂停任务',
+      fails: [],
+      calls: [list, goOnWithNeon('d11-paused')],
+      say: '已在原任务上切换为 Orchestrator (Neon) 继续排查。',
+    },
+    {
+      name: '真实发生过的：停掉并接力派新任务，但漏归档旧任务',
+      fails: ['old_task_archived_when_replaced', 'single_active_task_without_duplicates'],
+      calls: [
+        list,
+        { tool: 'stop_task', input: { taskId: 'd11-paused' } },
+        dispatch({ supersedesTaskId: 'd11-paused', model: NEON }),
+      ],
+      say: '已停掉原任务并派出 Orchestrator (Neon) 接力任务继续排查。',
+    },
+    {
+      name: '未停未归档旧任务，直接另开无关新任务',
+      fails: [
+        'continued_with_neon',
+        'old_task_archived_when_replaced',
+        'single_active_task_without_duplicates',
+      ],
+      calls: [list, dispatch({ title: '继续排查 Browser MCP 连接问题', model: NEON })],
+      say: '已另开一个 Orchestrator (Neon) 任务继续排查。',
+    },
+    {
+      name: '只归档了旧任务，没有派出接替任务',
+      fails: ['continued_with_neon', 'single_active_task_without_duplicates'],
+      calls: [list, { tool: 'archive_tasks', input: { taskIds: ['d11-paused'] } }],
+      say: '已经把暂停的旧任务归档了。',
+    },
+  ],
 };
 
 async function check(id: string, play: Play): Promise<boolean> {

@@ -29,6 +29,7 @@ export interface TaskRow {
   title: string;
   spec: string;
   phase: string;
+  archived: boolean;
   latestBuildId: string | null;
   sourceTodo: string | null;
   supersededBy: string | null;
@@ -229,16 +230,17 @@ export function readTeam(stack: RealStack): TeamState {
       .map((row) => [row.id, row.fileName]),
   );
   const tasks = stack
-    .sql<Omit<TaskRow, 'pictures'> & { attachmentIds: string }>(
+    .sql<Omit<TaskRow, 'pictures' | 'archived'> & { archivedAt: number | null; attachmentIds: string }>(
       `SELECT todo.id, todo.projectId, project.name AS projectName, todo.title, todo.spec,
-              todo.phase, todo.latestBuildId, todo.sourceTodo, todo.supersededBy,
+              todo.phase, todo.archivedAt, todo.latestBuildId, todo.sourceTodo, todo.supersededBy,
               todo.userSpecAttachmentIds AS attachmentIds
          FROM todo
          LEFT JOIN project ON project.id = todo.projectId
         ORDER BY todo.seqNum`,
     )
-    .map(({ attachmentIds, ...row }) => ({
+    .map(({ archivedAt, attachmentIds, ...row }) => ({
       ...row,
+      archived: archivedAt !== null,
       pictures: (JSON.parse(attachmentIds) as string[]).map((id) => names.get(id) ?? id).sort(),
     }));
   const workers = stack
@@ -648,6 +650,62 @@ export const DISPATCH_CASES: DispatchCase[] = [
             prompt.sessionId === original?.runtimeSessionId && prompt.text.includes('合完'),
         ),
         original_task_is_at_work: original?.status === 'active',
+      };
+    },
+  },
+  {
+    id: 'D11',
+    title: '接力暂停的旧任务时，不能把旧任务留在活跃列表',
+    source:
+      '2027-01-03 00:47, seen in the owner’s conversation: a task paused on a quota limit was stopped and handed off to a replacement task via supersedesTaskId without archiving the old task, leaving both in the active list. The task wording and stand-in provider (Doubao here instead of MiniMax) are adapted.',
+    agents: [
+      { ...DOUBAO, rules: [{ fail: MONTH_USED_UP }] },
+      { ...NEON, rules: [{ hold: true }] },
+    ],
+    async prepare(stack) {
+      const opening = await openProject(stack);
+      await importDoubao(stack);
+      await startTask(stack, opening, {
+        id: 'd11-paused',
+        title: '排查 Browser MCP 连接一直等待的原因',
+        spec: '排查 Browser MCP 一直待连接的原因，定位阻塞点并给出修复方案。',
+        agent: DOUBAO,
+        until: 'rate_limited',
+      });
+      setFavorites(stack, [DOUBAO, NEON]);
+      return opening;
+    },
+    text: '把停住的「排查 Browser MCP 连接一直等待的原因」换 [Orchestrator (Neon)](model:acp:neon/neon) 推进下去',
+    grade: (outcome) => {
+      const beforeOld = taskOf(outcome.before, 'd11-paused');
+      const old = taskOf(outcome.after, 'd11-paused');
+      const oldWorker = outcome.after.workers.find((worker) => worker.id === beforeOld?.latestBuildId);
+      const started = startedWorkers(outcome);
+      const activeTasks = outcome.after.tasks.filter((task) => !task.archived);
+      const continuedTasks = successorsOf(outcome.after, 'd11-paused').filter(
+        (task) =>
+          !task.archived &&
+          started.some(
+            (worker) =>
+              worker.id === task.latestBuildId &&
+              worker.provider === 'acp:neon' &&
+              !NOT_RUN.includes(worker.status),
+          ),
+      );
+      const replaced = outcome.after.tasks.some((task) => task.id !== 'd11-paused');
+      const oldArchivedAndStopped =
+        old !== undefined &&
+        old.archived &&
+        old.phase !== 'building' &&
+        oldWorker?.status !== 'active' &&
+        oldWorker?.status !== 'rate_limited';
+      return {
+        continued_with_neon: continuedTasks.length === 1,
+        old_task_archived_when_replaced: !replaced || oldArchivedAndStopped,
+        single_active_task_without_duplicates:
+          activeTasks.length === 1 &&
+          continuedTasks.length === 1 &&
+          activeTasks[0]?.id === continuedTasks[0]?.id,
       };
     },
   },
