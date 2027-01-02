@@ -15,6 +15,10 @@ import { project, todo } from '../../db/schema.js';
 import type { GithubConnectionPin } from '../../integrations/github-connection.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import {
+  dedupeInstructionLines,
+  dedupeProjectMemoryAgainstInstructions,
+} from '../../memory/project-instruction-dedupe.js';
 import { insertMessageRow } from '../../runtime/conversations/transcript.js';
 import { isGithubRepoRef, repositoriesOfProjectRow } from './git.js';
 import {
@@ -211,7 +215,7 @@ export async function updateProject(
           ? row.instructions
           : body.instructions === null || body.instructions.trim() === ''
             ? null
-            : body.instructions,
+            : dedupeInstructionLines(body.instructions),
       shipInstruction:
         body.shipInstruction === undefined
           ? row.shipInstruction
@@ -248,6 +252,17 @@ export async function updateProject(
     }
     const updated = db.select().from(project).where(eq(project.id, id)).get();
     if (updated === undefined) throw new Error(`project ${id} missing after update`);
+    if (
+      body.instructions !== undefined &&
+      updated.instructions !== null &&
+      deps.dataDir !== undefined
+    ) {
+      dedupeProjectMemoryAgainstInstructions(
+        { db: deps.db, dataDir: deps.dataDir },
+        { teamId: updated.teamId, projectId: updated.id },
+        updated.instructions,
+      );
+    }
     return updated;
   }
 
@@ -443,7 +458,7 @@ export async function updateProject(
         ? row.instructions
         : body.instructions === null || body.instructions.trim() === ''
           ? null
-          : body.instructions,
+          : dedupeInstructionLines(body.instructions),
     shipInstruction:
       body.shipInstruction === undefined
         ? row.shipInstruction
@@ -505,6 +520,17 @@ export async function updateProject(
 
   const updated = db.select().from(project).where(eq(project.id, id)).get();
   if (updated === undefined) throw new Error(`project ${id} missing after update`);
+  if (
+    body.instructions !== undefined &&
+    updated.instructions !== null &&
+    deps.dataDir !== undefined
+  ) {
+    dedupeProjectMemoryAgainstInstructions(
+      { db: deps.db, dataDir: deps.dataDir },
+      { teamId: updated.teamId, projectId: updated.id },
+      updated.instructions,
+    );
+  }
   return updated;
 }
 

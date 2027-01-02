@@ -82,6 +82,7 @@ import {
   maybeRunAutoDreamForTeamAsync,
 } from './memory/memory-autodream.js';
 import { migrateRowMemoryToFiles } from './memory/memory-migrate-files.js';
+import { dedupeAllProjectMemoriesAgainstInstructions } from './memory/project-instruction-dedupe.js';
 import { syncApprovalSettlementToSession } from './routes/oar-streams/approval-bridge.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from './routes/oar-streams.js';
 import {
@@ -233,6 +234,13 @@ const vapidKeys = loadOrCreateVapidKeys(
 );
 const seeded = seed(db);
 const memoryFileMigration = migrateRowMemoryToFiles({ db, dataDir: config.dataDir });
+const projectMemoryDedupe = dedupeAllProjectMemoriesAgainstInstructions({
+  db,
+  dataDir: config.dataDir,
+});
+if (projectMemoryDedupe.removedLines > 0) {
+  logger.info(projectMemoryDedupe, 'removed duplicate project-instruction rules from MEMORY.md');
+}
 if (memoryFileMigration.files > 0 || memoryFileMigration.conflicts > 0) {
   logger.info(
     { files: memoryFileMigration.files, conflicts: memoryFileMigration.conflicts },

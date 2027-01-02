@@ -56,7 +56,7 @@ const MEMORY_WRITE_BASE_DESCRIPTION = [
 
 const COORDINATOR_MEMORY_WRITE_DESCRIPTION = [
   MEMORY_WRITE_BASE_DESCRIPTION,
-  'Pass scope "global" for cross-project owner/team preferences (writes team MEMORY.md) and scope "project" (or omit on a project thread) for repo-specific facts, conventions, or lessons (writes project MEMORY.md; structured project settings like shipInstruction/baseBranch/proactivity belong in update_project).',
+  'Pass scope "global" for cross-project owner/team preferences (writes team MEMORY.md) and scope "project" (or omit on a project thread) for facts learned during work (writes project MEMORY.md). Each fact has one home: standing project rules and settings (instructions, shipInstruction, baseBranch, proactivity) belong in update_project, not project MEMORY.md.',
   `Team memory holds at most ${TEAM_MEMORY_MAX_CHARS.toLocaleString('en-US')} characters and a write past that fails, so merge or delete old entries first. Before you change an existing file, read its latest baseVersion with ${TOOL_NAMES.memorySearch}; an old one returns 409.`,
 ].join('\n');
 
