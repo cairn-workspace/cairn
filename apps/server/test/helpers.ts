@@ -150,6 +150,8 @@ export function bootServer(
     skillImportTimeoutMs?: number;
     skillTrash?: AppContext['skillTrash'];
     runnerPackagesDir?: string;
+    runnerFeedUpstreamBase?: string | null;
+    runnerFeedFetch?: typeof fetch;
     githubFetch?: AppContext['githubFetch'];
     githubBaseFetch?: AppContext['githubBaseFetch'];
     githubAppTokenSocket?: AppContext['githubAppTokenSocket'];
@@ -324,6 +326,8 @@ export function bootServer(
       ...(opts.runnerPackagesDir !== undefined
         ? { runnerPackagesDir: opts.runnerPackagesDir }
         : {}),
+      runnerFeedUpstreamBase: opts.runnerFeedUpstreamBase ?? null,
+      ...(opts.runnerFeedFetch !== undefined ? { runnerFeedFetch: opts.runnerFeedFetch } : {}),
       ...(opts.webOrigin !== undefined ? { webOrigin: opts.webOrigin } : {}),
       ...(opts.trustedProxies !== undefined ? { trustedProxies: opts.trustedProxies } : {}),
       authToken: opts.authToken ?? null,

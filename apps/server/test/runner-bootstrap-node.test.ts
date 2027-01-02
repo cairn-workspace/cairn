@@ -150,6 +150,9 @@ describe('bootstrap node runtime', () => {
       peerName: 'linux-box',
     });
     expect(source).toContain('ensure_node || fail no-node');
-    expect(source).toContain('PATH="$HOME/.cairn/runtime/current/bin:$PATH"');
+    expect(source).toContain(
+      'PATH="$HOME/.cairn/runtime/current/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"',
+    );
+    expect(source).toContain('export PATH');
   });
 });

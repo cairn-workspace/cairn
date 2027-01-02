@@ -105,6 +105,8 @@ export interface AppContext {
   skillImportTimeoutMs?: number;
   skillTrash?: (path: string) => string;
   runnerPackagesDir?: string;
+  runnerFeedUpstreamBase?: string | null;
+  runnerFeedFetch?: typeof fetch;
   webOrigin?: string;
   trustedProxies?: ReadonlySet<string>;
   loopbackOwner?: boolean;

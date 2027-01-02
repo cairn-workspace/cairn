@@ -33,6 +33,7 @@ import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import {
   buildRemoteRoutes,
   buildRunnerFallbackUrls,
+  pickPreferredPairingOrigin,
   readTailscaleServeStatus,
 } from '../lib/remote-routes.js';
 import { isDirectLoopbackPeer, requestPeerOf } from '../lib/request-origin.js';
@@ -42,6 +43,7 @@ import { provenDeviceKey } from '../machines/machine-credential.js';
 import {
   confirmEnrollment,
   createEnrollment,
+  lookupPendingEnrollment,
   pollEnrollment,
   publishEnrollmentsChanged,
   publishEnrollmentsChangedAtExpiry,
@@ -80,18 +82,22 @@ import { oarStreamStoreOf, oarWorkerDispatchOf, oarWorkerTodoSyncDepsOf } from '
 
 export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRouteHelpers) {
   const { deps, me, executeMachineCommand } = helpers;
-  const computeFallbackServerUrls = async (serverUrl: string): Promise<string[]> => {
+  const resolveRemoteRoutes = async () => {
     const r = ctx.remote;
-    if (r === undefined) return [];
+    if (r === undefined) return null;
     const tailscaleServeJson = r.tailscaleServeStatus
       ? await r.tailscaleServeStatus().catch(() => null)
       : await readTailscaleServeStatus().catch(() => null);
-    const remoteRoutes = buildRemoteRoutes(r.environmentId, {
+    return buildRemoteRoutes(r.environmentId, {
       listenHost: r.listenHost,
       listenPort: r.listenPort,
       interfaces: (r.networkInterfaces ?? networkInterfaces)(),
       tailscaleServeJson,
     });
+  };
+  const computeFallbackServerUrls = async (serverUrl: string): Promise<string[]> => {
+    const remoteRoutes = await resolveRemoteRoutes();
+    if (remoteRoutes === null) return [];
     return buildRunnerFallbackUrls(serverUrl, remoteRoutes.routes);
   };
 
@@ -188,8 +194,15 @@ export function createMachinePresenceRoutes(ctx: AppContext, helpers: MachineRou
     .post(MACHINE_API_ROUTES.enrollConfirm, zodJson(machineEnrollConfirmBodySchema), async (c) => {
       c.header('cache-control', 'no-store');
       const body = c.req.valid('json');
-      const serverUrl = originOf(c, ctx.trustedProxies);
-      const fallbackServerUrls = await computeFallbackServerUrls(serverUrl);
+      const callerOrigin = originOf(c, ctx.trustedProxies);
+      const pending = lookupPendingEnrollment(ctx.enrollments, body);
+      const remoteRoutes = await resolveRemoteRoutes();
+      const serverUrl =
+        pending?.fromLocalHost === false && remoteRoutes !== null
+          ? (pickPreferredPairingOrigin(remoteRoutes.routes, callerOrigin) ?? callerOrigin)
+          : callerOrigin;
+      const fallbackServerUrls =
+        remoteRoutes !== null ? buildRunnerFallbackUrls(serverUrl, remoteRoutes.routes) : [];
       const machine = confirmEnrollment(deps, ctx.enrollments, {
         ...('enrollId' in body ? { enrollId: body.enrollId } : { code: body.code }),
         teamId: ctx.team.id,

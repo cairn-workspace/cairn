@@ -1,14 +1,16 @@
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
+import { resolveUpdateFeedBase } from '@cairn/shared';
 import { Hono } from 'hono';
 import { requestOrigin } from '../lib/request-origin.js';
 import { buildInstallRunnerScript } from '../machines/install-runner-script.js';
 import {
+  hydrateRunnerPackages,
   RUNNER_FEED_PREFIX,
   RUNNER_FEED_TAG,
   RUNNER_MANIFEST_NAME,
-  readRunnerPackages,
+  type RunnerPackages,
 } from '../machines/runner-packages.js';
 import type { AppContext } from '../system/context.js';
 
@@ -17,6 +19,7 @@ const ARCHIVE_NAME = /^cairn-runner-[0-9A-Za-z.+-]+\.tar\.gz$/;
 
 /** Public, like the install script itself: a new computer has no credential yet. */
 export function createRunnerInstallRoutes(ctx: AppContext) {
+  const inflightHydrations = new Map<string, Promise<RunnerPackages>>();
   return new Hono()
     .get('/install-runner.sh', (c) => {
       const script = buildInstallRunnerScript(requestOrigin(c, ctx.webOrigin, ctx.trustedProxies));
@@ -25,12 +28,24 @@ export function createRunnerInstallRoutes(ctx: AppContext) {
         'cache-control': 'no-store',
       });
     })
-    .get(`${FEED_ROOT}/:file`, (c) => {
-      const packages = readRunnerPackages(ctx.runnerPackagesDir);
+    .get(`${FEED_ROOT}/:file`, async (c) => {
+      const file = c.req.param('file');
+      const upstreamBase =
+        ctx.runnerFeedUpstreamBase !== undefined
+          ? ctx.runnerFeedUpstreamBase
+          : resolveUpdateFeedBase().releasesBase;
+      const requestedArchive =
+        file !== RUNNER_MANIFEST_NAME && ARCHIVE_NAME.test(file) ? file : undefined;
+      const packages = await hydrateRunnerPackages({
+        dir: ctx.runnerPackagesDir,
+        upstreamBase,
+        inflight: inflightHydrations,
+        ...(ctx.runnerFeedFetch !== undefined ? { fetchImpl: ctx.runnerFeedFetch } : {}),
+        ...(requestedArchive !== undefined ? { archiveName: requestedArchive } : {}),
+      });
       if (!packages.ok) {
         return c.json({ error: `no runner packages: ${packages.reason}` }, 503);
       }
-      const file = c.req.param('file');
       if (file === RUNNER_MANIFEST_NAME) {
         return c.json(packages.manifest, 200, { 'cache-control': 'no-cache' });
       }
