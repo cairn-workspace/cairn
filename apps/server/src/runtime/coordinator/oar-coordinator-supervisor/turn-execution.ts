@@ -11,10 +11,7 @@ import {
   type StepActivity,
 } from '@cairn/shared';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
-import {
-  classifyPromptCacheTurn,
-  computePromptPrefixSnapshot,
-} from '@cairn/shared/prompt-cache-audit';
+import { classifyPromptCacheTurn } from '@cairn/shared/prompt-cache-audit';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { noteModelFailure } from '../../../accounts/providers/model-liveness.js';
 import {
@@ -67,6 +64,7 @@ import {
   isThinkingSignatureMismatchError,
 } from './prompts.js';
 import {
+  buildCoordinatorPrefixSnapshot,
   clearBackgroundCompactionTimer,
   moveThreadToAccount,
   recordCoordinatorUsage,
@@ -1144,14 +1142,7 @@ export async function executeTurn(
     const droppedSuggestedRepliesCount = repliesTail.takeDroppedCount();
     const summaryTokenUsage = buildMessageTokenUsage(turnUsage);
     if (summaryTokenUsage.total > 0) {
-      const currSnapshot = computePromptPrefixSnapshot({
-        sentAt: nowMs(),
-        modelKey: managed.model ?? managed.runtime,
-        effort: managed.effort ?? null,
-        systemPrompt: managed.openedSystemPrompt,
-        tools: managed.currentToolSnapshot,
-        messages: [],
-      });
+      const currSnapshot = buildCoordinatorPrefixSnapshot(managed, nowMs());
       const prevSnapshot = state.lastCacheAuditSnapshotByThread.get(managed.threadId) ?? null;
       state.cacheAudit.record(
         classifyPromptCacheTurn({

@@ -9,6 +9,10 @@ import {
   compactionThresholdsForRole,
   type MachineAccountEntry,
 } from '@cairn/shared';
+import {
+  computePromptPrefixSnapshot,
+  type PromptPrefixSnapshot,
+} from '@cairn/shared/prompt-cache-audit';
 import { eq, sql } from 'drizzle-orm';
 import { upsertTokenUsageWithCost } from '../../../accounts/providers/token-usage-cost.js';
 import { chiefTurnUsage, session } from '../../../db/schema.js';
@@ -1129,4 +1133,18 @@ export function recordCoordinatorUsage(
     cacheWrite: deltaCw,
     cacheWrite1h: deltaCw1h,
   };
+}
+
+export function buildCoordinatorPrefixSnapshot(
+  managed: ManagedThreadSession,
+  sentAt: number,
+): PromptPrefixSnapshot {
+  return computePromptPrefixSnapshot({
+    sentAt,
+    modelKey: managed.model ?? managed.runtime,
+    effort: managed.effort ?? null,
+    systemPrompt: managed.openedSystemPrompt,
+    tools: managed.currentToolSnapshot,
+    messages: [],
+  });
 }
