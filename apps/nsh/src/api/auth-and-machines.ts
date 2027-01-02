@@ -528,8 +528,8 @@ export async function fetchTailnetPeers(host: HostConfig): Promise<TailnetDiscov
 export async function startTailnetBootstrapJob(
   host: HostConfig,
   body: { peerId: string; loginUser?: string },
-): Promise<{ id?: string; status?: string }> {
-  return cairnFetch<{ id?: string; status?: string }>(host, remoteTailnetJobsPath(), {
+): Promise<TailnetBootstrapJobInfo> {
+  return cairnFetch<TailnetBootstrapJobInfo>(host, remoteTailnetJobsPath(), {
     method: "POST",
     body,
   });

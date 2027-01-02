@@ -1,5 +1,9 @@
 import type { HarnessDegradation, RawEvent } from '@cairn/oar-runtime';
 import type { MessageTokenUsage, SecretBox, UserRecord } from '@cairn/shared';
+import type {
+  createPromptCacheAuditLog,
+  PromptPrefixSnapshot,
+} from '@cairn/shared/prompt-cache-audit';
 import type { Logger } from 'pino';
 import type { ProviderCredentialStateMachine } from '../../../accounts/providers/provider-state-machine.js';
 import type { Db } from '../../../db/client.js';
@@ -108,8 +112,6 @@ export interface OarCoordinatorSupervisorDeps {
   readonly now?: () => number;
   readonly isThreadBusy?: (threadId: string) => boolean;
   readonly env?: Record<string, string | undefined>;
-  readonly preTtlIdleLeadMs?: number;
-  readonly preTtlIdleDelayOverrideMs?: number;
   readonly modelChangeSettleMs?: number;
   readonly shadowCompactionTimeoutMs?: number;
   readonly askUserParkMs?: number;
@@ -137,7 +139,7 @@ export interface QueuedTurn {
 
 export interface CoordinatorCompactionRecord {
   readonly route: 'handoff';
-  readonly trigger: 'context_overflow' | 'context_threshold' | 'idle_pre_ttl';
+  readonly trigger: 'context_overflow' | 'context_threshold';
   readonly flush: 'done' | 'failed' | 'skipped_overflow';
 }
 
@@ -182,12 +184,12 @@ export interface ManagedThreadSession {
   lastTurnCacheRead?: number;
   lastTurnCacheWrite?: number;
   lastTurnCacheWrite1h?: number;
-  idleCompactTimer: ReturnType<typeof setTimeout> | null;
   backgroundCompactTimer: ReturnType<typeof setTimeout> | null;
   live: LiveCoordinatorSession;
   pendingHandoff: { readonly since: number | null } | null;
   pendingToolsChangedNotice: string | null;
   currentToolSnapshot: readonly string[];
+  openedSystemPrompt: string | null;
   /** When this session last called a tool, or null. An account can lose its tools at any time. */
   toolCallAt: number | null;
   compactDue: boolean;
@@ -262,6 +264,8 @@ export interface SupervisorState {
   readonly deps: OarCoordinatorSupervisorDeps;
   readonly registry: CoordinatorRuntimeRegistry;
   readonly ttftMetrics: ReturnType<typeof createTtftMetricsTracker>;
+  readonly cacheAudit: ReturnType<typeof createPromptCacheAuditLog>;
+  readonly lastCacheAuditSnapshotByThread: Map<string, PromptPrefixSnapshot>;
   readonly lifecycleStore: CoordinatorLifecycleStore;
   readonly defaultRuntime: CoordinatorHarnessRuntime;
   readonly loadAppendSystemPrompt: AppendSystemPromptLoader;

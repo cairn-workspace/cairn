@@ -150,7 +150,7 @@ export function turnFailureOf(content: unknown): TurnErrorSource | null {
 export function turnFailureText(
   error: TurnErrorSource,
   opts?: { role?: TurnRole; resetsAt?: string },
-): { kind: TurnErrorKind; title: string; why: string; swap: boolean } {
+): { kind: TurnErrorKind; title: string; back: string; why: string; swap: boolean } {
   const copy = turnErrorCopy(error, true, opts?.role ?? "coordinator");
   const vars: Record<string, string> = { ...copy.vars, provider: (error.provider ? providerName(error.provider) : "") || t("format.thisProvider") };
   const fill = (text: string) => text.replace(/\{(\w+)\}/g, (_, name: string) => vars[name] ?? "");
@@ -165,10 +165,22 @@ export function turnFailureText(
   const day = at !== null && at.toDateString() !== new Date().toDateString() ? `${at.getMonth() + 1}/${at.getDate()} ` : "";
   return {
     kind: copy.kind,
-    title: at !== null ? t("format.turnResumeAt", { title: fill(copy.title), day, time: formatTimeShort(at.getTime()) }) : fill(copy.title),
+    title: copy.kind === "quota" ? t("format.quotaUsedUp") : at !== null ? t("format.turnResumeAt", { title: fill(copy.title), day, time: formatTimeShort(at.getTime()) }) : fill(copy.title),
+    back: copy.kind === "quota" && at !== null ? t("format.turnResumeAt", { title: "", day, time: formatTimeShort(at.getTime()) }).replace(/^[，,\s]+/, "") : "",
     why: at !== null ? "" : fill(copy.why),
     swap: copy.actions.includes("swap") || copy.actions.includes("pick"),
   };
+}
+
+export function isQuotaFailure(message: string, info?: { failure?: string; code?: string; provider?: string }): boolean {
+  const failureCode = info?.failure || info?.code;
+  return (
+    turnErrorCopy(
+      { message, ...(failureCode ? { failureCode } : {}), ...(info?.provider ? { provider: info.provider } : {}) },
+      true,
+      "worker",
+    ).kind === "quota"
+  );
 }
 
 export function extractRunnerOfflineNotice(content: unknown): RunnerOfflineContent | null {

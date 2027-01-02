@@ -42,12 +42,13 @@ export interface PreparedShadowSession<TLive> {
   readonly written?: WrittenSummary;
   readonly route: 'handoff';
   readonly memoryPrefixKey?: string;
+  readonly appendSystemPrompt?: string | null;
   readonly onDiscard?: () => void;
 }
 
 export interface ShadowCompactionSlot<TLive> {
   state: 'preparing' | 'ready';
-  readonly trigger: 'context_threshold' | 'idle_pre_ttl';
+  readonly trigger: 'context_threshold';
   readonly startedAt: number;
   readonly incrementalTurns: ShadowIncrementalTurn[];
   readonly abortController: AbortController;

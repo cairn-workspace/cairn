@@ -307,7 +307,7 @@ test("stopping, failing and waiting each settle the live trace without a reload"
   await app.waitFor("命令已停止");
   expect(app.shows("正在运行命令")).toBe(false);
   await app.press("worker-row-t2");
-  await app.waitFor("模型额度用完了");
+  await app.waitFor("额度用完了");
   expect(app.shows("用哪个分支？")).toBe(true);
   expect(app.shows("正在运行命令")).toBe(false);
   await app.press("oar-error-detail-oar-2-1-3");
@@ -592,12 +592,15 @@ test("a turn that could not run says why under the message, and can be retried o
     },
   });
   await app.waitFor("turn-failure");
-  expect(app.texts().join(" ")).toContain("Antigravity 的额度用完了，");
+  expect(app.texts().join(" ")).toContain("额度用完了");
   expect(app.texts().join(" ")).not.toContain("现在要用");
   const at = `${String(back.getHours()).padStart(2, "0")}:${String(back.getMinutes()).padStart(2, "0")} 恢复`;
-  expect(app.texts().some((text) => text.includes(at))).toBe(true);
+  expect(app.texts().some((text) => text.includes(at))).toBe(false);
+  await app.press("turn-failure-detail");
+  await app.waitUntil(() => app.texts().some((text) => text.includes(at)));
   const line = app.layout("turn-failure")!;
-  for (const action of ["turn-failure-swap", "turn-failure-retry"]) {
+  expect(app.shows("turn-failure-swap")).toBe(false);
+  for (const action of ["turn-failure-retry"]) {
     const at = app.layout(action)!;
     expect(at.y >= line.y && at.y + at.height <= line.y + line.height).toBe(true);
   }
@@ -682,7 +685,7 @@ test("a failed turn offers the model list", async () => {
     },
     "GET *api/conversations/*": {
       status: 200,
-      body: { messages: [failedTurn("e1", "Coordinator quota exhausted on every account")] },
+      body: { messages: [failedTurn("e1", "Upstream gateway returned HTTP 502 while streaming response")] },
     },
   });
   await app.press("turn-failure-swap");

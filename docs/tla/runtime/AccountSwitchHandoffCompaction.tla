@@ -1,6 +1,6 @@
 ---- MODULE AccountSwitchHandoffCompaction ----
 \* Formal decision model for the single-source role compaction and handoff engine:
-\*   packages/shared/src/compaction-policy.ts (compactionThresholdsForRole)
+\*   packages/shared/src/contracts/compaction-policy.ts (compactionThresholdsForRole)
 \*   packages/oar-runtime/src/engine/adapter-helpers.ts (forkOarRuntimeSession)
 \*   apps/server/src/runtime/conversations/shadow-compaction.ts
 \*   apps/server/src/runtime/conversations/role-compaction.ts
@@ -9,17 +9,15 @@
 \*   apps/server/src/runtime/oar/oar-session-handoff.ts
 \*   packages/oar-runtime/src/adapter.ts
 \*
-\* Coordinator and Worker share one zero-blocking Fork-first shadow compaction model:
-\* Path 1 forks via forkOarRuntimeSession (warm KV cache); Path 2 falls back to a
-\* shadow/server summarizer on fork_unsupported or exhausted/switched accounts.
+\* Coordinator and Worker share one zero-blocking shadow compaction model:
+\* Coordinator prefers Path 1 (fork via forkOarRuntimeSession with warm KV cache)
+\* and falls back to Path 2 (shadow/server summarizer); Worker runs Path 2.
 \* Neither path blocks the live main session or drops concurrent incremental turns.
 \* Mut selects negative controls:
 \*   "summarizeOnExhausted"      runs summary on the exhausted old worker account
 \*   "lightPromptOnCold"         sends light continue prompt on cold/fresh open
 \*   "lightPromptWithFollowup"   sends light continue prompt when owner follow-up queued
 \*   "dropIncrementalTurns"      swaps without appending incremental turns
-\*   "disableWorkerIdleTtl"         turns off idle_pre_ttl for awaiting-human Worker
-\*   "armIdleTtlForCompletedWorker" arms idle_pre_ttl for completed warm_idle Worker
 \*   "swapWhileBusy"             applies shadow swap while a turn is in flight
 \*   "blockMainOnFork"           locks the main session during shadow/fork compaction
 
@@ -29,7 +27,7 @@ CONSTANT Mut
 
 Roles == {"coordinator", "worker"}
 Phases == {"init", "preparing", "ready", "applied", "done"}
-Triggers == {"context_threshold", "idle_pre_ttl"}
+Triggers == {"context_threshold"}
 ForkModes == {"none", "path1_fork", "path2_shadow"}
 
 VARIABLES
@@ -41,16 +39,13 @@ VARIABLES
   turnBusy,
   incrementalArrived,
   incrementalIncluded,
-  workerAwaitingHuman,
-  workerIdleTtlEnabled,
   sameNative,
   hasFollowup,
   lightSent,
   summarizedOnOldWorker
 
 vars == <<phase, role, trigger, forkMode, mainBlocked, turnBusy, incrementalArrived,
-          incrementalIncluded, workerAwaitingHuman, workerIdleTtlEnabled, sameNative, hasFollowup,
-          lightSent, summarizedOnOldWorker>>
+          incrementalIncluded, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
 
 TypeOK ==
   /\ phase \in Phases
@@ -61,25 +56,21 @@ TypeOK ==
   /\ turnBusy \in BOOLEAN
   /\ incrementalArrived \in BOOLEAN
   /\ incrementalIncluded \in BOOLEAN
-  /\ workerAwaitingHuman \in BOOLEAN
-  /\ workerIdleTtlEnabled \in BOOLEAN
   /\ sameNative \in BOOLEAN
   /\ hasFollowup \in BOOLEAN
   /\ lightSent \in BOOLEAN
   /\ summarizedOnOldWorker \in BOOLEAN
 
 Init ==
-  /\ \E r \in Roles, t \in Triggers, awaiting \in BOOLEAN :
+  /\ \E r \in Roles, t \in Triggers :
        /\ role = r
        /\ trigger = t
-       /\ workerAwaitingHuman = awaiting
   /\ phase = "init"
   /\ forkMode = "none"
   /\ mainBlocked = FALSE
   /\ turnBusy = TRUE
   /\ incrementalArrived = FALSE
   /\ incrementalIncluded = FALSE
-  /\ workerIdleTtlEnabled = (IF role = "worker" THEN workerAwaitingHuman ELSE TRUE)
   /\ sameNative = FALSE
   /\ hasFollowup = FALSE
   /\ lightSent = FALSE
@@ -91,14 +82,8 @@ PrepareShadow ==
        /\ trigger' = t
        /\ forkMode' = fm
        /\ mainBlocked' = (Mut = "blockMainOnFork")
-       /\ workerIdleTtlEnabled' =
-            IF role = "worker" THEN
-              IF Mut = "disableWorkerIdleTtl" THEN FALSE
-              ELSE IF Mut = "armIdleTtlForCompletedWorker" THEN TRUE
-              ELSE workerAwaitingHuman
-            ELSE TRUE
        /\ phase' = "preparing"
-       /\ UNCHANGED <<role, turnBusy, incrementalArrived, incrementalIncluded, workerAwaitingHuman, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
+       /\ UNCHANGED <<role, turnBusy, incrementalArrived, incrementalIncluded, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
 
 ConcurrentTurnFinishes ==
   /\ phase \in {"preparing", "ready"}
@@ -106,26 +91,26 @@ ConcurrentTurnFinishes ==
   /\ incrementalArrived = FALSE
   /\ incrementalArrived' = TRUE
   /\ turnBusy' = FALSE
-  /\ UNCHANGED <<phase, role, trigger, forkMode, mainBlocked, incrementalIncluded, workerAwaitingHuman, workerIdleTtlEnabled, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
+  /\ UNCHANGED <<phase, role, trigger, forkMode, mainBlocked, incrementalIncluded, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
 
 NextTurnStarts ==
   /\ phase \in {"preparing", "ready"}
   /\ mainBlocked = FALSE
   /\ turnBusy' = TRUE
-  /\ UNCHANGED <<phase, role, trigger, forkMode, mainBlocked, incrementalArrived, incrementalIncluded, workerAwaitingHuman, workerIdleTtlEnabled, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
+  /\ UNCHANGED <<phase, role, trigger, forkMode, mainBlocked, incrementalArrived, incrementalIncluded, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
 
 ShadowReady ==
   /\ phase = "preparing"
   /\ phase' = "ready"
   /\ summarizedOnOldWorker' = (Mut = "summarizeOnExhausted")
-  /\ UNCHANGED <<role, trigger, forkMode, mainBlocked, turnBusy, incrementalArrived, incrementalIncluded, workerAwaitingHuman, workerIdleTtlEnabled, sameNative, hasFollowup, lightSent>>
+  /\ UNCHANGED <<role, trigger, forkMode, mainBlocked, turnBusy, incrementalArrived, incrementalIncluded, sameNative, hasFollowup, lightSent>>
 
 ApplyShadow ==
   /\ phase = "ready"
   /\ (turnBusy = FALSE \/ Mut = "swapWhileBusy")
   /\ phase' = "applied"
   /\ incrementalIncluded' = (Mut /= "dropIncrementalTurns")
-  /\ UNCHANGED <<role, trigger, forkMode, mainBlocked, turnBusy, incrementalArrived, workerAwaitingHuman, workerIdleTtlEnabled, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
+  /\ UNCHANGED <<role, trigger, forkMode, mainBlocked, turnBusy, incrementalArrived, sameNative, hasFollowup, lightSent, summarizedOnOldWorker>>
 
 AccountSwitch ==
   /\ phase = "init"
@@ -142,7 +127,7 @@ AccountSwitch ==
        /\ hasFollowup' = effFollowup
        /\ lightSent' = effLight
        /\ summarizedOnOldWorker' = (Mut = "summarizeOnExhausted")
-       /\ UNCHANGED <<role, trigger, mainBlocked, turnBusy, incrementalArrived, incrementalIncluded, workerAwaitingHuman, workerIdleTtlEnabled>>
+       /\ UNCHANGED <<role, trigger, mainBlocked, turnBusy, incrementalArrived, incrementalIncluded>>
 
 Next == PrepareShadow \/ ConcurrentTurnFinishes \/ NextTurnStarts \/ ShadowReady \/ ApplyShadow \/ AccountSwitch
 Spec == Init /\ [][Next]_vars
@@ -152,7 +137,6 @@ InvLightPromptOnlyOnNativeResume == (lightSent => (sameNative /\ phase = "done")
 InvOwnerFollowupNeverDropped == (hasFollowup => ~lightSent)
 InvIncrementalTurnsPreserved == (phase = "applied" /\ incrementalArrived => incrementalIncluded)
 InvSwapOnlyWhenIdle == (phase = "applied" => ~turnBusy)
-InvWorkerIdlePreTtlEnabled == (role = "worker" => workerIdleTtlEnabled = workerAwaitingHuman)
 InvMainNeverBlocked == mainBlocked = FALSE
 
 =============================================================================

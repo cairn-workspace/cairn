@@ -14,7 +14,8 @@ import {
   WORKSPACE_CHECKOUT_STREAM_TYPE,
   workspaceCheckoutOfStreamPayload,
 } from "../../../../packages/shared/src/protocol/stream-workspace-checkout";
-import { extractCoordinatorBriefing, ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/protocol/task-request";
+import { isQuotaFailure } from "./format";
+import { carriesOwnerWords, extractCoordinatorBriefing, ownerWordsOfWorkerPrompt } from "../../../../packages/shared/src/protocol/task-request";
 import { NEEDS_OWNER_LABEL } from "../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import { withoutRepliesTail } from "../../../../packages/shared/src/protocol/replies-tail";
 import {
@@ -38,7 +39,6 @@ import {
   isSystemContinuationPromptRecord,
   stepMark,
   taskCheckoutBranch,
-  taskReceiptChangedFiles,
   traceItemOfLifecycleNotice,
 } from "./work-trace-tools";
 import {
@@ -64,7 +64,6 @@ export {
   describeTool,
   stepMark,
   taskCheckoutBranch,
-  taskReceiptChangedFiles,
   type StepTokenUsage,
   type SystemInputKind,
   type TraceItem,
@@ -617,6 +616,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false, prev
         kind: rec.kind,
         title: str(p.title),
         ...(sender ? { sender } : {}),
+        ...(sender === "coordinator" && !carriesOwnerWords(text) ? { coordinatorOnly: true } : {}),
         ...(systemKind ? { systemKind } : {}),
         ...(briefing ? { briefing } : {}),
         ...(questionAnswer ? { questionAnswer } : {}),
@@ -659,15 +659,20 @@ export function groupOarRecords(records: OarStreamRecord[], active = false, prev
     const closing = out[outIndex + 1]?.kind !== "assistant";
     const leftover = closing && previous?.kind === "assistant" && steps.every((s) => s.kind === "thinking");
     if (leftover && !live) continue;
+    let report: TraceItem | undefined;
     if (previous?.kind === "assistant" && !settledAssistantItems.has(previous) && !leftover && steps.length > 0) {
-      steps.unshift({
-        key: previous.key,
-        kind: "note",
-        title: "",
-        detail: previous.text,
-        icon: "search",
-      });
       rows.pop();
+      if (steps.find((step) => step.kind === "tool")?.tool === "askUser") {
+        report = previous;
+      } else {
+        steps.unshift({
+          key: previous.key,
+          kind: "note",
+          title: "",
+          detail: previous.text,
+          icon: "search",
+        });
+      }
     }
     const prior = rows.at(-1);
     if (
@@ -687,6 +692,8 @@ export function groupOarRecords(records: OarStreamRecord[], active = false, prev
       if (live) item.state = "active";
       rows.push(item);
     }
+    // What is written right before a question is what the question is about, so it stays in the conversation.
+    if (report) rows.push(report);
   }
   return previous ? reconcileTraceItems(previous, rows) : rows;
 }
@@ -1141,4 +1148,32 @@ export function interleaveCoordinatorWork<M>(
     });
   }
   return rows;
+}
+
+/**
+ * One notice per quota stop. A failed try after "continue" replaces the notice before it, an account switch explains
+ * itself, and the live notice at the end of a task stands for the last one.
+ */
+export function oneQuotaNotice<T>(
+  items: readonly T[],
+  roleOf: (item: T) => "quota" | "switch" | "progress" | "other",
+  liveNotice = false,
+): T[] {
+  let covered = liveNotice;
+  const out: T[] = [];
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const item = items[i]!;
+    const role = roleOf(item);
+    if (role === "quota" && covered) continue;
+    if (role === "quota" || role === "switch") covered = true;
+    else if (role === "progress") covered = false;
+    out.push(item);
+  }
+  return out.reverse();
+}
+
+export function quotaRoleOf(item: TraceItem): "quota" | "switch" | "progress" | "other" {
+  if (item.kind === "error") return isQuotaFailure(item.text, item.errorInfo) ? "quota" : "other";
+  if (item.kind === "account_switch") return "switch";
+  return item.kind === "assistant" || item.kind === "work" ? "progress" : "other";
 }

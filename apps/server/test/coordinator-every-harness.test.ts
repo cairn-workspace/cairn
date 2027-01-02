@@ -172,7 +172,7 @@ describe.each(HARNESSES)('%s', (harness) => {
     expect(summaries()).toEqual([]);
     expect((await say(supervisor, other, 'go on')).text).toContain('SUMMARY');
     await say(supervisor, harness, 'back again');
-    await supervisor.compactThread(THREAD, 'idle_pre_ttl');
+    await supervisor.compactThread(THREAD, 'context_threshold');
     await expect.poll(summaries, { timeout: 5_000 }).toEqual(['model', 'model']);
     expect(heard.findLast((entry) => isSummary(entry.text))?.harness).toBe(harness);
   });

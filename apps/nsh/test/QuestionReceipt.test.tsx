@@ -180,5 +180,6 @@ test("answering a coordinator ask_user card closes cleanly, refreshes bootstrap,
   await app.waitUntil(() => scenario.bootstrapHits() > hitsBefore);
   expect(app.shows("settled-receipt-ask-coord-1")).toBe(false);
   expect(app.shows("quick-replies")).toBe(true);
-  expect(app.texts().join(" ")).toContain("Beta");
+  await app.press("question-receipt-toggle-ask-coord-1");
+  await app.waitUntil(() => app.texts().join(" ").includes("Beta"));
 });

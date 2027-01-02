@@ -15,12 +15,12 @@ function fileCounts(file: ChangedFileEntry) {
   return (
     <View class="flex-row items-center gap-1.5 shrink-0">
       <If when={file.additions > 0}>
-        <Text class="font-mono text-[12px] text-status-running" style={TABULAR_STYLE}>
+        <Text class="text-[12px] text-status-running" style={TABULAR_STYLE}>
           {`+${file.additions}`}
         </Text>
       </If>
       <If when={file.deletions > 0}>
-        <Text class="font-mono text-[12px] text-status-error" style={TABULAR_STYLE}>
+        <Text class="text-[12px] text-status-error" style={TABULAR_STYLE}>
           {`−${file.deletions}`}
         </Text>
       </If>
@@ -60,15 +60,15 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
             content={
               <View
                 testID="files-changed-list"
-                style={{ opacity: listOpacity, borderCurve: "continuous" }}
-                class="mt-1.5 mb-1 min-w-0 overflow-hidden rounded-[12px] border-[0.5px] border-hairline bg-card"
+                style={{ opacity: listOpacity }}
+                class="mt-0.5 min-w-0"
               >
                 <Each of={props.files} key={(f) => f.path}>
                   {(file) => {
                     const hasDiff = () => file().diffLines.length > 0;
                     const diffOpen = () => openDiffPath() === file().path;
                     return (
-                      <View class="w-full border-b-[0.5px] border-hairline/70 last:border-b-0">
+                      <View class="w-full">
                         <If when={hasDiff()}>
                           <Collapsible
                             class="w-full"
@@ -77,7 +77,8 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
                             content={
                               <View
                                 testID={`files-changed-diff-${file().name}`}
-                                class="w-full border-t-[0.5px] border-hairline/70 bg-code-surface"
+                                style={{ borderCurve: "continuous" }}
+                                class="my-1 w-full overflow-hidden rounded-[8px] bg-code-surface"
                               >
                                 <AppScroll style={{ maxHeight: 240 }} contentClass="py-1.5">
                                   <Each
@@ -108,7 +109,7 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
                             }
                           >
                             <View
-                              class={`group w-full flex-row items-center gap-1 pr-2 ${
+                              class={`group w-full flex-row items-center gap-1 rounded-[7px] pr-2 ${
                                 diffOpen() ? "bg-foreground/[0.03]" : "hover:bg-foreground/[0.055]"
                               }`}
                             >
@@ -119,17 +120,17 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
                                   holdTraceScroll();
                                   openDiffPath.set(diffOpen() ? null : file().path);
                                 }}
-                                class="min-w-0 flex-1 flex-row items-center gap-2 pl-2 pr-1 py-2 active:bg-foreground/[0.14]"
+                                class="min-w-0 flex-1 flex-row items-center gap-2 rounded-[7px] pl-2 pr-1 py-1 active:bg-foreground/[0.14]"
                               >
                                 <Text
-                                  class="shrink-0 font-mono text-[12px] font-medium text-foreground/90"
+                                  class="shrink-0 text-[13px] text-foreground"
                                   style={{ numberOfLines: 1 }}
                                 >
                                   {file().name}
                                 </Text>
                                 <If when={Boolean(file().dir)}>
                                   <Text
-                                    class="min-w-0 flex-1 font-mono text-[12px] text-muted-foreground/75"
+                                    class="min-w-0 flex-1 text-[12px] text-muted-foreground"
                                     style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}
                                   >
                                     {file().dir}
@@ -169,17 +170,17 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
                         <If when={!hasDiff()}>
                           <View
                             testID={`files-changed-row-${file().name}`}
-                            class="w-full flex-row items-center gap-2 px-2 py-2"
+                            class="w-full flex-row items-center gap-2 px-2 py-1"
                           >
                             <Text
-                              class="shrink-0 font-mono text-[12px] font-medium text-foreground/90"
+                              class="shrink-0 text-[13px] text-foreground"
                               style={{ numberOfLines: 1 }}
                             >
                               {file().name}
                             </Text>
                             <If when={Boolean(file().dir)}>
                               <Text
-                                class="min-w-0 flex-1 font-mono text-[12px] text-muted-foreground/75"
+                                class="min-w-0 flex-1 text-[12px] text-muted-foreground"
                                 style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }}
                               >
                                 {file().dir}
@@ -211,12 +212,12 @@ export function FilesChangedCard(props: { files: ChangedFileEntry[]; fresh?: boo
               <Text class={TRACE_ROW_LABEL}>{traceText().filesChanged(props.files.length)}</Text>
               <View class="flex-row items-center gap-1.5 shrink-0">
                 <If when={totalAdd() > 0}>
-                  <Text class="font-mono text-[12px] text-status-running" style={TABULAR_STYLE}>
+                  <Text class="text-[12px] text-status-running" style={TABULAR_STYLE}>
                     {`+${totalAdd()}`}
                   </Text>
                 </If>
                 <If when={totalDel() > 0}>
-                  <Text class="font-mono text-[12px] text-status-error" style={TABULAR_STYLE}>
+                  <Text class="text-[12px] text-status-error" style={TABULAR_STYLE}>
                     {`−${totalDel()}`}
                   </Text>
                 </If>
