@@ -321,6 +321,11 @@ function PanelKeys(props: {
   onReturnToOptions?: () => void;
 }) {
   const scopeActive = () => isQuestionShortcutScopeActive(props.shortcutTargetKind);
+  const answer = () => {
+    if (mediaViewer() !== null || props.session.busy() || !scopeActive()) return;
+    if (props.onAnswer) props.onAnswer();
+    else props.session.submit("");
+  };
   cleanup(
     keymap.bind(
       {
@@ -328,11 +333,8 @@ function PanelKeys(props: {
           if (mediaViewer() !== null || !scopeActive()) return;
           props.session.dismiss();
         },
-        enter: () => {
-          if (mediaViewer() !== null || props.session.busy() || !scopeActive()) return;
-          if (props.onAnswer) props.onAnswer();
-          else props.session.submit("");
-        },
+        enter: answer,
+        "mod+enter": answer,
       },
       { when: "always" },
     ),
