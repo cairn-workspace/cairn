@@ -1,5 +1,4 @@
-import { type ChildProcess, spawnSync } from 'node:child_process';
-import { EventEmitter } from 'node:events';
+import { ChildProcess, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -148,12 +147,9 @@ describe('AcpProcess.dispose shutdown timer ref parity', () => {
   );
 
   it('keeps win32 grace timer refd and clears it in finally', async () => {
-    const fakeChild = Object.assign(new EventEmitter(), {
-      pid: 424242,
-      exitCode: null,
-      signalCode: null,
-      kill: vi.fn(),
-    }) as unknown as ChildProcess;
+    const fakeChild = new ChildProcess();
+    Object.defineProperty(fakeChild, 'pid', { value: 424242, configurable: true });
+    fakeChild.kill = vi.fn();
 
     const observedTimers: NodeJS.Timeout[] = [];
     const realSetTimeout = globalThis.setTimeout;
