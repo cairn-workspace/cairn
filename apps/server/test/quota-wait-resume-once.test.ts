@@ -10,7 +10,11 @@ import {
 import { machine, session } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
-import { relayOarWorkerInput } from '../src/runtime/oar/oar-worker-dispatch.js';
+import {
+  listFollowupsWaitingTheirTurn,
+  relayOarWorkerInput,
+  withdrawQueuedFollowup,
+} from '../src/runtime/oar/oar-worker-dispatch.js';
 import { bootServer, insertMachine, req } from './helpers.js';
 
 const disposables: Array<() => void> = [];
@@ -102,13 +106,88 @@ describe('a quota-parked task continues once', () => {
       text: 'continue',
       clientMessageId: 'cm-continue',
     });
-    expect(sent).toMatchObject({ ok: true });
-    const waiting = deps.store
-      .readAll(task.workerSessionId)
-      .map((record) => record.payload as { event?: string; reason?: string })
-      .find((payload) => payload.event === 'followup_waiting_for_runner');
-    expect(waiting?.reason).toContain('quota');
-    expect(waiting?.reason).not.toContain('offline');
+    expect(sent).toMatchObject({ ok: true, queued: true });
+    expect(sent.reason).toContain('quota');
+    expect(sent.reason).not.toContain('offline');
+    expect(
+      listFollowupsWaitingTheirTurn(w.s.db, task.workerSessionId).map((f) => f.clientMessageId),
+    ).toEqual(['cm-continue']);
+    const recordsBeforeDelivery = deps.store.readAll(task.workerSessionId);
+    expect(
+      recordsBeforeDelivery.some(
+        (r) =>
+          r.kind === 'user' &&
+          (r.payload as { clientMessageId?: string })?.clientMessageId === 'cm-continue',
+      ),
+    ).toBe(false);
+    expect(
+      recordsBeforeDelivery.some(
+        (r) =>
+          r.kind === 'lifecycle' &&
+          (r.payload as { event?: string })?.event === 'followup_waiting_for_runner',
+      ),
+    ).toBe(false);
+
+    const retryStillLimited = await relayOarWorkerInput(deps, task.workerSessionId, {
+      text: 'continue',
+      clientMessageId: 'cm-continue',
+      arrival: 'interrupt',
+    });
+    expect(retryStillLimited).toMatchObject({ ok: true, queued: true });
+    expect(retryStillLimited.reason).toContain('quota');
+    expect(
+      listFollowupsWaitingTheirTurn(w.s.db, task.workerSessionId).map((f) => f.clientMessageId),
+    ).toEqual(['cm-continue']);
+
+    const tempQueued = await relayOarWorkerInput(deps, task.workerSessionId, {
+      text: 'cancel me',
+      clientMessageId: 'cm-withdraw',
+    });
+    expect(tempQueued).toMatchObject({ ok: true, queued: true });
+    expect(withdrawQueuedFollowup(w.s.db, task.workerSessionId, 'cm-withdraw')).toBe(true);
+    expect(
+      listFollowupsWaitingTheirTurn(w.s.db, task.workerSessionId).map((f) => f.clientMessageId),
+    ).toEqual(['cm-continue']);
+
+    w.s.db
+      .update(machine)
+      .set({
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          runnerProtocolVersion: RUNNER_PROTOCOL_VERSION,
+          accounts: {
+            antigravity: {
+              activeAccountId: 'acct-a',
+              accounts: [
+                {
+                  id: 'acct-a',
+                  label: 'a@cairn.test',
+                  state: 'signed-in',
+                  paused: false,
+                },
+              ],
+            },
+          },
+        },
+      })
+      .run();
+    const delivered = await relayOarWorkerInput(deps, task.workerSessionId, {
+      text: 'continue',
+      clientMessageId: 'cm-continue',
+      arrival: 'interrupt',
+    });
+    expect(delivered).toEqual({ ok: true });
+    expect(listFollowupsWaitingTheirTurn(w.s.db, task.workerSessionId)).toEqual([]);
+    expect(
+      deps.store
+        .readAll(task.workerSessionId)
+        .filter(
+          (r) =>
+            r.kind === 'user' &&
+            (r.payload as { clientMessageId?: string })?.clientMessageId === 'cm-continue',
+        ),
+    ).toHaveLength(1);
   });
 
   test('a task the owner released while the sweep waited on another task is not resumed again', async () => {
