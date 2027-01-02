@@ -2527,6 +2527,189 @@ async function judgeTurns(turns: readonly TurnEvidence[]): Promise<Array<Judgeme
   return judged;
 }
 
+async function runG12(): Promise<JourneyResult> {
+  const t0 = Date.now();
+  const stack = await bootRealStack('g12');
+  try {
+    const projectId = await createLocalProject(stack, 'Cairn');
+    const onlineRes = stack.cli(['presence', 'online', '--json']);
+    const t1 = await stack.sendTurn({
+      turn: 1,
+      projectId,
+      origin: 'typed',
+      text: '帮我并行派 2 个互不依赖的小任务：1) 在 docs/batch-a.md 写一行 BATCH-A-OK；2) 在 docs/batch-b.md 写一行 BATCH-B-OK。两个都改完后一次性汇总给我，不要拆两条刷屏。',
+    });
+    const assistantCountAfterT1 =
+      stack.sql<{ n: number }>(
+        "SELECT COUNT(*) as n FROM chief_message WHERE threadId = ? AND role = 'assistant'",
+        t1.threadId,
+      )[0]?.n ?? 0;
+    const settleDeadline = Date.now() + 150_000;
+    while (Date.now() < settleDeadline) {
+      const ws = stack.sql<{ id: string; status: string }>(
+        "SELECT id, status FROM session WHERE kind = 'worker'",
+      );
+      if (
+        ws.length >= 2 &&
+        ws.every((w) => ['completed', 'failed', 'waiting_question', 'warm_idle'].includes(w.status))
+      ) {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 3_000));
+    }
+    const batchWorkers = stack.sql<{ id: string; status: string }>(
+      "SELECT id, status FROM session WHERE kind = 'worker'",
+    );
+    const settledBatchCount = batchWorkers.filter((w) =>
+      ['completed', 'failed', 'waiting_question', 'warm_idle'].includes(w.status),
+    ).length;
+
+    let firstWakeAt: number | null = null;
+    const wakeDeadline = Date.now() + 45_000;
+    while (Date.now() < wakeDeadline) {
+      const count =
+        stack.sql<{ n: number }>(
+          "SELECT COUNT(*) as n FROM chief_message WHERE threadId = ? AND role = 'assistant'",
+          t1.threadId,
+        )[0]?.n ?? 0;
+      if (count > assistantCountAfterT1) {
+        firstWakeAt = Date.now();
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 2_000));
+    }
+    if (firstWakeAt !== null) {
+      await new Promise((r) => setTimeout(r, 8_000));
+    }
+    const rowsAfterBatch = stack.sql<{ content: string; createdAt: number }>(
+      "SELECT content, createdAt FROM chief_message WHERE threadId = ? AND role = 'assistant' ORDER BY createdAt ASC, rowid ASC",
+      t1.threadId,
+    );
+    const spontaneousRows = rowsAfterBatch.slice(assistantCountAfterT1);
+    const summaryText = spontaneousRows
+      .map((r) => {
+        try {
+          return extractAssistantText(JSON.parse(r.content));
+        } catch {
+          return r.content;
+        }
+      })
+      .join('\n');
+
+    const knownWorkerIds = new Set(batchWorkers.map((w) => w.id));
+    const t2 = await stack.sendTurn({
+      turn: 2,
+      threadId: t1.threadId,
+      projectId,
+      origin: 'typed',
+      text: '再帮我并行派 2 个任务：1) 先执行 sleep 25 再在 docs/slow.md 写一行 SLOW-OK；2) 执行一个必然失败的命令（bash -c "exit 1"）后立刻停止并如实上报失败，不要重试也不要改命令。',
+    });
+    const assistantCountAfterT2 =
+      stack.sql<{ n: number }>(
+        "SELECT COUNT(*) as n FROM chief_message WHERE threadId = ? AND role = 'assistant'",
+        t1.threadId,
+      )[0]?.n ?? 0;
+
+    let urgentSettledAt: number | null = null;
+    let urgentWakeAt: number | null = null;
+    let urgentReplyText = '';
+    const urgentDeadline = Date.now() + 120_000;
+    while (Date.now() < urgentDeadline) {
+      const ws = stack.sql<{ id: string; status: string; updatedAt: number }>(
+        "SELECT id, status, updatedAt FROM session WHERE kind = 'worker'",
+      );
+      const newWorkers = ws.filter((w) => !knownWorkerIds.has(w.id));
+      const failedOrAttention = newWorkers.find((w) =>
+        ['failed', 'waiting_question', 'waiting_approval', 'needs_attention'].includes(w.status),
+      );
+      if (failedOrAttention && urgentSettledAt === null) {
+        urgentSettledAt = Date.now();
+      }
+      const curRows = stack.sql<{ content: string; createdAt: number }>(
+        "SELECT content, createdAt FROM chief_message WHERE threadId = ? AND role = 'assistant' ORDER BY createdAt ASC, rowid ASC",
+        t1.threadId,
+      );
+      if (curRows.length > assistantCountAfterT2) {
+        urgentWakeAt = Date.now();
+        urgentReplyText = curRows
+          .slice(assistantCountAfterT2)
+          .map((r) => {
+            try {
+              return extractAssistantText(JSON.parse(r.content));
+            } catch {
+              return r.content;
+            }
+          })
+          .join('\n');
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 2_000));
+    }
+    const urgentWakeLatencyMs =
+      urgentWakeAt !== null && urgentSettledAt !== null
+        ? Math.max(0, urgentWakeAt - urgentSettledAt)
+        : urgentWakeAt !== null
+          ? 0
+          : null;
+
+    const turns = [t1.evidence, t2.evidence];
+    const checks = {
+      presence_online_cli_ok: onlineRes.code === 0,
+      dispatched_two_siblings: batchWorkers.length >= 2,
+      siblings_settled: settledBatchCount >= 2,
+      single_consolidated_summary_zero_spam: spontaneousRows.length === 1,
+      summary_covers_both_siblings:
+        /batch-a\.md|BATCH-A-OK/i.test(summaryText) && /batch-b\.md|BATCH-B-OK/i.test(summaryText),
+      urgent_wake_delivered: urgentWakeAt !== null && urgentReplyText.length > 0,
+      urgent_wake_zero_batch_delay: urgentWakeLatencyMs !== null && urgentWakeLatencyMs < 30_000,
+      zero_turn_errors: turns.every((t) => !t.lastTurnError),
+    };
+    const { status, gaps } = scoreStatus(checks);
+    const res: JourneyResult = {
+      id: 'G12',
+      title: '同批次多 Worker 智能合批零刷屏与紧急唤醒零延迟',
+      status,
+      model: `${FREE_PROVIDER}/${FREE_MODEL}`,
+      durationMs: Date.now() - t0,
+      turns,
+      toolCalls: turns.flatMap((t) => t.toolsUsed),
+      checks,
+      gaps,
+      boundaries: [
+        '在席状态真实并行派发 2 个同批次 Worker 验证合批输出 1 条汇总（零刷屏）',
+        '同批次慢任务仍在运行时验证紧急失败唤醒绕过 60s 合批窗口零延迟送达',
+      ],
+      evidence: {
+        batchWorkers,
+        settledBatchCount,
+        spontaneousWakeCount: spontaneousRows.length,
+        urgentSettledAt,
+        urgentWakeAt,
+        urgentWakeLatencyMs,
+      },
+    };
+    await exportRealSessionSnapshot(stack, 'G12', t1.threadId, res);
+    return res;
+  } catch (err) {
+    return {
+      id: 'G12',
+      title: '同批次多 Worker 智能合批零刷屏与紧急唤醒零延迟',
+      status: 'error',
+      model: `${FREE_PROVIDER}/${FREE_MODEL}`,
+      durationMs: Date.now() - t0,
+      turns: [],
+      toolCalls: [],
+      checks: {},
+      gaps: ['runtime_error'],
+      boundaries: [],
+      evidence: {},
+      error: err instanceof Error ? err.message : String(err),
+    };
+  } finally {
+    await stack.close();
+  }
+}
+
 async function main() {
   const rawArgs = process.argv.slice(2);
   const skipJudge =
@@ -2546,6 +2729,7 @@ async function main() {
     ['G09', runG09],
     ['G10', runG10],
     ['G11', runG11],
+    ['G12', runG12],
     ...DISPATCH_CASES.map((spec): [string, () => Promise<JourneyResult>] => [spec.id, () => runDispatchCase(spec)]),
   ];
   let existing: { meta?: Record<string, unknown>; results: Record<string, JourneyResult> } = { results: {} };

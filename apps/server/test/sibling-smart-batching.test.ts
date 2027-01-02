@@ -403,4 +403,70 @@ describe('sibling-task-aware smart batching (#8562)', () => {
     expect(wakeSpy).toHaveBeenCalledTimes(1);
     expect(getThreadHoldingUpdates(server.db, threadId)).toBeNull();
   });
+
+  test('coalesces 3 concurrent same-batch completions into 1 consolidated coordinator input with zero spam', () => {
+    const { server, threadId, projectId, wakeSpy } = setupHarness();
+    const batch = [
+      { id: 'todo-batch-n3-1', title: 'Write batch-a artifact', seqNum: 1 },
+      { id: 'todo-batch-n3-2', title: 'Write batch-b artifact', seqNum: 2 },
+      { id: 'todo-batch-n3-3', title: 'Write batch-c artifact', seqNum: 3 },
+    ];
+    const sessions = batch.map((item) =>
+      seedTodoAndWatch(server, {
+        id: item.id,
+        projectId,
+        threadId,
+        title: item.title,
+        phase: 'building',
+        seqNum: item.seqNum,
+        coordinatorTurnStepId: 'step-batch-n3',
+        ownerMessageRef: 'msg-batch-n3',
+      }),
+    );
+
+    const r1 = enqueueCoalescedWorkerWake({ ...server.svc, wakeCoalesceMs: 30_000 }, threadId, {
+      todoId: batch[0]!.id,
+      sessionId: sessions[0]!,
+      status: 'completed',
+      body: 'BATCH-A-OK',
+      scopeProjectId: projectId,
+    });
+    expect(r1.deferredMs).toBeGreaterThan(0);
+    expect(wakeSpy).toHaveBeenCalledTimes(0);
+
+    const r2 = enqueueCoalescedWorkerWake({ ...server.svc, wakeCoalesceMs: 30_000 }, threadId, {
+      todoId: batch[1]!.id,
+      sessionId: sessions[1]!,
+      status: 'completed',
+      body: 'BATCH-B-OK',
+      scopeProjectId: projectId,
+    });
+    expect(r2.deferredMs).toBeGreaterThan(0);
+    expect(wakeSpy).toHaveBeenCalledTimes(0);
+
+    for (const item of batch) {
+      server.db.update(todo).set({ phase: 'done' }).where(eq(todo.id, item.id)).run();
+    }
+
+    const r3 = enqueueCoalescedWorkerWake({ ...server.svc, wakeCoalesceMs: 30_000 }, threadId, {
+      todoId: batch[2]!.id,
+      sessionId: sessions[2]!,
+      status: 'completed',
+      body: 'BATCH-C-OK',
+      scopeProjectId: projectId,
+    });
+    expect(r3.deferredMs).toBe(0);
+    expect(wakeSpy).toHaveBeenCalledTimes(1);
+    expect(getThreadHoldingUpdates(server.db, threadId)).toBeNull();
+
+    const pending = server.db
+      .select()
+      .from(coordinatorInput)
+      .where(eq(coordinatorInput.threadId, threadId))
+      .all();
+    expect(pending).toHaveLength(1);
+    expect(pending[0]!.content).toContain('BATCH-A-OK');
+    expect(pending[0]!.content).toContain('BATCH-B-OK');
+    expect(pending[0]!.content).toContain('BATCH-C-OK');
+  });
 });
