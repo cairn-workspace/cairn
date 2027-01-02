@@ -89,8 +89,9 @@ test("a page no reply shows is anchored inline as a PageCard", async () => {
 
 test("a page a reply shows is not repeated", async () => {
   const app = await visit(task, { network: { ...design([["page-1", "修复说明.html"]]), ...replied("做好了：\n\n![修复说明.html](attachment:t/page-1.html)") } });
-  await app.waitFor("page-card-page-1");
-  expect(app.count("page-card-page-1")).toBe(1);
+  await app.waitFor("page-block-page-1");
+  expect(app.count("page-block-page-1")).toBe(1);
+  expect(app.shows("page-card-page-1")).toBe(false);
   expect(app.shows("task-pages")).toBe(false);
   await capture(app, "task-pages-two-turns-drawer");
 });
