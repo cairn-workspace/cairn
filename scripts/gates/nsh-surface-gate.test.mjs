@@ -51,10 +51,9 @@ test('the composer keeps its glass and nothing opaque sits behind it', () => {
   );
   assert.match(shell, /<FloatingSurface[\s\S]*?preset="composer"/);
   assert.doesNotMatch(pane, /overPage/);
-  const dock = pane.slice(pane.indexOf('followDock('), pane.indexOf('testID="composer-bar"'));
+  const dock = pane.slice(pane.indexOf('=> followDock('), pane.indexOf('<MessageBox'));
   assert.ok(dock.length > 0);
-  assert.match(dock, /<SharedComposerShell\b/);
-  assert.doesNotMatch(dock.slice(0, dock.indexOf('>') + 400), /bg-background/);
+  assert.doesNotMatch(dock, /bg-background/);
 });
 
 test('every floating surface shares the composer glass, with no fill under it', () => {

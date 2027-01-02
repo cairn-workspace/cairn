@@ -156,7 +156,6 @@ export const enUSSidebarPanel: Record<keyof typeof zhCNSidebarPanel, string> = {
   "taskThread.messagesError": "Failed to load messages",
   "taskThread.actionsLabel": "Task actions",
   "taskThread.placeholder": "Discuss with this task (/btw to explain)…",
-  "taskThread.stopLabel": "Stop task",
   "taskThread.archivedReadOnly": "This task is archived and read-only",
   "taskThread.restoreTask": "Restore",
   "rightPanel.selectedCount": "{count} selected",
