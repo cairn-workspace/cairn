@@ -1,10 +1,11 @@
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { connectOarMachineRunner } from '../src/engine/machine-oar-runner.js';
 import { saveMachineJson, statePaths } from '../src/machine/state.js';
 import { createMachineToolService } from '../src/machine/tools/service.js';
 import { commitEnv, runGit } from '../src/workspace/git/index.js';
+import { WorkspaceManager } from '../src/workspace/index.js';
 import { WorkspacePortAllocator } from '../src/workspace/port-allocator.js';
 import { fakeLogger } from './fake-logger.js';
 import { stubOutInheritedGitConfig } from './git-config-env.js';
@@ -23,14 +24,15 @@ interface RecordedAppendRecord {
   payload: Record<string, unknown>;
 }
 
+afterEach(() => vi.restoreAllMocks());
+
 async function runScenario(opts: {
   sessionId: string;
-  workspace?: {
-    repoKind: 'local';
-    projectId: string;
-    localPath: string;
-    baseBranch: string;
-  };
+  workspace?:
+    | { repoKind: 'local'; projectId: string; localPath: string; baseBranch: string }
+    | { repoKind: 'github'; projectId: string; cloneUrl: string; baseBranch: string };
+  fetchCredential?: NonNullable<Parameters<typeof connectOarMachineRunner>[0]['fetchCredential']>;
+  stop?: AbortController;
   runSession?: () => Promise<{
     status: 'completed' | 'failed';
     runtimeSessionId: null;
@@ -56,7 +58,7 @@ async function runScenario(opts: {
   const statuses: RecordedStatus[] = [];
   const appended: RecordedAppendRecord[] = [];
   const timeline: string[] = [];
-  const ac = new AbortController();
+  const ac = opts.stop ?? new AbortController();
   let resolveDone!: () => void;
   const done = new Promise<void>((resolve) => {
     resolveDone = resolve;
@@ -177,6 +179,7 @@ async function runScenario(opts: {
     }),
     fetchImpl,
     measureDisk: () => ({ freeMb: 50_000 }),
+    ...(opts.fetchCredential !== undefined ? { fetchCredential: opts.fetchCredential } : {}),
     portAllocator: new WorkspacePortAllocator({
       rangeStart: 41_000,
       rangeEnd: 41_039,
@@ -202,6 +205,7 @@ async function runScenario(opts: {
 
   await Promise.race([
     done,
+    handle.done.catch(() => {}),
     new Promise<never>((_, reject) =>
       setTimeout(() => reject(new Error('timed out waiting for worker completion')), 15_000),
     ),
@@ -253,6 +257,45 @@ describe('machine-oar-runner preparing step reporting', () => {
       'preparing:starting-agent',
       'runSession',
     ]);
+  });
+
+  test('prepares a GitHub repository with the credential of the session, and a refresh ends with the runner', async () => {
+    const cloneUrl = 'https://github.com/example/private.git';
+    const stop = new AbortController();
+    const signals: (AbortSignal | undefined)[] = [];
+    let refreshEnded: boolean | undefined;
+    const prepare = vi
+      .spyOn(WorkspaceManager.prototype, 'prepare')
+      .mockImplementation(async (input) => {
+        void input.refresh?.().catch(() => undefined);
+        await vi.waitFor(() => expect(signals).toHaveLength(2));
+        stop.abort();
+        refreshEnded = signals[1]?.aborted;
+        throw new Error('the runner stopped');
+      });
+    await runScenario({
+      sessionId: '01a0b880-cccc-7000-8000-000000000004',
+      workspace: { repoKind: 'github', projectId: 'proj-4', cloneUrl, baseBranch: 'main' },
+      stop,
+      fetchCredential: async (_request, signal) => {
+        signals.push(signal);
+        if (signals.length > 1) await new Promise(() => {});
+        return {
+          env: {},
+          git: {
+            username: 'x-access-token',
+            password: 'session-token',
+            url: cloneUrl,
+            kind: 'app',
+          },
+        };
+      },
+    });
+
+    const handed = prepare.mock.calls[0]?.[0];
+    expect(handed?.credentials).toMatchObject({ url: cloneUrl, password: 'session-token' });
+    expect(handed?.machineCredentialFallback).toBe(false);
+    expect(refreshEnded).toBe(true);
   });
 
   test('names fetching when repository preparation fails during fetching', async () => {

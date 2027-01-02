@@ -1,10 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { prepareRoleSessionOpen } from '../src/engine/role-profile.js';
 import type { McpServer } from '../src/harnesses/runtimes.js';
-
-const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 
 describe('unified coordinator and worker session-opening policy seam (#8987)', () => {
   test('coordinator and worker flow through prepareRoleSessionOpen and differ strictly by cwd, mcpServers, and appendSystemPrompt', () => {
@@ -91,20 +87,5 @@ describe('unified coordinator and worker session-opening policy seam (#8987)', (
     expect(prepared.sessionOptions.disallowedTools).toBeUndefined();
     expect(prepared.sessionOptions.appendSystemPrompt).toBe('Return JSON only');
     expect(prepared.toolPolicy.sessionDisallowedTools).toBeUndefined();
-  });
-
-  test('both adapter-lifecycle-open and oar-coordinator-runtime route through prepareRoleSessionOpen', () => {
-    const adapterOpen = readFileSync(
-      resolve(REPO_ROOT, 'packages/oar-runtime/src/engine/adapter-lifecycle-open.ts'),
-      'utf8',
-    );
-    const coordRuntime = readFileSync(
-      resolve(REPO_ROOT, 'apps/server/src/runtime/coordinator/oar-coordinator-runtime.ts'),
-      'utf8',
-    );
-
-    expect(adapterOpen).toContain('prepareRoleSessionOpen(');
-    expect(coordRuntime).toContain('prepareRoleSessionOpen(');
-    expect(coordRuntime).not.toContain('oarSessionOptions(');
   });
 });

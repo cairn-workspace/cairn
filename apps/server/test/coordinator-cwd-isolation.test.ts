@@ -12,7 +12,10 @@ import type {
 import { afterEach, describe, expect, test } from 'vitest';
 import { chief, chiefThread } from '../src/db/schema.js';
 import { ensureCoordinatorWorkspace } from '../src/runtime/coordinator/coordinator-workspace.js';
-import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar-coordinator-runtime.js';
+import {
+  checkCoordinatorNativeOpen,
+  createCoordinatorRuntimeRegistry,
+} from '../src/runtime/coordinator/oar-coordinator-runtime.js';
 import { OarCoordinatorSupervisor } from '../src/runtime/coordinator/oar-coordinator-supervisor.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { bootServer } from './helpers.js';
@@ -25,8 +28,11 @@ afterEach(() => {
   }
 });
 
-function createRecordingRuntime(opened: SessionOptions[]): Runtime {
-  const base = createCoordinatorRuntimeRegistry().get('claude');
+function createRecordingRuntime(
+  opened: SessionOptions[],
+  harness: 'claude' | 'opencode' = 'claude',
+): Runtime {
+  const base = createCoordinatorRuntimeRegistry().get(harness);
   const installation: AvailableInstallation = {
     kind: 'available',
     via: 'executable',
@@ -176,4 +182,28 @@ describe('Coordinator isolated cwd enforcement (#8469)', () => {
       s.dispose();
     }
   });
+
+  test.each([undefined, 'coordinator', 'side_chat', 'oneshot'] as const)(
+    'a session opened as %s may not write files or run commands',
+    async (role) => {
+      const opened: SessionOptions[] = [];
+      const cwd = mkdtempSync(join(tmpdir(), 'cairn-role-open-'));
+      tempDirs.push(cwd);
+      await checkCoordinatorNativeOpen({
+        runtime: 'opencode',
+        ...(role !== undefined ? { role } : {}),
+        registry: createCoordinatorRuntimeRegistry({
+          overrides: { opencode: createRecordingRuntime(opened, 'opencode') },
+        }),
+        cwd,
+        mcpServers: [{ name: 'cairn', command: '/bin/cairn-tools' }],
+      });
+
+      const config = JSON.parse(String(opened[0]?.env?.OPENCODE_CONFIG_CONTENT ?? '{}'));
+      expect(config.permission).toMatchObject({ edit: 'deny', bash: 'deny' });
+      expect((opened[0]?.mcpServers ?? []).map((server) => server.name)).toEqual(
+        role === 'oneshot' ? [] : ['cairn'],
+      );
+    },
+  );
 });

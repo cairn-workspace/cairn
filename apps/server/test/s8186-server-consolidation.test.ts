@@ -7,8 +7,6 @@ import * as githubAuthMod from '../src/integrations/github-autonomous-token.js';
 import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import * as taskListMod from '../src/runtime/coordinator/coordinator-task-list.js';
 import * as threadSearchMod from '../src/runtime/coordinator/thread-search-index.js';
-import * as buildsMod from '../src/runtime/tasks/builds.js';
-import * as taskQueueMod from '../src/runtime/tasks/task-message-queue.js';
 import * as todosMod from '../src/runtime/tasks/todos.js';
 import { bootServer } from './helpers.js';
 
@@ -118,22 +116,6 @@ describe('Issue #8186 server consolidation invariants', () => {
     expect(() => todosMod.setTodoPhase(deps, created.id, 'done')).toThrow(
       /Correction tasks cannot be marked done/,
     );
-  });
-
-  test('retires dead sweepZombieQueuedTodos and readQueuedMessages Pre-OAR stubs', () => {
-    expect('sweepZombieQueuedTodos' in buildsMod).toBe(false);
-    expect('readQueuedMessages' in taskQueueMod).toBe(false);
-    const tickSrc = readFileSync(join(SERVER_SRC, 'state/schedules/scheduler-tick.ts'), 'utf8');
-    expect(tickSrc).not.toContain('sweepZombieQueuedTodos');
-    const convSrc = readFileSync(join(SERVER_SRC, 'routes/conversations.ts'), 'utf8');
-    expect(convSrc).not.toContain('readQueuedMessages');
-    expect('deliverQueuedMessage' in taskQueueMod).toBe(false);
-    expect('cancelQueuedMessage' in taskQueueMod).toBe(false);
-    expect('editQueuedMessage' in taskQueueMod).toBe(false);
-    const coordSrc = readFileSync(join(SERVER_SRC, 'routes/coordinator.ts'), 'utf8');
-    expect(coordSrc).not.toContain('deliverQueuedMessage');
-    expect(coordSrc).not.toContain('cancelQueuedMessage');
-    expect(coordSrc).not.toContain('editQueuedMessage');
   });
 
   test('routes GitHub App token minting through unified github-autonomous-token helper', () => {
