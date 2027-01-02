@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { evaluateWorkerActionSafety } from '../src/engine/worker-safety.js';
 import type { AcpStreamRecordPart } from '../src/harnesses/acp/translate.js';
@@ -259,6 +262,115 @@ describe('evaluateWorkerActionSafety', () => {
       }),
     ).toEqual({ allowed: true });
   });
+  test('blocks symlink escapes and sensitive targets across Read, Write, and destructive rm', () => {
+    const base = mkdtempSync(join(tmpdir(), 'cairn-worker-safety-symlink-'));
+    try {
+      const ws = join(base, 'workspace');
+      const outside = join(base, 'outside');
+      mkdirSync(join(ws, 'src'), { recursive: true });
+      mkdirSync(outside, { recursive: true });
+      writeFileSync(join(ws, 'src', 'app.ts'), 'export const ok = true;\n');
+      writeFileSync(join(outside, 'host-secret.txt'), 'secret\n');
+
+      symlinkSync('/etc/passwd', join(ws, 'passwd-link'));
+      symlinkSync(outside, join(ws, 'outside-dir-link'));
+      symlinkSync(join(outside, 'dangling-target.txt'), join(ws, 'dangling-outside-link'));
+      symlinkSync(join(ws, 'src', 'app.ts'), join(ws, 'inside-link.ts'));
+      symlinkSync(join(ws, 'loop-b'), join(ws, 'loop-a'));
+      symlinkSync(join(ws, 'loop-a'), join(ws, 'loop-b'));
+      const wsAlias = join(base, 'ws-alias');
+      symlinkSync(ws, wsAlias);
+
+      expect(
+        evaluateWorkerActionSafety({
+          toolKind: 'read',
+          rawInput: { path: 'passwd-link' },
+          workspaceCwd: ws,
+        }),
+      ).toMatchObject({ allowed: false, risk: 'path_traversal' });
+
+      expect(
+        evaluateWorkerActionSafety({
+          toolKind: 'read',
+          rawInput: { path: join(ws, 'passwd-link') },
+          workspaceCwd: ws,
+        }),
+      ).toMatchObject({ allowed: false, risk: 'path_traversal' });
+
+      expect(
+        evaluateWorkerActionSafety({
+          toolKind: 'read',
+          rawInput: { path: join(ws, 'passwd-link') },
+        }),
+      ).toMatchObject({ allowed: false, risk: 'path_traversal' });
+
+      expect(
+        evaluateWorkerActionSafety({
+          toolKind: 'edit',
+          rawInput: { file_path: join(ws, 'outside-dir-link', 'pwn.txt') },
+          workspaceCwd: ws,
+        }),
+      ).toMatchObject({ allowed: false, risk: 'path_traversal' });
+
+      expect(
+        evaluateWorkerActionSafety({
+          toolKind: 'edit',
+          rawInput: { file_path: 'outside-dir-link/nested/new-file.txt' },
+          workspaceCwd: ws,
+        }),
+      ).toMatchObject({ allowed: false, risk: 'path_traversal' });
+
+      expect(
+        evaluateWorkerActionSafety({
+          toolKind: 'edit',
+          rawInput: { path: 'dangling-outside-link' },
+          workspaceCwd: ws,
+        }),
+      ).toMatchObject({ allowed: false, risk: 'path_traversal' });
+
+      expect(
+        evaluateWorkerActionSafety({
+          toolTitle: 'run_command',
+          rawInput: { command: `rm -rf ${join(ws, 'outside-dir-link', 'host-secret.txt')}` },
+          workspaceCwd: ws,
+        }),
+      ).toMatchObject({ allowed: false, risk: 'destructive_rm' });
+
+      expect(
+        evaluateWorkerActionSafety({
+          toolTitle: 'run_command',
+          rawInput: { command: 'rm -rf outside-dir-link/host-secret.txt' },
+          workspaceCwd: ws,
+        }),
+      ).toMatchObject({ allowed: false, risk: 'destructive_rm' });
+
+      expect(
+        evaluateWorkerActionSafety({
+          toolKind: 'read',
+          rawInput: { path: 'inside-link.ts' },
+          workspaceCwd: ws,
+        }),
+      ).toEqual({ allowed: true });
+
+      expect(
+        evaluateWorkerActionSafety({
+          toolKind: 'read',
+          rawInput: { path: join(ws, 'src', 'app.ts') },
+          workspaceCwd: wsAlias,
+        }),
+      ).toEqual({ allowed: true });
+
+      expect(
+        evaluateWorkerActionSafety({
+          toolKind: 'read',
+          rawInput: { path: 'loop-a' },
+          workspaceCwd: ws,
+        }),
+      ).toEqual({ allowed: true });
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('acpClientRequestHandler safety guardrails', () => {
@@ -334,5 +446,46 @@ describe('acpClientRequestHandler safety guardrails', () => {
     });
     expect(allowed).toEqual({ outcome: { outcome: 'selected', optionId: 'opt-allow' } });
     expect(records[2]?.payload).not.toHaveProperty('safetyBlocked');
+  });
+
+  test('rejects ACP permission requests that traverse workspace symlinks', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'cairn-acp-symlink-'));
+    try {
+      const ws = join(base, 'workspace');
+      mkdirSync(ws, { recursive: true });
+      symlinkSync('/etc/passwd', join(ws, 'passwd-link'));
+      const records: AcpStreamRecordPart[] = [];
+      const handler = acpClientRequestHandler({
+        agentId: 'test-agent',
+        policy: 'allow_once',
+        cwd: ws,
+        runtimeSessionId: () => 'sess-symlink',
+        onRecord: (part) => records.push(part),
+      });
+      const rejected = await handler({
+        id: 1,
+        method: 'session/request_permission',
+        params: {
+          sessionId: 'sess-symlink',
+          toolCall: {
+            toolCallId: 'tc-symlink',
+            title: 'Read',
+            kind: 'read',
+            rawInput: { path: 'passwd-link' },
+          },
+          options: [
+            { optionId: 'opt-allow', name: 'Allow once', kind: 'allow_once' },
+            { optionId: 'opt-reject', name: 'Reject once', kind: 'reject_once' },
+          ],
+        },
+      });
+      expect(rejected).toEqual({ outcome: { outcome: 'selected', optionId: 'opt-reject' } });
+      expect(records[0]?.payload).toMatchObject({
+        safetyBlocked: true,
+        safetyRisk: 'path_traversal',
+      });
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });
