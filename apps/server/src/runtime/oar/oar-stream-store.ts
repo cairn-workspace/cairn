@@ -278,7 +278,7 @@ export class OarStreamStore implements RecordStream {
       // A SIGKILL between the stream append and the DB status update leaves the row `opening`
       // while the JSONL already proves the runner streamed. That task is active, not a
       // dead opening: failing it here would misclassify live work after a server restart.
-      if (this.cache.hasDurableRecords(row.id)) continue;
+      if (this.runnerStreamedEpoch(row)) continue;
       // Cold boot / reconnect: a disconnected runner must not fail opening sessions on the
       // first list call. Offline grace + presence reconciliation own that judgment (s25/b02).
       const reason: OpeningSessionFailureReason | null =
@@ -322,6 +322,14 @@ export class OarStreamStore implements RecordStream {
       }
     }
     return reconciled;
+  }
+
+  /** Records of an earlier epoch say nothing about whether this one ever started. */
+  private runnerStreamedEpoch(row: SessionRow): boolean {
+    if (!this.cache.hasDurableRecords(row.id)) return false;
+    return (
+      row.runEpoch === 1 || this.cache.positionFor(row).runnerCursors[row.runEpoch] !== undefined
+    );
   }
 
   /** The first epoch at or after the session's own that has no record on disk yet. */

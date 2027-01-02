@@ -228,7 +228,6 @@ export class OarWorkerControl {
   private warmIdleValue = false;
   private warmIdleSinceValue: number | undefined;
   private warmRetentionValue: WorkerWarmRetention = 'reclaim_promptly';
-  private pendingInputValue = false;
 
   get warmIdle(): boolean {
     return this.warmIdleValue;
@@ -242,22 +241,12 @@ export class OarWorkerControl {
     return this.warmRetentionValue;
   }
 
-  get hasPendingInput(): boolean {
-    return this.pendingInputValue;
-  }
-
   noteInputActivity(): void {
-    this.pendingInputValue = true;
     this.warmIdleValue = false;
     this.warmIdleSinceValue = undefined;
   }
 
-  clearPendingInput(): void {
-    this.pendingInputValue = false;
-  }
-
   setWarmIdle(warm: boolean, retention?: WorkerWarmRetention): void {
-    if (warm && this.pendingInputValue) return;
     this.warmIdleValue = warm;
     this.warmIdleSinceValue = warm ? Date.now() : undefined;
     this.warmRetentionValue = warm ? (retention ?? 'reclaim_promptly') : 'reclaim_promptly';

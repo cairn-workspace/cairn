@@ -77,3 +77,26 @@ test('a start nobody reports holding still fails after the opening timeout', asy
   expect(w.statusOf()).toBe('failed');
   w.close();
 });
+
+test('a later run that never starts fails after the opening timeout, whatever the earlier run wrote (#9443)', async () => {
+  const w = await openingWorkerOlderThanTimeout();
+  await w.deps.store.append({
+    sessionId: w.sessionId,
+    runEpoch: 1,
+    records: [{ oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'first run' } }],
+  });
+  w.deps.db
+    .update(sessionTable)
+    .set({
+      status: 'opening',
+      runEpoch: 2,
+      updatedAt: Date.now() - OAR_OPENING_TIMEOUT_MS - 15_000,
+    })
+    .where(eq(sessionTable.id, w.sessionId))
+    .run();
+
+  reconcileOpeningWorkerSessions(w.deps, { machineId: w.machineId });
+
+  expect(w.statusOf()).toBe('failed');
+  w.close();
+});

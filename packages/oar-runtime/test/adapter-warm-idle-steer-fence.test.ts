@@ -33,7 +33,10 @@ class SteerFenceFakeSession implements OarRuntimeSession {
   readonly delivered: string[] = [];
   private seq = 0;
 
-  constructor(readonly id: string) {}
+  constructor(
+    readonly id: string,
+    private readonly endsTurn: (input: string) => boolean = () => true,
+  ) {}
 
   rawEvents(observer: (record: RawEvent) => void): () => void {
     this.observer = observer;
@@ -65,6 +68,14 @@ class SteerFenceFakeSession implements OarRuntimeSession {
       body: { kind: 'accepted' },
     };
     this.observer?.(res);
+    const accepted = {
+      kind: 'accepted' as const,
+      seq: req.seq,
+      requestId: req.id,
+      request: req,
+      response: res,
+    };
+    if (!this.endsTurn(input)) return accepted;
     const frame: Frame = {
       sessionId: this.id,
       agentPath: [],
@@ -78,7 +89,7 @@ class SteerFenceFakeSession implements OarRuntimeSession {
       },
     };
     this.observer?.(frame);
-    return { kind: 'accepted', seq: req.seq, requestId: req.id, request: req, response: res };
+    return accepted;
   }
 
   async deliver(input: string) {
@@ -191,5 +202,64 @@ describe('holdWarmIdle steer fence (#9014)', () => {
     expect(result.status).toBe('completed');
     expect(control.warmIdle).toBe(false);
     expect(session.delivered).toEqual(['turn 1', 'owner steer arriving during warm_idle report']);
+  });
+
+  test('a run that got a message while it worked still ends when its keepalive ends (#9443)', async () => {
+    const control = new OarWorkerControl();
+    const inputQueue = new TestInputQueue();
+    const session = new SteerFenceFakeSession('rt-steered', (input) => input !== 'turn 1');
+    const client: OarRuntimeClient = {
+      probeInstallation: async () => INSTALLATION,
+      openSession: async () => session,
+    };
+    const statuses: string[] = [];
+    let warm: boolean | undefined;
+    const run = runOarSession(
+      { sessionId: 'sess-steered', runEpoch: 1, runtime: 'pi', prompt: 'turn 1', cwd: '/tmp' },
+      {
+        createClient: () => client,
+        retryBaseMs: 0,
+        retryMaxMs: 0,
+        sleep: async () => {},
+        lifecycle: {
+          keepaliveTtlMs: 30,
+          clock: {
+            now: () => Date.now(),
+            setTimer: (delayMs, callback) => {
+              const timer = setTimeout(() => {
+                warm = control.warmIdle;
+                callback();
+              }, delayMs);
+              return { cancel: () => clearTimeout(timer) };
+            },
+          },
+        },
+        control,
+        inputs: inputQueue,
+        append: async (req) => ({
+          sessionId: req.sessionId,
+          runEpoch: req.runEpoch,
+          accepted: req.records.length,
+          duplicates: 0,
+          lastGlobalSeq: req.records.length,
+        }),
+        reportStatus: async (body) => {
+          statuses.push(body.status);
+          return { ok: true };
+        },
+      },
+    );
+    control.noteInputActivity();
+    inputQueue.push({ text: 'message in the middle of the turn', clientMessageId: 'mid' });
+    const ended = await Promise.race([
+      run.then(() => 'ended'),
+      new Promise((resolve) => setTimeout(() => resolve('still waiting'), 1_500)),
+    ]);
+    inputQueue.close();
+
+    expect(session.delivered).toEqual(['turn 1', 'message in the middle of the turn']);
+    expect(warm).toBe(true);
+    expect(ended).toBe('ended');
+    expect(statuses.at(-1)).toBe('disposed');
   });
 });

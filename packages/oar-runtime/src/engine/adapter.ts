@@ -324,12 +324,8 @@ export async function runOarWorkerSession(
         warmResponse.warmRetention === 'reclaim_promptly')
         ? warmResponse.warmRetention
         : undefined;
-    const hasPendingInput = () =>
-      inputSource.hasPending() || options.control?.hasPendingInput === true;
-    if (warmRetention !== undefined && !hasPendingInput()) {
-      warming.setWarmRetention(warmRetention);
-    }
-    if (!hasPendingInput()) {
+    if (!inputSource.hasPending()) {
+      if (warmRetention !== undefined) warming.setWarmRetention(warmRetention);
       options.control?.setWarmIdle(true, warmRetention);
     }
     warmHolding = true;
@@ -344,10 +340,6 @@ export async function runOarWorkerSession(
         options.control?.terminalState !== undefined ||
         options.control?.warmForbidden === true;
       if (settled()) return null;
-      if (hasPendingInput()) {
-        const followUp = await Promise.race([inputSource.nextUnless(stopped), stopped]);
-        return followUp !== null && settled() ? null : followUp;
-      }
       const followUp = await Promise.race([inputSource.nextUnless(ended), ended]);
       return followUp !== null && settled() ? null : followUp;
     } finally {
@@ -606,7 +598,6 @@ export async function runOarWorkerSession(
       }
       // The follow-up continues the live session in the same epoch: no cold start, no bump.
       lifecycle.reuse();
-      options.control?.clearPendingInput();
       armNextTurn();
       await reportStatusWithRetry(
         options.reportStatus,
