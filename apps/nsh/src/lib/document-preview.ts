@@ -72,14 +72,17 @@ async function pdfPage(path: string, folder: string, host: DocumentHost): Promis
   return sheets.length === 0 ? null : page(sheets.join(""), "body{padding:12px;box-sizing:border-box;background:#e9e9eb}img{display:block;width:100%;max-width:900px;margin:0 auto 12px;background:#fff;box-shadow:0 1px 4px #0003}");
 }
 
-const withOwnFiles = (html: string, files: ReadonlyMap<string, string>, look: string) =>
-  html
-    .replace(/<script\b[\s\S]*?<\/script>/gi, "")
+/** A script becomes a template: the page neither runs nor shows what is in one. */
+const withOwnFiles = (html: string, files: ReadonlyMap<string, string>, look: string) => {
+  const inert = html
+    .replace(/<(\/?)script/gi, "<$1template")
     .replace(/\b(src|href)="([^"]+)"/g, (whole, name: string, target: string) => {
       const found = files.get(target);
       return found === undefined ? whole : `${name}="${found}"`;
-    })
-    .replace(/<head>/i, `<head>${ONLY_ITSELF}${look}`);
+    });
+  const head = `<head>${ONLY_ITSELF}${look}`;
+  return /<head>/i.test(inert) ? inert.replace(/<head>/i, () => head) : `${head}</head>${inert}`;
+};
 
 /**
  * The converter switches sheets with a script inside frames, and the panel allows a page neither: here a row of

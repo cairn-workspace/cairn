@@ -74,6 +74,18 @@ test("an Office file is converted into the app's own cache, and its page carries
   expect(html).toContain("zoom:min(1,tan(atan2(100vw,600px)))");
 });
 
+test("no spelling of a script tag survives, and a page without a head is locked down too", async () => {
+  const made = "/cache/k/plan.docx.qlpreview";
+  const html = await documentPage(
+    "/work/plan.docx",
+    "k",
+    host("macos", { [`${made}/Preview.html`]: "<body>计划<SCRIPT>one()</script ><scr<script></script>ipt>two()</script\n></body>" }),
+  );
+  expect(html).not.toMatch(/<\/?script/i);
+  expect(html).toContain("计划");
+  expect(html).toContain("default-src 'none'");
+});
+
 test("a workbook keeps every sheet, each behind its name", async () => {
   const made = "/cache/k/book.xlsx.qlpreview";
   const html = await documentPage(
