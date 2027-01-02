@@ -165,7 +165,7 @@ describe('ship_task merge authority (#7418)', () => {
       stepId: 'step-wake',
     });
     expect(wake).toContain('做完直接合并');
-    expect(wake).toContain('ship_task (sessionId=sess_box)');
+    expect(wake).toContain('The user already asked for this merge (sessionId=sess_box)');
     expect(wake).not.toContain('mergeSessionId=');
 
     await expect(

@@ -2207,8 +2207,6 @@ describe('s133: project shipInstruction & startOarSessionShip', () => {
       expect(wakeRows.length).toBeGreaterThanOrEqual(1);
       const wakeBody = renderWakeState(srv.db, wakeRows.at(-1)?.content ?? '');
       expect(wakeBody).toContain(`Merge result: merged into main (${landedSha.slice(0, 12)}).`);
-      expect(wakeBody).toContain('Confirm it in one short sentence');
-      expect(wakeBody).toContain('the user has already read what changed');
     } finally {
       unsubscribe();
     }

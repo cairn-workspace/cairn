@@ -25,7 +25,7 @@ import {
   requestTextOfTodo,
 } from '../../runtime/oar/worker-artifact-check.js';
 import { extractText, promptProjectName, taskLink } from './helpers.js';
-import { OWNER_SHAPED_DELIVERABLE_RULE, wakeStateToken } from './wake-state.js';
+import { wakeStateToken } from './wake-state.js';
 
 const SETTLE_SUMMARY_MAX_CHARS = 600;
 
@@ -162,7 +162,6 @@ function wakeFactText(
     ref,
     todoId: todoRecord.id,
     headlineToken: wakeStateToken('headline-chief', todoRecord.id),
-    ownerShapedDeliverableRule: OWNER_SHAPED_DELIVERABLE_RULE,
     errorMessage,
   });
 }

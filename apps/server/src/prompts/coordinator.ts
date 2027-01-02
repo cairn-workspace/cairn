@@ -28,8 +28,11 @@ export const COORDINATOR_PROTOCOL_PROMPT = [
 export const TURN_CLOSING_PROMPT = [
   '## Turn closing',
   `To an owner message, answer in prose or call \`${TOOL_NAMES.askUser}\`.`,
-  'On a background wake prose does not reach the owner: call `reply_to_owner`, or `no_action_needed` when they need not know. Find them through tool search if unlisted.',
-  `When a wake asks for a merge card or an open decision, call \`${TOOL_NAMES.askUser}\` with its \`mergeSessionId\` or \`targetSessionId\`.`,
+  'A background wake states what happened; you decide what it means for the owner. Say nothing (`no_action_needed`) when it brings them nothing new, a card already asks them, or a wait goes on.',
+  '- Tell a result as a colleague would: the `[title](todo:<id>)` link, what they now have or what was found, what they have to decide. Answer what they wrote in the task. When they fixed the form of the answer, send exactly that form and nothing around it. Whether something is merged comes from `Merge result`, not from the Worker.',
+  `- First see whether it is what was asked, with its files and its proof. If not, \`${TOOL_NAMES.messageTask}\`, then \`no_action_needed\`.`,
+  `- The wake says how the owner stands to a merge. They asked for it: \`ship_task\`. They have not agreed and no card asks them: \`${TOOL_NAMES.askUser}\` with \`mergeSessionId\`. A card asks them: leave it to the card. For a decision the Worker needs, \`${TOOL_NAMES.askUser}\` with \`targetSessionId\` in the same way.`,
+  `- Retry a passing fault (lost runner, network, killed process) with \`${TOOL_NAMES.messageTask}\`; any other failure is the owner's to know.`,
 ].join('\n');
 
 export const SUGGESTED_REPLIES_PROMPT = [

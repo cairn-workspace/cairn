@@ -803,7 +803,6 @@ ${handBackText}`,
 
     const wake = wakePromptFor(s, task.id);
     expect(wake).toContain(`sessionId=${task.workerSessionId}`);
-    expect(wake).toContain('message_task');
     expect(wake).toContain('quarterly.pptx');
     expect(wake).toContain('budget.xlsx');
     expect(wake).toContain('slide-1-preview.png');
@@ -1452,8 +1451,6 @@ ${handBackText}`,
     expect(shippedWake).toContain(
       'Merge result: merged into main (abcdef123456) https://github.com/xiechimon/cairn/pull/999.',
     );
-    expect(shippedWake).toContain('Confirm it in one short sentence');
-    expect(shippedWake).toContain('the user has already read what changed');
     expect(shippedWake).not.toContain('merge button');
     expect(shippedWake).toContain(
       "The user sent a follow-up in this task's message box:\nOWNER_FOLLOWUP_INSTRUCTION",
@@ -2015,10 +2012,7 @@ ${handBackText}`,
     const unmergedWake = wakePromptFor(s, changedTask.id);
     expect(unmergedWake).toContain('waiting_merge');
     expect(unmergedWake).not.toContain('the task is done');
-    expect(unmergedWake).toContain('1–2 plain sentences');
-    expect(unmergedWake).toContain('ask_user');
     expect(unmergedWake).toContain(`mergeSessionId=${changedTask.workerSessionId}`);
-    expect(unmergedWake).toContain('options as an empty array');
     expect(unmergedWake).not.toContain('merge button');
 
     s.db
@@ -2575,7 +2569,7 @@ describe('a finished worker lands in the section that matches what the owner doe
     );
     const wake = wakePromptFor(s, task.id);
     expect(wake).toContain('needs_input');
-    expect(wake).toContain("waiting for the user's decision");
+    expect(wake).toContain("waits for the user's decision");
     expect(wake).not.toContain('the task is done');
 
     expect((await setStatus(s, token, task.workerSessionId, 'warm_idle')).status).toBe(200);

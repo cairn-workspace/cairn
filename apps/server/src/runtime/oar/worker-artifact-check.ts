@@ -14,8 +14,6 @@ import { containedAttachmentPath } from '../../runtime/conversations/attachments
 
 export { WORKER_ARTIFACT_CHECK_HEADER };
 
-export const WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER = `${WORKER_ARTIFACT_CHECK_HEADER} status=check_required (this receipt carries no automatic comparison. Before you reply, check that the attached files are the kind of thing the task asked for. If a file is wrong, of the wrong kind, or the Worker apologised and sent it again, tell the user in plain words, and use message_task if the right file is still missing.)`;
-
 export type ArtifactCategory =
   | 'screenshot'
   | 'video'
@@ -547,6 +545,5 @@ export function formatWorkerArtifactCheckLines(result: ArtifactCheckResult): str
     `Attached files (${result.classified.length}): ${list}`,
     'Problems found:',
     ...result.findings.map((line) => `- ${line}`),
-    "What to do: if a wrong or unrelated file is already shown in the conversation, tell the user in plain words, in the user's language, what was attached, how it differs from what the task asked for, and whether the right file has been sent or is being made again. Speak of files by name and of the task by its link; this label and the IDs are for your tool calls. If the right file is still missing, ask for it with message_task.",
   ];
 }

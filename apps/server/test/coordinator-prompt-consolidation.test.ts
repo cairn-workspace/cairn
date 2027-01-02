@@ -96,7 +96,7 @@ describe('coordinator prompt SSOT consolidation', () => {
     );
     expect(
       formatTurnPrompt({ kind: 'worker_completion', prompt: 'task finished' } as never),
-    ).toContain('[worker_completion]\ntask finished\n');
+    ).toContain('[worker_completion]\ntask finished');
   });
 
   test('oar-coordinator-supervisor/prompts.ts keeps zero inline prompt template literals', () => {

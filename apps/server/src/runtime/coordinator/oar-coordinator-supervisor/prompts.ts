@@ -44,10 +44,6 @@ import {
 } from '../../../runtime/conversations/compaction-state.js';
 import { formatShadowIncrementalTurns } from '../../../runtime/conversations/shadow-compaction.js';
 import { buildOarAppendSystemPrompt } from '../../../runtime/oar/oar-control-plane-hooks.js';
-import {
-  WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER,
-  WORKER_ARTIFACT_CHECK_HEADER,
-} from '../../../runtime/oar/worker-artifact-check.js';
 import { buildCoordinatorShipPromptSection } from '../../../runtime/tasks/task-ship.js';
 import { formatWorkspaceProjectsPromptSection } from '../../../state/projects/project-instructions.js';
 import { askQuestionContentOf } from '../coordinator-question-store.js';
@@ -194,14 +190,9 @@ export function buildColdStartHandoff(
 }
 
 export function formatTurnPrompt(input: CoordinatorTurnInput): string {
-  const checkReminder =
-    input.kind === 'worker_completion' && !input.prompt.includes(WORKER_ARTIFACT_CHECK_HEADER)
-      ? `\n${WORKER_ARTIFACT_CHECK_FALLBACK_REMINDER}`
-      : '';
   return formatCoordinatorWakeTurnPrompt({
     kind: input.kind,
     prompt: input.prompt,
-    checkReminder,
   });
 }
 
