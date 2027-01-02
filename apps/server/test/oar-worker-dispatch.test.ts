@@ -1283,7 +1283,7 @@ describe('OAR worker dispatch', () => {
       );
       expect(handoff.sessionId).toBe(dispatched.workerSessionId);
       expect(handoff.runEpoch).toBe(3);
-      expect(handoff.brief).toContain('(diff unavailable: the worktree lives on the runner)');
+      expect(handoff.brief).toContain('(not read: run `git status` and `git diff --stat` in the workspace before anything else)');
       const handoffEvent = events.at(-1);
       expect(handoffEvent).toMatchObject({
         type: 'oar.worker',

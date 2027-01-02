@@ -142,7 +142,7 @@ import {
 
 export { deterministicHandoffBrief, HANDOFF_BRIEF_MAX_CHARS, type HandoffFacts };
 
-const HANDOFF_SUMMARIZE_TIMEOUT_MS = 30_000;
+export const HANDOFF_SUMMARIZE_TIMEOUT_MS = 30_000;
 
 function handoffSummarizePrompt(input: OarHandoffSummarizerInput): string {
   return [
@@ -183,6 +183,22 @@ export function coordinatorHandoffSummarizer(deps: {
     if (!res.ok) return null;
     return res.text.trim() === '' ? null : res.text;
   };
+}
+
+/** The one way a hand-over gets its summary model, whoever starts the hand-over. */
+export function handoffSummarizerOf(ctx: {
+  readonly db: Db;
+  readonly secretBox: SecretBox;
+  readonly oarHandoffSummarize?: OarHandoffSummarize | undefined;
+  readonly oarCoordinatorSupervisor?: { readonly runOneShot: OarOneShotExecutor } | undefined;
+}): OarHandoffSummarize {
+  if (ctx.oarHandoffSummarize !== undefined) return ctx.oarHandoffSummarize;
+  const supervisor = ctx.oarCoordinatorSupervisor;
+  return coordinatorHandoffSummarizer({
+    db: ctx.db,
+    box: ctx.secretBox,
+    ...(supervisor !== undefined ? { oarOneShot: (req) => supervisor.runOneShot(req) } : {}),
+  });
 }
 
 function linkedProjectId(db: Db, sessionId: string): string | null {

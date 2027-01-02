@@ -3,6 +3,7 @@ import {
   type AccountSwitchReason,
   type AccountVendor,
   accountVendorOfHarnessRuntime,
+  type HarnessRuntime,
   parseStoredCapabilities,
   SSE_EVENT_TYPES,
 } from '@cairn/shared';
@@ -13,9 +14,12 @@ import {
   isModelConfirmationMismatchError,
   markAccountModelIneligible,
 } from '../../machines/account-model-ineligibility.js';
+import {
+  acquireAccountDispatchReservation,
+  collectSharedInFlightByAccountId,
+} from '../../machines/account-pool-routing.js';
 import { machineRowDisplayName } from '../../machines/machine-display.js';
 import {
-  isRunnerVendorAccountSwitchDestination,
   isRunnerVendorAccountUsable,
   resolveNextRunnerVendorAccount,
 } from '../../machines/runner-account-eligibility.js';
@@ -45,7 +49,8 @@ import { appendAccountSwitchStreamRecord } from '../../runtime/oar/oar-lifecycle
 import {
   buildWorkerHandoffContinuationBrief,
   composeHandoffPromptWithOrigin,
-  coordinatorHandoffSummarizer,
+  HANDOFF_SUMMARIZE_TIMEOUT_MS,
+  handoffSummarizerOf,
 } from '../../runtime/oar/oar-session-handoff.js';
 import {
   isTeamAutomaticAccountSwitchingEnabled,
@@ -522,22 +527,24 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     return abortOrBlock('blocked', 'no-account');
   }
   const vendorAccounts = caps?.accounts?.[vendor];
-  const currentActiveEntry =
-    vendorAccounts?.activeAccountId !== null &&
-    vendorAccounts?.activeAccountId !== undefined &&
-    vendorAccounts.activeAccountId !== fromAccountId &&
-    !turnAttempt.triedAccountIds.has(vendorAccounts.activeAccountId)
-      ? vendorAccounts.accounts.find((a) => a.id === vendorAccounts.activeAccountId)
-      : undefined;
-  const candidateAccount =
-    currentActiveEntry !== undefined &&
-    isRunnerVendorAccountSwitchDestination(currentActiveEntry, now, quotaScope, fromAccountId)
-      ? currentActiveEntry
-      : resolveNextRunnerVendorAccount(vendorAccounts, fromAccountId, now, quotaScope, {
-          role: 'worker',
-          machineId: machineRow.id,
-          excludeAccountIds: turnAttempt.triedAccountIds,
-        });
+  const candidateAccount = resolveNextRunnerVendorAccount(
+    vendorAccounts,
+    fromAccountId,
+    now,
+    quotaScope,
+    {
+      role: 'worker',
+      machineId: machineRow.id,
+      excludeAccountIds: turnAttempt.triedAccountIds,
+      inFlightByAccountId: collectSharedInFlightByAccountId(ctx.db, input.store, {
+        teamId,
+        machineId: machineRow.id,
+        runtime: currentRow.runtime as HarnessRuntime,
+        vendor,
+        now,
+      }),
+    },
+  );
 
   if (candidateAccount === null) {
     return abortOrBlock('blocked', 'no-account');
@@ -562,6 +569,14 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     return abortOrBlock('blocked', 'no-account');
   }
   const nextAccount = validated.account;
+  const releaseReservation = acquireAccountDispatchReservation({
+    teamId,
+    machineId: machineRow.id,
+    vendor,
+    accountId: nextAccount.id,
+    now,
+    ttlMs: 2 * HANDOFF_SUMMARIZE_TIMEOUT_MS,
+  });
   recordTurnAccountSwitchCommit(turnKey, nextAccount.id);
 
   if (!isModelMismatch) {
@@ -591,12 +606,7 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
         store: input.store,
         teamId,
         logger: ctx.logger,
-        summarize:
-          ctx.oarHandoffSummarize ??
-          coordinatorHandoffSummarizer({
-            db: ctx.db,
-            box: input.dispatchDeps.secretBox,
-          }),
+        summarize: handoffSummarizerOf(ctx),
       },
       {
         sessionId: targetRow.id,
@@ -710,7 +720,9 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     );
   };
 
-  const restartedPrimary = await restartSessionOnNewAccount(currentRow, input.runEpoch);
+  const restartedPrimary = await restartSessionOnNewAccount(currentRow, input.runEpoch).finally(
+    releaseReservation,
+  );
   if (restartedPrimary === null) return null;
   ctx.hub.publish(teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
   const movedSessionIds: string[] = [restartedPrimary.id];

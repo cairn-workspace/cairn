@@ -67,6 +67,21 @@ function toolCallIdOf(entry: Record<string, unknown>): string | null {
   return null;
 }
 
+/** A tool's input; some runtimes record it as JSON text. */
+function toolInputOf(entry: Record<string, unknown>): Record<string, unknown> | null {
+  let input = entry.input;
+  if (typeof input === 'string') {
+    try {
+      input = JSON.parse(input);
+    } catch {
+      return null;
+    }
+  }
+  return typeof input === 'object' && input !== null && !Array.isArray(input)
+    ? (input as Record<string, unknown>)
+    : null;
+}
+
 function toolHintOf(
   entry: Record<string, unknown>,
   inputObj: Record<string, unknown> | null,
@@ -115,10 +130,7 @@ function coalesceHandoffRecords(records: readonly StreamRecord[]): StreamRecord[
     if (record.kind === 'tool' && typeof record.payload === 'object' && record.payload !== null) {
       const entry = record.payload as Record<string, unknown>;
       const callId = toolCallIdOf(entry);
-      const inputObj =
-        typeof entry.input === 'object' && entry.input !== null && !Array.isArray(entry.input)
-          ? (entry.input as Record<string, unknown>)
-          : null;
+      const inputObj = toolInputOf(entry);
       const rawName =
         typeof entry.tool === 'string' && entry.tool.trim() !== ''
           ? entry.tool.trim()
@@ -199,10 +211,7 @@ function stepLineOf(record: StreamRecord, maxChars = TAIL_LINE_MAX_CHARS): strin
     case 'tool': {
       if (typeof payload !== 'object' || payload === null) return null;
       const entry = payload as Record<string, unknown>;
-      const inputObj =
-        typeof entry.input === 'object' && entry.input !== null && !Array.isArray(entry.input)
-          ? (entry.input as Record<string, unknown>)
-          : null;
+      const inputObj = toolInputOf(entry);
       const rawName =
         typeof entry.tool === 'string' && entry.tool.trim() !== ''
           ? entry.tool.trim()
@@ -302,7 +311,8 @@ export async function collectHandoffFacts(
     collapseWhitespace: true,
     preserveGoalOnOverflow: true,
   }).text;
-  let diffStat = '(diff unavailable: the worktree lives on the runner)';
+  let diffStat =
+    '(not read: run `git status` and `git diff --stat` in the workspace before anything else)';
   const localPath =
     metadata?.workspace?.repoKind === 'local' ? metadata.workspace.localPath : undefined;
   if (localPath !== undefined && existsSync(localPath)) {
