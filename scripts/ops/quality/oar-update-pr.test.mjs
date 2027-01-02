@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -353,5 +354,152 @@ describe('oar-update-pr (#6840)', () => {
         ),
       /HTTP 500 Internal Server Error/,
     );
+  });
+
+  it('resolves explicit remote branch lease via ls-remote for existing and new branches', () => {
+    const existingSha = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
+    const existingGitCalls = [];
+    syncPrToGitHub(
+      'cairn-workspace/cairn',
+      {
+        branch: 'chore/oar-update-0.161.0',
+        title: 'chore(oar): upgrade @botiverse/oar 0.159.1 -> 0.161.0',
+        body: 'Refs #6822',
+        draft: true,
+        labels: [],
+      },
+      {
+        runGit: (args) => {
+          existingGitCalls.push(args);
+          if (args[0] === 'ls-remote') {
+            return `${existingSha}\trefs/heads/chore/oar-update-0.161.0\n`;
+          }
+          return '';
+        },
+        runGh: (args) => {
+          if (args[0] === 'pr' && args[1] === 'list') return '[]';
+          if (args[0] === 'pr' && args[1] === 'create') {
+            return 'https://github.com/cairn-workspace/cairn/pull/9410\n';
+          }
+          return '';
+        },
+      },
+    );
+    const existingPush = existingGitCalls.find((c) => c[0] === 'push');
+    assert.ok(existingPush);
+    assert.equal(
+      existingPush.includes(
+        `--force-with-lease=refs/heads/chore/oar-update-0.161.0:${existingSha}`,
+      ),
+      true,
+    );
+
+    const newBranchGitCalls = [];
+    syncPrToGitHub(
+      'cairn-workspace/cairn',
+      {
+        branch: 'chore/oar-update-0.162.0',
+        title: 'chore(oar): upgrade @botiverse/oar 0.161.0 -> 0.162.0',
+        body: 'Refs #6822',
+        draft: true,
+        labels: [],
+      },
+      {
+        runGit: (args) => {
+          newBranchGitCalls.push(args);
+          return '';
+        },
+        runGh: (args) => {
+          if (args[0] === 'pr' && args[1] === 'list') return '[]';
+          if (args[0] === 'pr' && args[1] === 'create') {
+            return 'https://github.com/cairn-workspace/cairn/pull/9411\n';
+          }
+          return '';
+        },
+      },
+    );
+    const newBranchPush = newBranchGitCalls.find((c) => c[0] === 'push');
+    assert.ok(newBranchPush);
+    assert.equal(
+      newBranchPush.includes('--force-with-lease=refs/heads/chore/oar-update-0.162.0:'),
+      true,
+    );
+  });
+
+  it('pushes updated OAR branch from a single-branch shallow clone when remote branch already exists', () => {
+    const tmp = makeTempDir('cairn-oar-lease-');
+    try {
+      const bareDir = join(tmp, 'remote.git');
+      const seedDir = join(tmp, 'seed');
+      const ciDir = join(tmp, 'ci-clone');
+      const gitIn = (cwd, args) =>
+        execFileSync('git', args, {
+          cwd,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            GIT_AUTHOR_NAME: 'Test',
+            GIT_AUTHOR_EMAIL: 'test@example.com',
+            GIT_COMMITTER_NAME: 'Test',
+            GIT_COMMITTER_EMAIL: 'test@example.com',
+          },
+        });
+      mkdirSync(bareDir, { recursive: true });
+      mkdirSync(seedDir, { recursive: true });
+      gitIn(bareDir, ['init', '--bare', '--initial-branch=main']);
+      gitIn(seedDir, ['init', '--initial-branch=main']);
+      gitIn(seedDir, ['remote', 'add', 'origin', bareDir]);
+      writeFileSync(join(seedDir, 'package.json'), '{"version":"0.159.1"}\n', 'utf8');
+      gitIn(seedDir, ['add', 'package.json']);
+      gitIn(seedDir, ['commit', '-m', 'init']);
+      gitIn(seedDir, ['push', '-u', 'origin', 'main']);
+
+      gitIn(seedDir, ['checkout', '-b', 'chore/oar-update-0.161.0']);
+      writeFileSync(join(seedDir, 'package.json'), '{"version":"0.161.0-day1"}\n', 'utf8');
+      gitIn(seedDir, ['commit', '-am', 'day 1']);
+      gitIn(seedDir, ['push', '-u', 'origin', 'chore/oar-update-0.161.0']);
+
+      execFileSync(
+        'git',
+        [
+          'clone',
+          '--branch',
+          'main',
+          '--single-branch',
+          '--depth',
+          '1',
+          `file://${bareDir}`,
+          ciDir,
+        ],
+        { encoding: 'utf8' },
+      );
+      writeFileSync(join(ciDir, 'package.json'), '{"version":"0.161.0-day2"}\n', 'utf8');
+
+      const synced = syncPrToGitHub(
+        'cairn-workspace/cairn',
+        {
+          branch: 'chore/oar-update-0.161.0',
+          title: 'chore(oar): upgrade @botiverse/oar 0.159.1 -> 0.161.0',
+          body: 'Refs #6822',
+          draft: true,
+          labels: [],
+        },
+        {
+          runGit: (args) => gitIn(ciDir, args),
+          runGh: (args) => {
+            if (args[0] === 'pr' && args[1] === 'list') return '[]';
+            if (args[0] === 'pr' && args[1] === 'create') {
+              return 'https://github.com/cairn-workspace/cairn/pull/9412\n';
+            }
+            return '';
+          },
+        },
+      );
+      assert.equal(synced.prNumber, 9412);
+      const remoteContent = gitIn(bareDir, ['show', 'chore/oar-update-0.161.0:package.json']);
+      assert.equal(remoteContent.trim(), '{"version":"0.161.0-day2"}');
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
