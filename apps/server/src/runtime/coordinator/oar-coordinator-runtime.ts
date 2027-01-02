@@ -1003,7 +1003,11 @@ export async function openCoordinatorOarSession(
         }
         const normalized = quotaNormalizer.processRawEvent(record);
         if (normalized === null) return;
-        enqueueParts(mapOarRawEvent(normalized));
+        enqueueParts(
+          mapOarRawEvent(normalized, {
+            hostAnsweredApprovals: activeSession.answerApproval !== undefined,
+          }),
+        );
         const providerFailure = extractProviderFailureFromRawEvent(normalized);
         if (providerFailure) {
           opts.onProviderFailure?.(providerFailure);

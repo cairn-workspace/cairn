@@ -191,7 +191,9 @@ export function attachSessionStreamObserver(params: {
         }
         const normalized = quotaNormalizer.processRawEvent(record);
         if (normalized === null) return;
-        const mapped = mapOarRawEvent(normalized);
+        const mapped = mapOarRawEvent(normalized, {
+          hostAnsweredApprovals: session.answerApproval !== undefined,
+        });
         enqueueParts(mapped);
         observeTerminal(normalized);
       } catch (error) {

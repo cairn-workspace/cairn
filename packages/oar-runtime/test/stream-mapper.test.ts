@@ -395,4 +395,41 @@ describe('OAR stream event normalization', () => {
       payload: { event: 'exited', code: 1, failure: 'runtime_exited', reason: 'crashed' },
     });
   });
+
+  test('marks approval requests as stage answered when hostAnsweredApprovals is false', () => {
+    const req: RequestRecord = {
+      kind: 'request',
+      seq: 11,
+      receivedAt: 1011,
+      sessionId: 's1',
+      agentPath: ['root'],
+      id: 'perm-auto-1',
+      direction: 'toApp',
+      body: {
+        kind: 'native',
+        type: 'session/request_permission',
+        native: {
+          toolCall: {
+            toolCallId: 'tc-1',
+            title: 'Bash',
+            kind: 'execute',
+            rawInput: { command: 'git diff' },
+          },
+          options: [
+            { optionId: 'once', name: 'Allow once', kind: 'allow_once' },
+            { optionId: 'always', name: 'Allow always', kind: 'allow_always' },
+          ],
+        },
+      },
+    };
+    const autoParts = mapOarRawEvent(req, { hostAnsweredApprovals: false });
+    expect(autoParts).toHaveLength(1);
+    expect(autoParts[0]).toMatchObject({
+      kind: 'approval',
+      payload: { requestId: 'perm-auto-1', stage: 'answered' },
+    });
+    const hostParts = mapOarRawEvent(req, { hostAnsweredApprovals: true });
+    expect(hostParts).toHaveLength(1);
+    expect((hostParts[0]?.payload as Record<string, unknown> | undefined)?.stage).toBeUndefined();
+  });
 });

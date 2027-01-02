@@ -1,6 +1,7 @@
 import { mapOarRawEvent, OarWorkerControl } from '@cairn/oar-runtime';
 import {
   ASK_USER_QUESTION_KIND,
+  approvalOption,
   askUserQuestionContentSchema,
   askUserQuestionSchema,
   machineOarWorkerControlActionSchema,
@@ -10,7 +11,7 @@ import {
   oarApprovalSettledPayloadSchema,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import {
   chiefMessage,
   machine as machineTable,
@@ -507,5 +508,214 @@ describe('Issue #6838: Runtime approval choices and answering', () => {
       body: JSON.stringify({ kind: 'cancel' }),
     });
     expect(endedRes.status).toBe(409);
+  });
+
+  test('skips blocking approval card on same-batch app_answered and auto-settles cross-batch app_answered', async () => {
+    const s = bootServer();
+    ensureChief(s.ctx, s.team.id);
+    const machineId = insertMachine(s, { name: 'auto-answered-machine' });
+    const token = 'token-9479-auto';
+    s.db
+      .update(machineTable)
+      .set({ tokenHash: sha256Hex(token) })
+      .where(eq(machineTable.id, machineId))
+      .run();
+    const sessionId = 'sess-9479-auto';
+    const now = Date.now();
+    s.db
+      .insert(sessionTable)
+      .values({
+        id: sessionId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'codebuddy',
+        runtimeSessionId: 'rt-9479-auto',
+        machineId,
+        status: 'active',
+        runEpoch: 1,
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    const post = (records: unknown[]) =>
+      s.app.request(`/api/machine/oar/sessions/${sessionId}/append`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: JSON.stringify({ sessionId, runEpoch: 1, records }),
+      });
+
+    expect(
+      (
+        await post([
+          {
+            oarSeq: 0,
+            at: now,
+            kind: 'approval',
+            payload: {
+              requestId: 'ap-same',
+              type: 'session/request_permission',
+              action: { title: 'Bash', kind: 'execute', input: { command: 'git diff' } },
+            },
+          },
+          {
+            oarSeq: 1,
+            at: now + 1,
+            kind: 'lifecycle',
+            payload: { event: 'app_answered', requestId: 'ap-same' },
+          },
+        ])
+      ).status,
+    ).toBe(200);
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get()?.status,
+    ).toBe('active');
+    expect(
+      s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, oarApprovalCardId(sessionId, 'ap-same')))
+        .get(),
+    ).toBeUndefined();
+
+    expect(
+      (
+        await post([
+          {
+            oarSeq: 2,
+            at: now + 2,
+            kind: 'approval',
+            payload: {
+              requestId: 'ap-cross',
+              type: 'session/request_permission',
+              action: { title: 'Bash', kind: 'execute', input: { command: 'git status' } },
+            },
+          },
+        ])
+      ).status,
+    ).toBe(200);
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get()?.status,
+    ).toBe('waiting_approval');
+
+    expect(
+      (
+        await post([
+          {
+            oarSeq: 3,
+            at: now + 3,
+            kind: 'lifecycle',
+            payload: { event: 'app_answered', requestId: 'ap-cross' },
+          },
+        ])
+      ).status,
+    ).toBe(200);
+    expect(
+      s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get()?.status,
+    ).toBe('active');
+    const crossSettled = oarStreamStoreOf(s.ctx)
+      .readAll(sessionId)
+      .find(
+        (r) =>
+          r.kind === 'approval' &&
+          (r.payload as Record<string, unknown>).stage === 'answered' &&
+          (r.payload as Record<string, unknown>).requestId === 'ap-cross',
+      );
+    expect(crossSettled).toBeDefined();
+  });
+
+  test('owner approval card prefers allow_always over allow_once when both options exist', async () => {
+    const s = bootServer();
+    ensureChief(s.ctx, s.team.id);
+    const machineId = insertMachine(s, { name: 'prefer-always-machine' });
+    const token = 'token-9479-always';
+    s.db
+      .update(machineTable)
+      .set({ tokenHash: sha256Hex(token) })
+      .where(eq(machineTable.id, machineId))
+      .run();
+    const received: Array<{ payload: unknown }> = [];
+    s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
+      if (event.type === 'oar.worker.control') {
+        received.push(event);
+        resolvePendingWorkerControl({
+          requestId: String(event.requestId),
+          runEpoch: Number(event.runEpoch ?? 1),
+          ok: true,
+        });
+      }
+    });
+    const sessionId = 'sess-9479-always';
+    const now = Date.now();
+    s.db
+      .insert(sessionTable)
+      .values({
+        id: sessionId,
+        teamId: s.team.id,
+        kind: 'worker',
+        runtime: 'codebuddy',
+        runtimeSessionId: 'rt-9479-always',
+        machineId,
+        status: 'active',
+        runEpoch: 1,
+        epochCursors: {},
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    expect(
+      (
+        await s.app.request(`/api/machine/oar/sessions/${sessionId}/append`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            sessionId,
+            runEpoch: 1,
+            records: [
+              {
+                oarSeq: 0,
+                at: now,
+                kind: 'approval',
+                payload: {
+                  requestId: 'ap-always',
+                  type: 'session/request_permission',
+                  action: { title: 'Bash', kind: 'execute', input: { command: 'git diff' } },
+                  options: [
+                    { optionId: 'once', label: 'Allow once', kind: 'allow_once' },
+                    { optionId: 'always', label: 'Allow always', kind: 'allow_always' },
+                    { optionId: 'no', label: 'Reject', kind: 'reject_once' },
+                  ],
+                },
+              },
+            ],
+          }),
+        })
+      ).status,
+    ).toBe(200);
+    const cardId = oarApprovalCardId(sessionId, 'ap-always');
+    const cardRow = s.db.select().from(chiefMessage).where(eq(chiefMessage.id, cardId)).get();
+    expect(cardRow).toBeDefined();
+    const approveLabel = approvalOption('en', 'approve').label;
+    expect(
+      (
+        await s.app.request(
+          `/api/teams/${s.team.id}/chief/threads/${cardRow!.threadId}/questions/${cardId}/answer`,
+          {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              answers: [{ header: 'Sensitive approval', choices: [approveLabel] }],
+            }),
+          },
+        )
+      ).status,
+    ).toBe(200);
+    await vi.waitFor(() => {
+      expect(received.at(-1)?.payload).toEqual({
+        action: 'answer_approval',
+        requestId: 'ap-always',
+        decision: { kind: 'option', optionId: 'always' },
+      });
+    });
   });
 });
