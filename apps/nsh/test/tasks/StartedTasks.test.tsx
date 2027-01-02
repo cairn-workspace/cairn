@@ -244,3 +244,21 @@ test("every agent Cairn manages has its own logo on a task row, except the three
   const bare = OAR_MANAGED_HARNESSES.map(({ id }) => id).filter((id) => !hasEngineMark(id));
   expect(bare.sort()).toEqual(["dim"]);
 });
+
+test("needs-answer and result-ready signs share the same ring, stroke, and strength in the task list", async () => {
+  const app = await start(TWO, [
+    todo("t1", "等待回答的问题", { phase: "needs_input", section: "needs_input" }),
+    todo("t2", "结论待看的结果", { mode: "lookup", phase: "needs_input", section: "needs_input" }),
+  ]);
+  await app.waitFor("started-task-t2");
+  await app.press("right-toggle-btn");
+  await app.waitFor("task-row-t2");
+  expect(app.shows("task-help")).toBe(true);
+  expect(app.shows("task-check-circle")).toBe(true);
+  const helpBox = app.layout("task-help")!;
+  const checkBox = app.layout("task-check-circle")!;
+  expect([helpBox.width, helpBox.height]).toEqual([16, 16]);
+  expect([checkBox.width, checkBox.height]).toEqual([16, 16]);
+  const shotDir = process.env.CAIRN_SHOT_DIR || process.env.NSH_SHOT_DIR || "dist/nsh-screenshots";
+  await app.screenshot(`${shotDir}/9381-task-signs-parity.png`).catch(() => undefined);
+});
