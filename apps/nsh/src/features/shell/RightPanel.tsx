@@ -265,7 +265,8 @@ function TasksTab() {
   );
 }
 
-const OUTPUT_GRID = { gap: 10, tile: 190, most: 4, single: 460 };
+/** The grid follows the panel in steps, always the one that still fits. */
+const OUTPUT_GRID = { step: 16, gap: 10, tile: 190, most: 4, single: 460 };
 
 function OutputsTab() {
   const width = signal(0);
@@ -298,7 +299,7 @@ function OutputsTab() {
         testID="outputs-list"
         class="gap-6"
         onLayout={(e) => {
-          const next = quantizeThumbnailWidth(e.bounds.size.width);
+          const next = Math.max(OUTPUT_GRID.step, Math.floor(e.bounds.size.width / OUTPUT_GRID.step) * OUTPUT_GRID.step);
           if (e.bounds.size.width > 0 && untracked(width) !== next) width.set(next);
         }}
       >

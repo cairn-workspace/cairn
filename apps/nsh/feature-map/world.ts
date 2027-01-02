@@ -1,3 +1,4 @@
+import { writeFile } from "fs/promises";
 import { SAMPLES } from "../test/outputs/document-samples.ts";
 import type { OpenOptions, StubResponse } from "nsh/test";
 import type { Situation } from "./map";
@@ -531,6 +532,8 @@ export const SITUATIONS: Record<Situation, Pick<OpenOptions, "storage" | "module
     },
   },
   "answer-with-a-pdf": {
+    // The tool that parts a PDF is part of macOS; the walk also runs on other systems.
+    modules: { process: { run: async (_command: string, args: string[]) => writeFile(`${args.at(-1)}/0.pdf`, Uint8Array.from(atob(SAMPLES.pdf), (c) => c.charCodeAt(0))) } },
     network: {
       "GET *api/conversations/coord-1/messages*": ok({
         messages: [
