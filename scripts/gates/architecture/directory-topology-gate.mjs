@@ -24,9 +24,9 @@ export function validateTopologySchema(topology) {
     errors.push('directory-topology.json must declare schemaVersion 1.0.0 and status FROZEN');
   }
   const roles = topology?.duneSlots?.roleSlot?.exactFiles ?? [];
-  const expectedRoles = ['coordinator.ts', 'worker.ts', 'helper.ts', 'side-chat.ts', 'oneshot.ts'];
+  const expectedRoles = ['coordinator.ts', 'worker.ts', 'side-chat.ts', 'oneshot.ts'];
   if (roles.length !== expectedRoles.length || expectedRoles.some((r) => !roles.includes(r))) {
-    errors.push('roleSlot.exactFiles must declare the exact 5 Dune roles');
+    errors.push('roleSlot.exactFiles must declare the exact 4 Dune roles');
   }
   const harnessFields = topology?.duneSlots?.harnessSlot?.requiredFields ?? [];
   if (!harnessFields.includes('listModels')) {
@@ -131,12 +131,41 @@ export function writeSliceRatchet(repoRoot, sliceName, sliceSpec, { lockIfClean 
   return payload;
 }
 
+export function evaluateRoleSlotDisk(repoRoot, topology) {
+  const roleSlot = topology?.duneSlots?.roleSlot;
+  if (!roleSlot?.directory || !Array.isArray(roleSlot.exactFiles)) {
+    return ['[roleSlot] missing duneSlots.roleSlot.directory or exactFiles'];
+  }
+  const roleDirRel = roleSlot.directory;
+  const roleDirAbs = path.join(repoRoot, roleDirRel);
+  if (!existsSync(roleDirAbs)) {
+    return [`[roleSlot] missing directory: ${roleDirRel}`];
+  }
+  const actualFiles = readdirSync(roleDirAbs, { withFileTypes: true })
+    .filter((e) => e.isFile() && e.name.endsWith('.ts'))
+    .map((e) => e.name)
+    .sort();
+  const expectedFiles = [...roleSlot.exactFiles].sort();
+  if (
+    actualFiles.length !== expectedFiles.length ||
+    actualFiles.some((file, idx) => file !== expectedFiles[idx])
+  ) {
+    return [
+      `[roleSlot] files on disk (${actualFiles.join(', ')}) do not match exactFiles (${expectedFiles.join(', ')})`,
+    ];
+  }
+  return [];
+}
+
 export function runDirectoryTopologyGate({
   repoRoot = REPO_ROOT,
   topologyPath = path.join(repoRoot, 'scripts/gates/architecture/directory-topology.json'),
 } = {}) {
   const topology = loadTopology(topologyPath);
-  const violations = [...validateTopologySchema(topology)];
+  const violations = [
+    ...validateTopologySchema(topology),
+    ...evaluateRoleSlotDisk(repoRoot, topology),
+  ];
   const summary = [];
 
   for (const [sliceName, sliceSpec] of Object.entries(topology.slices ?? {})) {

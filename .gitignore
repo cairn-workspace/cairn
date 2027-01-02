@@ -67,10 +67,10 @@ credentials.enc
 # OS
 .DS_Store
 
-# Agent harness state is machine-local and never committed. `.claude/` keeps only
-# the session hook and its settings registration; personal overrides use
-# settings.local.json (ignored above).
+# Agent harness state is machine-local and never committed. Project-level skills
+# live in `.agents/skills/` with `.claude/skills` symlinked for Claude Code.
 .claude/*
+!.claude/skills
 !.claude/settings.json
 !.claude/hooks/
 
