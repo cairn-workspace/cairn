@@ -147,7 +147,7 @@ test('the same holds when the idle session was compacted in place', async () => 
   const { start, say, everythingHeard } = boot(() => 1_000);
   const before = start();
   const old = await say(before, 'talk about the blue button');
-  await before.compactThread(THREAD, 'idle_pre_ttl');
+  await before.compactThread(THREAD, 'context_threshold');
   await before.disposeAll();
   const native = await say(start(), 'which button?');
   expect(native).not.toBe(old);

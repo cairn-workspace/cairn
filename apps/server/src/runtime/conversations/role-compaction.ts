@@ -14,7 +14,7 @@ import {
  * `summary` split here: compaction timing comes from `compactionThresholdsForRole`
  * and handoff summarization always uses one summary channel with one fallback.
  */
-export type RoleCompactionTrigger = 'context_threshold' | 'idle_pre_ttl' | 'account_switch';
+export type RoleCompactionTrigger = 'context_threshold' | 'account_switch';
 
 export function decideRoleCompactionRoute(_input: {
   readonly role: CompactionRole;

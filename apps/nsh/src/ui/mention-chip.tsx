@@ -36,6 +36,7 @@ export function MentionChip(props: {
   mention: Mention;
   testID: string;
   selected?: boolean;
+  highlighted?: boolean;
   interactive?: boolean;
   loading?: boolean;
   maxWidth?: number;
@@ -44,6 +45,7 @@ export function MentionChip(props: {
   attachments?: readonly QuestionAttachment[];
 }) {
   const fill = () => {
+    if (props.highlighted) return "bg-selection";
     if (props.selected) return "bg-foreground/[0.2]";
     if (props.interactive) return `${HOVER_FADE} bg-foreground/[0.08] group-hover:bg-foreground/[0.12] group-active:bg-foreground/[0.14]`;
     return "bg-foreground/[0.08]";
@@ -119,6 +121,7 @@ function openerOf(
 
 export function SentMention(props: {
   mention: Mention;
+  highlighted?: boolean;
   report?: ThreadReportItem;
   todos?: readonly CairnTodo[];
   attachments?: readonly QuestionAttachment[];
@@ -172,6 +175,7 @@ export function SentMention(props: {
         maxWidth={props.maxWidth}
         mention={props.mention}
         selected={activePreview()}
+        highlighted={props.highlighted}
         interactive={Boolean(open())}
         loading={opening()}
         report={props.report}

@@ -362,13 +362,29 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
     return requireRow(id);
   };
 
-  const fail = (id: string, kind: RunnerBootstrapErrorKind, message: string): JobRow =>
-    update(id, {
+  const fail = (id: string, kind: RunnerBootstrapErrorKind, message: string): JobRow => {
+    const updated = update(id, {
       status: 'failed',
       errorKind: kind,
       message,
+      consentUrl: null,
       updatedAt: now(),
     });
+    if (updated.machineId !== null) {
+      deps.db
+        .delete(machine)
+        .where(
+          and(
+            eq(machine.id, updated.machineId),
+            eq(machine.teamId, deps.teamId),
+            eq(machine.online, false),
+            isNull(machine.lastSeenAt),
+          ),
+        )
+        .run();
+    }
+    return updated;
+  };
 
   const recoverInterrupted = (): void => {
     const active = deps.db
@@ -513,7 +529,6 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
           message: 'Approve this SSH connection in Tailscale, then continue.',
           consentUrl,
         });
-        controller.abort();
       }
       const lines = output.split('\n');
       for (const line of lines) {
@@ -537,12 +552,18 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
             step: 'installing',
             installPath,
             version,
+            errorKind: null,
+            message: null,
+            consentUrl: null,
           });
         } else if (event.step === 'enrolled') {
           update(id, {
             status: 'enrolling',
             step: 'enrolling',
             enrollmentClaimed: true,
+            errorKind: null,
+            message: null,
+            consentUrl: null,
           });
         } else if (event.step === 'starting') {
           const service =
@@ -557,6 +578,9 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
             status: 'starting',
             step: 'starting',
             service,
+            errorKind: null,
+            message: null,
+            consentUrl: null,
           });
         } else if (typeof event.error === 'string') {
           const parsed = runnerBootstrapErrorKindSchema.safeParse(event.error);
@@ -621,7 +645,6 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
           onOutput,
           ...(hostKeys.length > 0 ? { hostKeys } : {}),
         });
-        if (checkMode) return;
         if (controller.signal.aborted || rowOf(id)?.status === 'cancelled') return;
         if (scriptError !== null) {
           const failure = classifySshFailure({
@@ -662,7 +685,7 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
           consentUrl: null,
         });
       } catch (error) {
-        if (checkMode || controller.signal.aborted || rowOf(id)?.status === 'cancelled') return;
+        if (controller.signal.aborted || rowOf(id)?.status === 'cancelled') return;
         const message = error instanceof Error ? error.message : String(error);
         const failure = classifySshFailure({ code: null, stdout: '', stderr: message });
         fail(id, failure.kind, failure.message);
