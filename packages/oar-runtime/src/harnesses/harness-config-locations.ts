@@ -16,6 +16,7 @@ export interface OarHarnessConfigLocations {
 }
 
 export const CANONICAL_GLOBAL_SKILL_DIR = '~/.agents/skills';
+export const CANONICAL_PROJECT_SKILL_DIR = '.agents/skills';
 export const CANONICAL_GLOBAL_INSTRUCTIONS_PATH = '~/.agents/AGENTS.md';
 export const HOME_GLOBAL_INSTRUCTIONS_PATH = '~/AGENTS.md';
 
@@ -39,7 +40,12 @@ export const OAR_HARNESS_CONFIG_LOCATIONS: Readonly<
     globalInstructionPaths: Object.freeze(['~/.codex/AGENTS.md']),
   }),
   antigravity: Object.freeze({
-    skillDirs: Object.freeze(['~/.gemini/antigravity/skills', '~/.gemini/skills', '.agent/skills']),
+    skillDirs: Object.freeze([
+      '~/.gemini/antigravity/skills',
+      '~/.gemini/skills',
+      '.agents/skills',
+      '.agent/skills',
+    ]),
     mcpConfigPaths: Object.freeze([
       Object.freeze({
         path: '~/.gemini/antigravity/mcp_config.json',

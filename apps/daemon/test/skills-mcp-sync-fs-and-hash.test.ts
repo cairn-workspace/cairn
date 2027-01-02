@@ -192,5 +192,42 @@ describe('skills-mcp-sync/fs-and-hash', () => {
     writeFileSync(join(home, '.claude', 'skills', 's1', 'SKILL.md'), '# S1 updated', 'utf8');
     const fp2 = computeLocalSkillsMcpFingerprint({ homeDir: home, harnesses: ['claude'] });
     expect(fp1).not.toBe(fp2);
+
+    const proj = makeTempDir();
+    mkdirSync(join(proj, '.claude', 'skills', 'proj-only'), { recursive: true });
+    writeFileSync(join(proj, '.claude', 'skills', 'proj-only', 'SKILL.md'), '# Proj v1', 'utf8');
+    const fpProj1 = computeLocalSkillsMcpFingerprint({
+      homeDir: home,
+      projectDir: proj,
+      harnesses: ['claude'],
+    });
+    writeFileSync(join(proj, '.claude', 'skills', 'proj-only', 'SKILL.md'), '# Proj v2', 'utf8');
+    const fpProj2 = computeLocalSkillsMcpFingerprint({
+      homeDir: home,
+      projectDir: proj,
+      harnesses: ['claude'],
+    });
+    expect(fpProj1).not.toBe(fpProj2);
+
+    const projShared = makeTempDir();
+    mkdirSync(join(projShared, '.agents', 'skills', 'shared-one'), { recursive: true });
+    writeFileSync(
+      join(projShared, '.agents', 'skills', 'shared-one', 'SKILL.md'),
+      '# Shared',
+      'utf8',
+    );
+    const fpShared1 = computeLocalSkillsMcpFingerprint({
+      homeDir: home,
+      projectDir: projShared,
+      harnesses: ['claude', 'antigravity'],
+    });
+    mkdirSync(join(projShared, '.claude'), { recursive: true });
+    symlinkSync(join(projShared, '.agents', 'skills'), join(projShared, '.claude', 'skills'));
+    const fpShared2 = computeLocalSkillsMcpFingerprint({
+      homeDir: home,
+      projectDir: projShared,
+      harnesses: ['claude', 'antigravity'],
+    });
+    expect(fpShared2).toBe(fpShared1);
   });
 });

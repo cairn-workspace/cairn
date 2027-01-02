@@ -334,8 +334,32 @@ export async function collectFromGithubUrl(
       `repository tree too large (GitHub truncated the listing) — cannot import ${target.owner}/${target.repo}@${ref}; import a smaller subdirectory`,
     );
   }
-  const prefix = target.subPath === '' ? '' : `${target.subPath}/`;
-  const entries = (tree.body?.tree ?? [])
+  const treeEntries = tree.body?.tree ?? [];
+  let effectiveSubPath = target.subPath;
+  let effectiveSourceRef = target.canonicalUrl;
+  if (
+    effectiveSubPath === '' &&
+    !treeEntries.some((e) => e.type === 'blob' && e.path === SKILL_ENTRY_FILE)
+  ) {
+    const candidateDirs = [
+      ...new Set(
+        treeEntries
+          .filter((e) => e.type === 'blob' && e.path.endsWith(`/${SKILL_ENTRY_FILE}`))
+          .map((e) => e.path.slice(0, -SKILL_ENTRY_FILE.length - 1)),
+      ),
+    ].sort();
+    if (candidateDirs.length === 1 && candidateDirs[0] !== undefined) {
+      effectiveSubPath = candidateDirs[0];
+      effectiveSourceRef = `https://github.com/${target.owner}/${target.repo}/tree/${ref}/${effectiveSubPath}`;
+    } else if (candidateDirs.length > 1) {
+      throw new HttpError(
+        400,
+        `multiple skills found in ${target.owner}/${target.repo} (${candidateDirs.slice(0, 8).join(', ')}); import a specific skill subdirectory URL`,
+      );
+    }
+  }
+  const prefix = effectiveSubPath === '' ? '' : `${effectiveSubPath}/`;
+  const entries = treeEntries
     .filter((e) => e.type === 'blob' && e.path.startsWith(prefix))
     .map((e) => ({ path: e.path.slice(prefix.length), size: e.size ?? 0 }))
     .sort((a, b) => a.path.localeCompare(b.path));
@@ -390,7 +414,7 @@ export async function collectFromGithubUrl(
     files.push({ path: entry.path, content: decodeUtf8Strict(bytes, entry.path) });
     blobs.push({ path: entry.path, blobSha: gitBlobSha(bytes) });
   }
-  return { sourceRef: target.canonicalUrl, files, blobs, commit };
+  return { sourceRef: effectiveSourceRef, files, blobs, commit };
 }
 
 const GITHUB_SKILL_DISCOVERY_LIMIT = 50;

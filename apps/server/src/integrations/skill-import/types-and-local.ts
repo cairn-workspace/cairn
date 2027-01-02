@@ -1,6 +1,15 @@
-import { type Dirent, readdirSync, readFileSync, type Stats, statSync } from 'node:fs';
+import {
+  type Dirent,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  type Stats,
+  statSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, sep } from 'node:path';
+import { CANONICAL_PROJECT_SKILL_DIR, OAR_HARNESS_CONFIG_LOCATIONS } from '@cairn/oar-runtime';
 import {
   type CreateSkillBody,
   MAX_SKILL_DESCRIPTION_CHARS,
@@ -13,7 +22,11 @@ import { parseSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
 import type { Logger } from 'pino';
 import type { Db } from '../../db/client.js';
 import { HttpError } from '../../lib/errors.js';
-import { assertSourceOutsideCairnDirs, requireRealpath } from '../../lib/local-source.js';
+import {
+  assertSourceOutsideCairnDirs,
+  requireRealpath,
+  samePathOrInside,
+} from '../../lib/local-source.js';
 import type { KeySecretBox } from '../../lib/secret-box.js';
 import { userTokenOrNull } from '../github-connection.js';
 import { gitBlobSha, type SkillContentEntry } from '../skill-source-store.js';
@@ -159,6 +172,55 @@ export function collectFromLocalPath(
     attachmentsDir: opts.attachmentsDir,
     logger: opts.logger,
   });
+  if (!existsSync(join(real, SKILL_ENTRY_FILE))) {
+    const repoSkillRoots = [
+      ...new Set([
+        CANONICAL_PROJECT_SKILL_DIR,
+        ...Object.values(OAR_HARNESS_CONFIG_LOCATIONS).flatMap((loc) =>
+          loc.skillDirs.filter((dir) => !dir.startsWith('~/')),
+        ),
+        'skills',
+      ]),
+    ];
+    const seenRealDirs = new Set<string>();
+    const candidates: Array<{ relDir: string; realDir: string }> = [];
+    for (const parentRel of repoSkillRoots) {
+      const parentAbs = join(real, parentRel);
+      let entries: Dirent[];
+      try {
+        entries = readdirSync(parentAbs, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+        const candidatePath = join(parentAbs, entry.name);
+        if (!existsSync(join(candidatePath, SKILL_ENTRY_FILE))) continue;
+        let candidateReal: string;
+        try {
+          candidateReal = realpathSync.native(candidatePath);
+        } catch {
+          continue;
+        }
+        if (!samePathOrInside(candidateReal, real)) continue;
+        if (seenRealDirs.has(candidateReal)) continue;
+        seenRealDirs.add(candidateReal);
+        candidates.push({
+          relDir: relative(real, candidateReal).split(sep).join('/'),
+          realDir: candidateReal,
+        });
+      }
+    }
+    candidates.sort((a, b) => a.relDir.localeCompare(b.relDir));
+    if (candidates.length === 1 && candidates[0] !== undefined) {
+      real = candidates[0].realDir;
+    } else if (candidates.length > 1) {
+      throw new HttpError(
+        400,
+        `multiple skills found in ${rawPath} (${candidates.map((c) => c.relDir).join(', ')}); import a specific skill directory`,
+      );
+    }
+  }
   const files: SkillFileBody[] = [];
   const blobs: SkillContentEntry[] = [];
   let total = 0;
