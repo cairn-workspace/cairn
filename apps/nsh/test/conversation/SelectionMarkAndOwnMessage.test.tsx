@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 import { open } from "../open-app";
+import { createRichTimelineFixture } from "./rich-timeline-fixture";
 
 const SHOT_DIR = "dist/nsh-screenshots";
 const USER_LONG =
@@ -36,8 +37,7 @@ test("selected reply and own message words stay marked until the reply box close
         status: 200,
         body: {
           messages: [
-            { id: "u0", role: "user", content: "上面留一点空间。" },
-            { id: "a0", role: "assistant", content: "更早的回复，用来把下面的消息顶到合适的位置。\n\n第二段上下文。" },
+            ...createRichTimelineFixture().coordinatorMessages,
             { id: "u1", role: "user", content: USER_LONG },
             { id: "a1", role: "assistant", content: REPLY_LONG },
           ],

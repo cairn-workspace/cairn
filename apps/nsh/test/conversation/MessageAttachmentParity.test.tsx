@@ -175,10 +175,10 @@ test("after parity screenshots and full behavioral assertions for owner vs coord
   expect(ownerStack.x).toBeGreaterThan(chiefStack.x + 200);
   await captureStep(s1, "01-after-light-3imgs-compare", { settleFrames: 0 });
 
-  // Verify UserBubble context menu (copy & quote) without triggering selection comment overlay on drag.
   await s1.drag("text:这是我发的三张图：", { x: 80 });
-  await s1.wait(150);
-  expect(s1.shows("selection-comment")).toBe(false);
+  await s1.waitUntil(() => s1.shows("selection-comment"));
+  await s1.keyboard.press("Escape");
+  await s1.waitUntil(() => !s1.shows("selection-comment"));
   await s1.rightClick("text:这是我发的三张图：");
   await s1.waitUntil(() => s1.menu() !== null);
   await s1.chooseMenuItem("引用追问");
