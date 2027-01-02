@@ -180,11 +180,158 @@ function createScriptedRuntime(opts?: {
             },
           };
         },
-        async interrupt() {},
+        async queue() {
+          const next = ++seq;
+          return {
+            kind: 'accepted' as const,
+            inputId: `in-${next}`,
+            seq: next,
+            requestId: `req-${next}`,
+            request: {
+              kind: 'request' as const,
+              id: `req-${next}`,
+              seq: next,
+              receivedAt: Date.now(),
+              sessionId,
+              agentPath: [],
+              direction: 'toRuntime' as const,
+              body: { kind: 'native' as const, type: 'control', native: {} },
+            },
+            response: {
+              kind: 'response' as const,
+              requestId: `req-${next}`,
+              seq: next,
+              receivedAt: Date.now(),
+              sessionId,
+              agentPath: [],
+              body: { kind: 'answered' as const, native: {} },
+            },
+          };
+        },
+        async steerOrQueue() {
+          const next = ++seq;
+          return {
+            landed: 'queued' as const,
+            inputId: `in-${next}`,
+            result: {
+              kind: 'accepted' as const,
+              inputId: `in-${next}`,
+              seq: next,
+              requestId: `req-${next}`,
+              request: {
+                kind: 'request' as const,
+                id: `req-${next}`,
+                seq: next,
+                receivedAt: Date.now(),
+                sessionId,
+                agentPath: [],
+                direction: 'toRuntime' as const,
+                body: { kind: 'native' as const, type: 'control', native: {} },
+              },
+              response: {
+                kind: 'response' as const,
+                requestId: `req-${next}`,
+                seq: next,
+                receivedAt: Date.now(),
+                sessionId,
+                agentPath: [],
+                body: { kind: 'answered' as const, native: {} },
+              },
+            },
+          };
+        },
+        async deliver() {
+          const next = ++seq;
+          return {
+            landed: 'queued' as const,
+            inputId: `in-${next}`,
+            result: {
+              kind: 'accepted' as const,
+              inputId: `in-${next}`,
+              seq: next,
+              requestId: `req-${next}`,
+              request: {
+                kind: 'request' as const,
+                id: `req-${next}`,
+                seq: next,
+                receivedAt: Date.now(),
+                sessionId,
+                agentPath: [],
+                direction: 'toRuntime' as const,
+                body: { kind: 'native' as const, type: 'control', native: {} },
+              },
+              response: {
+                kind: 'response' as const,
+                requestId: `req-${next}`,
+                seq: next,
+                receivedAt: Date.now(),
+                sessionId,
+                agentPath: [],
+                body: { kind: 'answered' as const, native: {} },
+              },
+            },
+          };
+        },
+        async interrupt() {
+          const next = ++seq;
+          return {
+            kind: 'accepted' as const,
+            inputId: `in-${next}`,
+            seq: next,
+            requestId: `req-${next}`,
+            request: {
+              kind: 'request' as const,
+              id: `req-${next}`,
+              seq: next,
+              receivedAt: Date.now(),
+              sessionId,
+              agentPath: [],
+              direction: 'toRuntime' as const,
+              body: { kind: 'native' as const, type: 'control', native: {} },
+            },
+            response: {
+              kind: 'response' as const,
+              requestId: `req-${next}`,
+              seq: next,
+              receivedAt: Date.now(),
+              sessionId,
+              agentPath: [],
+              body: { kind: 'answered' as const, native: {} },
+            },
+          };
+        },
+        async abort() {
+          const next = ++seq;
+          return {
+            kind: 'accepted' as const,
+            inputId: `in-${next}`,
+            seq: next,
+            requestId: `req-${next}`,
+            request: {
+              kind: 'request' as const,
+              id: `req-${next}`,
+              seq: next,
+              receivedAt: Date.now(),
+              sessionId,
+              agentPath: [],
+              direction: 'toRuntime' as const,
+              body: { kind: 'native' as const, type: 'control', native: {} },
+            },
+            response: {
+              kind: 'response' as const,
+              requestId: `req-${next}`,
+              seq: next,
+              receivedAt: Date.now(),
+              sessionId,
+              agentPath: [],
+              body: { kind: 'answered' as const, native: {} },
+            },
+          };
+        },
         async dispose() {
           observers.clear();
         },
-      } as unknown as Awaited<ReturnType<Runtime['session']>>;
+      };
     },
   };
   return { runtime, openedOptions, sessionPrompts };
@@ -391,14 +538,7 @@ describe('compaction & native resume prefix invariants (#9388)', () => {
     expect(nonForkOpens.length).toBe(2);
     expect(nonForkOpens[1]!.resume).toBe(nonForkOpens[0]!.sessionId);
     expect(nonForkOpens[1]!.appendSystemPrompt).toBe(nonForkOpens[0]!.appendSystemPrompt);
-    const audit = (
-      supervisor as unknown as {
-        cacheAuditSnapshot: (id?: string) => {
-          summary: { totalTurns: number };
-          recent: Array<{ reason: string; changedLayers: string[] }>;
-        };
-      }
-    ).cacheAuditSnapshot(threadId);
+    const audit = supervisor.cacheAuditSnapshot(threadId);
     expect(audit.summary.totalTurns).toBe(2);
     expect(audit.recent[0]?.reason).toBe('HIT');
     expect(audit.recent[0]?.changedLayers).not.toContain('l0_system');
