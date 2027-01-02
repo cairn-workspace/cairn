@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   inputRepeatFilter,
+  inputSenderOf,
   isMainCatchUpClientMessageId,
   isQuotaContinueOrigin,
   mainCatchUpClientMessageId,
@@ -46,5 +47,28 @@ describe('protocol/input-record', () => {
     expect(isRepeat({ control: 'send', input: 'merge now' })).toBe(true);
     expect(isRepeat({ event: 'user_message', input: 'merge now' })).toBe(true);
     expect(isRepeat({ event: 'user_message', input: 'merge now' })).toBe(false);
+  });
+});
+
+describe('who wrote an input', () => {
+  it.each([
+    [{ origin: 'user' }, 'owner'],
+    [{ origin: { kind: 'user', source: 'owner' } }, 'owner'],
+    [{ origin: 'coordinator' }, 'coordinator'],
+    [{ origin: { kind: 'user', source: 'message_task' } }, 'coordinator'],
+    [{ clientMessageId: 'ship-1' }, 'coordinator'],
+    [{ clientMessageId: 'steer-followup-1' }, 'coordinator'],
+    [{ origin: 'system', clientMessageId: 'schedule-1' }, 'system'],
+    [{ origin: { kind: 'automation', source: 'schedule' } }, 'system'],
+    [{ clientMessageId: 'schedule-1' }, 'system'],
+    [{ origin: 'user', clientMessageId: 'schedule-1' }, 'owner'],
+    [{ origin: { kind: 'automation', source: 'quota-resumed' } }, 'system'],
+    [{ origin: { kind: 'notification' } }, 'system'],
+    [{ origin: 'user', clientMessageId: mainCatchUpClientMessageId('abc', 's1') }, 'system'],
+    [{ text: 'no sender' }, undefined],
+    [{ origin: 'elsewhere' }, undefined],
+    [null, undefined],
+  ])('%j', (payload, sender) => {
+    expect(inputSenderOf(payload)).toBe(sender);
   });
 });

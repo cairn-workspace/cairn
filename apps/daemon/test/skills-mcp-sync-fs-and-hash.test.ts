@@ -201,7 +201,11 @@ describe('skills-mcp-sync/fs-and-hash', () => {
       projectDir: proj,
       harnesses: ['claude'],
     });
-    writeFileSync(join(proj, '.claude', 'skills', 'proj-only', 'SKILL.md'), '# Proj v2', 'utf8');
+    writeFileSync(
+      join(proj, '.claude', 'skills', 'proj-only', 'SKILL.md'),
+      '# Proj v2, longer',
+      'utf8',
+    );
     const fpProj2 = computeLocalSkillsMcpFingerprint({
       homeDir: home,
       projectDir: proj,

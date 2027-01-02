@@ -2,6 +2,7 @@ import { reconcileTraceItems } from "./work-trace-reconcile";
 import { stripStandaloneAntigravityQuotaNotice } from "../../../../packages/shared/src/models/runner-accounts";
 import {
   inputRepeatFilter,
+  inputSenderOf,
   isMainCatchUpClientMessageId,
   systemInputSourceOf,
 } from "../../../../packages/shared/src/protocol/input-record";
@@ -321,47 +322,9 @@ function isMainCatchUpUserRecord(p: Data): boolean {
   return isMainCatchUpClientMessageId(clientId) || systemInputSourceOf(p) === "main-catch-up";
 }
 
-function classifyUserRecordSender(p: Data): "coordinator" | "owner" | "system" | undefined {
-  if (isMainCatchUpUserRecord(p)) return "system";
-  if (typeof p.origin === "string") {
-    const raw = p.origin.trim();
-    if (raw === "user" || raw === "owner") return "owner";
-    if (raw === "coordinator" || raw === "synthetic") return "coordinator";
-    if (raw === "automation" || raw === "notification" || raw === "system") return "system";
-  } else if (p.origin && typeof p.origin === "object" && !Array.isArray(p.origin)) {
-    const o = obj(p.origin);
-    const kind = str(o.kind);
-    if (kind === "automation" || kind === "notification") return "system";
-    if (kind === "user") {
-      const source = str(o.source);
-      if (
-        source === "coordinator" ||
-        source === "synthetic" ||
-        source === "message_task" ||
-        source === "steer_task" ||
-        source === "ship"
-      ) {
-        return "coordinator";
-      }
-      return "owner";
-    }
-  }
-  const clientId = str(p.clientMessageId);
-  if (
-    clientId.startsWith("steer-followup-") ||
-    clientId.startsWith("message_task-") ||
-    clientId.startsWith("steer_task-") ||
-    clientId.startsWith("ship-")
-  ) {
-    return "coordinator";
-  }
-  if (clientId.startsWith("schedule-")) return "system";
-  return undefined;
-}
-
 function classifySystemInputKind(p: Data, text: string): SystemInputKind | undefined {
   if (isMainCatchUpUserRecord(p)) return "main-catch-up";
-  if (classifyUserRecordSender(p) !== "system") return undefined;
+  if (inputSenderOf(p) !== "system") return undefined;
   if (typeof p.origin === "string" && p.origin.trim() === "notification") return "notification";
   if (p.origin && typeof p.origin === "object" && !Array.isArray(p.origin)) {
     const o = obj(p.origin);
@@ -610,7 +573,7 @@ export function groupOarRecords(
             ? "system"
             : questionAnswer
               ? "owner"
-              : classifyUserRecordSender(p)
+              : inputSenderOf(p)
           : undefined;
       const briefing =
         rec.kind === "user" && !isSystemInput && !questionAnswer

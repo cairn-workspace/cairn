@@ -4,6 +4,7 @@ import type { TaskShip } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
+  chiefMessage,
   coordinatorInput,
   project as projectTable,
   provider as providerTable,
@@ -17,6 +18,7 @@ import { createCoordinatorRuntimeRegistry } from '../src/runtime/coordinator/oar
 import { settleWakePrompt } from '../src/runtime/coordinator/prompts.js';
 import {
   buildSettleFallbackNotice,
+  mergeCardIsOutdated,
   renderWakeState,
   wakeStateToken,
 } from '../src/runtime/coordinator/wake-state.js';
@@ -469,4 +471,41 @@ describe('renderWakeState resolves each token from the current todo', () => {
       ),
     ).toBeNull();
   });
+});
+
+test('a merge question is outdated once the task has a newer commit than the one it asks about', () => {
+  const asked = 'a'.repeat(40);
+  const newer = 'b'.repeat(40);
+  const s = bootServer();
+  disposables.push(() => s.dispose());
+  const chiefDeps = {
+    db: s.db,
+    hub: s.hub,
+    machineHub: s.machineHub,
+    convHub: s.convHub,
+    user: s.user,
+  };
+  const threadId = coordinatorThreadRow(chiefDeps, ensureChief(chiefDeps, s.team.id)).id;
+  expect(mergeCardIsOutdated(s.db, threadId, 'w1', newer)).toBe(false);
+  s.db
+    .insert(chiefMessage)
+    .values({
+      id: 'merge-card',
+      threadId,
+      role: 'assistant',
+      content: JSON.stringify({
+        kind: 'ask_user_question',
+        requestId: 'merge-card',
+        status: 'pending',
+        questions: [{ header: 'Merge', question: 'Merge it?', options: [] }],
+        answers: null,
+        merge: { sessionId: 'w1', headSha: asked, option: 'Merge' },
+      }),
+      createdAt: nowMs(),
+    })
+    .run();
+  expect(mergeCardIsOutdated(s.db, threadId, 'w1', asked)).toBe(false);
+  expect(mergeCardIsOutdated(s.db, threadId, 'w1', newer)).toBe(true);
+  expect(mergeCardIsOutdated(s.db, threadId, 'w1', null)).toBe(false);
+  expect(mergeCardIsOutdated(s.db, threadId, 'w2', newer)).toBe(false);
 });

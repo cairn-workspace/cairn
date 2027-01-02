@@ -46,6 +46,7 @@ import {
   openWorkerCard,
 } from '../coordinator/coordinator-question-store.js';
 import { baseBranchOf } from '../coordinator/delivery-fact.js';
+import { mergeCardIsOutdated } from '../coordinator/wake-state.js';
 import {
   hasWatchingCoordinator,
   wakeWatchingThreadsForWorkerCompletion,
@@ -427,6 +428,7 @@ async function syncOarWorkerTodoStatusInner(
     const quietAutomationWatchWait =
       isAutomationStartedTurn(records, targetEpoch, dbSession?.dispatchClientMessageId) &&
       activeWatch !== null &&
+      !mergeCardIsOutdated(deps.db, threadId, sessionRow.id, gitReceipt?.headSha) &&
       handBack === null &&
       parseWorkerNeedsOwner(result) === null &&
       !hasOpenQuestionCard &&

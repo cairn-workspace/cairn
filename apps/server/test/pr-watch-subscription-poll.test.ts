@@ -323,6 +323,60 @@ describe('webhook-less 60s pr-watch polling into prSubscription (#9148)', () => 
     expect(routedLogs.length).toBeGreaterThanOrEqual(3);
   });
 
+  test('checks of one commit that fail one after the other wake the Worker twice: for the first, and for the rest together (#9463)', async () => {
+    const { s, machineId, token } = boot();
+    const { workerId } = await setupWorkerTask(s, machineId, { githubRepo: 'acme/cairn' });
+    const sent = captureWorkerSends(s);
+    const armed = await postMachine(s, token, MACHINE_API_ROUTES.oarWatch, {
+      action: 'create',
+      kind: 'pr',
+      sessionId: workerId,
+      runEpoch: 1,
+      prNumber: 42,
+      repo: 'acme/cairn',
+      events: ['check_failed'],
+      debounceMs: 5_000,
+    });
+    expect(armed.status).toBe(200);
+
+    const headSha = 'dddd4444dddd4444';
+    const names = ['client (1)', 'client (2)', 'client (3)', 'gate'];
+    let failed = 1;
+    const githubFetch: FetchLike = async (input) => {
+      const url = String(input);
+      if (url.includes('/pulls/42')) return jsonRes(prPanelPayload({ headSha }));
+      if (!url.includes(`/commits/${headSha}/check-runs`)) {
+        return jsonRes({ message: 'not found' }, 404);
+      }
+      return jsonRes({
+        check_runs: names.map((name, i) =>
+          i < failed
+            ? { id: i, name, status: 'completed', conclusion: 'failure' }
+            : { id: i, name, status: 'in_progress', conclusion: null },
+        ),
+      });
+    };
+    const watcher = createPrAutoFixWatcher(watcherDepsFor(s, githubFetch), { githubFetch });
+    const scheduler = createScheduler(
+      { ...s.svc, oarWorkers: () => oarWorkerDispatchOf(s.ctx) },
+      { tickMs: 60_000 },
+    );
+    let at = Date.now() + 1_000;
+    const told: number[] = [];
+    for (; failed <= names.length; failed += 1) {
+      await watcher.sweep(at);
+      await scheduler.tick(at + 6_000);
+      told.push(sent.length);
+      at += 65_000;
+    }
+    expect(told).toEqual([1, 1, 1, 2]);
+    expect(sent[0]?.text).toContain('client (1): failure');
+    expect(sent[1]?.text).toContain('client (2): failure');
+    expect(sent[1]?.text).toContain('client (3): failure');
+    expect(sent[1]?.text).toContain('gate: failure');
+    expect(sent[1]?.text).not.toContain('client (1)');
+  });
+
   test('polls comments and reviews (ignoring pre-subscription items), handles selfAuthors, and isolates sibling subscriptions', async () => {
     const { s, machineId, token } = boot();
     const { projectId, workerId: workerA } = await setupWorkerTask(s, machineId, {

@@ -3,6 +3,7 @@ import {
   gitReceiptOfStreamPayload,
   inputOriginSchema,
   inputRepeatFilter,
+  inputSenderOf,
   isQuotaContinueOrigin,
   type OarSessionStatus,
   parseWorkerHandBack,
@@ -394,34 +395,58 @@ function isAutomationUserPayload(payload: unknown): boolean {
   return false;
 }
 
+/**
+ * The inputs of the turn that is being settled. A message that wakes an idle Worker is stored under the
+ * run epoch before the one that answers it, so the end of a turn is the border, not the epoch.
+ */
+export function inputsOfTurn(
+  records: readonly StreamRecord[],
+  targetRunEpoch?: number,
+): readonly unknown[] {
+  const isRepeat = inputRepeatFilter();
+  let previous: unknown[] = [];
+  let current: unknown[] = [];
+  let ended = false;
+  let worked = false;
+  let epoch = -1;
+  for (const rec of records) {
+    if (targetRunEpoch !== undefined && rec.runEpoch > targetRunEpoch) continue;
+    if (rec.runEpoch !== epoch) {
+      epoch = rec.runEpoch;
+      ended ||= worked;
+    }
+    const payload = rec.payload as Record<string, unknown> | null;
+    if (rec.kind === 'user') {
+      const echo = payload?.event === 'user_message' && payload.clientMessageId === undefined;
+      if (echo || isRepeat(payload)) continue;
+      if (ended) {
+        previous = current;
+        current = [];
+        ended = false;
+        worked = false;
+      }
+      current.push(payload);
+    } else if (rec.kind === 'assistant') {
+      if (ended) current = [];
+      ended = false;
+      worked = true;
+    } else if (rec.kind === 'lifecycle' && payload?.event === 'turn_ended') {
+      const agentPath = payload.agentPath;
+      if (Array.isArray(agentPath) && agentPath.length > 0) continue;
+      ended = true;
+      worked = true;
+    }
+  }
+  return worked ? current : previous;
+}
+
 export function isAutomationStartedTurn(
   records: readonly StreamRecord[],
   targetRunEpoch?: number,
   dispatchClientMessageId?: string | null,
 ): boolean {
-  const scoped = recordsForEpoch(records, targetRunEpoch);
-  const isRepeat = inputRepeatFilter();
-  let lastTurnInput: Record<string, unknown> | null = null;
-  for (const rec of scoped) {
-    if (rec.kind !== 'user') continue;
-    if (isRepeat(rec.payload)) continue;
-    const payload =
-      typeof rec.payload === 'object' && rec.payload !== null
-        ? (rec.payload as Record<string, unknown>)
-        : null;
-    if (payload === null) continue;
-    if (
-      payload.event === 'user_message' &&
-      payload.origin === undefined &&
-      payload.clientMessageId === undefined
-    ) {
-      continue;
-    }
-    lastTurnInput = payload;
-  }
-  if (lastTurnInput !== null) {
-    return isAutomationUserPayload(lastTurnInput);
-  }
+  const inputs = inputsOfTurn(records, targetRunEpoch);
+  if (inputs.length > 0) return inputs.every(isAutomationUserPayload);
   return (
     (targetRunEpoch === undefined || targetRunEpoch <= 1) &&
     isAutomationClientMessageId(dispatchClientMessageId)
@@ -433,16 +458,14 @@ export function ownerFollowupTextOf(
   targetRunEpoch?: number,
 ): string | null {
   if (targetRunEpoch === undefined || targetRunEpoch <= 1) return null;
-  const scoped = recordsForEpoch(records, targetRunEpoch);
-  const texts = scoped
-    .filter((rec) => rec.kind === 'user')
-    .map((rec) => {
-      const payload = rec.payload as { text?: unknown };
-      return typeof payload.text === 'string' ? payload.text.trim() : '';
+  const texts = inputsOfTurn(records, targetRunEpoch)
+    .filter((payload) => (inputSenderOf(payload) ?? 'owner') === 'owner')
+    .map((payload) => {
+      const text = (payload as { text?: unknown } | null)?.text;
+      return typeof text === 'string' ? text.trim() : '';
     })
-    .filter((t) => t !== '');
-  if (texts.length === 0) return null;
-  return texts.join('\n');
+    .filter((text) => text !== '');
+  return texts.length === 0 ? null : texts.join('\n');
 }
 
 export function directTerminalPhase(

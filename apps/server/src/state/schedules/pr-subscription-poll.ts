@@ -210,6 +210,14 @@ function alreadyRoutedDelivery(db: Db, scheduleId: string, deliveryId: string): 
   );
 }
 
+function checkFailedId(
+  target: PrSubscriptionPollTarget,
+  headSha: string,
+  run: GithubCheckRun,
+): string {
+  return `poll:pr-sub:${target.scheduleId}:check_failed:${headSha}:${run.name}:${run.conclusion ?? 'failure'}`;
+}
+
 function disableSchedule(db: Db, hub: TeamStreamHub, scheduleId: string): void {
   const row = db
     .select({ todoId: schedule.todoId })
@@ -485,9 +493,15 @@ export async function pollPrSubscriptionTargets(deps: {
                 FAILED_CHECK_CONCLUSIONS.has((run.conclusion ?? '').toLowerCase()),
             )
             .sort((a, b) => a.name.localeCompare(b.name));
-          for (const run of failedRuns) {
-            const deliveryId = `poll:pr-sub:${target.scheduleId}:check_failed:${headSha}:${run.name}:${run.conclusion ?? 'failure'}`;
-            if (alreadyRoutedDelivery(db, target.scheduleId, deliveryId)) continue;
+          const untold = failedRuns.filter(
+            (run) =>
+              !alreadyRoutedDelivery(db, target.scheduleId, checkFailedId(target, headSha, run)),
+          );
+          // The first failure is told at once; the others of that commit come together when its checks are done.
+          const waitForRest =
+            untold.length < failedRuns.length && checkResult.checkTally.running > 0;
+          for (const run of waitForRest ? [] : untold) {
+            const deliveryId = checkFailedId(target, headSha, run);
             ingestExternalEventTrigger(
               { db, hub },
               {
