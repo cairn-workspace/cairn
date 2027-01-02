@@ -23,7 +23,7 @@ import {
   resolveSessionMemoryPrompt,
 } from '../../../memory/memory-prefix-cache.js';
 import {
-  COORDINATOR_HELPER_BOUNDARY_NOTE,
+  COORDINATOR_MODEL_CHOICE_NOTE,
   COORDINATOR_PROTOCOL_PROMPT,
   coordinatorAccountsExhaustedMessage,
   formatCoordinatorColdStartHandoff,
@@ -389,7 +389,7 @@ export function defaultAppendSystemPromptLoader(
 
     const sections: string[] = [
       COORDINATOR_PROTOCOL_PROMPT,
-      COORDINATOR_HELPER_BOUNDARY_NOTE,
+      COORDINATOR_MODEL_CHOICE_NOTE,
       REPLY_UI_VS_HTML_PROMPT,
       STEP_DESCRIPTION_PROMPT,
       TURN_CLOSING_PROMPT,

@@ -8,8 +8,6 @@ import { inputOriginSchema } from './input-record.js';
 import { projectLandingModeSchema } from './project.js';
 import {
   harnessRuntimeSchema,
-  helperPolicySchema,
-  helperWorkspaceModeSchema,
   oarPreparingSchema,
   oarSessionStatusSchema,
   oarWorkerDispatchRequestSchema,
@@ -106,7 +104,6 @@ export const machineOarWorkerEventSchema = z
       .optional(),
     taskTitle: z.string().min(1).max(500).optional(),
     ship: oarWorkerShipSpecSchema.optional(),
-    helperPolicy: helperPolicySchema.optional(),
     disallowedTools: z.array(z.string().min(1).max(128)).max(64).optional(),
     resumesTurn: z.boolean().optional(),
   })
@@ -317,25 +314,3 @@ export const machineOarSessionStatusBodySchema = z.object({
     .optional(),
 });
 export type MachineOarSessionStatusBody = z.infer<typeof machineOarSessionStatusBodySchema>;
-
-export const machineOarHelperRegisterBodySchema = z.object({
-  parentRunEpoch: z.number().int().positive(),
-  helperKey: z.string().min(1).max(200),
-  runtime: harnessRuntimeSchema,
-  runtimeSessionId: z.string().min(1).optional(),
-  workspaceMode: helperWorkspaceModeSchema.default('own'),
-});
-export type MachineOarHelperRegisterBody = z.infer<typeof machineOarHelperRegisterBodySchema>;
-
-export const machineOarHelperWaitSlotRequestSchema = z.object({
-  timeoutMs: z.number().int().min(100).max(60_000).optional(),
-});
-export type MachineOarHelperWaitSlotRequest = z.infer<typeof machineOarHelperWaitSlotRequestSchema>;
-
-export const machineOarHelperWaitSlotResponseSchema = z.object({
-  status: z.enum(['admitted', 'queued', 'cancelled']),
-  sessionStatus: oarSessionStatusSchema.optional(),
-});
-export type MachineOarHelperWaitSlotResponse = z.infer<
-  typeof machineOarHelperWaitSlotResponseSchema
->;

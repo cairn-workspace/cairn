@@ -251,9 +251,6 @@ export class OarStreamStore implements RecordStream {
     const filters = [eq(session.teamId, input.teamId)];
     if (input.kind !== undefined) filters.push(eq(session.kind, input.kind));
     if (input.status !== undefined) filters.push(eq(session.status, input.status));
-    if (input.parentSessionId !== undefined) {
-      filters.push(eq(session.parentSessionId, input.parentSessionId));
-    }
     if (input.parentChiefThreadId !== undefined) {
       filters.push(eq(session.parentChiefThreadId, input.parentChiefThreadId));
     }
@@ -435,7 +432,6 @@ export class OarStreamStore implements RecordStream {
     } else {
       admitOarSessionWrite(row, input.runEpoch, {
         allowStopping: true,
-        backfill: input.backfill === true,
       });
     }
     const position = this.cache.positionFor(row, options);
@@ -559,9 +555,7 @@ export class OarStreamStore implements RecordStream {
       writeSessionStatus(this.deps.db, {
         sessionId: input.sessionId,
         status:
-          !serverOwned &&
-          input.backfill !== true &&
-          (row.status === 'opening' || row.status === 'parked_offline')
+          !serverOwned && (row.status === 'opening' || row.status === 'parked_offline')
             ? 'active'
             : row.status,
         updatedAt: this.now(),

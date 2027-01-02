@@ -1,6 +1,6 @@
 ---
-title: "02. Coordinator、任务与助手编排"
-description: "常驻 Coordinator 调度 Worker 与 depth-1 助手的完整时序、Todo.phase 状态机及唤醒合并/重试机制。"
+title: "02. Coordinator 与任务"
+description: "常驻 Coordinator 调度 Worker 的完整时序、Todo.phase 状态机及唤醒合并/重试机制。"
 ---
 
 Cairn 围绕一个常驻 Coordinator（`chief`）组织工作：它面向单一主人理解意图、拆解任务、派发执行并汇总结果。每条可执行任务对应一个 `todo`、一个活跃 Worker 会话（`conversationId`）、一条独立分支与一个 git worktree。
@@ -13,14 +13,11 @@ sequenceDiagram
   participant C as Coordinator
   participant D as 调度器
   participant R as 执行机
-  participant H as 助手 (depth 1)
 
   O->>C: 提出需求或修复
   C->>D: dispatch_task (项目 / 提示词 / 机器偏好)
   D->>R: 经 machine-wake-hub 下发启动指令
   R->>R: 准备 Worktree 并执行 Harness 回合
-  R->>H: 可选 spawn_helper (shared 或 isolated)
-  H-->>R: 在父级 runEpoch 内返回结果
   R-->>D: 回传流式事件、交付物与 GitReceipt
   D->>C: 合并唤醒事件 (oar-worker-wake-coalesce)
   C-->>O: 输出精简汇报或 ask_user 拍板卡
@@ -71,7 +68,6 @@ stateDiagram-v2
 | 唤醒合并 | `apps/server/src/runtime/oar/oar-worker-wake-coalesce.ts`、`apps/server/src/runtime/coordinator/wakes.ts` | 高频 Worker 状态变化合并为单次唤醒，避免抖动打断主对话 |
 | 提问与交回 | `apps/server/src/runtime/coordinator/coordinator-questions.ts`、`apps/server/src/runtime/oar/worker-hand-back.ts` | 阻塞升级为结构化卡片；答复统一经 `answerChiefQuestion` 回流 |
 | 重试与挂起 | `apps/server/src/runtime/tasks/retry-policy.ts`、`retry-parking.ts`、`stranded-todo-repair.ts` | 同一原因在未干活前失败受 `RETRY_STREAK_LIMIT` 限制（确定性失败只试一次） |
-| 助手子 Agent | `apps/server/src/runtime/oar/hierarchical-workers.ts` | 严格 depth-1，继承父级 `runEpoch`，受 `DEFAULT_MAX_RUNNING_HELPERS` 限流与 FIFO 排队 |
 
 ## 故障与恢复保障
 

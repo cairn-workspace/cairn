@@ -55,8 +55,6 @@ export const MACHINE_API_ROUTES = {
   oarHistorySearch: '/api/machine/oar/history/search',
   oarHistoryRead: '/api/machine/oar/history/read',
   oarSessions: '/api/machine/oar/sessions',
-  oarSessionHelpers: '/api/machine/oar/sessions/:id/helpers',
-  oarSessionWaitSlot: '/api/machine/oar/sessions/:id/wait-slot',
   oarSessionAppend: '/api/machine/oar/sessions/:id/append',
   oarSessionControlResult: '/api/machine/oar/sessions/:id/control-result',
   oarSessionCheckpoint: '/api/machine/oar/sessions/:id/checkpoint',
@@ -83,10 +81,6 @@ export const machineApiPath = {
     `/api/machine/antigravity/usage/${encodeURIComponent(requestId)}/claim`,
   antigravityUsageResult: (requestId: string) =>
     `/api/machine/antigravity/usage/${encodeURIComponent(requestId)}/result`,
-  oarSessionHelpers: (sessionId: string) =>
-    `/api/machine/oar/sessions/${encodeURIComponent(sessionId)}/helpers`,
-  oarSessionWaitSlot: (sessionId: string) =>
-    `/api/machine/oar/sessions/${encodeURIComponent(sessionId)}/wait-slot`,
   oarSessionAppend: (sessionId: string) =>
     `/api/machine/oar/sessions/${encodeURIComponent(sessionId)}/append`,
   oarSessionControlResult: (sessionId: string) =>

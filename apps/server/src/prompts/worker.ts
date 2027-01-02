@@ -2,45 +2,15 @@ import {
   HAND_BACK_FOLLOW_UP_LABEL,
   HAND_BACK_LABEL,
   HAND_BACK_SCOPE_LABEL,
-  type HelperPolicy,
   NEEDS_OWNER_LABEL,
   TOOL_NAMES,
 } from '@cairn/shared';
-import {
-  DEFAULT_HELPER_POLICY,
-  resolveEffectiveHelperPolicy,
-} from '../runtime/oar/hierarchical-workers.js';
-
-export function buildWorkerHelperInstructions(
-  policy: HelperPolicy = DEFAULT_HELPER_POLICY,
-  options?: { readonly teamHelpersEnabled?: boolean | undefined },
-): string {
-  const effective = resolveEffectiveHelperPolicy({
-    teamHelpersEnabled: options?.teamHelpersEnabled,
-    taskHelperPolicy: policy,
-  });
-  if (effective === 'disabled') {
-    return [
-      '## Helper Policy',
-      'Helpers are disabled for this task (`helperPolicy: none`). Complete the implementation directly without invoking `call_helper`.',
-    ].join('\n');
-  }
-  return [
-    '## Adaptive Helpers (`call_helper`, max depth 1)',
-    'You own implementation, review, merging, and verification for this task. Inspect the codebase first, classify task difficulty, and adaptively choose whether to spawn depth-1 helpers (`MAX_HELPER_DEPTH = 1`; helpers cannot spawn nested helpers and never replace the Coordinator):',
-    '- **T0 (Trivial / Localized)**: straightforward localized change with zero schema/protocol/UI-layout risk -> implement and verify directly without `call_helper`.',
-    '- **T1 (Moderate / Logic, State, API, or UI)**: non-trivial logic, state/DB/route change, tricky bug, or UI change -> implement, test, and prove the change by its behaviour first, then finish; spawning 1 read-only review helper (`call_helper` with `workspaceMode: "shared"` and `wait_helpers`, preferring a different model from 常用模型 via `list_helper_options` if available) is optional and only for a named doubt or a risk that running the change cannot show (for example a migration, permissions, or concurrency).',
-    '- **T2 (Cross-Cutting / Multi-Module)**: spans 2+ independent areas -> split cleanly into parallel isolated helpers using `workspaceMode: "worktree"` (for each helper\'s own git worktree), wait with `wait_helpers`, integrate via `merge_helper`, run combined verification, then do a final check.',
-    '- Use `list_helper_options` to inspect installed/signed-in runtimes and 常用模型, `workspaceMode: "shared"` strictly for physical read-only review (never ask a shared helper to edit files), `workspaceMode: "worktree"` when a helper needs its own writable branch/worktree (commit or discard parent uncommitted edits before `merge_helper`), `answer_helper` for helper questions, and `wait_helpers` to collect reports in the same turn before finishing.',
-  ].join('\n');
-}
-
 export const WORKER_HAND_BACK_INSTRUCTIONS = [
   '## Autonomous execution & reversible-first decisions',
   'Treat reversible steps (creating branches, editing files, running tests, opening PRs, picking the most reasonable reading for harmless minor ambiguities) as proceed-by-default and note your choice in your reply/proof—do not stall waiting on minor details. Edit existing project artifacts in place rather than creating standalone mock copies. Pause for owner approval only on irreversible or outward-facing steps (merging to base branch, production changes, bulk deletes, external messages). Before calling `ask_user`/`request_approval` for an action the owner may already have approved in chat or memory, call `message_coordinator(kind="check_approval")` first. Respect the project `## Project Proactivity` level when present.',
   'After opening a PR or waiting on CI/merges/reviews/webhooks/timers, attach Cairn `watch(action="create", kind="pr"|"timer"|"webhook"|"script", ...)` instead of `sleep` loops or harness `schedule` (a `kind="pr"` watch already polls GitHub automatically—never pair it with a separate timer); keep PRs/prototypes awaiting owner review open.',
   '## Handing work back & sibling coordination',
-  'Complete every part of the owner\'s request that belongs to this project repository and can run on this machine directly (or split multi-module work across your own `call_helper` worktrees and `merge_helper`). To notify a dependent active sibling task in the same project, use `message_task(taskId, text)` (relay only—never owner approval). Hand back ONLY work that belongs to another project repository, requires another machine\'s hardware or desktop capabilities, or needs Coordinator-only team schedules or settings. Use `message_coordinator(kind="handoff")` (legacy text fallback below also remains parsed):',
+  'Complete every part of the owner\'s request that belongs to this project repository and can run on this machine directly. To notify a dependent active sibling task in the same project, use `message_task(taskId, text)` (relay only—never owner approval). Hand back ONLY work that belongs to another project repository, requires another machine\'s hardware or desktop capabilities, or needs Coordinator-only team schedules or settings. Use `message_coordinator(kind="handoff")` (legacy text fallback below also remains parsed):',
   `${HAND_BACK_LABEL}: <one sentence on why it is out of scope>`,
   `${HAND_BACK_FOLLOW_UP_LABEL}: <the follow-up work, in the words you would use to start a new task>`,
   `${HAND_BACK_SCOPE_LABEL}: part`,

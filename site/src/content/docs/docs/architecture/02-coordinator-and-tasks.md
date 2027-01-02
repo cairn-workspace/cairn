@@ -1,5 +1,5 @@
 ---
-title: "02. Coordinator, Tasks & Helper Orchestration"
+title: "02. Coordinator & Tasks"
 description: "Cairn models work around one persistent Coordinator (chief) that plans, splits, dispatches, and summarizes work for one owner. Each concrete unit of executio..."
 ---
 
@@ -13,14 +13,11 @@ sequenceDiagram
   participant C as Coordinator
   participant D as Dispatcher
   participant R as Runner
-  participant H as Helper (depth 1)
 
   O->>C: Ask for a feature or fix
   C->>D: dispatch_task (project, prompt, machine preference)
   D->>R: Push worker session start via machine-wake-hub
   R->>R: Prepare worktree + run harness turn
-  R->>H: Optional spawn_helper (shared or isolated)
-  H-->>R: Result returned within worker runEpoch
   R-->>D: Stream events, deliverables, and git receipt
   D->>C: Coalesced wake event (oar-worker-wake-coalesce)
   C-->>O: Concise report or ask_user decision card
@@ -71,7 +68,6 @@ stateDiagram-v2
 | Wake coalescing | `apps/server/src/runtime/oar/oar-worker-wake-coalesce.ts`, `apps/server/src/runtime/coordinator/wakes.ts` | Bursts of worker updates coalesce into one Coordinator wake instead of thrashing turns |
 | Questions & hand-back | `apps/server/src/runtime/coordinator/coordinator-questions.ts`, `apps/server/src/runtime/oar/worker-hand-back.ts` | Worker escalations surface as structured cards; `ask_user` decisions route back through `answerChiefQuestion` |
 | Retry & parking | `apps/server/src/runtime/tasks/retry-policy.ts`, `retry-parking.ts`, `stranded-todo-repair.ts` | Follow-ups failing before real work reopen up to `RETRY_STREAK_LIMIT` (deterministic failures once), then wake Coordinator |
-| Helper subagents | `apps/server/src/runtime/oar/hierarchical-workers.ts` | Depth-1 only; carry parent `runEpoch`; capped by `DEFAULT_MAX_RUNNING_HELPERS` with FIFO queueing and parking |
 
 ## Failure & Recovery Guarantees
 

@@ -3921,13 +3921,6 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           },
           "type": "object",
         },
-        "helperPolicy": {
-          "enum": [
-            "inherit",
-            "none",
-          ],
-          "type": "string",
-        },
         "model": {
           "minLength": 1,
           "type": "string",
@@ -11443,13 +11436,6 @@ exports[`body/envelope schema snapshots > createTodoBody > createTodoBody.json 1
       "minLength": 1,
       "type": "string",
     },
-    "helperPolicy": {
-      "enum": [
-        "inherit",
-        "none",
-      ],
-      "type": "string",
-    },
     "machineId": {
       "minLength": 1,
       "type": "string",
@@ -12152,13 +12138,6 @@ exports[`body/envelope schema snapshots > startBuildsBody > startBuildsBody.json
         "harness": {
           "maxLength": 100,
           "minLength": 1,
-          "type": "string",
-        },
-        "helperPolicy": {
-          "enum": [
-            "inherit",
-            "none",
-          ],
           "type": "string",
         },
         "machineId": {
@@ -14297,13 +14276,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                     "harness": {
                       "maxLength": 100,
                       "minLength": 1,
-                      "type": "string",
-                    },
-                    "helperPolicy": {
-                      "enum": [
-                        "inherit",
-                        "none",
-                      ],
                       "type": "string",
                     },
                     "machineId": {
@@ -16888,7 +16860,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > executor minimum-
     "githubCreateMinIntervalMs": "CAIRN_GITHUB_CREATE_MIN_INTERVAL_MS",
     "githubOauthClientId": "CAIRN_GITHUB_OAUTH_CLIENT_ID",
     "githubOauthClientSecret": "CAIRN_GITHUB_OAUTH_CLIENT_SECRET",
-    "helperDepth": "CAIRN_HELPER_DEPTH",
     "home": "CAIRN_HOME",
     "hookTimeoutMs": "CAIRN_HOOK_TIMEOUT_MS",
     "host": "CAIRN_HOST",
@@ -16904,7 +16875,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > executor minimum-
     "otelHeaders": "CAIRN_OTEL_HEADERS",
     "ownerChannel": "CAIRN_OWNER_CHANNEL",
     "parentPid": "CAIRN_PARENT_PID",
-    "parentSessionId": "CAIRN_PARENT_SESSION_ID",
     "password": "CAIRN_PASSWORD",
     "piCacheRetention": "CAIRN_PI_CACHE_RETENTION",
     "portBase": "CAIRN_PORT_BASE",
@@ -16916,7 +16886,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > executor minimum-
     "selfUpdateTarget": "CAIRN_SELF_UPDATE_TARGET",
     "server": "CAIRN_SERVER",
     "serverHome": "CAIRN_SERVER_HOME",
-    "sharedReadonlyHelper": "CAIRN_SHARED_READONLY_HELPER",
     "skillsDir": "CAIRN_SKILLS_DIR",
     "taskTitle": "CAIRN_TASK_TITLE",
     "team": "CAIRN_TEAM",
@@ -32687,13 +32656,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
             "harness": {
               "maxLength": 100,
               "minLength": 1,
-              "type": "string",
-            },
-            "helperPolicy": {
-              "enum": [
-                "inherit",
-                "none",
-              ],
               "type": "string",
             },
             "machineId": {

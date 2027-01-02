@@ -102,13 +102,7 @@ const L1_COORDINATOR_SET = new Set<string>([
   'reply',
   TOOL_NAMES.notifyUser,
 ]);
-const L1_WORKER_ONLY_SET = new Set<string>([
-  ...L1_WORKER_CORE_TOOL_NAMES,
-  TOOL_NAMES.messageTask,
-  TOOL_NAMES.callHelper,
-  TOOL_NAMES.listHelpers,
-  TOOL_NAMES.readHelper,
-]);
+const L1_WORKER_ONLY_SET = new Set<string>([...L1_WORKER_CORE_TOOL_NAMES, TOOL_NAMES.messageTask]);
 
 export function toolSurfaceLayerOf(name: string): ToolSurfaceLayer | null {
   if (L0_SHARED_SET.has(name)) return 'L0_shared';

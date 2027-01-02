@@ -9,5 +9,4 @@ export const WORKSPACE_MARKERS = {
   excludedPathsFile: 'cairn-excluded-paths.json',
   depsHashFile: '.cairn-deps-hash',
   depsTemplateDir: 'deps-template',
-  helpersDir: '.cairn-helpers',
 } as const;

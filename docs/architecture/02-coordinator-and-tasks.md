@@ -1,4 +1,4 @@
-# 02. Coordinator, Tasks & Helper Orchestration
+# 02. Coordinator & Tasks
 
 Cairn models work around one persistent Coordinator (`chief`) that plans, splits, dispatches, and summarizes work for one owner. Each concrete unit of execution becomes a `todo` whose active run maps to one Worker session (`conversationId`), one git branch, and one worktree.
 
@@ -10,14 +10,11 @@ sequenceDiagram
   participant C as Coordinator
   participant D as Dispatcher
   participant R as Runner
-  participant H as Helper (depth 1)
 
   O->>C: Ask for a feature or fix
   C->>D: dispatch_task (project, prompt, machine preference)
   D->>R: Push worker session start via machine-wake-hub
   R->>R: Prepare worktree + run harness turn
-  R->>H: Optional spawn_helper (shared or isolated)
-  H-->>R: Result returned within worker runEpoch
   R-->>D: Stream events, deliverables, and git receipt
   D->>C: Coalesced wake event (oar-worker-wake-coalesce)
   C-->>O: Concise report or ask_user decision card
@@ -80,7 +77,7 @@ stateDiagram-v2
 | Questions & hand-back | `apps/server/src/runtime/coordinator/coordinator-questions.ts`, `apps/server/src/runtime/conversations/question-attachments.ts`, `apps/server/src/runtime/oar/worker-hand-back.ts`, `worker-needs-owner-attachments.ts` | Worker escalations surface as structured cards; `ask_user` decisions route back through `answerChiefQuestion`, attach only current-round incremental deliverables (`deliverablesSince`) plus explicit/inline refs (no stale merge on replay), Coordinator never emits `<replies>` for decisions or `needs_input` relays, and `NEEDS_OWNER` fallback ingests in-workspace deliverable files into native `attachment:<id>` cards while rejecting path traversal |
 | Retry & parking | `apps/server/src/runtime/tasks/retry-policy.ts`, `retry-parking.ts`, `stranded-todo-repair.ts` | Follow-ups failing before real work reopen up to `RETRY_STREAK_LIMIT` (deterministic failures once), then wake Coordinator |
 | Cut-off Coordinator turns | `apps/server/src/runtime/coordinator/cut-off-turn.ts`, `retry.ts`, `oar-coordinator-supervisor/turn-execution.ts` | When quota ends a turn that already started working and another account is free, that account continues the turn with a list of the steps it took; a turn that closed or waits for an `ask_user` answer is not continued. Retry takes the newest failed turns, also after newer messages ran; then the message carries a note to finish only what is missing. The conversation shows Retry on its newest failure and disables it while the Coordinator replies (`docs/tla/runtime/CoordinatorCutOffTurn.tla`) |
-| Helper subagents | `apps/server/src/runtime/oar/hierarchical-workers.ts`, `apps/daemon/src/runtime/oar/helper-crew/mcp-mount.ts` | Depth-1 only; carry parent `runEpoch`; capped by `DEFAULT_MAX_RUNNING_HELPERS` with FIFO queueing; mount role-scoped MCP (`cairn-helper` for `worktree`, `cairn-helper-ro` for `shared` with read-only ACL on both `tools/list` and `tools/call`) reusing the parent Worker stdio pool while excluding `helperTools` and owner-card tools |
+| One worker per task | `apps/server/src/runtime/oar/worker-dispatch-core.ts` | A Worker does its whole task itself and starts no agents of its own. Parallel work is several tasks from the Coordinator. Sessions of kind `helper` are old records: nothing creates them |
 
 ### Owner Reply and Silence Outcomes
 
@@ -91,14 +88,14 @@ stateDiagram-v2
 - **Legacy silent-promotion boundary**: `promoteSilentResultReply` skips any turn that has a `coordinator_turn_outcome` row (`kind` of `reply`, `no_action` or `none`), keeping legacy prose promotion strictly on turns without a structured outcome. OAR wake prompts never instruct `<noop/>`; stray `<noop/>`-only text with no tool outcome is still classified as quiet text by `classifyQuietNoop` (never surfaced or treated as a missing-disposition failure), and non-OAR `isStrictNoop` text parsing remains untouched.
 - **Evidence guidance, not a merge gate**: `evidence` is optional; outcomes without evidence record `verificationState = 'reported'` with guidance to attach proof. Merge authority stays with CI checks and the owner merge card.
 - **Prompt routing & placement without touching owner text**: `TURN_CLOSING_PROMPT` sits at the end of the stable prompt sections (just before `MARKED_SENTENCE_PROMPT` and `SUGGESTED_REPLIES_PROMPT`, keeping `SUGGESTED_REPLIES_PROMPT` last for clients that parse `<replies>` tails), and OAR `automations` tool descriptions direct quiet checks to `no_action_needed` instead of `<noop/>`. On ACP harnesses that do not support `appendSystemPrompt` as a session option (`systemPreambleOf`), the assembled stable prompt becomes the cold-turn `pendingSystemPreamble` placed ahead of the user message, so closing rules sit adjacent to the owner's words while `formatTurnPrompt` and `nextPrompt` keep direct `user` prompts verbatim (preserving mid-turn steer coalescing and internal `[memory_flush]` prompts). `formatTurnPrompt` appends the explicit closing-tool and tool-search reminder to `worker_completion` and `automation_wake` prompts. `SUGGESTED_REPLIES_PROMPT` excludes `reply_to_owner` turns, and `reply_to_owner` strips any trailing `<replies>` markup via `withoutRepliesTail`.
-- **Role boundary and retired `notify-owner.ts`**: Only the OAR Coordinator MCP server (`buildCoordinatorMcpTools`) mounts `reply_to_owner` and `no_action_needed`. Helper host tools (`buildHelperHostTools`) never mount them because Helpers return findings to their parent Worker, and Worker closing-prompt / tool attachment changes belong to T4 (`#7975`). The legacy OAR `notify-owner.ts` module and its dedicated automation test are retired in the same change (Single path); non-OAR `isStrictNoop` handling is unchanged.
+- **Role boundary and retired `notify-owner.ts`**: Only the OAR Coordinator MCP server (`buildCoordinatorMcpTools`) mounts `reply_to_owner` and `no_action_needed`. Worker closing-prompt / tool attachment changes belong to T4 (`#7975`). The legacy OAR `notify-owner.ts` module and its dedicated automation test are retired in the same change (Single path); non-OAR `isStrictNoop` handling is unchanged.
 - **Live eval quiescence (`runner.ts` `settle`)**: The coordinator behavior harness waits for real coordinator quiescence—two consecutive `hasPendingTurn(tid) === false` checks 200 ms apart (re-waking and awaiting `live.idle()` when pending, with a 120 s deadline that raises `coordinator_settle_deadline_exceeded` into `incompleteReason` for retry/inconclusive accounting)—instead of burning eight microtask spins while a drain or backoff timer is still pending.
 
 ## Role-Scoped MCP Access & Two-Tier Tool Loading
 
-- **Server naming topology (Option A)**: Each role mounts one distinct gateway (`cairn-coordinator`, `cairn-worker`, `cairn-helper` for `worktree` Helpers, `cairn-helper-ro` for `shared` Helpers), matched uniformly via `isCairnMcpServerName()` in `packages/shared/src/tool-call.ts`.
-- **Two-tier loading (zero Settings UI)**: 100% of Cairn built-in tools across Coordinator, Worker (including `read_mention`, `send_later`, `subscribe_pr`, `watch_url`, `unwatch_url`, `helperTools`, and `machineHostTools`), and Helper are pinned to **L1** (`alwaysLoad: true`); 100% of external Connectors (HTTP and local stdio) are **L2** (`alwaysLoad: false`).
-- **Role invariants**: Coordinator receives read-only HTTP Connectors only; Worker receives full read/write HTTP + stdio Connectors; depth-1 Helpers reuse the parent Worker stdio pool without spawning duplicate processes, enforce `readOnly` ACL on both `tools/list` and `tools/call` for `shared` mode, and never inherit `helperTools` or owner-card tools (`ask_user`, `request_approval`, `offer_app`).
+- **Server naming topology (Option A)**: Each role mounts one distinct gateway (`cairn-coordinator`, `cairn-worker`), matched uniformly via `isCairnMcpServerName()` in `packages/shared/src/tool-call.ts`.
+- **Two-tier loading (zero Settings UI)**: 100% of Cairn built-in tools across Coordinator and Worker (including `read_mention`, `send_later`, `subscribe_pr`, `watch_url`, `unwatch_url`, and `machineHostTools`) are pinned to **L1** (`alwaysLoad: true`); 100% of external Connectors (HTTP and local stdio) are **L2** (`alwaysLoad: false`).
+- **Role invariants**: Coordinator receives read-only HTTP Connectors only; Worker receives full read/write HTTP + stdio Connectors.
 
 ## Failure & Recovery Guarantees
 

@@ -29,7 +29,7 @@ erDiagram
 | `provider-state.ts` | Providers, accounts, subscription models, token usage |
 | `memory.ts` | Memory metadata, corrections, reflexion records |
 | `integrations.ts` | GitHub connections, MCP connectors, secrets, IM bindings |
-| `helpers.ts` | Depth-1 helper session state and queueing |
+| `helpers.ts` | Column builders shared by the schema files |
 | `notifications.ts` | Notifications, web push subscriptions, delivery tracking |
 
 Key database invariants:

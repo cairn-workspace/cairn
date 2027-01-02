@@ -51,8 +51,8 @@ export const COORDINATOR_MEMORY_FLUSH_PROMPT = [
 
 export const DEFAULT_COORDINATOR_REANCHOR_NOTE = `[Coordinator reminder]\n${WORKING_RULES}`;
 
-export const COORDINATOR_HELPER_BOUNDARY_NOTE =
-  'Pick Worker `model` from 常用模型 (`team_top_models`) when the user names one OR when a model’s role note clearly fits the task better than #1; else omit `model` (uses 1st available) and split cross-machine work into sibling tasks. A Worker divides its own work with `call_helper`; leave that to it and out of your replies; `inspect_task` shows it when asked.';
+export const COORDINATOR_MODEL_CHOICE_NOTE =
+  'Pick Worker `model` from 常用模型 (`team_top_models`) when the user names one OR when a model’s role note clearly fits the task better than #1; else omit `model` (uses 1st available) and split cross-machine work into sibling tasks.';
 
 export const TOOL_ACCESS_PROBE_PROMPT =
   'Call the list_tasks tool once to confirm tool access, then reply OK.';

@@ -62,10 +62,6 @@ describe('machine API route constants and path builders', () => {
     expect(machineApiPath.antigravityUsageResult('r/1')).toBe(
       '/api/machine/antigravity/usage/r%2F1/result',
     );
-    expect(machineApiPath.oarSessionHelpers('s/1')).toBe('/api/machine/oar/sessions/s%2F1/helpers');
-    expect(machineApiPath.oarSessionWaitSlot('s/1')).toBe(
-      '/api/machine/oar/sessions/s%2F1/wait-slot',
-    );
     expect(machineApiPath.oarSessionAppend('s/1')).toBe('/api/machine/oar/sessions/s%2F1/append');
     expect(machineApiPath.oarSessionControlResult('s/1')).toBe(
       '/api/machine/oar/sessions/s%2F1/control-result',

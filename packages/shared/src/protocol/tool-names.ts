@@ -94,9 +94,6 @@ export const TOOL_NAMES = Object.freeze({
   webSearch: 'web_search',
   webFetch: 'web_fetch',
   messageCoordinator: 'message_coordinator',
-  callHelper: 'call_helper',
-  listHelpers: 'list_helpers',
-  readHelper: 'read_helper',
 } as const);
 
 export type ToolName = (typeof TOOL_NAMES)[keyof typeof TOOL_NAMES];

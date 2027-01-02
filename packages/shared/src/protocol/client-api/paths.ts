@@ -73,13 +73,11 @@ export const teamCoordinatorRoutingRulePath = (teamId: string) =>
 export const oarSessionsPath = (query?: {
   kind?: string;
   parentChiefThreadId?: string;
-  parentSessionId?: string;
   limit?: number;
 }) =>
   appendQuery('/api/oar/sessions', [
     ['kind', query?.kind],
     ['parentChiefThreadId', query?.parentChiefThreadId],
-    ['parentSessionId', query?.parentSessionId],
     ['limit', query?.limit],
   ]);
 export const oarSessionPath = (sessionId: string) =>

@@ -3,7 +3,6 @@ import { workPolicyRecordSchema } from '../contracts/work-policy.js';
 import { epochMs, nonBlankText, recordId } from '../protocol/common.js';
 import { type RunnerOs, requiredCapabilitiesSchema } from '../protocol/machine-capabilities.js';
 import type { StepKind } from '../protocol/step.js';
-import { helperPolicySchema } from '../protocol/stream.js';
 import { serviceTierSchema } from './fast-mode.js';
 import { thinkingLevelSchema } from './thinking-levels.js';
 import { topModelSchema } from './top-models.js';
@@ -21,7 +20,6 @@ export const routeOverrideSchema = z.object({
   model: topModelSchema.optional(),
   effort: thinkingLevelSchema.optional(),
   harness: nonBlankText.max(100).optional(),
-  helperPolicy: helperPolicySchema.optional(),
   profileId: z.string().min(1).max(64).optional(),
   deferredStart: z
     .discriminatedUnion('reason', [

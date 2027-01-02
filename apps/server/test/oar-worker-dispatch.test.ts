@@ -23,10 +23,7 @@ import {
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { createPairedDevice } from '../src/machines/paired-devices.js';
-import {
-  buildWorkerHelperInstructions,
-  WORKER_HAND_BACK_INSTRUCTIONS,
-} from '../src/prompts/worker.js';
+import { WORKER_HAND_BACK_INSTRUCTIONS } from '../src/prompts/worker.js';
 import { oarStreamStoreOf, oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { ensureCoordinatorWorkspace } from '../src/runtime/coordinator/coordinator-workspace.js';
 import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
@@ -149,8 +146,7 @@ describe('OAR worker dispatch', () => {
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
           promptOrigin: { kind: 'user', source: 'owner' },
-          appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${STEP_DESCRIPTION_PROMPT}`,
-          helperPolicy: 'inherit',
+          appendSystemPrompt: `${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${STEP_DESCRIPTION_PROMPT}`,
           runEpoch: 1,
           clientMessageId: 'client-1',
           secretNames: [],
@@ -558,8 +554,7 @@ describe('OAR worker dispatch', () => {
           runtime: 'antigravity',
           prompt: 'Inspect the repository',
           promptOrigin: { kind: 'user', source: 'owner' },
-          appendSystemPrompt: `${buildWorkerHelperInstructions('inherit')}\n\n${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${STEP_DESCRIPTION_PROMPT}`,
-          helperPolicy: 'inherit',
+          appendSystemPrompt: `${WORKER_HAND_BACK_INSTRUCTIONS}\n\n${STEP_DESCRIPTION_PROMPT}`,
           runEpoch: 1,
           clientMessageId: 'request-auto-1',
           secretNames: [],

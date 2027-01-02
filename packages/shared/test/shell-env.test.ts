@@ -258,9 +258,6 @@ describe('sanitizeWorkerEnvironment', () => {
       CAIRN_GIT_CRED_USERNAME: 'x-access-token',
       CAIRN_GIT_CRED_FILE: '/tmp/cairn-session/git-token',
       CAIRN_TASK_TITLE: 'Ship directory reorg',
-      CAIRN_HELPER_DEPTH: '1',
-      CAIRN_PARENT_SESSION_ID: 'sess-parent-1',
-      CAIRN_SHARED_READONLY_HELPER: '1',
       CAIRN_PORT_BASE: '10020',
       CAIRN_PORT_END: '10029',
       CAIRN_PORT_RANGE: '10020-10029',
@@ -283,9 +280,6 @@ describe('sanitizeWorkerEnvironment', () => {
     expect(childEnv.CAIRN_GIT_CRED_USERNAME).toBe('x-access-token');
     expect(childEnv.CAIRN_GIT_CRED_FILE).toBe('/tmp/cairn-session/git-token');
     expect(childEnv.CAIRN_TASK_TITLE).toBe('Ship directory reorg');
-    expect(childEnv.CAIRN_HELPER_DEPTH).toBe('1');
-    expect(childEnv.CAIRN_PARENT_SESSION_ID).toBe('sess-parent-1');
-    expect(childEnv.CAIRN_SHARED_READONLY_HELPER).toBe('1');
     expect(childEnv.CAIRN_PORT_BASE).toBe('10020');
     expect(childEnv.CAIRN_PORT_END).toBe('10029');
     expect(childEnv.CAIRN_PORT_RANGE).toBe('10020-10029');
