@@ -550,7 +550,6 @@ export class OarWorkerSessionDispatcher {
     for (const [sessionId, epochControls] of this.controls) {
       for (const [runEpoch, control] of epochControls) {
         if (!control.warmIdle) continue;
-        if (control.hasPendingInput) continue;
         if (this.inputQueues.get(sessionId)?.get(runEpoch)?.hasPending() === true) continue;
         if (!includeProtected && control.warmRetention === 'preserve') continue;
         if (maxIdleMs !== undefined) {
