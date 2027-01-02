@@ -393,8 +393,7 @@ test("TaskThreadTab follows bottom during long Worker reply without jumping to r
   await shoot(app, "05-worker-long-reply-bottom-follow");
 
   await app.scroll("task-thread-scroll-t1", -2000);
-  await app.wait(250);
-  expect(app.shows("scroll-to-latest")).toBe(true);
+  await app.waitFor("scroll-to-latest");
 
   // Toggle thinking row with zero vertical layout shift on trigger
   await app.press("trace-turn").catch(() => undefined);
