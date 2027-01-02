@@ -67,7 +67,7 @@ export function TaskBeforeLogSection(props: {
         <If when={props.request()}>
           {(request) => (
             <View class="w-full items-end">
-              <UserBubble text={request()} origin={taskOriginProps(props.origin())} />
+              <UserBubble text={request()} at={props.todo()?.lastRunAt} origin={taskOriginProps(props.origin())} />
             </View>
           )}
         </If>
