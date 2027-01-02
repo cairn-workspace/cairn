@@ -3,7 +3,7 @@ import { withoutMarks } from "../../../../packages/shared/src/protocol/reply-mar
 import { isArchivedSidebarTodo, isCompletedSidebarTodo } from "../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import type { CairnTodo } from "../api/types";
 import { t } from "../i18n";
-import { formatRelativeAge, formatResetMoment, phaseLabel, phaseTone } from "./format";
+import { formatQuotaWaitMoment, formatRelativeAge, formatResetMoment, phaseLabel, phaseTone } from "./format";
 
 export function preparingLabel(preparing?: OarPreparing | null): string {
   switch (preparing?.step) {
@@ -94,7 +94,7 @@ export function quotaResumeTime(
 ): string {
   const wait = todo?.quotaWait;
   if (!wait) return "";
-  return formatResetMoment(wait.userResumeAt ?? wait.probeAt, now);
+  return formatQuotaWaitMoment(wait.userResumeAt ?? wait.probeAt, now);
 }
 
 export function watchStanding(todo: CairnTodo, now = Date.now()): string {
