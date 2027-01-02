@@ -5,6 +5,7 @@ import {
   buildTaskPromptText,
   CHIEF_REMOTE_TOOLS,
   type CitedSegment,
+  carriesOwnerWords,
   classifyDifficulty,
   coordinatorUpdateTodoParamsSchema,
   extractCoordinatorBriefing,
@@ -381,6 +382,19 @@ describe('ownerWordsOfWorkerPrompt', () => {
 
     const unterminatedBriefing = '请修复悬停浮卡组件\n\n[Briefing from the Coordinator: unclosed';
     expect(ownerWordsOfWorkerPrompt(unterminatedBriefing)).toBe(unterminatedBriefing);
+  });
+});
+
+describe('carriesOwnerWords', () => {
+  const open = '[Forwarded verbatim from the owner]';
+  const close = '[End of forwarded owner message]';
+
+  it('is true only for a prompt with a complete forwarded owner block', () => {
+    expect(carriesOwnerWords(`Context\n${open}\nFix the login\n${close}`)).toBe(true);
+    expect(carriesOwnerWords('Look at the failing check')).toBe(false);
+    expect(carriesOwnerWords(`Look at this\n${close}`)).toBe(false);
+    expect(carriesOwnerWords(`${open}\nFix the login`)).toBe(false);
+    expect(carriesOwnerWords(`${close}\n${open}\nFix the login`)).toBe(false);
   });
 });
 
