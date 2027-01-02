@@ -179,7 +179,7 @@ test("app requests parent-filtered /api/oar/sessions and skips redundant storage
         },
         "GET *api/oar/sessions/oar-worker-1/records*": {
           status: 200,
-          body: { records: [], latestGlobalSeq: 0, nativeAgents: [] },
+          body: { records: [], latestGlobalSeq: 0 },
         },
         "GET *api/oar/sessions/oar-worker-1": {
           status: 200,
@@ -193,18 +193,15 @@ test("app requests parent-filtered /api/oar/sessions and skips redundant storage
     await app.waitFor("worker-row-t-worker-1");
     await app.wait(200);
 
-    // Trigger opening worker view so helper sessions are queried too.
+    // Opening a worker asks for no other sessions.
     await app.press("worker-row-t-worker-1");
     await app.wait(200);
 
     const coordUrl = oarSessionUrls.find((u) => u.includes("kind=coordinator"));
-    const helperUrl = oarSessionUrls.find((u) => u.includes("kind=helper"));
     expect(coordUrl).toBeDefined();
     expect(coordUrl).toContain("parentChiefThreadId=c1");
     expect(coordUrl).not.toContain("limit=1000");
-    expect(helperUrl).toBeDefined();
-    expect(helperUrl).toContain("parentSessionId=oar-worker-1");
-    expect(helperUrl).not.toContain("limit=1000");
+    expect(oarSessionUrls.some((u) => u.includes("kind=helper"))).toBe(false);
 
     // Repeated quiet bootstrap refreshes where only volatile resumeExpiresInMs changes must not rewrite storage.json.
     const { refreshBootstrapQuiet } = await import("../../src/store/app-store");

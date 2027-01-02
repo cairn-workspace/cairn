@@ -33,7 +33,6 @@ test("Sidebar and ModelsSection render EmptyLine for compact empty states", asyn
       "GET *api/bootstrap": { status: 200, body: emptyBootstrap() },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
     },
   });
 
@@ -53,7 +52,6 @@ test("SettingsWindow renders InlineError with retry on section fetch failure", a
       "GET *api/bootstrap": { status: 200, body: emptyBootstrap() },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *api/teams/team-demo/secrets*": {
         status: 500,
         body: { error: "Keychain backend temporarily unavailable" },

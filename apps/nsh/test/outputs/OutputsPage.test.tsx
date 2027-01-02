@@ -48,6 +48,8 @@ test("outputs of several kinds stand in their own sections", async () => {
   expect(app.shows("outputs-section-video")).toBe(false);
   const at = (name: string) => app.layout(`artifact-${name}`)!;
   await app.waitFor("a.png");
+  // The list is 312 wide here, which the nearest step of 16 rounds up to 320: wider than the panel.
+  expect(app.layout("outputs-list")!.width).toBe(312);
   expect(at("b").y).toBe(at("a").y);
   expect(at("b").x).toBeGreaterThan(at("a").x);
   expect(at("c").y).toBeGreaterThan(at("a").y);

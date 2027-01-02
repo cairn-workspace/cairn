@@ -41,10 +41,6 @@ export const VERIFIER_DISALLOWED_TOOLS = [
   'delete_file',
   'replace_in_file',
   'str_replace_editor',
-  'call_helper',
-  'send_helper',
-  'merge_helper',
-  'stop_helper',
 ] as const;
 
 export const VERIFIER_READONLY_TOOLS = VERIFIER_DISALLOWED_TOOLS;

@@ -59,7 +59,6 @@ export interface RemoteAccessContext {
 }
 
 export interface AppContext {
-  maxRunningHelpers?: number;
   githubAppTokenSocket?: string | null | undefined;
   githubAppIdentity?: GitIdentity | null | undefined;
   remote?: RemoteAccessContext;

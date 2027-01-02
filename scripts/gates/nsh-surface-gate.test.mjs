@@ -1076,7 +1076,7 @@ test('OutputPreview keeps one AnnotatedPage, adapts fluidly without fixed mobile
   assert.match(rightPanel, /testID="right-output-menu"/);
   const rightPanelTabs = readFileSync(join(APP, 'src/features/shell/right-panel-tabs.ts'), 'utf8');
   assert.match(rightPanel, /rightToolbarWidth\(Boolean\(activeHtmlPreviewTab\(\)\)\)/);
-  assert.match(rightPanelTabs, /hasHtmlPreview \? TOOLBAR_ACTION_PX : 0/);
+  assert.match(rightPanelTabs, /hasHtmlPreview \? 2 \* TOOLBAR_ACTION_PX : 0/);
   assert.match(rightPanel, /const CHROME_SLIDE\b/);
 });
 

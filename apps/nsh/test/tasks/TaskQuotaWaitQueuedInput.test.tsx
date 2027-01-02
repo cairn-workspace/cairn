@@ -59,7 +59,6 @@ test("task waiting for quota offers Send, keeps new messages in queuedInputs, an
       "GET *api/bootstrap": () => ({ status: 200, body: quotaWaitBootstrap() }),
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *oar/sessions/sess-1/records*": () => ({
         status: 200,
         body: { records, summary: { subagentPaths: [] }, latestGlobalSeq: records.length },

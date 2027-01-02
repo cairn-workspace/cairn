@@ -7,7 +7,7 @@ import { extractAccountSwitchedNotice, extractAutomationTrigger, extractCompacti
 import { coalesceChiefAttachmentMessages, type ConversationSurfaceMode } from "./conversation-timeline";
 export type { ConversationSurfaceMode };
 import { imageFileNameOf, LOCAL_IMAGE, readReply } from "../../lib/message-attachments";
-import { isGroupedUserPair, oarEntryGroupState, shouldShowChiefTimeDivider } from "../../lib/message-grouping";
+import { isGroupedUserPair, oarEntryGroupState, shouldShowChiefTimeDivider, withFirstRequest } from "../../lib/message-grouping";
 import { questionCardOf, settledCard } from "../../lib/pending-question";
 import type { placeReportedTasks } from "../../lib/reported-tasks";
 import { secretCardOf } from "../../lib/secret-card";
@@ -16,12 +16,12 @@ import { takeoverCardOf } from "../../lib/takeover-card";
 import type { resolveTaskAccountState } from "../../lib/task-account";
 import { anchorTaskArtifacts } from "../../lib/task-artifact-anchors";
 import type { taskOriginConversation } from "../../lib/task-origin";
-import { preparingLabel, watchStanding, withLatinSpaces } from "../../lib/task-standing";
+import { awaitsFirstRecord, watchStanding, withLatinSpaces } from "../../lib/task-standing";
 import { extractChangedFiles } from "../../lib/turn-summary";
 import { type PlacedWork, interleaveCoordinatorWork, projectWorkTrace, type TraceItem, type WorkStep, hasCheckoutWorkStep, oneQuotaNotice, quotaRoleOf, type StepTokenUsage } from "../../lib/work-trace";
-import { activeRun, activeView, artifacts, connectionState, currentConversationId, type currentOarSession, currentTodo, earlierError, earlierLoading, hasEarlierRecords, helperView, liveActivity, liveStreamText, loadCurrentMessages, messages, messagesError, messagesLoading, type modelSwitchMarks, oarError, oarLoading, oarRecords, type outboxForConversation, type outboxForWorker, type pendingInputs, retryOfflineMessage, sendingMessage, sendQueuedChiefMessage, sendQueuedTaskThreadInput, settledQuestions, submitMessage, withdrawOfflineMessage, withdrawQueuedChiefMessage, withdrawQueuedTaskThreadInput } from "../../store/app-store";
+import { activeRun, activeView, artifacts, connectionState, currentConversationId, type currentOarSession, currentTodo, earlierError, earlierLoading, hasEarlierRecords, liveActivity, liveStreamText, loadCurrentMessages, messages, messagesError, messagesLoading, type modelSwitchMarks, oarError, oarLoading, oarRecords, type outboxForConversation, type outboxForWorker, type pendingInputs, retryOfflineMessage, sendingMessage, sendQueuedChiefMessage, sendQueuedTaskThreadInput, settledQuestions, submitMessage, withdrawOfflineMessage, withdrawQueuedChiefMessage, withdrawQueuedTaskThreadInput } from "../../store/app-store";
 import { InlineErrorSlot } from "../../ui/feedback";
-import { Icon } from "../../ui/icons";
+import { QuietLine } from "../../ui/event-divider";
 import { LoadingLine, ShimmerText, SkeletonMessages } from "../../ui/loading";
 import { NoticeCard } from "../../ui/notice-card";
 import { ReplyChips } from "../../ui/reply-chips";
@@ -43,7 +43,6 @@ import { TaskLimitLine, taskLimitShown } from "../tasks/TaskLimitNotice";
 import { QueuedOarInputsList, TaskBeforeLogSection, TaskBranchAndPending, TaskFirstRequestMeta } from "../tasks/TaskOriginLink";
 import { AutomationTriggerDivider } from "./AutomationTriggerDivider";
 import { modelPickerOpen } from "./ConversationComposer";
-import { HelperTrace } from "./ConversationMenus";
 import { AssistantReply, CoordinatorWork, LiveReply, ModelSwitchDivider, OarRecordRow, RunnerOfflineNoticeCard, TurnFailureRow } from "./ConversationMessageParts";
 import { PageCard, UserBubble } from "./MessageAttachments";
 import { QuestionInConversation, type QuestionSession } from "./QuestionPanel";
@@ -84,7 +83,7 @@ export function ConversationSurface(props: ConversationSurfaceProps) {
       {beforeLog ? (
         <TaskBeforeLogSection
           show={beforeLog.show}
-          request={beforeLog.request}
+          request={() => (props.mode() === "worker" ? "" : beforeLog.request())}
           origin={beforeLog.origin}
           todo={beforeLog.todo}
         />
@@ -117,12 +116,11 @@ export function MainConversationSurface(props: MainConversationSurfaceProps) {
         currentTodo() &&
         ((!currentTodo()?.oarSessionId && !currentConversationId()) ||
           (props.mode() === "worker" &&
-            !helperView() &&
             !oarLoading() &&
             !oarError() &&
             props.groupedOar().length === 0 &&
             props.unechoedInputs().length === 0 &&
-            Boolean(preparingLabel(currentTodo()?.execution?.preparing)))),
+            awaitsFirstRecord(currentTodo()))),
     );
 
   return (
@@ -151,8 +149,6 @@ export function MainConversationSurface(props: MainConversationSurfaceProps) {
         earlierError,
         onRetryEarlier: props.onRetryEarlier,
         onAssistantView: props.onAssistantView,
-        helperShown: () => Boolean(helperView()),
-        helperNode: () => <HelperTrace todo={currentTodo} onAssistantView={props.onAssistantView} />,
         handoffNode: () => <MachineHandoffBanner todo={currentTodo} />,
         onSendQueued: (q) => {
           const todo = currentTodo();
@@ -195,18 +191,27 @@ export interface OarTranscriptProps {
   earlierError: () => string | null;
   onRetryEarlier: () => void;
   onAssistantView?: (key: string, view: ViewRef | null) => void;
-  helperShown: () => boolean;
-  helperNode?: () => JSX.Element;
   handoffNode?: () => JSX.Element;
   onSendQueued: (item: QueuedInputItem) => void;
   onWithdrawQueued: (clientMessageId: string) => void;
 }
 
 function OarTranscript(source: OarTranscriptProps) {
+  const requested = computed(() =>
+    withFirstRequest(source.groupedOar(), {
+      text: source.taskRequest(),
+      at: source.todo()?.lastRunAt,
+      partial:
+        source.recordsLoading() ||
+        Boolean(source.recordsError()) ||
+        (source.hasEarlier?.() ?? false) ||
+        source.unechoedInputs().some((input) => input.text.trim() === source.taskRequest()),
+    }),
+  );
   const limited = () => taskLimitShown(source.todo(), source.taskAccount());
-  const shown = computed(() => oneQuotaNotice(source.groupedOar(), quotaRoleOf, limited()));
+  const groupedOar = computed(() => oneQuotaNotice(requested(), quotaRoleOf, limited()));
   const limitReason = () => source.groupedOar().findLast((item) => quotaRoleOf(item) === "quota")?.text.trim() ?? "";
-  const props: OarTranscriptProps = { ...source, groupedOar: shown };
+  const props: OarTranscriptProps = { ...source, groupedOar };
   let mounted = false;
   const mountedTimer = setTimeout(() => {
     mounted = true;
@@ -297,134 +302,104 @@ function OarTranscript(source: OarTranscriptProps) {
         />
       </If>
       <View class={`gap-4 ${TEXT_SELECTION_CLASS}`}>
-        <If when={!props.helperShown()}>
-          <If when={props.earlierLoading()}>
-            <View testID="earlier-records-loading" class="items-center py-1">
-              <LoadingLine label={traceText().loadingEarlier} />
-            </View>
-          </If>
-          <View>
-            <InlineErrorSlot
-              testID="earlier-records-error"
-              message={!props.earlierLoading() ? props.earlierError() : null}
-              onRetry={props.onRetryEarlier}
-              compact
-              class="pb-4"
-            />
-            <View class="gap-0">
-            <Each of={props.groupedOar()} key={(item) => item.key}>
-              {(item, idx) => {
-                const meta = () => rowMeta().get(item().key);
-                const group = () =>
-                  meta()?.group ??
-                  oarEntryGroupState(props.groupedOar(), idx(), props.taskOrigin() !== null, firstUserIdx(), props.hasEarlier?.() ?? false);
-                const prevChangedFiles = () => meta()?.prevChangedFiles ?? [];
-                return (
-                  <View
-                    ref={(el) => {
-                      if (item().kind === "assistant") props.onAssistantView?.(item().key, el ?? null);
-                    }}
-                    class={`w-full gap-2 ${(meta()?.idx ?? idx()) === 0 ? "" : group().groupedPrev ? "mt-1" : "mt-4"}`}
-                  >
-                    <If when={group().showDivider}>
-                      <TimeDivider at={item().at} />
-                    </If>
-                    <OarRecordRow
-                      item={item()}
-                      dedupImageNames={meta()?.nextInlineImgs}
-                      tokenUsage={meta()?.prevTokenUsage}
-                      drawnPages={props.drawnPages?.()}
-                      groupState={group()}
-                      coordinatorOrigin={props.taskOrigin()}
-                      runtime={props.todo()?.execution?.runtime ?? props.taskAccount().vendor}
-                      machineId={props.taskAccount().hostId}
-                      changedFiles={prevChangedFiles()}
-                      freshFiles={mounted}
-                    />
-                    <TaskFirstRequestMeta
-                      show={() => group().isFirstUser && !hasCheckoutInWork() && !Boolean(props.hasEarlier?.())}
-                      branch={props.checkoutBranch}
-                    />
-                    <If when={(anchoredArtifacts().byItemKey.get(item().key)?.length ?? 0) > 0}>
-                      <View class="w-full gap-2 pr-6">
-                        <Each of={anchoredArtifacts().byItemKey.get(item().key) ?? []} key={(page) => page.key}>
-                          {(page) => <PageCard part={page()} drawn />}
-                        </Each>
-                      </View>
-                    </If>
-                  </View>
-                );
-              }}
-            </Each>
-            </View>
-          </View>
-          <TaskBranchAndPending
-            branch={props.checkoutBranch}
-            hasUser={() => props.recordsLoading() || hasUser() || hasCheckoutInWork() || Boolean(props.hasEarlier?.()) || props.groupedOar().length > 0}
-            pending={props.unechoedInputs}
-          />
-          <QueuedOarInputsList
-            items={props.queuedOarInputs}
-            onSendNow={props.onSendQueued}
-            onWithdraw={props.onWithdrawQueued}
-          />
-          <OfflineOutboxList
-            items={props.offlineWorkerMessages}
-            onRetry={(id) => void retryOfflineMessage(id)}
-            onWithdraw={withdrawOfflineMessage}
-          />
-          <If when={anchoredArtifacts().unanchored.length > 0}>
-            <View class="w-full gap-2 pr-6">
-              <Each of={anchoredArtifacts().unanchored} key={(page) => page.key}>
-                {(page) => <PageCard part={page()} drawn />}
-              </Each>
-            </View>
-          </If>
-          <If when={props.todo()?.app && !props.helperShown()}>
-            <TaskAppCards todoIds={[props.todo()!.id]} />
-          </If>
-          <View class="w-full gap-1.5">
-            {props.handoffNode?.()}
-            <If when={activeWatchTodo()}>
-              {(watching) => {
-                const w = () => (watching().waitingOn?.on === "watch" ? watching().waitingOn?.watch : undefined);
-                const iconName = () =>
-                  w()?.kind === "pr"
-                    ? "git-pull-request"
-                    : w()?.kind === "webhook"
-                      ? "webhook"
-                      : w()?.kind === "script"
-                        ? "terminal"
-                        : "clock";
-                const detail = () => (w()?.kind === "pr" ? t("standing.watchPrHint") : t("standing.watchActiveHint"));
-                return (
-                  <View
-                    testID="task-watch-notice"
-                    class="w-full flex-row items-center gap-2 rounded-[10px] border border-foreground/[0.08] bg-foreground/[0.04] px-3 py-1.5"
-                  >
-                    <Icon name={iconName()} size={15} tone="muted" />
-                    <Text
-                      testID="task-watch-notice-title"
-                      class="min-w-0 shrink text-[13px] text-foreground"
-                      style={{ numberOfLines: 1 }}
-                    >
-                      {withLatinSpaces(watchStanding(watching()))}
-                    </Text>
-                    <Text
-                      testID="task-watch-notice-detail"
-                      class="min-w-0 flex-1 text-right text-[12px] text-muted-foreground"
-                      style={{ numberOfLines: 1 }}
-                    >
-                      {detail()}
-                    </Text>
-                  </View>
-                );
-              }}
-            </If>
-            <TaskLimitLine todo={props.todo} state={props.taskAccount} reason={limitReason} />
+        <If when={props.earlierLoading()}>
+          <View testID="earlier-records-loading" class="items-center py-1">
+            <LoadingLine label={traceText().loadingEarlier} />
           </View>
         </If>
-        {props.helperNode?.()}
+        <View>
+          <InlineErrorSlot
+            testID="earlier-records-error"
+            message={!props.earlierLoading() ? props.earlierError() : null}
+            onRetry={props.onRetryEarlier}
+            compact
+            class="pb-4"
+          />
+          <View class="gap-0">
+          <Each of={props.groupedOar()} key={(item) => item.key}>
+            {(item, idx) => {
+              const meta = () => rowMeta().get(item().key);
+              const group = () =>
+                meta()?.group ??
+                oarEntryGroupState(props.groupedOar(), idx(), props.taskOrigin() !== null, firstUserIdx(), props.hasEarlier?.() ?? false);
+              const prevChangedFiles = () => meta()?.prevChangedFiles ?? [];
+              return (
+                <View
+                  ref={(el) => {
+                    if (item().kind === "assistant") props.onAssistantView?.(item().key, el ?? null);
+                  }}
+                  class={`w-full gap-2 ${(meta()?.idx ?? idx()) === 0 ? "" : group().groupedPrev ? "mt-1" : "mt-4"}`}
+                >
+                  <If when={group().showDivider}>
+                    <TimeDivider at={item().at} />
+                  </If>
+                  <OarRecordRow
+                    item={item()}
+                    dedupImageNames={meta()?.nextInlineImgs}
+                    tokenUsage={meta()?.prevTokenUsage}
+                    drawnPages={props.drawnPages?.()}
+                    groupState={group()}
+                    coordinatorOrigin={props.taskOrigin()}
+                    runtime={props.todo()?.execution?.runtime ?? props.taskAccount().vendor}
+                    machineId={props.taskAccount().hostId}
+                    changedFiles={prevChangedFiles()}
+                    freshFiles={mounted}
+                  />
+                  <TaskFirstRequestMeta
+                    show={() => group().isFirstUser && !hasCheckoutInWork() && !Boolean(props.hasEarlier?.())}
+                    branch={props.checkoutBranch}
+                  />
+                  <If when={(anchoredArtifacts().byItemKey.get(item().key)?.length ?? 0) > 0}>
+                    <View class="w-full gap-2 pr-6">
+                      <Each of={anchoredArtifacts().byItemKey.get(item().key) ?? []} key={(page) => page.key}>
+                        {(page) => <PageCard part={page()} drawn />}
+                      </Each>
+                    </View>
+                  </If>
+                </View>
+              );
+            }}
+          </Each>
+          </View>
+        </View>
+        <TaskBranchAndPending
+          branch={props.checkoutBranch}
+          hasUser={() => props.recordsLoading() || hasUser() || hasCheckoutInWork() || Boolean(props.hasEarlier?.()) || props.groupedOar().length > 0}
+          pending={props.unechoedInputs}
+        />
+        <QueuedOarInputsList
+          items={props.queuedOarInputs}
+          onSendNow={props.onSendQueued}
+          onWithdraw={props.onWithdrawQueued}
+        />
+        <OfflineOutboxList
+          items={props.offlineWorkerMessages}
+          onRetry={(id) => void retryOfflineMessage(id)}
+          onWithdraw={withdrawOfflineMessage}
+        />
+        <If when={anchoredArtifacts().unanchored.length > 0}>
+          <View class="w-full gap-2 pr-6">
+            <Each of={anchoredArtifacts().unanchored} key={(page) => page.key}>
+              {(page) => <PageCard part={page()} drawn />}
+            </Each>
+          </View>
+        </If>
+        <If when={props.todo()?.app}>
+          <TaskAppCards todoIds={[props.todo()!.id]} />
+        </If>
+        <View class="w-full gap-1.5">
+          {props.handoffNode?.()}
+          <If when={activeWatchTodo()}>
+            {(watching) => (
+              <QuietLine
+                testID="task-watch-notice"
+                labelTestID="task-watch-notice-title"
+                label={withLatinSpaces(watchStanding(watching()))}
+              />
+            )}
+          </If>
+          <TaskLimitLine todo={props.todo} state={props.taskAccount} reason={limitReason} />
+        </View>
       </View>
     </>
   );

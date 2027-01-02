@@ -20,6 +20,7 @@ import { FloatingSurface } from "../../ui/floating-primitives";
 import { GlassFill } from "../../ui/glass-fill";
 import { FILL, SURFACE_PRESETS, surfaceShellClass, TEXT_SELECTION_CLASS, TRANSPARENT_TEXT_SELECTION_CLASS, textSelectionStyle } from "../../ui/surface-tokens";
 import { MarkdownBody } from "../../ui/markdown";
+import { INLINE_CODE_TEXT } from "../../ui/reply-markdown-styles";
 import { InlineUiPart } from "./InlineReplyUi";
 
 import { barHeight } from "../../lib/phone";
@@ -33,7 +34,7 @@ const matchStyles = (selected: boolean) => ({
   highlight: { backgroundColor: token("marker") },
   searchMatch: { backgroundColor: token(selected ? "selection" : "search-match") },
   currentSearchMatch: { backgroundColor: token("search-match-current") },
-  ...(selected ? { textStyle: { fontFamily: "Menlo", fontSize: 13 } } : {}),
+  ...(selected ? { textStyle: INLINE_CODE_TEXT } : {}),
 });
 const BAR_PX = 36;
 const BAR_GAP_PX = 8;

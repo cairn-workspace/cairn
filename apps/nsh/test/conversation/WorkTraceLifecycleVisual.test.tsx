@@ -269,7 +269,6 @@ test("visual acceptance: main-pane smooth multi-burst WorkTrace lifecycle, restr
         status: 200,
         body: { messages: rich.coordinatorMessages.slice(0, 4) },
       },
-      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       ...oarNetwork,
     },

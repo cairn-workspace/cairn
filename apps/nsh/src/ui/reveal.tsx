@@ -1,4 +1,4 @@
-import { createMotion, effect, type JSX, reduceMotion, signal, untracked, View, type ViewRef } from "nsh";
+import { createMotion, effect, type JSX, reduceMotion, signal, type StyleProp, untracked, View, type ViewRef, type ViewStyle } from "nsh";
 
 export const REVEAL_MS = 200;
 const REVEAL_LAYOUT = { type: "easeOut", duration: REVEAL_MS } as const;
@@ -67,6 +67,7 @@ const DOCK_SWITCH_LAYOUT = { type: "spring", springDamping: 0.92, duration: 240 
 export function SmoothDockSwitch(props: {
   stateKey: string | boolean;
   class?: string;
+  style?: StyleProp<ViewStyle>;
   children?: JSX.Element;
 }) {
   const motion = createMotion({ initial: { opacity: 1 } });
@@ -92,7 +93,7 @@ export function SmoothDockSwitch(props: {
         frame = ref ?? undefined;
       }}
       class={props.class}
-      style={{ opacity: motion.opacity }}
+      style={[{ opacity: motion.opacity }, props.style]}
     >
       {props.children}
     </View>

@@ -142,7 +142,7 @@ function PageThumbnail(props: { attachmentId: string; width: number }) {
     const id = props.attachmentId;
     if (!host) return;
     let live = true;
-    pageHtml(host, id).then((text) => live && html.set(text), () => {});
+    pageHtml(host, id, "page.html").then((text) => live && html.set(text), () => {});
     cleanup(() => {
       live = false;
     });

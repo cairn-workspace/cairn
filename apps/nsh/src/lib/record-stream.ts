@@ -106,11 +106,7 @@ export function joinNewestPage(existing: OarStreamRecord[], page: OarStreamRecor
 }
 
 export function changesSessionStatus(records: OarStreamRecord[]): boolean {
-  return records.some(
-    (r) =>
-      ["lifecycle", "question", "approval", "error"].includes(r.kind) ||
-      (r.kind === "tool" && /helper/i.test(String(r.payload?.tool ?? r.payload?.name ?? ""))),
-  );
+  return records.some((r) => ["lifecycle", "question", "approval", "error"].includes(r.kind));
 }
 
 export function openRecordStream(

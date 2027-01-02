@@ -1,0 +1,1 @@
+UPDATE `session` SET `status` = CASE WHEN `status` = 'warm_idle' THEN 'completed' ELSE 'interrupted' END, `closedAt` = COALESCE(`closedAt`, `updatedAt`), `queued_at` = NULL WHERE `kind` = 'helper' AND `status` NOT IN ('completed','failed','disposed','interrupted');

@@ -8,7 +8,7 @@ import {
 } from "../../src/lib/record-stream";
 import { createTranscriptScrollState, shouldAutoLoadEarlier } from "../../src/lib/transcript-follow";
 import { createTranscriptScroller, isFarFromLatestScroll } from "../../src/lib/transcript-pane";
-import { describeTool, groupOarRecords } from "../../src/lib/work-trace";
+import { describeTool, groupOarRecords, taskCheckoutBranch } from "../../src/lib/work-trace";
 import {
   deriveWorkTraceDisclosure,
   reactivateWorkTrace,
@@ -174,6 +174,23 @@ test("groupOarRecords deduplicates repeated workspace_checkout events for the sa
   );
   expect(checkoutSteps).toHaveLength(1);
   expect(checkoutSteps[0]?.command).toBe("cairn/task-demo");
+});
+
+test("groupOarRecords skips workspace_checkout records explicitly marked reused: true", () => {
+  const records = [
+    rec("s2", 1, "tool", { type: "workspace_checkout", output: { status: "ok", branch: "cairn/task-reused", baseBranch: "main", cwd: "/repo", reason: null, reused: true } }, 2),
+    rec("s2", 2, "user", { text: "Resume task" }, 2),
+    rec("s2", 3, "tool", { toolCallId: "t1", name: "read_repo_file", status: "completed", input: { path: "README.md" }, output: "hi" }, 2),
+    rec("s2", 4, "assistant", { text: "Round 2 done" }, 2),
+  ];
+  const grouped = groupOarRecords(records, false);
+  const checkoutSteps = grouped.flatMap((item) =>
+    item.kind === "work"
+      ? (item.steps ?? []).filter((step) => step.title === "Working dir created")
+      : [],
+  );
+  expect(checkoutSteps).toHaveLength(0);
+  expect(taskCheckoutBranch(records)).toBeNull();
 });
 
 test("account popover aligns 4 quota columns and shows full label instead of blank reset slot", async () => {

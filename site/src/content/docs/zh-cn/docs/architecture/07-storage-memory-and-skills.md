@@ -29,7 +29,7 @@ erDiagram
 | `provider-state.ts` | 服务商、账号、订阅模型与 Token 用量 |
 | `memory.ts` | 记忆元数据、纠正记录与反思教训 |
 | `integrations.ts` | GitHub 连接、MCP 连接器、密钥与 IM 绑定 |
-| `helpers.ts` | depth-1 助手会话状态与排队 |
+| `helpers.ts` | 各 schema 文件共用的列定义 |
 | `notifications.ts` | 站内通知、Web Push 订阅与投递记录 |
 
 数据库关键不变量：

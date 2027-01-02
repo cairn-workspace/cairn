@@ -75,6 +75,20 @@ test('the OAuth fetch goes through HTTPS_PROXY and still refuses a non-public ho
   expect(proxy.seen).toEqual(['93.184.215.14:443']);
 });
 
+test('the OAuth fetch permits proxy Fake-IP DNS answers when proxied, never literal Fake-IPs', async () => {
+  const proxy = await startProxy();
+  const oauthFetch = createPublicOAuthFetch(
+    { HTTPS_PROXY: `http://127.0.0.1:${proxy.port}` },
+    async () => [{ address: '198.18.0.241', family: 4 }],
+  );
+  const literalRefused = await oauthFetch('https://198.18.0.241/x').catch((err: unknown) => err);
+  expect(String(literalRefused)).toContain('non-public address');
+  await oauthFetch('https://auth.example.com/token', { signal: AbortSignal.timeout(5000) }).catch(
+    () => undefined,
+  );
+  expect(proxy.seen).toEqual(['auth.example.com:443']);
+});
+
 test('a malformed proxy URL is ignored without throwing or echoing its credentials', () => {
   const original = getGlobalDispatcher();
   const env = {

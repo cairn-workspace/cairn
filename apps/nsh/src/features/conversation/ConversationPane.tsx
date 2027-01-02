@@ -36,7 +36,7 @@ import { drawnPagesOf } from "../../lib/message-attachments";
 import { consumeDirtyReplyContext } from "../../lib/reply-ui/memory";
 import { isCardMessage } from "../../lib/code-card";
 import { keyIn, waitingSecret, secretTitle} from "../../lib/secret-card";
-import { pendingQuestions, pendingQuestionsForTask, questionCardOf, settledCard } from "../../lib/pending-question";
+import { filesShownOnCards, pendingQuestions, pendingQuestionsForTask, questionCardOf, settledCard } from "../../lib/pending-question";
 import { type ThreadLine, threadTranscript } from "../../lib/thread-steps";
 import { placeReportedTasks } from "../../lib/reported-tasks";
 import { placeStartedTasks } from "../../lib/started-tasks";
@@ -89,7 +89,6 @@ import {
   followTaskApps,
   followTaskSteps,
   hasEarlierRecords,
-  helperView,
   hostConfig,
   liveActivity,
   liveStreamText,
@@ -203,7 +202,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const paneHeight = signal(0);
   const composerHeight = signal(68);
   const narrow = () => paneWidth() < 520;
-  const surfaceMode = (): ConversationSurfaceMode => (activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId) ? "worker" : "chief");
   let managed!: ReturnType<typeof createManagedComposer>;
   const scopedComposer = createScopedComposer({ fileDropSignal: fileDropActive });
   const box = createMessageBox({
@@ -282,7 +280,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   } | null>(null);
   let prevViewKey = "";
   let prevTailCount = 0;
-  let prevHelperId: string | undefined;
   const farFromLatest = signal(false);
   const scrollCtrl = createTranscriptScrollState("bottom");
   const assistantViews = new Map<string, ViewRef>();
@@ -302,7 +299,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     getReplyView: (key) => assistantViews.get(key),
     getViewportHeight: () => paneHeight(),
     scrollMeta: () => ({
-      hasEarlier: surfaceMode() === "worker" && !helperView() && hasEarlierRecords(),
+      hasEarlier: surfaceMode() === "worker" && hasEarlierRecords(),
       earlierLoading: earlierLoading(),
       earlierError: Boolean(earlierError()),
       running: isRunningNow(),
@@ -322,10 +319,10 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   let lastSpacerTop = 0;
   let answerSettling = false;
 
-  const isTopOfReplyMode = () => activeView().kind === "worker" || Boolean(helperView());
+  const isTopOfReplyMode = () => activeView().kind === "worker";
 
   const triggerEarlierLoad = (retry = false) => {
-    if (surfaceMode() === "chief" || helperView()) return;
+    if (surfaceMode() === "chief") return;
     if (!hasEarlierRecords() || earlierLoading() || (!retry && Boolean(earlierError()))) return;
     const prevCount = untracked(oarRecords).length;
     scrollCtrl.beginEarlierPrepend();
@@ -373,10 +370,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     },
     { equals: setsEqual },
   );
-  const groupedHelperOar = computed(() => {
-    const view = helperView();
-    return view ? projectConversationTimeline({ mode: "worker", records: view.records, active: view.session.status === "active" }).items : [];
-  });
   const isRunningNow = () =>
     workerRunning() || Boolean(activeRun() && (activeRun() as { phase?: string }).phase !== "holding_updates") || liveStreamText().length > 0 || liveStreamThinking();
 
@@ -402,7 +395,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     mediaResized = false;
     const jumpingHere = untracked(pendingMessageJump)?.viewKey === viewKeyOf(v);
     if (!jumpingHere) clearHighlightedMessage();
-    scrollCtrl.setMode(v.kind === "worker" || Boolean(untracked(helperView)) ? "top-of-reply" : "bottom");
+    scrollCtrl.setMode(v.kind === "worker" ? "top-of-reply" : "bottom");
     scrollCtrl.reset({ pinned: !jumpingHere, held: jumpingHere });
     if (untracked(farFromLatest)) queueMicrotask(() => farFromLatest.set(false));
     void stageMotion.play({
@@ -463,21 +456,14 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   );
 
   effect(() => {
-    const view = helperView();
     const nextMode = isTopOfReplyMode() ? "top-of-reply" : "bottom";
     if (scrollCtrl.mode() !== nextMode) {
       scrollCtrl.setMode(nextMode);
       if (nextMode === "top-of-reply") endFollower.cancel();
     }
-    if (view?.session.id !== prevHelperId) {
-      prevHelperId = view?.session.id;
-      prevTailCount = 0;
-      scrollCtrl.reset({ pinned: true, held: false });
-      if (untracked(farFromLatest)) queueMicrotask(() => farFromLatest.set(false));
-    }
     if (nextMode === "top-of-reply") {
-      const items = view ? groupedHelperOar() : groupedOar();
-      const latestKey = latestTurnReplyKey(items, !view && unechoedInputs().length > 0);
+      const items = groupedOar();
+      const latestKey = latestTurnReplyKey(items, unechoedInputs().length > 0);
       scroller.syncReplyFollow({ latestReplyKey: latestKey, hasItems: items.length > 0, onlyMode: "top-of-reply" });
       return;
     }
@@ -502,6 +488,18 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     return currentTodo()?.title ?? "Worker";
   };
 
+  const surfaceMode = (): ConversationSurfaceMode => (activeView().kind === "worker" && Boolean(currentTodo()?.oarSessionId) ? "worker" : "chief");
+  const waitingQuestions = computed(() => {
+    if (surfaceMode() === "worker") {
+      const todo = currentTodo();
+      return todo
+        ? pendingQuestionsForTask({ todo, messages: messages(), bootstrap: bootstrapData(), settled: settledQuestions() })
+        : [];
+    }
+    const threadId = currentConversationId();
+    return threadId ? pendingQuestions(messages(), settledQuestions()).map((card) => ({ card, threadId })) : [];
+  });
+
   const nonNoiseMessages = computed(() => messages().filter((m) => !isPureSystemNoise(m)));
   const coordinatorRunning = () => isRunningNow() || liveActivity().length > 0;
   const coordinatorWork = computed(() =>
@@ -510,6 +508,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       messages: nonNoiseMessages(),
       records: coordinatorRecords(),
       running: coordinatorRunning(),
+      asking: waitingQuestions().some(({ card }) => !card.todoId),
     }),
   );
   const coordinatorFolded = computed(() => coordinatorWork().folded, { equals: setsEqual });
@@ -531,9 +530,11 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const emptyTodoIds: string[] = [];
   const appsAfter = () => (id: string) => appsAfterByMessage().get(id) ?? emptyTodoIds;
   const coveredSince = computed(() => coordinatorRecords()[0]?.at ?? Number.POSITIVE_INFINITY);
+  const filesOnCards = computed(() => filesShownOnCards(nonNoiseMessages()), { equals: setsEqual });
   const visibleMessages = computed(() =>
     nonNoiseMessages().filter(
       (m) =>
+        !filesOnCards().has(m.id) &&
         !startedTasks().calls.has(m.id) &&
         !reportedTasks().ids.has(m.id) &&
         !coordinatorFolded().has(m.id) &&
@@ -570,7 +571,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     if (visibleMessages().at(-1)?.id === id && isRunningNow()) return "active";
     return undefined;
   };
-  const groupedOar = computed(() => projectConversationTimeline({ mode: "worker", records: oarRecords(), active: workerRunning() }).items);
+  const groupedOar = computed(() => projectConversationTimeline({ mode: "worker", records: oarRecords(), active: workerRunning(), asking: waitingQuestions().length > 0 }).items);
   const checkoutBranch = computed(() => taskCheckoutBranch(oarRecords()));
   const taskOrigin = computed(() =>
     activeView().kind === "worker" ? taskOriginConversation(currentTodo(), bootstrapData(), traceLocale()) : null,
@@ -626,16 +627,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     }),
   );
 
-  const waitingQuestions = () => {
-    if (surfaceMode() === "worker") {
-      const todo = currentTodo();
-      return todo
-        ? pendingQuestionsForTask({ todo, messages: messages(), bootstrap: bootstrapData(), settled: settledQuestions() })
-        : [];
-    }
-    const threadId = currentConversationId();
-    return threadId ? pendingQuestions(messages(), settledQuestions()).map((card) => ({ card, threadId })) : [];
-  };
   const foot = createConversationFoot(() => ({
     waiting: waitingQuestions(),
     quick: surfaceMode() === "chief",
@@ -817,8 +808,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
         modelPickerOpen() ||
         mediaViewer() ||
         isFindOpen() ||
-        onboardingOpen() ||
-        helperView(),
+        onboardingOpen(),
     );
   const transcriptQuote = createTranscriptQuote(() => "main", box.quote);
   const pickerNotice = () => (activeView().kind === "worker" ? limitSignIn(taskAccount()) : null);
@@ -866,7 +856,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       <TranscriptList
         testID="conversation-scroll"
         surface="background"
-        foot={starting() || helperView() ? undefined : composerHeight()}
+        foot={starting() ? undefined : composerHeight()}
         scrollRef={(ref) => {
           scrollRef = ref;
         }}
@@ -986,128 +976,123 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
       </TranscriptList>
       <ConversationFind conversation={viewKeyOf(activeView())} blocks={findBlocks} onClose={focusComposer} />
 
-      <If when={!helperView()}>
-        <SelectionCommentOverlay area={{ left: sidebarOpen() ? sidebarLaidWidth() : 0, width: paneWidth() }} />
+      <SelectionCommentOverlay area={{ left: sidebarOpen() ? sidebarLaidWidth() : 0, width: paneWidth() }} />
 
-        <If when={starting() || (dockTransition.startLeaving() && Boolean(leavingStart()))}>
-          <StartPage
-            projectName={
-              starting()
-                ? activeView().kind === "project"
-                  ? (currentProject()?.name ?? t("convPane.thisProjectFallback"))
-                  : null
-                : (leavingStart()?.projectName ?? null)
-            }
-            lift={starting() ? dockLift() : (leavingStart()?.lift ?? 0)}
-            dockHeight={starting() ? composerHeight() : (leavingStart()?.dockHeight ?? composerHeight())}
-            suggestions={
-              starting()
-                ? startSuggestions({
-                    todos: activeTodos(),
-                    projectId: activeView().kind === "project" ? (currentProject()?.id ?? null) : null,
-                    hasRepo: Boolean(currentProject()?.repoKind || currentProject()?.githubRepo || currentProject()?.localPath),
-                  })
-                : (leavingStart()?.suggestions ?? [])
-            }
-            style={starting() ? undefined : dockTransition.startStyle()}
-            onPick={(suggestion) => {
-              if ("open" in suggestion) return openTask(suggestion.open);
-              composer.setText(suggestion.prompt);
-              draftManager.edit(currentDraftScope(), suggestion.prompt);
-              focusComposer();
-            }}
-          />
+      <If when={starting() || (dockTransition.startLeaving() && Boolean(leavingStart()))}>
+        <StartPage
+          projectName={
+            starting()
+              ? activeView().kind === "project"
+                ? (currentProject()?.name ?? t("convPane.thisProjectFallback"))
+                : null
+              : (leavingStart()?.projectName ?? null)
+          }
+          lift={starting() ? dockLift() : (leavingStart()?.lift ?? 0)}
+          dockHeight={starting() ? composerHeight() : (leavingStart()?.dockHeight ?? composerHeight())}
+          suggestions={
+            starting()
+              ? startSuggestions({
+                  todos: activeTodos(),
+                  projectId: activeView().kind === "project" ? (currentProject()?.id ?? null) : null,
+                  hasRepo: Boolean(currentProject()?.repoKind || currentProject()?.githubRepo || currentProject()?.localPath),
+                })
+              : (leavingStart()?.suggestions ?? [])
+          }
+          style={starting() ? undefined : dockTransition.startStyle()}
+          onPick={(suggestion) => {
+            if ("open" in suggestion) return openTask(suggestion.open);
+            composer.setText(suggestion.prompt);
+            draftManager.edit(currentDraftScope(), suggestion.prompt);
+            focusComposer();
+          }}
+        />
+      </If>
+      <ComposerSuggestionPanel suggestions={box.suggestions!} width={boxWidth()} bottom={dockLift() + composerHeight() + 2} room={paneHeight()} />
+      <LatestButton
+        shown={farFromLatest()}
+        bottom={composerHeight() + 8}
+        onPress={() => {
+          scroller.jumpToLatest();
+        }}
+      >
+        <If when={secretAbove() ? secretWanted() : null}>
+          {(card) => (
+            <FloatingSurface preset="capsule">
+              <Button
+                testID="secret-jump"
+                onPress={() => void showSecret()}
+                class="h-[34px] flex-row items-center gap-2 rounded-full pl-3 pr-3.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
+              >
+                <Icon name="key" size={16} tone="fg" />
+                <Text class="text-[13px] text-foreground">{t("convPane.missingSecret", { title: secretTitle(card()) })}</Text>
+                <Icon name="arrow-up" size={12} tone="muted" />
+              </Button>
+            </FloatingSurface>
+          )}
         </If>
-        <ComposerSuggestionPanel suggestions={box.suggestions!} width={boxWidth()} bottom={dockLift() + composerHeight() + 2} room={paneHeight()} />
-        <LatestButton
-          shown={farFromLatest()}
-          bottom={composerHeight() + 8}
-          onPress={() => {
-            scroller.jumpToLatest();
+      </LatestButton>
+      <View
+        onLayout={(e) => followDock(e.bounds.size.height)}
+        style={{ position: "absolute", bottom: dockLift(), left: 0, right: 0, paddingBottom: isPhone && keyboardFrame().height === 0 && props.bottomInset ? props.bottomInset() + 10 : dockFoot(), pointerEvents: "box-none", ...dockTransition.dockStyle() }}
+        class={`pt-1.5 gap-2 ${!isPhone && narrow() ? "px-2.5" : "px-4"}`}
+      >
+        <View
+          class={`w-full self-center ${boxWidth()}`}
+          onLayout={(e) => {
+            const next = Math.round(e.bounds.size.width);
+            if (next > 0 && untracked(composerWidth) !== next) composerWidth.set(next);
           }}
         >
-          <If when={secretAbove() ? secretWanted() : null}>
-            {(card) => (
-              <FloatingSurface preset="capsule">
-                <Button
-                  testID="secret-jump"
-                  onPress={() => void showSecret()}
-                  class="h-[34px] flex-row items-center gap-2 rounded-full pl-3 pr-3.5 hover:bg-foreground/[0.055] active:bg-foreground/[0.14]"
-                >
-                  <Icon name="key" size={16} tone="fg" />
-                  <Text class="text-[13px] text-foreground">{t("convPane.missingSecret", { title: secretTitle(card()) })}</Text>
-                  <Icon name="arrow-up" size={12} tone="muted" />
-                </Button>
-              </FloatingSurface>
+          <If when={voice.fallback()}>
+            {(fb) => (
+              <View class="pb-2">
+                <VoiceFallbackNotice
+                  fallback={fb()}
+                  onUseSystem={voice.useSystemSpeech}
+                  onCancel={voice.dismissFallback}
+                />
+              </View>
             )}
           </If>
-        </LatestButton>
-        <View
-          onLayout={(e) => followDock(e.bounds.size.height)}
-          style={{ position: "absolute", bottom: dockLift(), left: 0, right: 0, paddingBottom: isPhone && keyboardFrame().height === 0 && props.bottomInset ? props.bottomInset() + 10 : dockFoot(), pointerEvents: "box-none", ...dockTransition.dockStyle() }}
-          class={`pt-1.5 gap-2 ${!isPhone && narrow() ? "px-2.5" : "px-4"}`}
-        >
-          <View
-            class={`w-full self-center ${boxWidth()}`}
-            onLayout={(e) => {
-              const next = Math.round(e.bounds.size.width);
-              if (next > 0 && untracked(composerWidth) !== next) composerWidth.set(next);
-            }}
-          >
-            <If when={voice.fallback()}>
-              {(fb) => (
-                <View class="pb-2">
-                  <VoiceFallbackNotice
-                    fallback={fb()}
-                    onUseSystem={voice.useSystemSpeech}
-                    onCancel={voice.dismissFallback}
+          <If when={cardShown()}>
+            {(session) => (
+              <Reveal open={question() !== null} onClosed={() => cardShown.set(null)}>
+                <View class="pb-2" style={evalReadOnly() ? { pointerEvents: "none" } : undefined}>
+                  <QuestionPanel
+                    session={session()}
+                    live={activeQuestion() !== null && questionBridge.editingQuestion()}
+                    composerFocused={questionBridge.editorFocused()}
+                    chatHasDraft={questionBridge.chatHasDraft()}
+                    hasQuestionDraft={questionBridge.hasQuestionDraft()}
+                    inTaskView={surfaceMode() === "worker"}
+                    queuedCount={foot.questionsBehind()}
+                    onOpenTask={(todo) => openTask(todo)}
+                    onReturnToOptions={questionBridge.blurEditor}
+                    onActivateQuestionMode={questionBridge.activateQuestionMode}
+                    onToggleCollapse={questionBridge.toggleMode}
                   />
                 </View>
-              )}
-            </If>
-            <If when={cardShown()}>
-              {(session) => (
-                <Reveal open={question() !== null} onClosed={() => cardShown.set(null)}>
-                  <View class="pb-2" style={evalReadOnly() ? { pointerEvents: "none" } : undefined}>
-                    <QuestionPanel
-                      session={session()}
-                      live={activeQuestion() !== null && questionBridge.editingQuestion()}
-                      composerFocused={questionBridge.editorFocused()}
-                      chatHasDraft={questionBridge.chatHasDraft()}
-                      hasQuestionDraft={questionBridge.hasQuestionDraft()}
-                      inTaskView={surfaceMode() === "worker"}
-                      queuedCount={foot.questionsBehind()}
-                      onOpenTask={(todo) => openTask(todo)}
-                      onReturnToOptions={questionBridge.blurEditor}
-                      onActivateQuestionMode={questionBridge.activateQuestionMode}
-                      onToggleCollapse={questionBridge.toggleMode}
-                    />
-                  </View>
-                </Reveal>
-              )}
-            </If>
-            <InlineErrorSlot testID="suggested-reply-error" compact class="mb-1.5" message={replyAction.error()} onRetry={() => lastSuggestedIndex !== null && void sendSuggested(lastSuggestedIndex)} onDismiss={replyAction.clearError} />
-            <If when={!evalReadOnly()}>
-            <MessageBox
-              box={box}
-              leading={<ComposerPlusMenu quiet={false} popupWidth={composerWidth()} composer={box.bar} leave={leaveVoice()} />}
-              smallControls={<ModelPickerPopover iconOnly notice={pickerNotice} />}
-              controls={
-                <>
-                  <ModelPickerPopover notice={pickerNotice} />
-                  <If when={conversationContext()}>
-                    {(context) => <ContextRing context={context()} zoom={appZoom()} {...contextSource()} />}
-                  </If>
-                </>
-              }
-            />
-            </If>
-          </View>
+              </Reveal>
+            )}
+          </If>
+          <InlineErrorSlot testID="suggested-reply-error" compact class="mb-1.5" message={replyAction.error()} onRetry={() => lastSuggestedIndex !== null && void sendSuggested(lastSuggestedIndex)} onDismiss={replyAction.clearError} />
+          <If when={!evalReadOnly()}>
+          <MessageBox
+            box={box}
+            leading={<ComposerPlusMenu quiet={false} popupWidth={composerWidth()} composer={box.bar} leave={leaveVoice()} />}
+            smallControls={<ModelPickerPopover iconOnly notice={pickerNotice} />}
+            controls={
+              <>
+                <ModelPickerPopover notice={pickerNotice} />
+                <If when={conversationContext()}>
+                  {(context) => <ContextRing context={context()} zoom={appZoom()} {...contextSource()} />}
+                </If>
+              </>
+            }
+          />
+          </If>
         </View>
-      </If>
-      <If when={Boolean(helperView())}>
-        <LatestButton shown={farFromLatest()} bottom={20} onPress={scroller.jumpToLatest} />
-      </If>
+      </View>
       <FileDropOverlay active={scopedComposer.fileDropActive()} />
     </View>
     </TranscriptQuoteContext.Provider>

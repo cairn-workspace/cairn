@@ -5,7 +5,6 @@ import { activityLabel, groupTitle, resolveTraceLocale, TRACE_TEXT, toolTitle, t
 import { shellTokens } from "../../src/lib/shell-tokens";
 import { splitReply } from "../../src/lib/message-attachments";
 import {
-  childrenOf,
   describeTool,
   extractMessageWorkSteps,
   groupOarRecords,
@@ -27,16 +26,6 @@ test("coordinator keeps each parallel result on its own call", () => {
   expect(steps.map((s) => s.detail).join(",")).toBe("A,B");
 });
 
-test("helper identity is independent of todos and native agents", () => {
-  const s = { id: "h", kind: "helper", runtime: "pi", status: "active", parentSessionId: "a" };
-  expect(
-    childrenOf("a", [
-      s,
-      { ...s, id: "h2", parentSessionId: "b" },
-      { ...s, id: "w", kind: "worker" },
-    ]).map((x) => x.id),
-  ).toEqual(["h"]);
-});
 test("status stays separate from failure output and model activity", () => {
   expect(activityLabel({ phase: "tool", tool: "dispatch_task" }, "zh")).toBe("正在派发任务");
   expect(activityLabel({ phase: "tool", tool: "web_search" }, "zh")).toBe(toolTitle(describeTool("web_search"), "zh"));
@@ -121,7 +110,7 @@ test("a dispatched prompt shows once, in the owner's own words, though the runti
   });
   const rows = groupOarRecords([
     at(1, "user", { control: "prompt", input }),
-    at(2, "tool", { stage: "started", callId: "c1", tool: "mcp__cairn__call_helper" }),
+    at(2, "tool", { stage: "started", callId: "c1", tool: "spawn_agent" }),
     at(3, "user", { event: "user_message", input }),
     at(4, "tool", { stage: "ended", callId: "c1", result: "ok" }),
     at(5, "user", { clientMessageId: "m1", text: "再看一遍" }),
@@ -193,7 +182,7 @@ test("trace titles follow the chosen language, and Chinese like the rest of the 
   expect([turnTitle(false, 88000, "zh"), turnTitle(false, 88000, "en")]).toEqual(["用时 1\u00a0分 28\u00a0秒", "Worked for 1m 28s"]);
   expect([turnTitle(false, 120000, "zh"), turnTitle(false, 120000, "en")]).toEqual(["用时 2\u00a0分", "Worked for 2m"]);
   const step = (name: string) => ({ key: name, kind: "tool" as const, detail: "", status: "done" as const, ...describeTool(name) });
-  const mixed = [step("run_command"), step("call_helper"), step("LatestNews")];
+  const mixed = [step("run_command"), step("spawn_agent"), step("LatestNews")];
   expect(groupTitle(mixed, false, "zh")).toBe("运行 1 条命令、分出子任务和LatestNews");
   expect(groupTitle(mixed, false, "en")).toBe("Run a command, start sub-task and LatestNews");
   expect(Object.keys(TRACE_TEXT.zh.activity)).toEqual(Object.keys(TRACE_TEXT.en.activity));

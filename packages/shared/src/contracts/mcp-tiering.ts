@@ -19,7 +19,6 @@ export const MCP_SERVER_CATEGORIES = [
   'external_connectors',
   'browser',
   'desktop_cua',
-  'helper_crew',
 ] as const;
 export type McpServerCategory = (typeof MCP_SERVER_CATEGORIES)[number];
 export const mcpServerCategorySchema = z.enum(MCP_SERVER_CATEGORIES);
@@ -84,10 +83,6 @@ export const WORKER_ONLY_CORE_TOOL_NAMES = [
   'get_secret',
   'offer_app',
   'request_approval',
-  'call_helper',
-  'await_helper',
-  'cancel_helper',
-  'list_helpers',
 ] as const;
 
 export interface McpTierPolicy {
@@ -115,7 +110,6 @@ export const MCP_TIER_POLICIES: Readonly<Record<McpTier, McpTierPolicy>> = Objec
       'browser',
       'desktop_cua',
       'worker_core',
-      'helper_crew',
     ] as const),
     allowExternalConnectors: false,
     allowBrowserMcp: false,
@@ -131,7 +125,6 @@ export const MCP_TIER_POLICIES: Readonly<Record<McpTier, McpTierPolicy>> = Objec
       'external_connectors',
       'browser',
       'desktop_cua',
-      'helper_crew',
     ] as const),
     forbiddenCategories: Object.freeze(['orchestration', 'memory'] as const),
     allowExternalConnectors: true,
@@ -219,7 +212,6 @@ export function classifyMcpToolCategory(name: string): McpServerCategory | null 
   if (isExternalConnectorToolName(name)) return 'external_connectors';
   if (bare.startsWith('memory_')) return 'memory';
   if (COORDINATOR_ONLY_TOOL_SET.has(bare)) return 'orchestration';
-  if (bare.endsWith('_helper') || bare === 'list_helpers') return 'helper_crew';
   if (WORKER_ONLY_CORE_TOOL_SET.has(bare)) return 'worker_core';
   if (bare === 'watch' || bare === 'cancel_wake' || bare === 'list_wakes') {
     return 'watch';

@@ -2,7 +2,6 @@ import {
   cleanup,
   computed,
   effect,
-  linkedSignal,
   type ScrollRef,
   signal,
   Text,
@@ -29,7 +28,7 @@ import { drawnPagesOf } from "../../lib/message-attachments";
 import { t as tr } from "../../i18n";
 import { isSessionRateLimited, resolveTaskAccountState } from "../../lib/task-account";
 import { taskMessageItems } from "../../lib/task-message-items";
-import { preparingLabel } from "../../lib/task-standing";
+import { awaitsFirstRecord } from "../../lib/task-standing";
 import { registerTraceScrollHold } from "../../lib/trace-scroll-hold";
 import {
   createTranscriptScrollState,
@@ -95,7 +94,6 @@ import {
   SelectionCommentOverlay,
   TaskModelPicker,
 } from "../conversation/ConversationComposer";
-import { LatestButton } from "../conversation/ConversationFind";
 import { ConversationSurface } from "../conversation/ConversationSurface";
 import { SubDialogComposerDock } from "../conversation/TranscriptOverlays";
 import { createConversationFoot } from "../conversation/conversation-foot";
@@ -106,7 +104,6 @@ import { FileDropOverlay } from "../conversation/FileDropOverlay";
 import { createMessageBox, MessageBox, type QuotedWords } from "../conversation/message-box";
 import { limitSignIn } from "./TaskLimitNotice";
 import { MachineHandoffBanner } from "../shell/MachineHandoffBanner";
-import { HelperTrace } from "../conversation/ConversationMenus";
 import { taskOriginConversation } from "../../lib/task-origin";
 import { TranscriptList } from "../conversation/TranscriptList";
 
@@ -124,7 +121,6 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     });
   });
   const thread = () => taskThreadOf(props.todoId);
-  const helper = () => thread().helperView;
   const isOar = () => Boolean(todo()?.oarSessionId);
   const running = computed(
     () =>
@@ -132,6 +128,12 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       phaseTone(todo()?.phase) === "running" &&
       !isSessionRateLimited(thread().session, thread().records),
   );
+  const askedQuestions = computed(() => {
+    const current = todo();
+    return current
+      ? pendingQuestionsForTask({ todo: current, messages: messages(), bootstrap: bootstrapData(), settled: settledQuestions() })
+      : [];
+  });
   let prevGroupedOar: TraceItem[] | undefined;
   const groupedOar = computed(() => {
     if (!isOar()) return taskMessageItems(thread().messages);
@@ -139,6 +141,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       mode: "worker",
       records: thread().records,
       active: running(),
+      asking: askedQuestions().length > 0,
       previous: prevGroupedOar,
     }).items;
     return prevGroupedOar;
@@ -166,12 +169,11 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     if (!t.oarSessionId && !t.latestBuildId) return true;
     return (
       isOar() &&
-      !helper() &&
       !thread().recordsLoading &&
       !thread().recordsError &&
       groupedOar().length === 0 &&
       unechoedInputs().length === 0 &&
-      Boolean(preparingLabel(t.execution?.preparing))
+      awaitsFirstRecord(t)
     );
   };
 
@@ -191,19 +193,15 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const paneHeight = signal(640);
   const attachmentScope = () => taskAttachmentScope(props.todoId);
   const shortcutTargetId = `task-thread:${props.todoId}`;
-  const overlayOpen = () => Boolean(props.active === false || settingsOpen() || searchOpen() || mediaViewer() || onboardingOpen() || helper());
+  const overlayOpen = () => Boolean(props.active === false || settingsOpen() || searchOpen() || mediaViewer() || onboardingOpen());
   const scopedComposer = createScopedComposer({ scope: attachmentScope });
   const composerHeight = signal(72);
   const quoted = signal<QuotedWords | null>(null);
   const farFromLatest = signal(false);
-  const initialBottomSettled = linkedSignal<boolean>(() => {
-    void helper()?.session.id;
-    return false;
-  });
+  const initialBottomSettled = signal(false);
   let initialSettleTimer: ReturnType<typeof setTimeout> | undefined;
   let prevHasItems = false;
   let scrollRef: ScrollRef | undefined;
-  let prevHelperId: string | undefined;
   const assistantViews = new Map<string, ViewRef>();
   const scrollCtrl = createTranscriptScrollState("bottom");
   cleanup(() => clearTimeout(initialSettleTimer));
@@ -211,25 +209,21 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const scope = `todo:${props.todoId}`;
 
   const pendingApprovals = computed(() =>
-    helper()
-      ? []
-      : groupedOar().flatMap((row) =>
-          row.approval && !row.approval.answered && !settledQuestions().has(row.approval.requestId)
-            ? [row.approval]
-            : [],
-        ),
+    groupedOar().flatMap((row) =>
+      row.approval && !row.approval.answered && !settledQuestions().has(row.approval.requestId) ? [row.approval] : [],
+    ),
   );
   const sendAction = useFallibleAction<"send" | "quote" | "approval">({ resetOn: () => props.todoId });
   let lastFailedSend: { body: string; arrival?: MessageArrival; sideChat?: string; key: "send" | "quote" } | null = null;
 
   const waitingQuestions = () => {
     const current = todo();
-    if (helper() || !current) return [];
+    if (!current) return [];
     const approvals = pendingApprovals();
     const latest = approvals.at(-1);
     const waiting = [
       ...(latest ? [latest, ...approvals.slice(0, -1)] : []).map((ask) => ({ card: approvalCard(ask, tr("approval.title")), threadId: null })),
-      ...pendingQuestionsForTask({ todo: current, messages: messages(), bootstrap: bootstrapData(), settled: settledQuestions() }),
+      ...askedQuestions(),
     ];
     return waiting.filter((one, at) => waiting.findIndex((other) => other.card.requestId === one.card.requestId) === at);
   };
@@ -389,7 +383,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   cleanup(registerTraceScrollHold(holdStill));
 
   const triggerEarlierLoad = (retry = false) => {
-    if (!isOar() || helper()) return;
+    if (!isOar()) return;
     if (!hasEarlier() || thread().earlierLoading || (!retry && Boolean(thread().earlierError))) return;
     const prevCount = untracked(() => thread().records.length);
     scrollCtrl.beginEarlierPrepend();
@@ -410,7 +404,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     getReplyView: (key) => assistantViews.get(key),
     getViewportHeight: () => paneHeight(),
     scrollMeta: () => ({
-      hasEarlier: isOar() && !helper() && hasEarlier(),
+      hasEarlier: isOar() && hasEarlier(),
       earlierLoading: thread().earlierLoading,
       earlierError: Boolean(thread().earlierError),
       running: running(),
@@ -422,36 +416,15 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   });
 
   effect(() => {
-    const view = helper();
-    const nextMode = view ? "top-of-reply" : "bottom";
-    if (scrollCtrl.mode() !== nextMode) {
-      scrollCtrl.setMode(nextMode);
-    }
-    if (view?.session.id !== prevHelperId) {
-      prevHelperId = view?.session.id;
-      prevHasItems = false;
-      clearTimeout(initialSettleTimer);
-      assistantViews.clear();
-      scrollCtrl.reset({ pinned: true, held: false });
-      if (untracked(farFromLatest)) queueMicrotask(() => farFromLatest.set(false));
-    }
-    let latestAssistantKey: string | null = null;
-    let hasItems = false;
-    if (view) {
-      const items = projectConversationTimeline({ mode: "worker", records: view.records, active: view.session.status === "active" }).items;
-      hasItems = items.length > 0;
-      latestAssistantKey = latestTurnReplyKey(items, false);
-    } else {
-      const items = groupedOar();
-      hasItems = items.length > 0 || unechoedInputs().length > 0;
-      latestAssistantKey = latestTurnReplyKey(items, unechoedInputs().length > 0);
-    }
+    const items = groupedOar();
+    const hasItems = items.length > 0 || unechoedInputs().length > 0;
+    const latestAssistantKey = latestTurnReplyKey(items, unechoedInputs().length > 0);
     const isInitialArrival = !prevHasItems && hasItems;
     prevHasItems = hasItems;
     if (!hasItems && !thread().recordsLoading && !thread().messagesLoading) {
       queueMicrotask(() => { if (!untracked(initialBottomSettled)) initialBottomSettled.set(true); });
     }
-    if (nextMode === "bottom" && isInitialArrival) {
+    if (isInitialArrival) {
       scroller.syncReplyFollow({ latestReplyKey: latestAssistantKey, hasItems, settleMs: 700, delayMs: 0 });
       queueMicrotask(() => scroller.followBottom(false));
       clearTimeout(initialSettleTimer);
@@ -502,7 +475,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
               <TranscriptList
                 testID={`task-thread-scroll-${props.todoId}`}
                 surface="panel"
-                foot={helper() ? undefined : composerHeight()}
+                foot={composerHeight()}
                 scrollRef={(ref) => {
                   scrollRef = ref;
                 }}
@@ -527,34 +500,24 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     drawnPages: taskDrawnPages,
                     taskAccount,
                     taskRequest,
-                    recordsLoading: () => !helper() && (thread().recordsLoading || thread().messagesLoading),
-                    recordsError: () => (helper() ? null : (thread().recordsError ?? thread().messagesError)),
+                    recordsLoading: () => thread().recordsLoading || thread().messagesLoading,
+                    recordsError: () => thread().recordsError ?? thread().messagesError,
                     rawRecords: () => thread().records,
                     onReload: () => void reloadTaskThread(props.todoId),
-                    hasEarlier: () => !helper() && isOar() && hasEarlier(),
-                    earlierLoading: () => !helper() && isOar() && thread().earlierLoading,
-                    earlierError: () => (!helper() && isOar() ? thread().earlierError : null),
+                    hasEarlier: () => isOar() && hasEarlier(),
+                    earlierLoading: () => isOar() && thread().earlierLoading,
+                    earlierError: () => (isOar() ? thread().earlierError : null),
                     onRetryEarlier: () => triggerEarlierLoad(true),
                     onAssistantView: (key, view) => {
                       if (view) assistantViews.set(key, view);
                       else assistantViews.delete(key);
                     },
-                    helperShown: () => Boolean(helper()),
-                    helperNode: () => (
-                      <HelperTrace
-                        todo={todo}
-                        onAssistantView={(key, view) => {
-                          if (view) assistantViews.set(key, view);
-                          else assistantViews.delete(key);
-                        }}
-                      />
-                    ),
                     handoffNode: () => <MachineHandoffBanner todo={todo} />,
                     onSendQueued: (q) => void sendQueuedTaskThreadInput(props.todoId, q),
                     onWithdrawQueued: (id) => void withdrawQueuedTaskThreadInput(props.todoId, id),
                   }}
                   beforeLog={{
-                    show: () => !helper() && showBeforeLog(),
+                    show: showBeforeLog,
                     request: taskRequest,
                     origin: taskOrigin,
                     todo,
@@ -562,151 +525,146 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                 />
               </TranscriptList>
 
-              <If when={!helper()}>
-                <If when={!archived() && !evalReadOnly()}>
-                <SelectionCommentOverlay
-                  testID="task-thread-selection-comment"
-                  source={selectionSource}
-                  area={pane.area()}
-                  busy={() => thread().sending}
-                  onSend={sendQuotedFollowup}
-                />
-                <ComposerSuggestionPanel
-                  suggestions={box.suggestions!}
-                  width="max-w-full"
-                  bottom={composerHeight() + 14}
-                  room={paneHeight()}
-                />
-                </If>
-                <SubDialogComposerDock
-                  farFromLatest={() => initialBottomSettled() && farFromLatest()}
-                  composerHeight={composerHeight}
-                  composerWidth={composerWidth}
-                  onJumpToLatest={scroller.jumpToLatest}
-                  voice={voice}
-                  withBottomPadding
-                >
-                  <If when={archived() ? null : taskQuestion()}>
-                    {(session) => (
-                      <Reveal open>
-                        <View class="pb-2" style={evalReadOnly() ? { pointerEvents: "none" } : undefined}>
-                          <QuestionPanel
-                            session={session()}
-                            live={props.active !== false && activeTaskQuestion() !== null && questionBridge.editingQuestion()}
-                            composerFocused={questionBridge.editorFocused()}
-                            chatHasDraft={questionBridge.chatHasDraft()}
-                            hasQuestionDraft={questionBridge.hasQuestionDraft()}
-                            inTaskView
-                            shortcutTargetKind="task-thread"
-                            queuedCount={foot.questionsBehind()}
-                            onReturnToOptions={questionBridge.blurEditor}
-                            onActivateQuestionMode={questionBridge.activateQuestionMode}
-                            onToggleCollapse={questionBridge.toggleMode}
-                          />
-                        </View>
-                      </Reveal>
-                    )}
-                  </If>
-                  <InlineErrorSlot
-                    testID="task-thread-send-error"
-                    compact
-                    class="mb-1.5"
-                    message={sendAction.error()}
-                    onRetry={() => void retryFailedSend()}
-                    onDismiss={() => {
-                      lastFailedSend = null;
-                      sendAction.clearError();
-                    }}
-                  />
-                  <If when={!evalReadOnly()}>
-                  <View class="relative">
-                    <View style={archived() ? { opacity: 0.42, pointerEvents: "none" } : undefined}>
-                      <MessageBox
-                        box={box}
-                        leading={
-                          <ComposerPlusMenu
-                            quiet={false}
-                            popupWidth={composerWidth()}
-                            composer={box.bar}
-                            popoverTestID="task-thread-plus-popover"
-                            triggerTestID="task-thread-menu-btn"
-                            onPickFiles={scopedComposer.pickFiles}
-                            onPickImages={scopedComposer.pickImages}
-                            extraActions={() => {
-                              const current = todo();
-                              if (!current) return [];
-                              return [
-                                {
-                                  id: "open-details",
-                                  label: tr("ui.taskMenu.openDetails"),
-                                  icon: "external-link",
-                                  run: () =>
-                                    selectView({
-                                      kind: "worker",
-                                      todoId: current.id,
-                                      projectId: current.projectId ?? null,
-                                    }),
-                                },
-                              ];
-                            }}
-                          />
-                        }
-                        controls={
-                          <>
-                            <TaskModelPicker todoId={props.todoId} notice={() => limitSignIn(taskAccount())} />
-                            <If when={taskContext()}>
-                              {(context) => (
-                                <ContextRing
-                                  context={context()}
-                                  zoom={appZoom()}
-                                  cacheKey={todo()?.oarSessionId ?? props.todoId}
-                                  loadBreakdown={() => {
-                                    const host = hostConfig();
-                                    const sid = todo()?.oarSessionId;
-                                    if (!host || !sid) return Promise.resolve(null);
-                                    return fetchOarContextBreakdown(host, sid);
-                                  }}
-                                />
-                              )}
-                            </If>
-                          </>
-                        }
-                      />
-                    </View>
-                    <If when={archived()}>
-                      <View
-                        testID="task-archived-overlay"
-                        style={{
-                          position: "absolute",
-                          top: 0,
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          borderRadius: 20,
-                          borderCurve: "continuous",
-                          overflow: "hidden",
-                        }}
-                        class="flex-row items-center justify-between gap-3 border border-foreground/[0.12] bg-panel/80 px-4 py-3"
-                      >
-                        <GlassFill corner={20} frosted />
-                        <Text class="flex-1 min-w-0 text-[13px] font-medium text-foreground/85" style={{ numberOfLines: 2 }}>
-                          {tr("taskThread.archivedReadOnly")}
-                        </Text>
-                        <MacButton
-                          testID="task-archived-restore-btn"
-                          variant="primary"
-                          label={tr("taskThread.restoreTask")}
-                          onPress={() => void runTodoAction(props.todoId, "unarchive")}
+              <If when={!archived() && !evalReadOnly()}>
+              <SelectionCommentOverlay
+                testID="task-thread-selection-comment"
+                source={selectionSource}
+                area={pane.area()}
+                busy={() => thread().sending}
+                onSend={sendQuotedFollowup}
+              />
+              <ComposerSuggestionPanel
+                suggestions={box.suggestions!}
+                width="max-w-full"
+                bottom={composerHeight() + 14}
+                room={paneHeight()}
+              />
+              </If>
+              <SubDialogComposerDock
+                farFromLatest={() => initialBottomSettled() && farFromLatest()}
+                composerHeight={composerHeight}
+                composerWidth={composerWidth}
+                onJumpToLatest={scroller.jumpToLatest}
+                voice={voice}
+                withBottomPadding
+              >
+                <If when={archived() ? null : taskQuestion()}>
+                  {(session) => (
+                    <Reveal open>
+                      <View class="pb-2" style={evalReadOnly() ? { pointerEvents: "none" } : undefined}>
+                        <QuestionPanel
+                          session={session()}
+                          live={props.active !== false && activeTaskQuestion() !== null && questionBridge.editingQuestion()}
+                          composerFocused={questionBridge.editorFocused()}
+                          chatHasDraft={questionBridge.chatHasDraft()}
+                          hasQuestionDraft={questionBridge.hasQuestionDraft()}
+                          inTaskView
+                          shortcutTargetKind="task-thread"
+                          queuedCount={foot.questionsBehind()}
+                          onReturnToOptions={questionBridge.blurEditor}
+                          onActivateQuestionMode={questionBridge.activateQuestionMode}
+                          onToggleCollapse={questionBridge.toggleMode}
                         />
                       </View>
-                    </If>
+                    </Reveal>
+                  )}
+                </If>
+                <InlineErrorSlot
+                  testID="task-thread-send-error"
+                  compact
+                  class="mb-1.5"
+                  message={sendAction.error()}
+                  onRetry={() => void retryFailedSend()}
+                  onDismiss={() => {
+                    lastFailedSend = null;
+                    sendAction.clearError();
+                  }}
+                />
+                <If when={!evalReadOnly()}>
+                <View class="relative">
+                  <View style={archived() ? { opacity: 0.42, pointerEvents: "none" } : undefined}>
+                    <MessageBox
+                      box={box}
+                      leading={
+                        <ComposerPlusMenu
+                          quiet={false}
+                          popupWidth={composerWidth()}
+                          composer={box.bar}
+                          popoverTestID="task-thread-plus-popover"
+                          triggerTestID="task-thread-menu-btn"
+                          onPickFiles={scopedComposer.pickFiles}
+                          onPickImages={scopedComposer.pickImages}
+                          extraActions={() => {
+                            const current = todo();
+                            if (!current) return [];
+                            return [
+                              {
+                                id: "open-details",
+                                label: tr("ui.taskMenu.openDetails"),
+                                icon: "external-link",
+                                run: () =>
+                                  selectView({
+                                    kind: "worker",
+                                    todoId: current.id,
+                                    projectId: current.projectId ?? null,
+                                  }),
+                              },
+                            ];
+                          }}
+                        />
+                      }
+                      controls={
+                        <>
+                          <TaskModelPicker todoId={props.todoId} notice={() => limitSignIn(taskAccount())} />
+                          <If when={taskContext()}>
+                            {(context) => (
+                              <ContextRing
+                                context={context()}
+                                zoom={appZoom()}
+                                cacheKey={todo()?.oarSessionId ?? props.todoId}
+                                loadBreakdown={() => {
+                                  const host = hostConfig();
+                                  const sid = todo()?.oarSessionId;
+                                  if (!host || !sid) return Promise.resolve(null);
+                                  return fetchOarContextBreakdown(host, sid);
+                                }}
+                              />
+                            )}
+                          </If>
+                        </>
+                      }
+                    />
                   </View>
+                  <If when={archived()}>
+                    <View
+                      testID="task-archived-overlay"
+                      style={{
+                        position: "absolute",
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        borderRadius: 20,
+                        borderCurve: "continuous",
+                        overflow: "hidden",
+                      }}
+                      class="flex-row items-center justify-between gap-3 border border-foreground/[0.12] bg-panel/80 px-4 py-3"
+                    >
+                      <GlassFill corner={20} frosted />
+                      <Text class="flex-1 min-w-0 text-[13px] font-medium text-foreground/85" style={{ numberOfLines: 2 }}>
+                        {tr("taskThread.archivedReadOnly")}
+                      </Text>
+                      <MacButton
+                        testID="task-archived-restore-btn"
+                        variant="primary"
+                        label={tr("taskThread.restoreTask")}
+                        onPress={() => void runTodoAction(props.todoId, "unarchive")}
+                      />
+                    </View>
                   </If>
-                </SubDialogComposerDock>
-              </If>
-              <If when={Boolean(helper())}>
-                <LatestButton shown={farFromLatest()} bottom={20} onPress={scroller.jumpToLatest} />
-              </If>
+                </View>
+                </If>
+              </SubDialogComposerDock>
             </>
           )}
         </If>

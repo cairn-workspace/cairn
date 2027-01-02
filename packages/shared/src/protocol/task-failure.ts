@@ -22,7 +22,6 @@ import {
   CAPACITY_PATTERN,
   GATE_REJECTION_MARKS,
   MISSING_CREDENTIAL_MARKS,
-  QUOTA_PATTERN,
   RUNNER_DISCONNECT_MARKS,
 } from '../tools/chinese-detection-patterns.js';
 
@@ -339,7 +338,7 @@ export type AgentFailureKind = (typeof AGENT_FAILURE_KINDS)[number];
 const NETWORK_PATTERN = /upstream\s+stream\s+disconnected|ETIMEDOUT|temporarily\s+unavailable/i;
 
 function agentSignal(text: string): AgentFailureKind {
-  if (QUOTA_PATTERN.test(text)) return 'quota';
+  if (isAllowanceBillingOrQuotaErrorText(text)) return 'quota';
   if (CAPACITY_PATTERN.test(text)) return 'capacity';
   if (isConnectionFailure(text) || NETWORK_PATTERN.test(text)) return 'provider_network';
   return 'other';

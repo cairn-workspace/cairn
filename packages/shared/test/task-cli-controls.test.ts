@@ -105,7 +105,6 @@ describe('task-cli complete controls arg parsing', () => {
       'approve',
       'decline',
       'artifacts',
-      'helpers',
       'pr',
       'chat',
       'history',
@@ -130,8 +129,6 @@ describe('task-cli complete controls arg parsing', () => {
       'claude-code',
       '--machine',
       'mach_1',
-      '--helper-policy',
-      'none',
       '--workspace',
       'proj_1',
       'fix bug',
@@ -141,7 +138,6 @@ describe('task-cli complete controls arg parsing', () => {
     expect(flagStr(runParsed.flags, '--effort')).toBe('high');
     expect(flagStr(runParsed.flags, '--harness')).toBe('claude-code');
     expect(flagStr(runParsed.flags, '--machine')).toBe('mach_1');
-    expect(flagStr(runParsed.flags, '--helper-policy')).toBe('none');
 
     const qParsed = parseTaskCliArgs(['questions', '--task', 'todo_9', '--json']);
     expect(qParsed.subcommand).toBe('questions');
@@ -158,7 +154,7 @@ describe('task-cli complete controls arg parsing', () => {
 });
 
 describe('structured cairn run payload', () => {
-  test('sends model, effort, harness, machineId, helperPolicy as structured fields without [harness:] spec hack', async () => {
+  test('sends model, effort, harness, machineId as structured fields without [harness:] spec hack', async () => {
     const { fetchImpl, requests } = makeMockFetch((req) => {
       if (req.method === 'POST' && req.path === '/api/projects/proj_1/todos') {
         return jsonRes({ id: 'todo_99', projectId: 'proj_1', title: 'Test', phase: 'queued' }, 201);
@@ -180,8 +176,6 @@ describe('structured cairn run payload', () => {
         'claude-code',
         '--machine',
         'mach_abc',
-        '--helper-policy',
-        'none',
         '--no-wait',
         '--json',
         'Implement feature',
@@ -197,12 +191,11 @@ describe('structured cairn run payload', () => {
       effort: 'medium',
       harness: 'claude-code',
       machineId: 'mach_abc',
-      helperPolicy: 'none',
     });
     expect(String(body.spec)).not.toContain('[harness:');
   });
 
-  test('rejects invalid --helper-policy and --effort with usage exit code 2', async () => {
+  test('rejects the retired --helper-policy and an invalid --effort with usage exit code 2', async () => {
     const badPolicy = await runCli([
       '--host',
       '127.0.0.1:8787',
@@ -213,7 +206,7 @@ describe('structured cairn run payload', () => {
       'hello',
     ]);
     expect(badPolicy.code).toBe(TASK_CLI_EXIT.usage);
-    expect(JSON.parse(badPolicy.stdout).code).toBe('INVALID_OPTION');
+    expect(JSON.parse(badPolicy.stdout).code).toBe('UNKNOWN_OPTION');
 
     const badEffort = await runCli([
       '--host',
@@ -461,7 +454,7 @@ describe('questions and approvals commands', () => {
 });
 
 describe('inspection and coordinator commands', () => {
-  test('artifacts, helpers, pr, chat (with stdin), and history hit real endpoints', async () => {
+  test('artifacts, pr, chat (with stdin), and history hit real endpoints', async () => {
     const { fetchImpl, requests } = makeMockFetch((req) => {
       if (req.method === 'GET' && req.path === '/api/instance') {
         return jsonRes({ instance: { id: 'team_1', name: 'Local' }, singleUser: true });
@@ -513,28 +506,6 @@ describe('inspection and coordinator commands', () => {
           sourceRef: null,
         });
       }
-      if (req.method === 'GET' && req.path.startsWith('/api/oar/sessions?kind=helper')) {
-        return jsonRes({
-          sessions: [
-            {
-              id: 'hlp_1',
-              parentSessionId: 'sess_parent',
-              kind: 'helper',
-              status: 'completed',
-              runtime: 'pi',
-              workspaceMode: 'shared',
-            },
-            {
-              id: 'hlp_other',
-              parentSessionId: 'sess_other',
-              kind: 'helper',
-              status: 'running',
-              runtime: 'pi',
-              workspaceMode: 'inherit',
-            },
-          ],
-        });
-      }
       if (req.method === 'POST' && req.path === '/api/teams/team_1/chief/threads') {
         return jsonRes(
           { thread: { id: 'ct_main' }, message: { id: 'cm_1', content: req.body } },
@@ -565,13 +536,6 @@ describe('inspection and coordinator commands', () => {
     };
     expect(artJson.entries.map((e) => e.fileName)).toEqual(['report.html']);
     expect(artJson.pages).toHaveLength(1);
-
-    const hlpRes = await runCli(['--host', '127.0.0.1:8787', 'helpers', 'todo_1', '--json'], {
-      fetchImpl,
-    });
-    expect(hlpRes.code, hlpRes.stderr).toBe(0);
-    const hlpJson = JSON.parse(hlpRes.stdout) as { helpers: Array<{ id: string }> };
-    expect(hlpJson.helpers.map((h) => h.id)).toEqual(['hlp_1']);
 
     const prRes = await runCli(['--host', '127.0.0.1:8787', 'pr', 'todo_1', '--json'], {
       fetchImpl,

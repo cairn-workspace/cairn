@@ -1,6 +1,9 @@
 import { expect, test } from "nsh/test";
 import type { CairnTodo } from "../../src/api/types";
+import { workspaceCheckoutStreamPayload } from "../../../../packages/shared/src/protocol/stream-workspace-checkout";
+import { orchestrationSourceRef } from "../../../../packages/shared/src/protocol/todo";
 import { open } from "../open-app";
+import { createRichTimelineFixture } from "./rich-timeline-fixture";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 
 const start = (todo: CairnTodo, records: unknown[] = []) =>
@@ -144,4 +147,58 @@ test("TaskBeforeLog keeps generic fallback when preparing is absent or null", as
   await app.keyboard.press("mod+alt+down");
   await app.waitFor("task-before-log-state");
   expect(app.shows("3 分钟前开工，还没有传来第一条记录")).toBe(true);
+});
+
+const REQUEST = "滑动窗口会不会让缓存频繁失效？";
+const started = (): CairnTodo => ({
+  id: "t1",
+  title: "滑动窗口与缓存",
+  spec: REQUEST,
+  sourceRef: orchestrationSourceRef("chief-1"),
+  projectId: "p1",
+  phase: "building",
+  section: "working",
+  oarSessionId: "oar-t1",
+  lastRunAt: Date.now() - 12_000,
+  execution: { runtime: "claude", modelId: "claude-sonnet-4-5", machineId: "m1", preparing: null },
+});
+const checkout = {
+  sessionId: "oar-t1",
+  runEpoch: 1,
+  oarSeq: 1,
+  globalSeq: 1,
+  at: Date.now() - 9_000,
+  kind: "tool",
+  payload: workspaceCheckoutStreamPayload({ status: "ok", branch: "cairn/task-t1", baseBranch: "main", cwd: null, reason: null }),
+};
+
+test("a new task shows the request from its first moment, before the runner sent anything", async () => {
+  const app = await start(started());
+  await app.waitFor("new-project-btn");
+  await app.keyboard.press("mod+alt+down");
+  await app.waitFor("task-before-log-state");
+  expect(app.shows(REQUEST)).toBe(true);
+  expect(app.shows("task-origin-link")).toBe(true);
+});
+
+test("the working folder appears under the request, never in its place", async () => {
+  const app = await start(started(), [checkout]);
+  await app.waitFor("new-project-btn");
+  await app.keyboard.press("mod+alt+down");
+  await app.waitFor("cairn/task-t1");
+  const shown = app.texts();
+  const request = shown.lastIndexOf(REQUEST);
+  expect(request).toBeGreaterThan(-1);
+  expect(request).toBeLessThan(shown.findIndex((text) => text.includes("cairn/task-t1")));
+});
+
+test("a conversation that holds the request draws it once", async () => {
+  const { workerRecords } = createRichTimelineFixture({ now: Date.now() });
+  const request = "Verify unified ConversationSurface rendering across all rich timeline states.";
+  const app = await start({ ...started(), spec: request }, workerRecords.map((record) => ({ ...record, sessionId: "oar-t1" })));
+  await app.waitFor("new-project-btn");
+  await app.keyboard.press("mod+alt+down");
+  await app.waitFor("ConversationSurface rendered cleanly for Worker mode with rich timeline states.");
+  expect(app.texts().filter((text) => text === request).length).toBe(1);
+  expect(app.shows("task-before-log-state")).toBe(false);
 });

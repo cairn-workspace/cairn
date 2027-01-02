@@ -173,14 +173,7 @@ const QUOTA_WAIT_A = JSON.stringify({
   quota: { providerId: "opencode", reason: "Free usage limit reached." },
 });
 
-test("coordinator and a worker’s own helper share disclosure controls and keep the helper read-only", async () => {
-  const helper = {
-    id: "agent-123456",
-    parentSessionId: "oar-1",
-    kind: "helper",
-    runtime: "pi",
-    status: "completed",
-  };
+test("the Coordinator folds its work behind its time", async () => {
   const app = await open("../../App.tsx", {
     platform: "macos",
     width: 1280,
@@ -204,39 +197,6 @@ test("coordinator and a worker’s own helper share disclosure controls and keep
           ],
         },
       },
-      "GET *api/oar/sessions?kind=helper*": {
-        status: 200,
-        body: { sessions: [helper, { ...helper, id: "wrong", parentSessionId: "oar-2" }] },
-      },
-      "GET *api/oar/sessions/oar-1/records*": {
-        status: 200,
-        body: { records: [], summary: { subagentPaths: [["Explore"]] } },
-      },
-      "GET *api/oar/sessions/agent-123456/records*": {
-        status: 200,
-        body: {
-          records: [
-            {
-              sessionId: helper.id,
-              runEpoch: 1,
-              globalSeq: 1,
-              oarSeq: 1,
-              at: 1000,
-              kind: "tool",
-              payload: { tool: "bash", callId: "b", command: "pwd", stage: "ended", content: "/helper" },
-            },
-            {
-              sessionId: helper.id,
-              runEpoch: 1,
-              globalSeq: 2,
-              oarSeq: 2,
-              at: 2000,
-              kind: "assistant",
-              payload: { text: "已核对助手目录" },
-            },
-          ],
-        },
-      },
     },
   });
   await app.waitFor("已核对目录");
@@ -245,8 +205,6 @@ test("coordinator and a worker’s own helper share disclosure controls and keep
   await app.waitFor("先查项目目录");
   await app.press("work-tool-row");
   await app.waitFor("/project");
-  await app.press("worker-row-t1");
-  expect(app.shows("show-helpers")).toBe(false);
 });
 
 test("full backend contract wiring: chief messages, OAR worker records, context ring, native model menu, daily usage, WebView lifecycle", async () => {

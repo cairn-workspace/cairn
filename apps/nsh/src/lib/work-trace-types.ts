@@ -113,7 +113,8 @@ export interface TraceItem {
   tokenUsage?: StepTokenUsage;
   steps?: WorkStep[];
   at?: number;
-  state?: "active" | "stopped" | "failed";
+  /** "waiting": the turn has asked the owner something and goes on with the answer. */
+  state?: "active" | "waiting" | "stopped" | "failed";
   sender?: "coordinator" | "owner" | "system";
   systemKind?: SystemInputKind;
   approval?: ApprovalAsk;

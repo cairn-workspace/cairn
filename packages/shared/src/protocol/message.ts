@@ -396,6 +396,15 @@ export const ASK_USER_QUESTION_KIND = 'ask_user_question';
 
 export const ASK_USER_CARD_MAX_ATTACHMENTS = 8;
 
+/** Files of a card with several questions each name their question; one file alone is for all of them. */
+export function looseQuestionFilesRefusal(
+  questionCount: number,
+  looseFiles: number,
+): string | null {
+  if (questionCount < 2 || looseFiles < 2) return null;
+  return 'This card has several questions and several files, and nothing says which file belongs to which question. Call ask_user again and put each file in the files or attachmentIds of its own question.';
+}
+
 export const askUserAttachmentSchema = z.object({
   attachmentId: z.string().min(1),
   key: z.string().min(1),

@@ -207,12 +207,11 @@ describe('server hot-path performance contracts (#8106)', () => {
     expect(fsProbe.metaReads('sess-done-2')).toBe(0);
   });
 
-  test('GET /api/oar/sessions filters by parentSessionId & parentChiefThreadId and reads each .meta.json once (cached on repeat)', async () => {
+  test('GET /api/oar/sessions filters by kind & parentChiefThreadId and reads each .meta.json once (cached on repeat)', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     disposables.push(() => s.dispose());
     const machineId = insertMachine(s, { name: 'mac-perf' });
     const store = oarStreamStoreOf(s.ctx);
-    const now = Date.now();
 
     const coordA1 = await store.createSession({
       teamId: s.team.id,
@@ -245,45 +244,23 @@ describe('server hot-path performance contracts (#8106)', () => {
       .where(eq(sessionTable.id, coordB1.id))
       .run();
 
-    const workerParentA = await store.createSession({
+    const workerA = await store.createSession({
       teamId: s.team.id,
       kind: 'worker',
       runtime: 'codex',
       machineId,
     });
-    const workerParentB = await store.createSession({
+    const workerB = await store.createSession({
       teamId: s.team.id,
       kind: 'worker',
       runtime: 'codex',
       machineId,
     });
-    for (const [id, parentSessionId] of [
-      ['helper-a1', workerParentA.id],
-      ['helper-a2', workerParentA.id],
-      ['helper-b1', workerParentB.id],
+    for (const [id, accountId] of [
+      [workerA.id, 'acct-a'],
+      [workerB.id, 'acct-b'],
     ] as const) {
-      s.db
-        .insert(sessionTable)
-        .values({
-          id,
-          teamId: s.team.id,
-          kind: 'helper',
-          runtime: 'codex',
-          machineId,
-          parentSessionId,
-          status: 'active',
-          runEpoch: 1,
-          nextGlobalSeq: 1,
-          epochCursors: {},
-          checkpointEveryRecords: 1000,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
-      store.writeSessionMetadata(id, {
-        accountId: `acct-${id}`,
-        serviceTier: 'fast',
-      });
+      store.writeSessionMetadata(id, { accountId, serviceTier: 'fast' });
     }
 
     // Parent chief thread filtering must happen server-side.
@@ -297,18 +274,19 @@ describe('server hot-path performance contracts (#8106)', () => {
       [coordA1.id, coordA2.id].sort(),
     );
 
-    // Parent worker session filtering + single readSessionMetadata call per row + metadata preserved.
+    // One readSessionMetadata call per row, metadata preserved.
     const readMetaSpy = vi.spyOn(OarStreamStore.prototype, 'readSessionMetadata');
     fsProbe.reset();
-    const helperRes = await s.app.request(
-      `/api/oar/sessions?kind=helper&parentSessionId=${workerParentA.id}`,
-      { headers: ownerHeaders() },
+    const workerRes = await s.app.request('/api/oar/sessions?kind=worker', {
+      headers: ownerHeaders(),
+    });
+    expect(workerRes.status).toBe(200);
+    const workerBody = oarSessionListResponseSchema.parse(await workerRes.json());
+    expect(workerBody.sessions.map((item) => item.id).sort()).toEqual(
+      [workerA.id, workerB.id].sort(),
     );
-    expect(helperRes.status).toBe(200);
-    const helperBody = oarSessionListResponseSchema.parse(await helperRes.json());
-    expect(helperBody.sessions.map((item) => item.id).sort()).toEqual(['helper-a1', 'helper-a2']);
-    expect(helperBody.sessions.find((item) => item.id === 'helper-a1')).toMatchObject({
-      account: { vendor: 'codex', accountId: 'acct-helper-a1' },
+    expect(workerBody.sessions.find((item) => item.id === workerA.id)).toMatchObject({
+      account: { vendor: 'codex', accountId: 'acct-a' },
       serviceTier: 'fast',
       fastMode: true,
     });
@@ -317,26 +295,24 @@ describe('server hot-path performance contracts (#8106)', () => {
 
     // Repeat request must hit the in-memory metadata cache (0 disk readFileSync calls).
     fsProbe.reset();
-    const helperRes2 = await s.app.request(
-      `/api/oar/sessions?kind=helper&parentSessionId=${workerParentA.id}`,
-      { headers: ownerHeaders() },
-    );
-    expect(helperRes2.status).toBe(200);
+    const workerRes2 = await s.app.request('/api/oar/sessions?kind=worker', {
+      headers: ownerHeaders(),
+    });
+    expect(workerRes2.status).toBe(200);
     expect(fsProbe.metaReads()).toBe(0);
 
     // Writing updated metadata immediately invalidates cache even within the same millisecond.
-    store.writeSessionMetadata('helper-a1', {
-      accountId: 'acct-helper-a1-next',
+    store.writeSessionMetadata(workerA.id, {
+      accountId: 'acct-a-next',
       serviceTier: 'default',
     });
-    const helperRes3 = await s.app.request(
-      `/api/oar/sessions?kind=helper&parentSessionId=${workerParentA.id}`,
-      { headers: ownerHeaders() },
-    );
-    expect(helperRes3.status).toBe(200);
-    const helperBody3 = oarSessionListResponseSchema.parse(await helperRes3.json());
-    expect(helperBody3.sessions.find((item) => item.id === 'helper-a1')).toMatchObject({
-      account: { vendor: 'codex', accountId: 'acct-helper-a1-next' },
+    const workerRes3 = await s.app.request('/api/oar/sessions?kind=worker', {
+      headers: ownerHeaders(),
+    });
+    expect(workerRes3.status).toBe(200);
+    const workerBody3 = oarSessionListResponseSchema.parse(await workerRes3.json());
+    expect(workerBody3.sessions.find((item) => item.id === workerA.id)).toMatchObject({
+      account: { vendor: 'codex', accountId: 'acct-a-next' },
       serviceTier: 'default',
       fastMode: false,
     });

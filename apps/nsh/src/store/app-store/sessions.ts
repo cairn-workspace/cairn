@@ -25,7 +25,7 @@ import { loadCoordinatorRecords, switchCoordinatorStream } from "./oar-streams";
 import { syncModelChoiceFromBootstrap } from "./models";
 import { loadServerAccounts, maybeNotifyRuntimeUpdates, openMachineEnrollmentFromDeepLink, refreshPendingMachineEnrollments } from "./machines";
 import { activeTaskTodo, openTaskTab, openTaskTabIds, outputs, pruneVisitedRightTabs, releaseTaskThread, shownTaskIds } from "./panels";
-import { disposeAllTaskThreads, loadedSessionOf, refreshOpenTaskThreadChildren, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
+import { disposeAllTaskThreads, loadedSessionOf, refreshOpenTaskThreadSessions, reloadErroredTaskThreads, syncOpenTaskThreads } from "./task-threads";
 import { refreshNotificationPermission, setBackgroundNotifications } from "./ui-state";
 import { loadArtifactsForActiveView, loadSettingsSection, openSettings, bumpArtifactRequest, clearPendingAppOAuth } from "./settings";
 import { persistBootstrapCache } from "./offline-cache";
@@ -425,7 +425,7 @@ export function ensureLiveStream(host: HostConfig, teamId: string) {
       const seqStatus = seqTracker.observe(event.teamSeq);
       if (seqStatus === "stale") return;
       if (event.type === SSE_EVENT_TYPES.sessionUpdated || event.type === "account_switch") {
-        refreshOpenTaskThreadChildren(host, shownTaskIds());
+        refreshOpenTaskThreadSessions(host, shownTaskIds());
       }
       if (event.type === "machine_enrollments") void refreshPendingMachineEnrollments(host, teamId);
       const oauthOutcome = parseOAuthCallbackEvent(event);

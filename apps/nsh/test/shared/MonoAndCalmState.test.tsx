@@ -136,7 +136,6 @@ const openDemo = () =>
         },
       },
       "GET *api/conversations/*": { status: 200, body: { messages: MESSAGES } },
-      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions/oar-t1/records*": page(bash("oar-t1", 1, "pnpm test auth")),
       "GET *api/oar/sessions/oar-t2/records*": page(bash("oar-t2", 1, "cargo check -p cairn-daemon")),

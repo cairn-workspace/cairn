@@ -4,6 +4,7 @@ import {
   flagStr,
   isTaskCliInvocation,
   parseTaskCliArgs,
+  TASK_CLI_COMMANDS,
   taskCliUsage,
   validateTaskCliSubcommandFlags,
   validateTaskCliSubcommandPositionals,
@@ -13,7 +14,7 @@ import { executeTaskSubcommand, type TaskCliIo } from './commands.js';
 import { TASK_CLI_EXIT, TaskCliError } from './errors.js';
 import { resolveTaskTarget } from './target.js';
 
-export { isTaskCliInvocation, type TaskCliIo };
+export { isTaskCliInvocation, TASK_CLI_COMMANDS, type TaskCliIo };
 
 export interface RunTaskCliOptions {
   readonly ops?: readonly CairnApiOpDef[];

@@ -65,6 +65,10 @@ describe('turnErrorKind names the failure from the stored raw text', () => {
       'Coordinator turn ended: model_error "429: {\\"error\\":{\\"type\\":\\"insufficient_quota\\"}}"',
       'quota',
     ],
+    [
+      '429 {"type":"error","error":{"type":"rate_limit_error","message":"已达到 Token Plan 用量上限：请升级 Token Plan 套餐或购买积分补充用量。 (2056)"}}',
+      'quota',
+    ],
     ['Coordinator turn ended: model_error "529: overloaded"', 'busy'],
     ['Coordinator turn ended: model_error "502: Bad Gateway"', 'provider'],
     [

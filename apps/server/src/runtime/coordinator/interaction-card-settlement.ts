@@ -39,11 +39,11 @@ import {
   deliverParkedQuestionOutcome,
   grantWorkerAttachments,
   type OarWorkerDispatchDeps,
-  relayOarWorkerInput,
   reopenTodoForFollowup,
 } from '../../runtime/oar/oar-worker-dispatch.js';
 import { writeSessionStatus } from '../../runtime/oar/session-writers.js';
 import { getFollowup } from '../../runtime/oar/worker-dispatch-followup-store.js';
+import { choosesMerge } from '../../runtime/tasks/merge-confirm.js';
 import {
   formatWorkerQuestionAnswerPrompt,
   maybeAutoApproveMergeQuestionPr,
@@ -60,11 +60,7 @@ import {
   readQuestion,
   writeQuestion,
 } from './coordinator-question-store.js';
-import {
-  answerQuestion,
-  assertAnswerAttachmentTeam,
-  extractMergeRevise,
-} from './coordinator-questions.js';
+import { answerQuestion, assertAnswerAttachmentTeam } from './coordinator-questions.js';
 import { answerProjectCreateCard } from './project-create-cards.js';
 import { answerSecretCard } from './secret-cards.js';
 import {
@@ -401,8 +397,15 @@ async function settleQuestionCard(
           .from(todo)
           .where(and(eq(todo.id, workerTodoId), eq(todo.teamId, input.teamId)))
           .get()?.latestBuildId ?? null);
+  // Only the option that merges is Cairn's to carry out. Every other answer is for the Worker whose
+  // change it is about, whoever put the card up.
+  const mergeSessionId =
+    card?.merge !== undefined && input.action === 'answer' && choosesMerge(card, answers) === null
+      ? card.merge.sessionId
+      : null;
+  const workerSessionId = mergeSessionId ?? fallbackSessionId;
   const questionRef =
-    explicitQuestionRef ?? (fallbackSessionId !== null ? { sessionId: fallbackSessionId } : null);
+    explicitQuestionRef ?? (workerSessionId !== null ? { sessionId: workerSessionId } : null);
   if (card !== null && questionRef !== null) {
     const workerRow = deps.db
       .select()
@@ -595,42 +598,6 @@ async function settleQuestionCard(
     return result;
   }
 
-  const mergeRevise = card !== null ? extractMergeRevise(card, answers) : null;
-  if (
-    card !== null &&
-    mergeRevise !== null &&
-    mergeRevise.feedback !== null &&
-    deps.oarWorkers !== undefined
-  ) {
-    const workers = deps.oarWorkers();
-    const answered = deps.db.transaction(() =>
-      answerQuestion(deps, {
-        threadId: input.threadId,
-        requestId: input.requestId,
-        answers,
-      }),
-    );
-    const clientMessageId = `merge-revise:${input.requestId}`;
-    await deliverAnswerOrReopen(
-      deps,
-      { threadId: input.threadId, requestId: input.requestId, before: card },
-      { sessionId: mergeRevise.sessionId, clientMessageId },
-      () =>
-        relayOarWorkerInput(
-          workers,
-          mergeRevise.sessionId,
-          {
-            text: mergeRevise.feedback ?? 'Owner requested revisions before merging.',
-            clientMessageId,
-          },
-          { origin: 'user' },
-        ),
-    );
-    deps.markNotesSent?.(input.teamId, answerTexts(answers));
-    const result: SettleInteractionCardResult = { kind: 'chief_question', content: answered };
-    input.onSettled?.(result);
-    return result;
-  }
   const answered = answerChiefQuestion(deps, input.teamId, {
     threadId: input.threadId,
     requestId: input.requestId,

@@ -1,3 +1,4 @@
+import { isDocumentFile } from "../../lib/document-preview";
 import {
   activeRightTabObj,
   appNoteId,
@@ -57,7 +58,7 @@ export const runningApp = (): string | null => {
 
 export const annotatable = (): string | null => {
   const active = rightOpen() ? activeRightTabObj() : null;
-  if (!runningApp() && active?.outputItem?.markdown !== undefined) return null;
+  if (!runningApp() && (active?.outputItem?.markdown !== undefined || isDocumentFile(active?.outputItem?.artifact.fileName ?? ""))) return null;
   const id = runningApp() ? appNoteId(runningApp()!) : active?.outputItem?.artifact.attachmentId;
   return id && noteTargetOf(id) ? id : null;
 };
@@ -66,4 +67,4 @@ export const rightToolbarWidth = (hasHtmlPreview: boolean): number =>
   TOOLBAR_ACTIONS_PX +
   (annotatable() ? TOOLBAR_ACTION_PX : 0) +
   (runningApp() ? TOOLBAR_ACTION_PX : 0) +
-  (hasHtmlPreview ? TOOLBAR_ACTION_PX : 0);
+  (hasHtmlPreview ? 2 * TOOLBAR_ACTION_PX : 0);

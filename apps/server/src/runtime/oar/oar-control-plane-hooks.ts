@@ -3,7 +3,6 @@ import {
   type AskUserAttachment,
   type AskUserQuestion,
   type AskUserQuestionContent,
-  type HelperPolicy,
   type NotificationRecord,
   type NotificationType,
   OAR_TASK_ENDED_REASON,
@@ -14,7 +13,6 @@ import {
   type UserRecord,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
-import { formatTopModelsPromptSection } from '../../accounts/providers/top-models.js';
 import type { Db } from '../../db/client.js';
 import { chiefMessage, chiefThread, session, todo } from '../../db/schema.js';
 import type { NotificationDeps } from '../../integrations/notifications/notifications.js';
@@ -695,7 +693,8 @@ export interface OarAppendSystemPromptInput {
   dataDir?: string;
   existingAppendSystemPrompt?: string | null;
   systemPromptReplacement?: string | null;
-  helperPolicy?: HelperPolicy | undefined;
+  /** False for context without the Worker rules, such as the Coordinator's preview of project context. */
+  workerRules?: boolean | undefined;
 }
 
 export interface OarAppendSystemPromptResult {
@@ -724,17 +723,12 @@ export function buildOarAppendSystemPrompt(
     ...(input.dataDir !== undefined ? { dataDir: input.dataDir } : {}),
   });
   const existing = input.existingAppendSystemPrompt?.trim() ?? '';
-  const { helperPolicy } = input;
-  const hasPolicy = helperPolicy !== undefined;
+  const workerRules = input.workerRules === true;
   const appendSystemPrompt = [
     existing,
-    hasPolicy ? workerPrompts.buildWorkerHelperInstructions(helperPolicy) : '',
-    hasPolicy ? workerPrompts.WORKER_HAND_BACK_INSTRUCTIONS : '',
-    hasPolicy ? STEP_DESCRIPTION_PROMPT : '',
+    workerRules ? workerPrompts.WORKER_HAND_BACK_INSTRUCTIONS : '',
+    workerRules ? STEP_DESCRIPTION_PROMPT : '',
     traced?.text ?? '',
-    hasPolicy && helperPolicy !== 'none'
-      ? formatTopModelsPromptSection(db, input.teamId, { includeRoleMetadata: true })
-      : '',
   ]
     .filter((part) => part !== '')
     .join('\n\n');

@@ -23,20 +23,21 @@ function sse() {
   };
 }
 
-test("ConversationPane Worker view and Worker helper view both show scroll-to-latest when scrolled up", async () => {
+test("a worker has one page: it shows scroll-to-latest when scrolled up, and no list of helpers", async () => {
   const longText = Array.from(
     { length: 24 },
-    (_, i) => `Worker helper paragraph ${i + 1}: verifying scroll-to-latest parity across full-pane Worker and helper thread views.`,
+    (_, i) => `Worker paragraph ${i + 1}: verifying scroll-to-latest parity in the full-pane Worker view.`,
   ).join("\n\n");
 
   const helper = {
-    id: "helper-scroll-123456",
+    id: "agent-123456",
     parentSessionId: "oar-worker-scroll",
     kind: "helper",
     runtime: "pi",
     status: "completed",
   };
 
+  let helperReads = 0;
   const bootstrapBody = {
     teamId: "team-demo",
     user: { id: "u1", name: "Alex Chen", locale: "zh" },
@@ -98,13 +99,13 @@ test("ConversationPane Worker view and Worker helper view both show scroll-to-la
         body: {
           id: "t-worker-scroll",
           title: "Worker Scroll Parity",
-          spec: "Verify scroll-to-latest button in Worker and helper views",
+          spec: "Verify scroll-to-latest button in the Worker view",
           oarSessionId: "oar-worker-scroll",
         },
       },
-      "GET *api/oar/sessions?kind=helper*": {
-        status: 200,
-        body: { sessions: [helper] },
+      "GET *api/oar/sessions?kind=helper*": () => {
+        helperReads += 1;
+        return { status: 200, body: { sessions: [helper] } };
       },
       "GET *api/oar/sessions/oar-worker-scroll/records*": {
         status: 200,
@@ -120,25 +121,11 @@ test("ConversationPane Worker view and Worker helper view both show scroll-to-la
         },
       },
       "GET *api/oar/sessions/oar-worker-scroll/events*": sse(),
-      "GET *api/oar/sessions/helper-scroll-123456/records*": {
-        status: 200,
-        body: {
-          records: [
-            rec(helper.id, 1, "user", { text: "Inspect helper logs." }),
-            rec(helper.id, 2, "assistant", { text: longText }),
-            rec(helper.id, 3, "lifecycle", { event: "turn_ended" }),
-          ],
-          summary: {},
-          latestGlobalSeq: 3,
-          nextBeforeSeq: null,
-        },
-      },
-      "GET *api/oar/sessions/helper-scroll-123456/events*": sse(),
     },
   });
 
   await app.waitFor("conversation-scroll");
-  await app.waitFor("text:Worker helper paragraph 24: verifying scroll-to-latest parity across full-pane Worker and helper thread views.");
+  await app.waitFor("text:Worker paragraph 24: verifying scroll-to-latest parity in the full-pane Worker view.");
   await app.scroll("conversation-scroll", 4000);
   await app.waitUntil(() => !app.shows("scroll-to-latest"));
   await app.scroll("conversation-scroll", -350);
@@ -148,16 +135,7 @@ test("ConversationPane Worker view and Worker helper view both show scroll-to-la
   await app.press("scroll-to-latest");
   await app.waitUntil(() => !app.shows("scroll-to-latest"));
 
-  await app.waitFor("show-helpers");
-  await app.press("show-helpers");
-  await app.waitUntil(() => app.menu() !== null);
-  await app.chooseMenuItem("pi · 已完成 · 123456");
-  await app.waitFor("text:Inspect helper logs.");
-  await app.scroll("conversation-scroll", 4000);
-  await app.wait(200);
-  await app.scroll("conversation-scroll", -350);
-  await app.waitFor("scroll-to-latest", { timeout: 2500 });
-  await app.screenshot(`${shotDir}/02-worker-helper-scroll-to-latest.png`).catch(() => undefined);
-  await app.press("scroll-to-latest");
-  await app.waitUntil(() => !app.shows("scroll-to-latest"));
+  expect(helperReads).toBe(0);
+  expect(app.shows("show-helpers")).toBe(false);
+  expect(app.texts().join(" ")).not.toContain("子任务");
 });

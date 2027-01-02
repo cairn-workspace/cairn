@@ -20,10 +20,6 @@ import { bootServer, type TestServer } from './helpers.js';
 
 const SERVER_SRC_DIR = resolve(import.meta.dirname, '../src');
 const SERVER_TEST_DIR = resolve(import.meta.dirname);
-const HELPER_HOST_TOOLS_FILE = resolve(
-  import.meta.dirname,
-  '../../daemon/src/engine/oar/helper-crew/host-tools.ts',
-);
 
 const servers: TestServer[] = [];
 afterEach(() => {
@@ -161,21 +157,11 @@ const TOOL_COVERAGE_MATRIX: Readonly<Record<string, CoverageRef>> = {
   memory_write: { golden: ['G05'] },
   reply_to_owner: { golden: ['G01', 'G06', 'G08', 'G10'] },
   no_action_needed: { golden: ['G04', 'G10'] },
-  // Worker-only core + helper crew + runtime meta tools
+  // Worker-only core + runtime meta tools
   attach_file: { golden: ['G07'], tests: ['question-attachments-incremental.test.ts'] },
   get_secret: { tests: ['secret-cards.test.ts'] },
   offer_app: { tests: ['task-app.test.ts'] },
   request_approval: { golden: ['G09'], tests: ['oar-6838-approvals.test.ts'] },
-  call_helper: { golden: ['G07'], tests: ['helper-sessions.test.ts'] },
-  await_helper: { golden: ['G07'], tests: ['helper-sessions.test.ts'] },
-  wait_helpers: { golden: ['G07'], tests: ['helper-sessions.test.ts'] },
-  cancel_helper: { tests: ['helper-sessions.test.ts'] },
-  stop_helper: { tests: ['helper-sessions.test.ts'] },
-  list_helpers: { golden: ['G07'], tests: ['helper-sessions.test.ts'] },
-  list_helper_options: { tests: ['helper-sessions.test.ts'] },
-  send_helper: { tests: ['helper-sessions.test.ts'] },
-  answer_helper: { tests: ['helper-sessions.test.ts'] },
-  merge_helper: { tests: ['helper-sessions.test.ts'] },
   mcp_search_tools: { golden: ['G09'], tests: ['tool-surface-ssot-eval.test.ts'] },
   mcp_call_tool: { golden: ['G09'], tests: ['tool-surface-ssot-eval.test.ts'] },
 };
@@ -225,7 +211,7 @@ function assertValidRefs(label: string, ref: CoverageRef | undefined) {
 }
 
 describe('100% real MCP tool and state-machine coverage matrix', () => {
-  test('every real Coordinator, Worker, and Helper Crew MCP tool is mapped', () => {
+  test('every real Coordinator and Worker MCP tool is mapped', () => {
     const s = bootServer();
     servers.push(s);
     const chiefRow = ensureChief(s.svc, s.team.id);
@@ -244,12 +230,9 @@ describe('100% real MCP tool and state-machine coverage matrix', () => {
       dataDir: s.dataDir,
       attachmentsDir: s.attachmentsDir,
     });
-    const helperSrc = readFileSync(HELPER_HOST_TOOLS_FILE, 'utf8');
-    const helperNames = [...helperSrc.matchAll(/name:\s*'([a-z0-9_]+)'/g)].map((m) => m[1]!);
     const allTools = new Set<string>([
       ...coordTools.map((t) => t.name),
       ...WORKER_ONLY_CORE_TOOL_NAMES,
-      ...helperNames,
       'no_action_needed',
       'mcp_search_tools',
       'mcp_call_tool',

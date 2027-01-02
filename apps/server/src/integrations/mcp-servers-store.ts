@@ -13,7 +13,7 @@ import {
   type SecretBox,
 } from '@cairn/shared';
 import { envProxyPlan } from '@cairn/shared/env-proxy';
-import { isPrivateAddress } from '@cairn/shared/private-address';
+import { isFakeIpAddress, isPrivateAddress } from '@cairn/shared/private-address';
 import type { OAuthClientInformationFull, OAuthTokens } from '@modelcontextprotocol/client';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { Agent, EnvHttpProxyAgent, fetch as undiciFetch } from 'undici';
@@ -412,6 +412,14 @@ export function sealOAuth(
 
 const OAUTH_TIMEOUT_MS = 10_000;
 
+function isDisallowedPublicLookupAddress(
+  address: string,
+  allowFakeIpWhenProxied: boolean,
+): boolean {
+  if (isFakeIpAddress(address)) return !allowFakeIpWhenProxied;
+  return isPrivateAddress(address);
+}
+
 function publicLookup(
   hostname: string,
   options: LookupOptions,
@@ -424,28 +432,53 @@ function publicLookup(
   dnsLookup(hostname, { ...options, all: true }, (err, addresses) => {
     if (err) return callback(err, []);
     const first = addresses[0];
-    if (first === undefined || addresses.some((a) => isPrivateAddress(a.address)))
+    if (
+      first === undefined ||
+      addresses.some((a) => isDisallowedPublicLookupAddress(a.address, false))
+    )
       return callback(new Error(`${hostname} resolves to a non-public address`), []);
     if (options.all) return callback(null, addresses);
     return callback(null, first.address, first.family);
   });
 }
 
-const requirePublicHost = (hostname: string) =>
-  new Promise<void>((resolve, reject) =>
-    publicLookup(hostname.replace(/^\[|\]$/g, ''), { all: true }, (err) =>
-      err ? reject(err) : resolve(),
-    ),
-  );
+async function requirePublicHost(
+  hostname: string,
+  allowFakeIpWhenProxied: boolean,
+  lookupImpl?: (host: string) => Promise<readonly { address: string }[]>,
+): Promise<void> {
+  const bare = normalizeHost(hostname);
+  if (
+    isBlockedHostname(bare) ||
+    (isIP(bare) !== 0 && isDisallowedPublicLookupAddress(bare, false))
+  ) {
+    throw new Error(`${bare} resolves to a non-public address`);
+  }
+  const addresses =
+    lookupImpl !== undefined
+      ? await lookupImpl(bare)
+      : await new Promise<readonly LookupAddress[]>((resolve, reject) =>
+          dnsLookup(bare, { all: true }, (err, list) => (err ? reject(err) : resolve(list))),
+        );
+  if (
+    addresses.length === 0 ||
+    addresses.some((a) => isDisallowedPublicLookupAddress(a.address, allowFakeIpWhenProxied))
+  ) {
+    throw new Error(`${bare} resolves to a non-public address`);
+  }
+}
 
-export function createPublicOAuthFetch(env: NodeJS.ProcessEnv): typeof fetch {
+export function createPublicOAuthFetch(
+  env: NodeJS.ProcessEnv,
+  dnsLookupImpl?: (host: string) => Promise<readonly { address: string }[]>,
+): typeof fetch {
   const { proxy } = envProxyPlan(env);
   const connect = { lookup: publicLookup };
   const dispatcher =
     proxy === null ? new Agent({ connect }) : new EnvHttpProxyAgent({ ...proxy, connect });
   const fetcher = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const targetUrl = input instanceof Request ? new URL(input.url) : new URL(input);
-    if (proxy !== null) await requirePublicHost(targetUrl.hostname);
+    if (proxy !== null) await requirePublicHost(targetUrl.hostname, true, dnsLookupImpl);
     const res = await undiciFetch(targetUrl, {
       ...(init as Parameters<typeof undiciFetch>[1]),
       dispatcher,

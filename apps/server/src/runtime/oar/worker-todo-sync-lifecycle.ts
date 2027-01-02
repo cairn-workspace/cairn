@@ -9,7 +9,6 @@ import {
   parseWorkerHandBack,
   parseWorkerStaleMemoryHints,
   type RunVerificationSummary,
-  SSE_EVENT_TYPES,
   type TodoRecord,
   taskShipSchema,
 } from '@cairn/shared';
@@ -52,7 +51,6 @@ import {
   wakeWatchingThreadsForWorkerCompletion,
 } from '../coordinator/wakes.js';
 import { restoreChiefWatchForWorkerSession } from '../coordinator/watch-store.js';
-import { reconcileHelperSessions } from './hierarchical-workers.js';
 import { expireStalledStops } from './oar-stop-timeout.js';
 import {
   disposeWarmWorkersWithoutRunner,
@@ -720,11 +718,6 @@ export function reconcileOpeningWorkerSessions(
 ): void {
   expireStalledStops(deps.db);
   disposeWarmWorkersWithoutRunner(deps, scope);
-  for (const teamId of reconcileHelperSessions(deps.db, (machineId) =>
-    deps.machineHub.isConnected(machineId),
-  )) {
-    deps.hub?.publish?.(teamId, () => ({ type: SSE_EVENT_TYPES.sessionUpdated }));
-  }
   const reconciled = deps.store.reconcileOpeningSessions({
     kind: 'worker',
     isMachineConnected: (machineId) => deps.machineHub.isConnected(machineId),

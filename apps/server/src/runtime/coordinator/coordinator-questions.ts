@@ -286,7 +286,7 @@ export function validateAnswers(
       content.merge !== undefined &&
       answer.text !== undefined &&
       answer.choices === undefined &&
-      extractMergeRevise(content, [answer]) !== null
+      isReviseAnswer(content, answer)
     ) {
       return {
         header: question.header,
@@ -397,33 +397,15 @@ export function persistWaitingCoordinatorCard<T extends { readonly requestId: st
   return input.card;
 }
 
-export function extractMergeRevise(
-  content: AskUserQuestionContent,
-  answers: readonly AskUserAnswer[],
-): { sessionId: string; feedback: string | null } | null {
+/** "Keep changing: …": the revise option with the owner's words behind it, sent as one text. */
+export function isReviseAnswer(content: AskUserQuestionContent, answer: AskUserAnswer): boolean {
   const { merge } = content;
-  if (merge === undefined) return null;
-  const firstQuestion = content.questions[0];
-  const reviseLabel =
-    firstQuestion?.options.find((opt) => opt.action === 'revise')?.label ??
+  if (merge === undefined) return false;
+  const label =
+    content.questions[0]?.options.find((opt) => opt.action === 'revise')?.label ??
     merge.reviseOption ??
-    null;
-  if (reviseLabel === null || reviseLabel === '') return null;
-  const firstAnswer = answers[0];
-  if (firstAnswer === undefined) return null;
-  if (firstAnswer.choices?.includes(reviseLabel) === true) {
-    return { sessionId: merge.sessionId, feedback: null };
-  }
-  const text = firstAnswer.text?.trim() ?? '';
-  if (text === reviseLabel) {
-    return { sessionId: merge.sessionId, feedback: null };
-  }
-  for (const sep of ['：', ':']) {
-    const prefix = `${reviseLabel}${sep}`;
-    if (text.startsWith(prefix)) {
-      const remainder = text.slice(prefix.length).trim();
-      return { sessionId: merge.sessionId, feedback: remainder === '' ? null : remainder };
-    }
-  }
-  return null;
+    '';
+  if (label === '') return false;
+  const text = answer.text?.trim() ?? '';
+  return text === label || text.startsWith(`${label}：`) || text.startsWith(`${label}:`);
 }

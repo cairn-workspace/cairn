@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { markModelDead } from '../src/accounts/providers/model-liveness.js';
 import { readTopModels, writeTopModels } from '../src/accounts/providers/top-models.js';
 import { provider, routingRule } from '../src/db/schema.js';
-import { COORDINATOR_HELPER_BOUNDARY_NOTE } from '../src/prompts/coordinator.js';
+import { COORDINATOR_MODEL_CHOICE_NOTE } from '../src/prompts/coordinator.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import {
   buildCoordinatorMcpTools,
@@ -161,7 +161,7 @@ describe('s207 Coordinator & Worker routing via team_top_models (常用模型)',
     expect(prompt).toContain('常用模型');
     expect(prompt).toContain('anthropic-ultra/claude-sonnet-5-5');
     expect(prompt).not.toContain('list_profiles');
-    expect(COORDINATOR_HELPER_BOUNDARY_NOTE).not.toContain('list_profiles');
+    expect(COORDINATOR_MODEL_CHOICE_NOTE).not.toContain('list_profiles');
   });
 
   it('has no agent-profiles route', async () => {

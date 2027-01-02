@@ -58,7 +58,6 @@ const start = (network: Record<string, Route>) =>
     height: 820,
     network: {
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
-      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions/oar-1/records*": page(rec("oar-1", 1, "assistant", { text: "Working on task" })),
       "GET *api/oar/sessions/oar-1/events*": emptySse,

@@ -169,7 +169,6 @@ test("visual acceptance: auto-switch hides manual switch button, clears stale ep
       "GET *api/bootstrap": () => ({ status: 200, body: bootstrap() }),
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *oar/sessions/sess-1/model": { status: 200, body: { effective: { provider: "antigravity", modelId: "gemini-pro-orchestrator-neon" } } },
       "GET *oar/sessions/sess-2/model": { status: 200, body: { effective: { provider: "antigravity", modelId: "gemini-pro-orchestrator-neon" } } },
       "GET *oar/sessions/sess-3/model": { status: 200, body: { effective: { provider: "antigravity", modelId: "gemini-pro-orchestrator-neon" } } },

@@ -10,7 +10,6 @@ import {
   MONTHLY_QUOTA_EXHAUSTED_ZH_RE,
   QUICK_REPLY_DESTRUCTIVE_ACTION,
   QUOTA_EXHAUSTED_ZH_RE,
-  QUOTA_PATTERN,
   STANDALONE_QUOTA_LEAD_ZH_RE,
   stripNegatedActions,
   UNSAFE_OPTION_ACTION_ZH,
@@ -47,10 +46,6 @@ describe('chinese-detection-patterns', () => {
   });
 
   it('distinguishes quota exhaustion, capacity throttling, and Chinese date/time hints', () => {
-    expect(QUOTA_PATTERN.test('HTTP 402 Payment Required')).toBe(true);
-    expect(QUOTA_PATTERN.test('账号余额不足')).toBe(true);
-    expect(QUOTA_PATTERN.test('HTTP 429 Too Many Requests')).toBe(false);
-
     expect(CAPACITY_PATTERN.test('HTTP 429 Too Many Requests')).toBe(true);
     expect(CAPACITY_PATTERN.test('HTTP 429')).toBe(true);
     expect(CAPACITY_PATTERN.test('服务限流，请稍后')).toBe(true);

@@ -2,18 +2,16 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { StreamRecord } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { machine as machineTable } from '../src/db/schema.js';
 import {
   recordWorkerProviderFailure,
   workerProviderFailureOf,
 } from '../src/routes/oar-streams/provider-failure.js';
 import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { oarStreamStoreOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
-import { bootServer, insertMachine, machineToken, type TestServer } from './helpers.js';
+import { bootServer, type TestServer } from './helpers.js';
 
-describe('Issue #8184 G6.3 incremental provider failure fold & helper parity', () => {
+describe('Issue #8184 G6.3 incremental provider failure fold', () => {
   const cleanups: Array<() => void> = [];
 
   afterEach(() => {
@@ -156,87 +154,5 @@ describe('Issue #8184 G6.3 incremental provider failure fold & helper parity', (
         status: 429,
       }),
     );
-  });
-
-  test('helper status transitions to rate_limited record provider failures and hold vendor accounts without readAll', async () => {
-    const server = makeServer();
-    const machineId = insertMachine(server, {
-      name: 'helper-quota-box',
-      capabilities: {
-        mcpServers: [],
-        skills: [],
-        accounts: {
-          codex: {
-            activeAccountId: 'acct-helper-1',
-            accounts: [
-              { id: 'acct-helper-1', label: 'Primary', state: 'signed-in', paused: false },
-              { id: 'acct-helper-2', label: 'Backup', state: 'signed-in', paused: false },
-            ],
-          },
-        },
-      },
-    });
-    const store = oarStreamStoreOf(server.ctx);
-    const token = machineToken(server, machineId);
-    const helperRow = await store.createSession({
-      teamId: server.team.id,
-      kind: 'helper',
-      runtime: 'codex',
-      machineId,
-    });
-    store.writeSessionMetadata(helperRow.id, {
-      accountId: 'acct-helper-1',
-      model: 'gpt-5.4',
-    });
-    await store.append({
-      sessionId: helperRow.id,
-      runEpoch: 1,
-      records: [
-        {
-          oarSeq: 0,
-          at: Date.now(),
-          kind: 'error',
-          payload: {
-            failure: 'quota',
-            status: 429,
-            message: 'usage limit reached',
-            retryAfterMs: 120_000,
-          },
-        },
-      ],
-    });
-
-    const readAllSpy = vi.spyOn(store, 'readAll');
-    const recordFailureSpy = vi.spyOn(server.ctx.providerCredentialStateMachine, 'recordFailure');
-
-    const res = await server.app.request(`/api/machine/oar/sessions/${helperRow.id}/status`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        sessionId: helperRow.id,
-        runEpoch: 1,
-        status: 'rate_limited',
-      }),
-    });
-
-    expect(res.status).toBe(200);
-    expect(readAllSpy).not.toHaveBeenCalled();
-    expect(recordFailureSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        provider: 'codex',
-        failure: 'quota',
-        accountId: 'acct-helper-1',
-      }),
-    );
-
-    const updatedMachine = server.db
-      .select()
-      .from(machineTable)
-      .where(eq(machineTable.id, machineId))
-      .get();
-    const held = updatedMachine?.capabilities?.accounts?.codex?.accounts?.find(
-      (a) => a.id === 'acct-helper-1',
-    );
-    expect(held?.state === 'limited' || Object.keys(held?.groupHolds ?? {}).length > 0).toBe(true);
   });
 });

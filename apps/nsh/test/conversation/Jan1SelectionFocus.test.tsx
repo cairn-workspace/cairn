@@ -40,7 +40,6 @@ test("selected text opens a focused composer that accepts typing immediately", a
       },
       "POST *api/conversations/*/messages": { status: 201, body: {} },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
     },
   });
 

@@ -372,6 +372,7 @@ export class RunnerAccountsManager {
     this.lastProbedStates.delete(accountKey);
     this.rateLimitTracker.clear(accountKey);
     this.autoProbeSync.clear(accountKey);
+    this.eventQuotaRefresher?.clearAttemptRecord(vendor, accountId);
     resetVendorHostLoginRetry(this.hostLoginContext(), vendor);
     if (vendor === 'antigravity') {
       const prefix = `${accountId}:`;
@@ -672,6 +673,7 @@ export class RunnerAccountsManager {
       onAccountSignedIn: (vendor, accountId) => {
         if (vendor === 'antigravity') {
           queueMicrotask(() => {
+            this.eventQuotaRefresher?.clearAttemptRecord('antigravity', accountId);
             this.ensureFreshQuota({
               vendor: 'antigravity',
               accountIds: [accountId],
@@ -1046,7 +1048,16 @@ export class RunnerAccountsManager {
     this.quotaCoordinator ??= new QuotaRefreshCoordinator({
       owner: this,
       getAccount: (v, id) => this.vendors[v].accounts[id],
-      probeAccount: (v, m, i, a, o) => this.probeAccount(v, m, i, a, o),
+      probeAccount: (v, m, i, a, o) =>
+        this.probeAccount(v, m, i, a, {
+          ...o,
+          onUsageOutcome: (outcome) => {
+            if (outcome.ok) {
+              this.eventQuotaRefresher?.clearAttemptRecord(v, m.id);
+            }
+            o?.onUsageOutcome?.(outcome);
+          },
+        }),
       patchAccount: (v, id, updater) => {
         const cur = this.progressive.snapshot()[v]?.accounts.find((a) => a.id === id);
         this.progressive.upsertAccount(

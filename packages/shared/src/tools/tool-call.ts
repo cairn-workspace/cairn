@@ -83,14 +83,10 @@ function matchBareCairnToolName(text: string): string | null {
 export const CAIRN_LEGACY_MCP_SERVER_NAME = 'cairn';
 export const CAIRN_COORDINATOR_MCP_SERVER_NAME = 'cairn-coordinator';
 export const CAIRN_WORKER_MCP_SERVER_NAME = 'cairn-worker';
-export const CAIRN_HELPER_MCP_SERVER_NAME = 'cairn-helper';
-export const CAIRN_HELPER_RO_MCP_SERVER_NAME = 'cairn-helper-ro';
 export const CAIRN_MCP_SERVER_NAMES = [
   CAIRN_LEGACY_MCP_SERVER_NAME,
   CAIRN_COORDINATOR_MCP_SERVER_NAME,
   CAIRN_WORKER_MCP_SERVER_NAME,
-  CAIRN_HELPER_MCP_SERVER_NAME,
-  CAIRN_HELPER_RO_MCP_SERVER_NAME,
 ] as const;
 export type CairnMcpServerName = (typeof CAIRN_MCP_SERVER_NAMES)[number];
 

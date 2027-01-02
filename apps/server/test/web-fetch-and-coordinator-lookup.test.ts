@@ -101,6 +101,52 @@ describe('web_fetch SSRF, privacy, and Coordinator shared lookup tools', () => {
     ).rejects.toThrow(/Blocked/);
   });
 
+  it('allows proxy Fake-IP (198.18.0.0/15) only when HTTP(S)_PROXY is configured and classifies errors cleanly', async () => {
+    await expect(
+      executeWebFetch(
+        { url: 'https://raw.githubusercontent.com/microsoft/playwright-mcp/main/README.md' },
+        {
+          env: {},
+          dnsLookupImpl: async () => [{ address: '198.18.0.241' }],
+          fetchImpl: async () => new Response('should not run', { status: 200 }),
+        },
+      ),
+    ).rejects.toThrow(/fake_ip_without_proxy/);
+
+    const proxied = await executeWebFetch(
+      { url: 'https://raw.githubusercontent.com/microsoft/playwright-mcp/main/README.md' },
+      {
+        env: { HTTPS_PROXY: 'http://127.0.0.1:7890' },
+        dnsLookupImpl: async () => [{ address: '198.18.0.241' }],
+        fetchImpl: async () =>
+          new Response('# Playwright MCP', {
+            status: 200,
+            headers: { 'content-type': 'text/plain; charset=utf-8' },
+          }),
+      },
+    );
+    expect(proxied.status).toBe(200);
+    expect(proxied.content).toContain('# Playwright MCP');
+
+    // Even with a proxy, literal private/Fake-IP hosts and real private DNS answers stay blocked.
+    await expect(
+      executeWebFetch(
+        { url: 'http://198.18.0.241/secret' },
+        { env: { HTTP_PROXY: 'http://127.0.0.1:7890' } },
+      ),
+    ).rejects.toThrow(/Blocked private or loopback IP/);
+
+    await expect(
+      executeWebFetch(
+        { url: 'https://internal.example/secret' },
+        {
+          env: { HTTPS_PROXY: 'http://127.0.0.1:7890' },
+          dnsLookupImpl: async () => [{ address: '192.168.1.10' }],
+        },
+      ),
+    ).rejects.toThrow(/private_host/);
+  });
+
   it('mounts read-only web_search and web_fetch directly on Coordinator MCP', async () => {
     const s = bootServer({ authToken: 'owner-tok-web' });
     onTestFinished(() => s.dispose());

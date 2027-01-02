@@ -158,7 +158,6 @@ test("visual acceptance: answered Ask User renders localized structured Q&A with
         headers: { "content-type": "image/svg+xml" },
         body: SVG_PREVIEW_2,
       },
-      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions/oar-qa-9021/records*": {
         status: 200,
