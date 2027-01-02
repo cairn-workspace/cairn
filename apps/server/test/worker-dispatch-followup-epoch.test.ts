@@ -1,12 +1,22 @@
 import { RETRY_PARKED_MARK, type StreamRecord } from '@cairn/shared';
 import { describe, expect, it } from 'vitest';
-import type { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
+import { OarStreamStore } from '../src/runtime/oar/oar-stream-store.js';
 import { epochFailure } from '../src/runtime/oar/worker-dispatch-followup-epoch.js';
 
 function fakeStore(records: Partial<StreamRecord>[]): OarStreamStore {
-  return {
-    readAll: () => records as StreamRecord[],
-  } as unknown as OarStreamStore;
+  const store: OarStreamStore = Object.create(OarStreamStore.prototype);
+  store.readAll = () =>
+    records.map((record, index) => ({
+      sessionId: 's1',
+      runEpoch: 1,
+      oarSeq: index + 1,
+      globalSeq: index + 1,
+      at: 1000 + index,
+      kind: 'error',
+      payload: null,
+      ...record,
+    }));
+  return store;
 }
 
 describe('oar/worker-dispatch-followup-epoch', () => {
