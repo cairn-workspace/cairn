@@ -89,41 +89,24 @@ describe('RoleProfile host-tools enforcement (#8542)', () => {
 
     expect(byRole.oneshot).toEqual([]);
 
-    const readOnlyChildTools = createOarHostTools(
+    const readOnlyWorkerTools = createOarHostTools(
       FAKE_CONFIG,
       FAKE_PATHS,
       FAKE_WORKER,
       FAKE_MACHINE_TOOLS as MachineToolService,
       {
         role: 'worker',
-        depth: 1,
         readOnly: true,
         connectorTools: FAKE_CONNECTORS,
       },
     ).map((t) => t.name);
-    expect(readOnlyChildTools).toContain('web_search');
-    expect(readOnlyChildTools).not.toContain('get_secret');
-    expect(readOnlyChildTools).not.toContain('attach_file');
-    expect(readOnlyChildTools).not.toContain('offer_app');
-    expect(readOnlyChildTools).not.toContain('ask_user');
-    expect(readOnlyChildTools).not.toContain('request_approval');
-    expect(readOnlyChildTools).not.toContain('connector_github__get_issue');
-    expect(readOnlyChildTools).not.toContain('browser_navigate');
-
-    const writableChildTools = createOarHostTools(
-      FAKE_CONFIG,
-      FAKE_PATHS,
-      FAKE_WORKER,
-      FAKE_MACHINE_TOOLS as MachineToolService,
-      {
-        role: 'worker',
-        depth: 1,
-        readOnly: false,
-        connectorTools: FAKE_CONNECTORS,
-      },
-    ).map((t) => t.name);
-    expect(writableChildTools).toContain('get_secret');
-    expect(writableChildTools).toContain('attach_file');
-    expect(writableChildTools).not.toContain('ask_user');
+    expect(readOnlyWorkerTools).toContain('web_search');
+    expect(readOnlyWorkerTools).not.toContain('get_secret');
+    expect(readOnlyWorkerTools).not.toContain('attach_file');
+    expect(readOnlyWorkerTools).not.toContain('offer_app');
+    expect(readOnlyWorkerTools).not.toContain('ask_user');
+    expect(readOnlyWorkerTools).not.toContain('request_approval');
+    expect(readOnlyWorkerTools).not.toContain('connector_github__get_issue');
+    expect(readOnlyWorkerTools).not.toContain('browser_navigate');
   });
 });

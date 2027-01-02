@@ -10,7 +10,6 @@ import {
   streamViewKindForRole,
   supportsSubagentsForRole,
   traceOwnerKindForRole,
-  WORKER_MAX_SUBWORKER_DEPTH,
 } from '../src/engine/role-profile.js';
 
 describe('role-profile', () => {
@@ -26,11 +25,9 @@ describe('role-profile', () => {
 
     expect(ROLE_PROFILES.coordinator.toolTier).toBe('control');
     expect(ROLE_PROFILES.coordinator.supportsHostTools).toBe(true);
-    expect(ROLE_PROFILES.coordinator.canSpawnSubworker).toBe(false);
 
     expect(ROLE_PROFILES.worker.toolTier).toBe('workspace');
-    expect(ROLE_PROFILES.worker.canSpawnSubworker).toBe(true);
-    expect(ROLE_PROFILES.worker.maxDepth).toBe(WORKER_MAX_SUBWORKER_DEPTH);
+    expect(ROLE_PROFILES.worker.supportsSubagents).toBe(true);
 
     expect(ROLE_PROFILES.side_chat.toolTier).toBe('read_only');
     expect(ROLE_PROFILES.side_chat.supportsHostTools).toBe(true);
@@ -39,31 +36,22 @@ describe('role-profile', () => {
     expect(ROLE_PROFILES.oneshot.supportsHostTools).toBe(false);
   });
 
-  it('returns base profiles unchanged for non-spawnable roles and depth-0 read-write workers', () => {
-    expect(getRoleProfile('coordinator', { depth: 2, readOnly: true })).toBe(
-      ROLE_PROFILES.coordinator,
-    );
-    expect(getRoleProfile('side_chat', { depth: 1 })).toBe(ROLE_PROFILES.side_chat);
+  it('returns base profiles unchanged except readOnly worker override', () => {
+    expect(getRoleProfile('coordinator', { readOnly: true })).toBe(ROLE_PROFILES.coordinator);
+    expect(getRoleProfile('side_chat')).toBe(ROLE_PROFILES.side_chat);
     expect(getRoleProfile('oneshot', { readOnly: true })).toBe(ROLE_PROFILES.oneshot);
     expect(getRoleProfile('worker')).toBe(ROLE_PROFILES.worker);
-    expect(getRoleProfile('worker', { depth: 0, readOnly: false })).toBe(ROLE_PROFILES.worker);
+    expect(getRoleProfile('worker', { readOnly: false })).toBe(ROLE_PROFILES.worker);
   });
 
-  it('derives frozen depth-bounded and read-only worker profiles', () => {
-    const subworker = getRoleProfile('worker', { depth: WORKER_MAX_SUBWORKER_DEPTH });
-    expect(Object.isFrozen(subworker)).toBe(true);
-    expect(subworker.depth).toBe(WORKER_MAX_SUBWORKER_DEPTH);
-    expect(subworker.toolTier).toBe('workspace');
-    expect(subworker.supportsSubagents).toBe(false);
-    expect(subworker.canSpawnSubworker).toBe(false);
-    expect(subworker.maxDepth).toBe(WORKER_MAX_SUBWORKER_DEPTH);
-
+  it('derives frozen read-only worker profile', () => {
     const readOnlyWorker = getRoleProfile('worker', { readOnly: true });
     expect(Object.isFrozen(readOnlyWorker)).toBe(true);
-    expect(readOnlyWorker.depth).toBe(0);
     expect(readOnlyWorker.toolTier).toBe('read_only');
-    expect(readOnlyWorker.supportsSubagents).toBe(true);
-    expect(readOnlyWorker.canSpawnSubworker).toBe(true);
+    expect(readOnlyWorker.supportsSubagents).toBe(false);
+    expect(readOnlyWorker.permissions.canWriteWorkspace).toBe(false);
+    expect(readOnlyWorker.permissions.canAskOwner).toBe(false);
+    expect(readOnlyWorker.permissions.allowedTrustTiers).toEqual(['read_only']);
   });
 
   it('resolves read-only tool policy with pre-drop on ACP and merged denylist on built-in runtimes', () => {
@@ -136,26 +124,22 @@ describe('role-profile', () => {
     expect(streamViewKindForRole('side_chat')).toBe('worker');
     expect(streamViewKindForRole('oneshot')).toBe('worker');
 
-    expect(supportsSubagentsForRole('worker', 0)).toBe(true);
-    expect(supportsSubagentsForRole('worker', WORKER_MAX_SUBWORKER_DEPTH)).toBe(false);
-    expect(supportsSubagentsForRole('helper', 0)).toBe(false);
+    expect(supportsSubagentsForRole('worker')).toBe(true);
+    expect(supportsSubagentsForRole('helper')).toBe(false);
     expect(supportsSubagentsForRole('coordinator')).toBe(false);
     expect(supportsSubagentsForRole('side_chat')).toBe(false);
     expect(supportsSubagentsForRole('oneshot')).toBe(false);
 
-    expect(isWorkspaceTaskRole('worker', 0)).toBe(true);
-    expect(isWorkspaceTaskRole('worker', WORKER_MAX_SUBWORKER_DEPTH)).toBe(false);
+    expect(isWorkspaceTaskRole('worker')).toBe(true);
     expect(isWorkspaceTaskRole('helper')).toBe(false);
     expect(isWorkspaceTaskRole('coordinator')).toBe(false);
 
     expect(isNonSubagentWorkspaceRole('helper')).toBe(true);
-    expect(isNonSubagentWorkspaceRole('worker', WORKER_MAX_SUBWORKER_DEPTH)).toBe(true);
-    expect(isNonSubagentWorkspaceRole('worker', 0)).toBe(false);
+    expect(isNonSubagentWorkspaceRole('worker')).toBe(false);
     expect(isNonSubagentWorkspaceRole('coordinator')).toBe(false);
     expect(isNonSubagentWorkspaceRole('side_chat')).toBe(false);
 
-    expect(traceOwnerKindForRole('worker', 0)).toBe('task');
-    expect(traceOwnerKindForRole('worker', WORKER_MAX_SUBWORKER_DEPTH)).toBe('coordinator');
+    expect(traceOwnerKindForRole('worker')).toBe('task');
     expect(traceOwnerKindForRole('helper')).toBe('coordinator');
     expect(traceOwnerKindForRole('coordinator')).toBe('coordinator');
     expect(traceOwnerKindForRole('side_chat')).toBe('coordinator');
