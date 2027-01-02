@@ -160,6 +160,10 @@ export function StageCoordinatorPortal() {
   });
 
   const surfaceKey = computed(() => surface()?.key ?? null);
+  const warmed = signal(false);
+  const portalVisible = () => Boolean(surface());
+  const portalMounted = () => portalVisible() || warmed();
+  const activeOrWarmSurface = () => surface() ?? WARM_PLACEHOLDER_SURFACE;
   const isAppSurface = computed(() => surface()?.kind === "app");
   const targetMode = linkedSignal<StageTargetMode>(() => {
     void isAppSurface();
@@ -664,10 +668,6 @@ export function StageCoordinatorPortal() {
   });
 
   const stageLeftOffset = () => (!mediaViewer() && sidebarSlide.mounted() ? sidebarLaidWidth() : 0);
-  const warmed = signal(false);
-  const portalVisible = () => Boolean(surface());
-  const portalMounted = () => portalVisible() || warmed();
-  const activeOrWarmSurface = () => surface() ?? WARM_PLACEHOLDER_SURFACE;
 
   effect(() => {
     if (untracked(warmed)) return;
