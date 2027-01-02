@@ -8,8 +8,12 @@ import {
 import { and, eq, gte, isNull, like } from 'drizzle-orm';
 import { rerunProviderFailedChiefTurn } from '../../accounts/providers/model-pick.js';
 import { QUOTA_PROBE_BASE_MS } from '../../accounts/providers/quota-wait.js';
+import { coordinatorProfile } from '../../accounts/providers/routing-rules.js';
 import { chiefMessage, chiefThread } from '../../db/schema.js';
-import type { ChiefDeps } from './coordinator-store.js';
+import { readQuotaWhileWaiting } from '../../machines/machine-account-quota-ensure-fresh.js';
+import { harnessRuntimeForTeamProvider } from '../tasks/dispatch-eligibility.js';
+import { selectCoordinatorAccount } from './coordinator-account.js';
+import type { ChiefDeps, ThreadRow } from './coordinator-store.js';
 import { latestThreadTurnError } from './helpers.js';
 import { retryFailedChiefTurns, TURN_ERROR_ID_PREFIX } from './retry.js';
 import { chiefOutageBeforeTurn } from './status.js';
@@ -47,6 +51,22 @@ function parkOnBlock(
     .run();
 }
 
+/** An account read after the failure has quota, whatever time the provider announced before. */
+function quotaIsBack(deps: ChiefDeps, thread: ThreadRow, failedAt: number, now: number): boolean {
+  const profile = coordinatorProfile(deps.db, thread.teamId, thread.projectId, thread.id);
+  if (profile?.provider == null) return false;
+  const picked = selectCoordinatorAccount(
+    { db: deps.db, homeDir: undefined },
+    {
+      teamId: thread.teamId,
+      runtime: harnessRuntimeForTeamProvider(deps.db, thread.teamId, profile.provider),
+      model: profile.modelId ?? undefined,
+      now,
+    },
+  );
+  return picked.kind === 'selected' && (picked.account.usage?.updatedAt ?? 0) > failedAt;
+}
+
 export function sweepCoordinatorQuotaRetries(deps: ChiefDeps, now: number): void {
   const failedThreads = deps.db
     .selectDistinct({ threadId: chiefMessage.threadId })
@@ -80,8 +100,14 @@ export function sweepCoordinatorQuotaRetries(deps: ChiefDeps, now: number): void
     }
     if (failure.createdAt + QUOTA_PROBE_BASE_MS > now) continue;
     const { quota, resetAt } = quotaFailureResetAt(failure.error);
-    if (!quota || (resetAt !== null && resetAt > now)) continue;
-    if (outage !== null) continue;
+    if (!quota) continue;
+    const announcedLater = resetAt !== null && resetAt > now;
+    if (outage !== null || (announcedLater && !quotaIsBack(deps, thread, failure.createdAt, now))) {
+      if (deps.machineHub !== undefined) {
+        readQuotaWhileWaiting({ db: deps.db, machineHub: deps.machineHub }, thread.teamId, now);
+      }
+      continue;
+    }
     rerunProviderFailedChiefTurn(deps, thread.teamId, thread.id);
   }
 }
