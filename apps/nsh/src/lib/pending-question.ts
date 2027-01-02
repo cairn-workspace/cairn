@@ -537,6 +537,22 @@ export function chiefThreadIdForTodo(
 
 export type SettledQuestion = { answers: readonly QuestionAnswer[] } | "dismissed";
 
+const WORKER_FILE = "worker-attach-";
+
+/** The messages that only hand over a file which a question beside them shows. */
+export function filesShownOnCards(messages: readonly CairnMessage[]): ReadonlySet<string> {
+  const ids = new Set<string>();
+  if (!messages.some((message) => message.id.startsWith(WORKER_FILE))) return ids;
+  for (const message of messages) {
+    const card = questionCardOf(message.content);
+    if (!card || card.status === "cancelled") continue;
+    for (const file of [...card.attachments, ...card.questions.flatMap((question) => question.attachments ?? [])]) {
+      ids.add(`${WORKER_FILE}${file.attachmentId}`);
+    }
+  }
+  return ids;
+}
+
 export function settledCard(card: QuestionCard, settled: SettledQuestion | undefined): QuestionCard {
   if (!settled || card.status !== "pending") return card;
   return settled === "dismissed" ? { ...card, status: "cancelled" } : { ...card, status: "answered", answers: [...settled.answers] };

@@ -1,6 +1,10 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { ASK_USER_QUESTION_KIND, TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from '@cairn/shared';
+import {
+  ASK_USER_QUESTION_KIND,
+  oarSessionCreator,
+  TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
+} from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
@@ -17,6 +21,7 @@ import {
 import { sha256Hex } from '../src/lib/crypto.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
+import { askQuestionContentOf } from '../src/runtime/coordinator/coordinator-question-store.js';
 import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { oarWorkerDispatchOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
 import { sendBuildSteer } from '../src/runtime/tasks/build-steer.js';
@@ -686,6 +691,59 @@ describe('worker attachment grants across forwarding and follow-up paths', () =>
     expect(
       (await readWorkerAttachment(s, runner.token, sessionId, 'owner-ask-custom')).status,
     ).toBe(200);
+  });
+
+  test('a card with several questions takes several files only when each names its question', async () => {
+    const s = bootServer({ authToken: 'owner-tok' });
+    const runner = seedMachine(s, 'mac-ask-files');
+    s.machineHub.subscribeMachine(s.team.id, runner.id, () => {});
+    const projectId = seedProject(s, 'cairn');
+    const { sessionId } = seedWorkerWithTodo(s, { machineId: runner.id, projectId });
+    for (const id of ['plan', 'layout']) {
+      seedImageAttachment(s, id, `${id}.png`);
+      s.db
+        .update(attachment)
+        .set({ createdBy: oarSessionCreator(sessionId) })
+        .where(eq(attachment.id, id))
+        .run();
+    }
+    const ask = (requestId: string, files: readonly string[][], signal?: AbortSignal) =>
+      s.app.request('/api/machine/oar/questions', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${runner.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sessionId,
+          runEpoch: 1,
+          requestId,
+          questions: ['Which plan?', 'Which layout?'].map((question, index) => ({
+            header: question,
+            question,
+            options: [{ label: 'A' }, { label: 'B' }],
+            attachmentIds: files[index] ?? [],
+          })),
+        }),
+        ...(signal === undefined ? {} : { signal }),
+      });
+    const cardOf = (id: string) =>
+      s.db.select().from(chiefMessage).where(eq(chiefMessage.id, id)).get();
+
+    const loose = await ask('req-loose', []);
+    expect(loose.status).toBe(400);
+    expect(await loose.text()).toContain('which file belongs to which question');
+    expect(cardOf('req-loose')).toBeUndefined();
+
+    const stop = new AbortController();
+    const bound = ask('req-bound', [['plan'], ['layout']], stop.signal);
+    for (let i = 0; i < 40 && cardOf('req-bound') === undefined; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    const card = askQuestionContentOf(cardOf('req-bound')?.content);
+    expect(card?.questions.map((q) => q.attachments?.map((a) => a.attachmentId))).toEqual([
+      ['plan'],
+      ['layout'],
+    ]);
+    stop.abort();
+    await Promise.allSettled([bound]);
   });
 
   test('synthetic coordinator sendBuildSteer without human flag does not grant attachments', async () => {

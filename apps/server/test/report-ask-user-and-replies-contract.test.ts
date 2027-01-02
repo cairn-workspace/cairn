@@ -321,7 +321,7 @@ describe('issue #9021: unified delivery report, ask_user, suggested replies, and
     }
   });
 
-  test('reply_to_owner delivers authorized attachmentIds, blocks foreign attachments, and auto-attaches fresh wake HTML reports', async () => {
+  test('reply_to_owner delivers authorized attachmentIds, blocks foreign attachments, and never repeats a file the thread already shows', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     const mId = insertMachine(s, { name: 'runner-reply-att' });
     const threadId = createGlobalThread(s);
@@ -423,6 +423,7 @@ describe('issue #9021: unified delivery report, ask_user, suggested replies, and
                       } else {
                         await invokeReply(stepAuto, {
                           text: '任务已完成，请审阅。',
+                          attachmentIds: [reportA],
                         });
                       }
                       for (const obs of observers) {
@@ -452,11 +453,20 @@ describe('issue #9021: unified delivery report, ask_user, suggested replies, and
     });
 
     try {
+      s.db
+        .insert(chiefMessage)
+        .values({
+          id: 'owner-asks-report',
+          threadId,
+          role: 'user',
+          content: '把验收报告再发我一次',
+          createdAt: nowMs(),
+        })
+        .run();
       stepExplicit = enqueueChiefStep({ db: s.db, hub: s.hub, user: s.user }, threadId, {
-        prompt: `Task [Worker A HTML](todo:${workerA.todoId}) completed.`,
-        ownerMessageIds: [],
-        trigger: 'settle',
-        provenance: 'runtime_fact',
+        prompt: '把验收报告再发我一次',
+        ownerMessageIds: ['owner-asks-report'],
+        trigger: 'user',
       });
       coordinator.wake(threadId);
       await coordinator.idle();
@@ -484,7 +494,7 @@ describe('issue #9021: unified delivery report, ask_user, suggested replies, and
         .from(chiefMessage)
         .where(eq(chiefMessage.id, `chief-msg-${stepAuto}`))
         .get();
-      expect(JSON.stringify(autoRow?.content)).toContain(`${s.team.id}/${reportA}.html`);
+      expect(JSON.stringify(autoRow?.content)).not.toContain(`${s.team.id}/${reportA}.html`);
     } finally {
       await coordinator.close();
       s.dispose();

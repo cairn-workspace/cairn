@@ -24,6 +24,7 @@ import {
   BRAND,
   CAIRN_WORKER_MCP_SERVER_NAME,
   filterToolsForMcpTier,
+  looseQuestionFilesRefusal,
   MACHINE_API_ROUTES,
   OAR_WORKER_ASK_PARKED_REASON,
   READ_ATTACHMENT_TOOL_INPUT_SCHEMA,
@@ -348,6 +349,11 @@ export function createOarHostTools(
             ? []
             : askUserAttachmentIdsSchema.parse(args.attachmentIds);
         const topFiles = args.files === undefined ? [] : askUserFilesSchema.parse(args.files);
+        const refusal = looseQuestionFilesRefusal(
+          questions.length,
+          topFiles.length + topAttachmentIds.length,
+        );
+        if (refusal !== null) throw new Error(refusal);
         const uniqueFilePaths: string[] = [];
         const seenPaths = new Set<string>();
         const registerPath = (rawPath: string) => {
