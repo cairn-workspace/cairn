@@ -1426,9 +1426,10 @@ describe('oar follow-up resume lifecycle', () => {
     const r1 = await postFollowup(s1, sessionId, 'offline msg 1', 'cm-off-1');
     const r1Retry = await postFollowup(s1, sessionId, 'offline msg 1', 'cm-off-1');
     const r2 = await postFollowup(s1, sessionId, 'offline msg 2', 'cm-off-2');
-    expect(r1).toEqual({ status: 200, body: { ok: true, queued: true } });
-    expect(r1Retry).toEqual({ status: 200, body: { ok: true, queued: true } });
-    expect(r2).toEqual({ status: 200, body: { ok: true, queued: true } });
+    expect(r1).toMatchObject({ status: 200, body: { ok: true, queued: true } });
+    expect((r1.body as { reason?: string }).reason).toContain('offline');
+    expect(r1Retry).toMatchObject({ status: 200, body: { ok: true, queued: true } });
+    expect(r2).toMatchObject({ status: 200, body: { ok: true, queued: true } });
 
     const preRestartRecords = oarStreamStoreOf(s1.ctx).readAll(sessionId);
     expect(
@@ -1437,14 +1438,14 @@ describe('oar follow-up resume lifecycle', () => {
           r.kind === 'user' &&
           (r.payload as { clientMessageId?: string })?.clientMessageId === 'cm-off-1',
       ),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
     expect(
       preRestartRecords.some(
         (r) =>
           r.kind === 'lifecycle' &&
           (r.payload as { event?: string })?.event === 'followup_waiting_for_runner',
       ),
-    ).toBe(true);
+    ).toBe(false);
 
     const s2 = bootServer({
       db: sharedDb,

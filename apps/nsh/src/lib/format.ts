@@ -507,6 +507,28 @@ export function formatResetMoment(ts?: string | number | null, now: number = Dat
   return d.toDateString() === new Date(now).toDateString() ? time : `${d.getMonth() + 1}/${d.getDate()} ${time}`;
 }
 
+export function formatQuotaWaitMoment(ts?: string | number | null, now: number = Date.now()): string {
+  if (ts === undefined || ts === null || ts === "") return "";
+  const ms = typeof ts === "number" ? ts : new Date(ts).getTime();
+  if (!Number.isFinite(ms) || ms <= 0) return "";
+  const time = formatTimeShort(ms);
+  if (!time) return "";
+  const at = new Date(ms);
+  const dayDiff = Math.round((startOfDay(at) - startOfDay(new Date(now))) / DAY_MS);
+  const dayLabel =
+    dayDiff <= 0
+      ? t("cadence.today")
+      : dayDiff === 1
+        ? t("cadence.tomorrow")
+        : dayDiff <= 6
+          ? t(WEEKDAY_KEYS[at.getDay()]!)
+          : formatMonthDay(at);
+  const moment = `${dayLabel} ${time}`;
+  if (ms <= now) return moment;
+  const remaining = formatQuotaResetCountdown(at.toISOString(), now);
+  return remaining ? t("format.waitMomentWithRemaining", { moment, remaining }) : moment;
+}
+
 export function formatQuotaPercent(value: number): string {
   const clamped = Math.max(0, Math.min(100, value));
   const rounded = Math.round(clamped * 10) / 10;

@@ -1,5 +1,4 @@
 import {
-  type AccountVendor,
   type MachineStreamEvent,
   parseStoredCapabilities,
   quotaWindowMetersModel,
@@ -124,64 +123,6 @@ export function ensureFreshAntigravityQuota(
   );
 
   return { ok: true, dispatched: machineIds.length, machineIds };
-}
-
-const READING_MAX_AGE_MS = 60_000;
-/** An Antigravity reading starts its CLI and takes about 15 seconds; the runner reads four at a time. */
-const READING_TIMEOUT_MS = 45_000;
-const READING_START_TIMEOUT_MS = 5_000;
-const READING_POLL_MS = 200;
-
-/**
- * Asks for new readings of the accounts whose stored one is older than a minute, all at once. The returned
- * function waits for one of them: until the runner stored it, reported that the read failed, or did not start.
- */
-export function renewAccountReadings(
-  ctx: QuotaEnsureContext,
-  input: {
-    readonly teamId: string;
-    readonly machineId: string;
-    readonly vendor: AccountVendor;
-    readonly accountIds: readonly string[];
-  },
-): (accountId: string) => Promise<void> {
-  const settled = async () => {};
-  if (input.vendor !== 'antigravity') return settled;
-  const stored = () => {
-    const row = ctx.db
-      .select({ capabilities: machine.capabilities })
-      .from(machine)
-      .where(and(eq(machine.id, input.machineId), eq(machine.teamId, input.teamId)))
-      .get();
-    const accounts = parseStoredCapabilities(row?.capabilities)?.accounts?.antigravity?.accounts;
-    return new Map(accounts?.map((entry) => [entry.id, entry]));
-  };
-  const askedAt = Date.now();
-  const before = stored();
-  const stale = input.accountIds.filter(
-    (id) => askedAt - (before.get(id)?.usage?.updatedAt ?? 0) >= READING_MAX_AGE_MS,
-  );
-  const sent = ensureFreshAntigravityQuota(ctx, {
-    teamId: input.teamId,
-    machineIds: [input.machineId],
-    accountIds: stale,
-    vendor: 'antigravity',
-    trigger: 'manual_refresh',
-  });
-  if (sent.dispatched === 0) return settled;
-  return async (accountId) => {
-    if (!stale.includes(accountId)) return;
-    const old = before.get(accountId);
-    while (Date.now() - askedAt < READING_TIMEOUT_MS) {
-      const entry = stored().get(accountId);
-      if ((entry?.usage?.updatedAt ?? 0) > (old?.usage?.updatedAt ?? 0)) return;
-      const sync = entry?.quotaSync;
-      const tried = (sync?.lastAttemptAt ?? 0) > (old?.quotaSync?.lastAttemptAt ?? 0);
-      if (tried && sync?.refreshing !== true) return;
-      if (!tried && !sync?.refreshing && Date.now() - askedAt >= READING_START_TIMEOUT_MS) return;
-      await new Promise((resolve) => setTimeout(resolve, READING_POLL_MS));
-    }
-  };
 }
 
 const WAITING_READING_MAX_AGE_MS = 10 * 60_000;

@@ -76,10 +76,38 @@ test("taskStanding includes recovery time and distinguishes armed vs disarmed qu
   expect(quotaResumeArmed(armedTodo)).toBe(true);
   expect(quotaResumeArmed(disarmedTodo)).toBe(false);
   expect(quotaResumeTime(armedTodo).length).toBeGreaterThan(0);
+  expect(quotaResumeTime(armedTodo)).toMatch(/今天|明天|周[日一二三四五六]|Today|Tomorrow/);
+  expect(quotaResumeTime(armedTodo)).toMatch(/还有|left/);
   expect(taskStanding(armedTodo)).toContain(quotaResumeTime(armedTodo));
   expect(taskStanding(armedTodo)).toContain("自动继续");
   expect(taskStanding(disarmedTodo)).toContain(quotaResumeTime(disarmedTodo));
   expect(taskStanding(disarmedTodo)).not.toContain("自动继续");
+
+  const fixedNow = new Date(2027, 0, 2, 10, 0, 0).getTime();
+  const sameDay = {
+    id: "t-same-day",
+    title: "Same day",
+    phase: "building",
+    quotaWait: {
+      kind: "quota",
+      providerId: "claude",
+      probeAt: fixedNow + 90 * 60_000,
+      userResumeAt: fixedNow + 90 * 60_000,
+    },
+  } as CairnTodo;
+  const nextDay = {
+    id: "t-next-day",
+    title: "Next day",
+    phase: "building",
+    quotaWait: {
+      kind: "quota",
+      providerId: "claude",
+      probeAt: new Date(2027, 0, 3, 9, 0, 0).getTime(),
+      userResumeAt: new Date(2027, 0, 3, 9, 0, 0).getTime(),
+    },
+  } as CairnTodo;
+  expect(quotaResumeTime(sameDay, fixedNow)).toBe("今天 11:30（还有 1时30分）");
+  expect(quotaResumeTime(nextDay, fixedNow)).toBe("明天 09:00（还有 23时）");
 });
 
 test("quota-paused task shows recovery time and lets the user cancel and re-enable auto-resume", async () => {

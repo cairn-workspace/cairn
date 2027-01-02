@@ -11,6 +11,7 @@ import {
   type StepActivity,
 } from '@cairn/shared';
 import { otlpTraceIdOfStep } from '@cairn/shared/otel';
+import { classifyPromptCacheTurn } from '@cairn/shared/prompt-cache-audit';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { noteModelFailure } from '../../../accounts/providers/model-liveness.js';
 import {
@@ -49,8 +50,8 @@ import { createAskUserProgressTracker, resolveHotHoldRecoveryPrompt } from './as
 import {
   applyReadyShadowSwap,
   compactAfterOverflow,
+  resolveModelCacheTtlMs,
   scheduleBackgroundCompaction,
-  schedulePreTtlIdleCompaction,
 } from './compaction.js';
 import { useModelChangeSummary } from './model-change-summary.js';
 import { buildNativeToolAuditCard, isNativeNonMcpToolCall } from './native-tool-audit.js';
@@ -63,8 +64,8 @@ import {
   isThinkingSignatureMismatchError,
 } from './prompts.js';
 import {
+  buildCoordinatorPrefixSnapshot,
   clearBackgroundCompactionTimer,
-  clearIdleCompactionTimer,
   moveThreadToAccount,
   recordCoordinatorUsage,
   reopenFreshSession,
@@ -89,7 +90,6 @@ export async function executeTurn(
   input: CoordinatorTurnInput,
   timing?: { readonly coldOpen: boolean; readonly sessionOpenMs: number },
 ): Promise<CoordinatorTurnResult> {
-  clearIdleCompactionTimer(state, managed);
   clearBackgroundCompactionTimer(state, managed);
   let suppressTextStream = input.suppressTextStream === true;
   const promptText = formatTurnPrompt(input);
@@ -1141,6 +1141,27 @@ export async function executeTurn(
     const suggestedReplies = repliesTail.take();
     const droppedSuggestedRepliesCount = repliesTail.takeDroppedCount();
     const summaryTokenUsage = buildMessageTokenUsage(turnUsage);
+    if (summaryTokenUsage.total > 0) {
+      const currSnapshot = buildCoordinatorPrefixSnapshot(managed, nowMs());
+      const prevSnapshot = state.lastCacheAuditSnapshotByThread.get(managed.threadId) ?? null;
+      state.cacheAudit.record(
+        classifyPromptCacheTurn({
+          prev: prevSnapshot,
+          curr: currSnapshot,
+          ttlMs: resolveModelCacheTtlMs(state, managed),
+          usage: {
+            input: turnUsage.input,
+            cacheRead: turnUsage.cacheRead,
+            cacheWrite: turnUsage.cacheWrite,
+          },
+          scope: 'coordinator',
+          conversationId: managed.sessionId,
+          threadId: managed.threadId,
+          ...(input.messageId !== undefined ? { stepId: input.messageId } : {}),
+        }),
+      );
+      state.lastCacheAuditSnapshotByThread.set(managed.threadId, currSnapshot);
+    }
     return {
       sessionId: managed.sessionId,
       runtimeSessionId: managed.live.runtimeSessionId,
@@ -1180,8 +1201,6 @@ export async function executeTurn(
     ) {
       if (managed.compactDue) {
         scheduleBackgroundCompaction(state, managed);
-      } else {
-        schedulePreTtlIdleCompaction(state, managed);
       }
     }
     void state.ops.drainQueue(managed);

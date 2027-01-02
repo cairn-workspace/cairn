@@ -557,7 +557,6 @@ export async function terminateChildProcessTree(
             waitExited,
             new Promise<void>((resolve) => {
               timer = setTimeout(resolve, graceMs);
-              timer.unref?.();
             }),
           ]);
         } finally {
@@ -578,12 +577,10 @@ export async function terminateChildProcessTree(
       if (!alreadyExited()) {
         signalPosixTree(child, 'SIGKILL');
         postKillTimer = setTimeout(() => resolvePostKill?.(), postKillWaitMs);
-        postKillTimer.unref?.();
       } else {
         resolvePostKill?.();
       }
     }, graceMs);
-    escalate.unref?.();
     try {
       await Promise.race([waitExited, postKillFallback]);
     } finally {
@@ -607,11 +604,16 @@ function isPosixProcessGroupAlive(pid: number): boolean {
 async function waitForPosixProcessGroupExit(pid: number, timeoutMs: number): Promise<boolean> {
   const deadline = Date.now() + Math.max(0, timeoutMs);
   while (isPosixProcessGroupAlive(pid)) {
-    if (Date.now() >= deadline) return false;
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, 25);
-      timer.unref?.();
-    });
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) return false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, Math.min(25, remainingMs));
+      });
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
   }
   return true;
 }

@@ -8,7 +8,6 @@ import { eq } from 'drizzle-orm';
 import { expect, onTestFinished, test } from 'vitest';
 import { applyOarQuotaWait, sweepQuotaWaitSteps } from '../src/accounts/providers/quota-wait.js';
 import { chiefMessage, chiefThread, coordinatorInput, machine, session } from '../src/db/schema.js';
-import { renewAccountReadings } from '../src/machines/machine-account-quota-ensure-fresh.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { sweepCoordinatorQuotaRetries } from '../src/runtime/coordinator/coordinator-quota-resume.js';
 import { ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
@@ -255,43 +254,4 @@ test('a reading from before the failure does not restart a chat', () => {
   chat.sweep(now);
   expect(chat.rerun()).toBe(0);
   expect(w.asked).toEqual([['a']]);
-});
-
-test('a read for one account waits only as long as its runner works on it', async () => {
-  const now = Date.now();
-  const w = world([account('a', 100, now - 2 * MIN), account('b', 100, now - 30_000)]);
-  const wait = renewAccountReadings(w.s.ctx, {
-    teamId: w.s.team.id,
-    machineId: w.machineId,
-    vendor: 'antigravity',
-    accountIds: ['a', 'b'],
-  });
-  expect(w.asked).toEqual([['a']]);
-  await wait('b');
-
-  const reading = { refreshing: true, lastAttemptAt: now + 1 };
-  w.read([account('a', 100, now - 2 * MIN, { quotaSync: reading }), account('b', 100, now)]);
-  let done = false;
-  const waited = wait('a').then(() => {
-    done = true;
-  });
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  expect(done).toBe(false);
-  w.read([
-    account('a', 100, now - 2 * MIN, { quotaSync: { ...reading, refreshing: false } }),
-    account('b', 100, now),
-  ]);
-  await waited;
-});
-
-test('only Antigravity accounts are read on request', () => {
-  const now = Date.now();
-  const w = world([account('a', 100, now - 2 * MIN)]);
-  renewAccountReadings(w.s.ctx, {
-    teamId: w.s.team.id,
-    machineId: w.machineId,
-    vendor: 'codex',
-    accountIds: ['a'],
-  });
-  expect(w.asked).toEqual([]);
 });

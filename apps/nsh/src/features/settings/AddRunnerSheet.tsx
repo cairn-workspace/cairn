@@ -1,4 +1,4 @@
-import { effect, openUrl, signal, Text, untracked, View } from "nsh";
+import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 import {
   confirmMachineEnrollment,
@@ -36,24 +36,58 @@ export function AddRunnerSheet(props: { open: boolean; onClose: () => void }) {
   const tailnetPeers = signal<TailnetPeerInfo[]>([]);
   const tailnetJobs = signal<TailnetBootstrapJobInfo[]>([]);
   const tailnetLoading = signal(false);
-  const bootstrappingPeerId = signal("");
+  const startingPeerId = signal("");
+  const peerErrors = signal<Record<string, string>>({});
   const approveCode = signal("");
   const approvingCode = signal(false);
+  const openedConsentKeys = new Set<string>();
+  let tailnetInFlight = false;
+  let openGeneration = 0;
+
+  const isActiveJob = (job: TailnetBootstrapJobInfo | null | undefined): boolean =>
+    job?.status === "installing" || job?.status === "enrolling" || job?.status === "starting";
+
+  const openConsentOnce = (job: TailnetBootstrapJobInfo | null | undefined) => {
+    if (!isActiveJob(job) || !job?.consentUrl) return;
+    const key = `${job.id}:${job.consentUrl}`;
+    if (openedConsentKeys.has(key)) return;
+    openedConsentKeys.add(key);
+    void openUrl(job.consentUrl);
+  };
 
   const loadTailnet = (showSpinner = true) => {
     const host = hostConfig();
-    if (!host) return;
+    if (!host || (!showSpinner && tailnetInFlight)) return;
+    const gen = openGeneration;
+    tailnetInFlight = true;
     if (showSpinner) tailnetLoading.set(true);
     void fetchTailnetPeers(host)
       .then((res) => {
+        if (gen !== openGeneration) return;
+        const prevActivePeers = new Set(
+          tailnetJobs()
+            .filter((j) => isActiveJob(j))
+            .map((j) => j.peerId),
+        );
+        const nextJobs = Array.isArray(res.jobs) ? res.jobs : [];
         tailnetPeers.set(res.peers);
-        tailnetJobs.set(Array.isArray(res.jobs) ? res.jobs : []);
+        tailnetJobs.set(nextJobs);
+        for (const job of nextJobs) openConsentOnce(job);
+        const becameOnline =
+          prevActivePeers.size > 0 &&
+          (nextJobs.some((j) => prevActivePeers.has(j.peerId) && j.status === "online") ||
+            res.peers.some((peer) => prevActivePeers.has(peer.id) && peer.enrolledMachineId !== null));
+        if (becameOnline) void refreshBootstrapQuiet();
       })
       .catch(() => {
+        if (gen !== openGeneration || !showSpinner) return;
         tailnetPeers.set([]);
         tailnetJobs.set([]);
       })
-      .finally(() => tailnetLoading.set(false));
+      .finally(() => {
+        tailnetInFlight = false;
+        if (gen === openGeneration) tailnetLoading.set(false);
+      });
   };
 
   const prepareAdd = () => {
@@ -62,6 +96,7 @@ export function AddRunnerSheet(props: { open: boolean; onClose: () => void }) {
     pickedOrigin.set(initial[0]?.origin ?? "");
     addTab.set("desktop");
     approveCode.set("");
+    peerErrors.set({});
     const host = hostConfig();
     if (!host) return;
     resolvingRoute.set(true);
@@ -87,7 +122,23 @@ export function AddRunnerSheet(props: { open: boolean; onClose: () => void }) {
   };
 
   effect(() => {
-    if (props.open) untracked(prepareAdd);
+    if (props.open) {
+      openGeneration += 1;
+      openedConsentKeys.clear();
+      untracked(prepareAdd);
+    } else {
+      openGeneration += 1;
+    }
+  });
+
+  effect(() => {
+    const shouldPoll =
+      props.open && (Boolean(startingPeerId()) || tailnetJobs().some((j) => isActiveJob(j)));
+    if (!shouldPoll) return;
+    const timer = setInterval(() => {
+      loadTailnet(false);
+    }, 1500);
+    cleanup(() => clearInterval(timer));
   });
 
   const activeCandidate = () =>
@@ -122,15 +173,20 @@ export function AddRunnerSheet(props: { open: boolean; onClose: () => void }) {
   const bootstrapPeer = async (peer: TailnetPeerInfo) => {
     const host = hostConfig();
     if (!host) return;
-    bootstrappingPeerId.set(peer.id);
+    startingPeerId.set(peer.id);
+    peerErrors.set({ ...peerErrors(), [peer.id]: "" });
     try {
-      await startTailnetBootstrapJob(host, { peerId: peer.id });
-      showToast(t("machinesSec.connectStarted", { name: peer.name }));
+      const job = await startTailnetBootstrapJob(host, { peerId: peer.id });
+      if (job && typeof job.id === "string") {
+        tailnetJobs.set([job, ...tailnetJobs().filter((j) => j.id !== job.id)]);
+        openConsentOnce(job);
+      }
       loadTailnet(false);
     } catch (err) {
-      showToast(t("machinesSec.connectFailed", { message: err instanceof Error ? err.message : String(err) }));
+      const message = err instanceof Error ? err.message : String(err);
+      peerErrors.set({ ...peerErrors(), [peer.id]: message });
     } finally {
-      bootstrappingPeerId.set("");
+      startingPeerId.set("");
     }
   };
 
@@ -170,18 +226,34 @@ export function AddRunnerSheet(props: { open: boolean; onClose: () => void }) {
             </If>
             <Each of={tailnetPeers()} key={(p) => p.id}>
               {(p) => {
-                const canAdd = () => p().readiness === "ready" && p().enrolledMachineId === null;
                 const latestJob = () => tailnetJobs().find((j) => j.peerId === p().id) ?? null;
+                const isConnected = () => p().enrolledMachineId !== null || latestJob()?.status === "online";
+                const canAdd = () => p().readiness === "ready" && !isConnected();
+                const connecting = () => startingPeerId() === p().id || isActiveJob(latestJob());
+                const consentUrl = () => (isActiveJob(latestJob()) ? (latestJob()?.consentUrl ?? null) : null);
+                const failureText = () => {
+                  const localErr = peerErrors()[p().id];
+                  if (localErr) return localErr;
+                  const job = latestJob();
+                  if (job && (job.status === "failed" || job.status === "interrupted")) {
+                    return job.message || t("machinesSec.connectFailed", { message: job.status });
+                  }
+                  return "";
+                };
                 const badge = () =>
-                  p().enrolledMachineId !== null
+                  isConnected()
                     ? t("machinesSec.connectedBadge")
-                    : p().readiness === "ready"
-                      ? t("machinesSec.tailnetCanAdd")
-                      : p().readiness === "needs-ssh"
-                        ? t("machinesSec.tailnetNeedSsh")
-                        : p().readiness === "offline"
-                          ? t("machinesSec.offline")
-                          : t("machinesSec.tailnetManual");
+                    : consentUrl()
+                      ? t("machinesSec.tailnetAwaitingApproval")
+                      : connecting()
+                        ? t("machinesSec.tailnetConnecting")
+                        : p().readiness === "ready"
+                          ? t("machinesSec.tailnetCanAdd")
+                          : p().readiness === "needs-ssh"
+                            ? t("machinesSec.tailnetNeedSsh")
+                            : p().readiness === "offline"
+                              ? t("machinesSec.offline")
+                              : t("machinesSec.tailnetManual");
                 const subtitle = () =>
                   `${p().os}${p().address ? ` · ${p().address}` : ""} · ${badge()}`;
                 return (
@@ -195,29 +267,29 @@ export function AddRunnerSheet(props: { open: boolean; onClose: () => void }) {
                         <ClippedText class="text-[13px] font-medium text-foreground" text={p().name} />
                         <ClippedText class="text-[12px] text-muted-foreground" text={subtitle()} />
                       </View>
-                      <If when={latestJob()?.consentUrl}>
+                      <If when={Boolean(consentUrl())}>
                         <MacButton
                           testID={`tailnet-consent-${p().id}`}
                           label={t("machinesSec.tailnetConsentBtn")}
                           onPress={() => {
-                            const url = latestJob()?.consentUrl;
+                            const url = consentUrl();
                             if (url) void openUrl(url);
                           }}
                         />
                       </If>
-                      <If when={canAdd() && !latestJob()?.consentUrl}>
+                      <If when={canAdd() && !consentUrl()}>
                         <MacButton
                           testID={`tailnet-add-${p().id}`}
-                          label={t("machinesSec.oneClickConnect")}
-                          busy={bootstrappingPeerId() === p().id}
-                          disabled={Boolean(bootstrappingPeerId())}
+                          label={connecting() ? t("machinesSec.tailnetConnecting") : t("machinesSec.oneClickConnect")}
+                          busy={connecting()}
+                          disabled={connecting()}
                           onPress={() => void bootstrapPeer(p())}
                         />
                       </If>
                     </View>
-                    <If when={latestJob()?.status === "failed" && Boolean(latestJob()?.message)}>
-                      <Text class="pl-6 text-[11px] text-status-waiting">
-                        {latestJob()?.message ?? ""}
+                    <If when={Boolean(failureText())}>
+                      <Text testID={`tailnet-error-${p().id}`} class="pl-6 text-[11px] text-status-waiting">
+                        {failureText()}
                       </Text>
                     </If>
                   </View>

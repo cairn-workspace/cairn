@@ -557,8 +557,19 @@ export function ComputerLive(props: {
                   <View
                     testID={`browser-tab-wrap-${tab().id}`}
                     style={{ borderCurve: "continuous", minWidth: compactBar() ? 42 : 68, maxWidth: 152 }}
-                    class={`h-7 flex-1 flex-row items-center gap-0.5 rounded-full active:bg-foreground/[0.14] ${compactBar() ? "pl-1.5 pr-0.5" : "pl-2.5 pr-1"} ${FILL.idle}`}
+                    class={`h-7 flex-1 flex-row items-center gap-0.5 rounded-full active:bg-foreground/[0.14] ${compactBar() ? "pl-0.5 pr-1.5" : "pl-1 pr-2.5"} ${FILL.idle}`}
                   >
+                    <NativeTooltip text={t("computerLive.closeTab")} placement="bottom">
+                      <Button
+                        testID={`browser-tab-close-${tab().id}`}
+                        accessibilityLabel={t("computerLive.closeTab")}
+                        disabled={navAction.pending()}
+                        onPress={() => runNav("tab_close", undefined, tab().id)}
+                        class={`shrink-0 items-center justify-center rounded-full active:bg-foreground/[0.14] ${compactBar() ? "h-4 w-4" : "h-5 w-5"} ${FILL.idle}`}
+                      >
+                        <Icon name="close" size={12} tone="muted" />
+                      </Button>
+                    </NativeTooltip>
                     <NativeTooltip text={tab().title} placement="bottom" class="min-w-0 flex-1">
                       <Button
                         testID={`browser-tab-${tab().id}`}
@@ -576,17 +587,6 @@ export function ComputerLive(props: {
                         >
                           {tab().title}
                         </Text>
-                      </Button>
-                    </NativeTooltip>
-                    <NativeTooltip text={t("computerLive.closeTab")} placement="bottom">
-                      <Button
-                        testID={`browser-tab-close-${tab().id}`}
-                        accessibilityLabel={t("computerLive.closeTab")}
-                        disabled={navAction.pending()}
-                        onPress={() => runNav("tab_close", undefined, tab().id)}
-                        class={`shrink-0 items-center justify-center rounded-full active:bg-foreground/[0.14] ${compactBar() ? "h-4 w-4" : "h-5 w-5"} ${FILL.idle}`}
-                      >
-                        <Icon name="close" size={12} tone="muted" />
                       </Button>
                     </NativeTooltip>
                   </View>
