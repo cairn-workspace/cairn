@@ -417,32 +417,42 @@ test("browser toolbar shows blank-page hint on fresh browser, validates URLs, an
   await auto.app.waitFor("browser-tab-t2");
   await auto.app.waitFor("browser-blank-overlay");
 
-  // Both inactive (t1) and active (t2) tabs must align their close button to the left.
+  // Both tabs show their site icon and overlap the hover-only close button in the exact same left slot.
+  const tab1Icon = auto.app.layout("browser-tab-icon-t1");
   const tab1Button = auto.app.layout("browser-tab-t1");
   const tab1Close = auto.app.layout("browser-tab-close-t1");
+  const tab2Icon = auto.app.layout("browser-tab-icon-t2");
   const tab2Close = auto.app.layout("browser-tab-close-t2");
   const urlInput = auto.app.layout("browser-url-input");
+  expect(tab1Icon).not.toBeNull();
   expect(tab1Close).not.toBeNull();
   expect(tab1Button).not.toBeNull();
+  expect(tab2Icon).not.toBeNull();
   expect(tab2Close).not.toBeNull();
   expect(urlInput).not.toBeNull();
   expect(tab1Close!.x).toBeLessThan(tab1Button!.x);
+  expect(Math.abs((tab1Close!.x + tab1Close!.width / 2) - (tab1Icon!.x + tab1Icon!.width / 2))).toBeLessThanOrEqual(1);
   expect(tab2Close!.x).toBeLessThan(urlInput!.x);
+  expect(Math.abs((tab2Close!.x + tab2Close!.width / 2) - (tab2Icon!.x + tab2Icon!.width / 2))).toBeLessThanOrEqual(1);
 
   await auto.app.press("browser-tab-t1");
   await auto.app.waitUntil(() => auto.browserActions().length === 9);
   expect(auto.browserActions()[8]).toEqual({ action: "tab_select", target: "t1" });
 
+  await auto.app.hover("browser-tab-wrap-t2");
   await auto.app.press("browser-tab-close-t2");
   await auto.app.waitUntil(() => auto.browserActions().length === 10);
   expect(auto.browserActions()[9]).toEqual({ action: "tab_close", target: "t2" });
   await auto.app.waitUntil(() => !auto.app.shows("browser-tab-t2"));
+  // With only one tab left, the close button is not rendered at all.
+  expect(auto.app.shows("browser-tab-close-t1")).toBe(false);
 
   // Dedicated shortcut Option+Cmd+T opens a new browser tab instead of hijacking global Cmd+T.
   await auto.app.keyboard.press("mod+alt+t");
   await auto.app.waitUntil(() => auto.browserActions().length === 11);
   expect(auto.browserActions()[10]).toEqual({ action: "tab_new" });
   await auto.app.waitFor("browser-tab-t3");
+  await auto.app.hover("browser-tab-t3");
   await auto.app.press("browser-tab-close-t3");
   await auto.app.waitUntil(() => auto.browserActions().length === 12);
   await auto.app.waitUntil(() => !auto.app.shows("browser-tab-t3"));

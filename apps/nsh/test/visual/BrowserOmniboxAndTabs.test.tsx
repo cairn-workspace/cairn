@@ -100,41 +100,34 @@ test("browser omnibox search and tab close button positions", async () => {
 
   await app.press("browser-tab-new");
   await app.waitFor("browser-tab-t2");
-  await app.wait(350);
-
-  const layout = {
-    toolbar: app.layout("browser-toolbar"),
-    tab1Wrap: app.layout("browser-tab-wrap-t1"),
-    tab1Button: app.layout("browser-tab-t1"),
-    tab1Close: app.layout("browser-tab-close-t1"),
-    tab2Wrap: app.layout("browser-tab-t2"),
-    tab2Close: app.layout("browser-tab-close-t2"),
-    urlInput: app.layout("browser-url-input"),
-    reload: app.layout("browser-nav-reload"),
-    tabNew: app.layout("browser-tab-new"),
-  };
-  console.log("[tab-layout]", JSON.stringify(layout));
+  await app.hover("browser-nav-back");
+  await app.wait(300);
 
   await captureStep(app.window("main"), "03-two-tabs-compact", {
-    label: "新建第二个标签页（默认右栏宽度）",
+    label: "新建第二个标签页 · 正常态（默认右栏：均显示图标，无 ×）",
   });
 
   await app.press("right-expand-btn");
+  await app.hover("browser-nav-back");
   await app.wait(400);
-  const expandedLayout = {
-    toolbar: app.layout("browser-toolbar"),
-    tab1Wrap: app.layout("browser-tab-wrap-t1"),
-    tab1Button: app.layout("browser-tab-t1"),
-    tab1Close: app.layout("browser-tab-close-t1"),
-    tab2Wrap: app.layout("browser-tab-t2"),
-    tab2Close: app.layout("browser-tab-close-t2"),
-    urlInput: app.layout("browser-url-input"),
-    reload: app.layout("browser-nav-reload"),
-    tabNew: app.layout("browser-tab-new"),
-  };
-  console.log("[tab-layout-expanded]", JSON.stringify(expandedLayout));
 
   await captureStep(app.window("main"), "04-two-tabs-expanded", {
-    label: "新建第二个标签页（展开全宽顶栏）",
+    label: "新建第二个标签页 · 正常态（展开全宽：均显示图标，无 ×）",
+  });
+
+  await app.hover("browser-tab-wrap-t1");
+  await app.waitFor("browser-tab-close-t1");
+  await app.wait(250);
+
+  await captureStep(app.window("main"), "05-two-tabs-hover-t1", {
+    label: "Hover 左侧标签 t1：仅 t1 图标替换为左侧 ×",
+  });
+
+  await app.hover("browser-tab-t2");
+  await app.waitFor("browser-tab-close-t2");
+  await app.wait(250);
+
+  await captureStep(app.window("main"), "06-two-tabs-hover-t2", {
+    label: "Hover 右侧激活标签 t2：t1 恢复图标，仅 t2 显示左侧 ×",
   });
 });
