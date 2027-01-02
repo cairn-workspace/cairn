@@ -7,8 +7,6 @@ export const COORDINATOR_ROLE_PROFILE: RoleProfile = Object.freeze({
   canDispatchTasks: true,
   canAskOwner: true,
   canMutateDurableState: true,
-  canSpawnSubworker: false,
-  maxSubworkerDepth: 0,
   allowedTrustTiers: Object.freeze(['read_only', 'owner_interaction', 'state_mutation'] as const),
   maxTurns: null,
 });

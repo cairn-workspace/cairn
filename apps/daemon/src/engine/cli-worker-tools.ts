@@ -294,7 +294,6 @@ export function createOarHostTools(
   machineTools?: MachineToolService,
   options?: {
     role?: AgentRole;
-    depth?: number;
     readOnly?: boolean;
     connectorTools?: readonly WorkerConnectorToolDescriptor[];
   },
@@ -302,12 +301,7 @@ export function createOarHostTools(
   const role: AgentRole = options?.role ?? 'worker';
   const roleProfile = getRoleProfile(
     role,
-    options?.depth !== undefined || options?.readOnly !== undefined
-      ? {
-          ...(options.depth !== undefined ? { depth: options.depth } : {}),
-          ...(options.readOnly !== undefined ? { readOnly: options.readOnly } : {}),
-        }
-      : undefined,
+    options?.readOnly !== undefined ? { readOnly: options.readOnly } : undefined,
   );
   if (!roleProfile.supportsHostTools) {
     return [];

@@ -28,21 +28,21 @@ describe('issue #8184: unified RoleProfile and HostToolsKernel', () => {
 
     expect(coordPolicy.allowRefusedDisallowedTools).toBe(false);
 
-    const childWorkerPolicy = resolveRuntimeToolPolicy(
+    const readOnlyWorkerPolicy = resolveRuntimeToolPolicy(
       'claude',
-      getRoleProfile('worker', { depth: 1 }),
+      getRoleProfile('worker', { readOnly: true }),
     );
-    expect(childWorkerPolicy.disallowedTools).toContain('CronCreate');
-    expect(childWorkerPolicy.role).toBe('worker');
-    expect(childWorkerPolicy.readOnly).toBe(false);
-    expect(childWorkerPolicy.allowRefusedDisallowedTools).toBe(true);
+    expect(readOnlyWorkerPolicy.disallowedTools).toContain('CronCreate');
+    expect(readOnlyWorkerPolicy.role).toBe('worker');
+    expect(readOnlyWorkerPolicy.readOnly).toBe(true);
+    expect(readOnlyWorkerPolicy.allowRefusedDisallowedTools).toBe(true);
 
-    const idempotentHelperPolicy = resolveRuntimeToolPolicy(
+    const idempotentWorkerPolicy = resolveRuntimeToolPolicy(
       'claude',
-      getRoleProfile('worker', { depth: 1 }),
-      childWorkerPolicy.sessionDisallowedTools,
+      getRoleProfile('worker', { readOnly: true }),
+      readOnlyWorkerPolicy.sessionDisallowedTools,
     );
-    expect(idempotentHelperPolicy.allowRefusedDisallowedTools).toBe(true);
+    expect(idempotentWorkerPolicy.allowRefusedDisallowedTools).toBe(true);
 
     const sideChatPolicy = resolveRuntimeToolPolicy('claude', getRoleProfile('side_chat'));
     expect(sideChatPolicy.readOnly).toBe(true);
@@ -79,7 +79,7 @@ describe('issue #8184: unified RoleProfile and HostToolsKernel', () => {
   test('HostToolsKernel provides uniform tools, resources, allowlist filtering, and resetOpenReadiness across Unix and HTTP', async () => {
     let calls = 0;
     const kernel = createHostToolsKernel({
-      roleProfile: getRoleProfile('worker', { depth: 1 }),
+      roleProfile: getRoleProfile('worker'),
       tools: [
         {
           name: 'read_context',
