@@ -35,7 +35,6 @@ import {
 } from '@cairn/shared';
 import { workerBrowserScopeKey } from '@cairn/shared/agent-browser-session';
 import { nodeExecPath } from '@cairn/shared/node-exec-path';
-import { readDeviceKey } from '@cairn/shared/runner-credential';
 import { prepareFileAttachment } from '../machine/attach-file.js';
 import {
   abortableSleep,
@@ -43,7 +42,7 @@ import {
   TRANSIENT_MACHINE_HTTP_STATUSES,
 } from '../machine/client.js';
 import type { DaemonConfig } from '../machine/config.js';
-import { RunnerAccess } from '../machine/credential.js';
+import { type RunnerAccessStart, startRunnerAccess } from '../machine/credential.js';
 import { loadMachineJson, type StatePaths } from '../machine/state.js';
 import type { MachineToolService } from '../machine/tools/service.js';
 import { withRunnerProgram } from '../sync/mcp-programs.js';
@@ -209,24 +208,26 @@ export function workerToolTransport(
   paths: StatePaths,
   fetchBase: typeof fetch = fetch,
 ): WorkerToolTransport {
-  let access: RunnerAccess | undefined;
+  let cachedKey = '';
+  let accessPromise: Promise<RunnerAccessStart> | undefined;
   return {
     async post<T>(path: string, body: unknown): Promise<T> {
       const machine = loadMachineJson(paths);
       if (machine === null) throw new Error('the runner is not enrolled; host tools cannot post');
-      const key = readDeviceKey(paths.home);
-      let token = machine.token ?? '';
-      let fetchImpl: typeof fetch = fetchBase;
-      if (key !== undefined) {
-        access ??= new RunnerAccess({
+      const nextKey = `${machine.machineId}\0${machine.token ?? ''}`;
+      if (accessPromise === undefined || cachedKey !== nextKey) {
+        cachedKey = nextKey;
+        accessPromise = startRunnerAccess({
+          home: paths.home,
           origin: config.serverUrl,
           machineId: machine.machineId,
-          key,
+          pairingToken: machine.token,
           fetchImpl: fetchBase,
         });
-        token = access.bearerHint();
-        fetchImpl = access.fetch(fetchBase);
       }
+      const started = await accessPromise;
+      const token = started.kind === 'device-key' ? started.access.bearerHint() : started.token;
+      const fetchImpl = started.kind === 'device-key' ? started.access.fetch(fetchBase) : fetchBase;
       const response = await fetchImpl(new URL(path, config.serverUrl), {
         method: 'POST',
         headers: {

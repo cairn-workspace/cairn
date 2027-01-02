@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { ensureDeviceKey } from '@cairn/shared/runner-credential';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createOarHostTools,
@@ -9,6 +10,7 @@ import {
   hostToolsRunnerCommand,
   nodeCliArgv,
   resolveDaemonMcpBridgeScript,
+  workerToolTransport,
 } from '../src/engine/cli-worker-tools.js';
 import { statePaths } from '../src/machine/state.js';
 
@@ -444,5 +446,100 @@ describe('cli-worker-tools', () => {
       maxConsecutiveErrors: 3,
       note: 'wake when file appears',
     });
+  });
+
+  it('workerToolTransport falls back to machine pairing token when local device key is unbound', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'cairn-worker-transport-fallback-'));
+    dirs.push(home);
+    const paths = statePaths(home);
+    ensureDeviceKey(home);
+    const pairTok = 'a'.repeat(64);
+    writeFileSync(
+      paths.machineJson,
+      JSON.stringify({
+        machineId: 'm-unbound',
+        teamId: '01234567-89ab-4cde-8f01-23456789abcd',
+        serverUrl: 'http://127.0.0.1:9999',
+        token: pairTok,
+      }),
+    );
+    const authHeaders: string[] = [];
+    const fetchMock: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/machine/credential/bind')) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 });
+      }
+      if (url.endsWith('/api/machine/credential/challenge')) {
+        return new Response(JSON.stringify({ challenge: 'chal-1' }), { status: 200 });
+      }
+      if (url.endsWith('/api/machine/credential/token')) {
+        return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 });
+      }
+      const auth = new Headers(init?.headers).get('authorization') ?? '';
+      authHeaders.push(auth);
+      if (auth === `Bearer ${pairTok}`) {
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 });
+    };
+    const transport = workerToolTransport(
+      { serverUrl: 'http://127.0.0.1:9999' } as Parameters<typeof workerToolTransport>[0],
+      paths,
+      fetchMock,
+    );
+    await expect(
+      transport.post('/api/machine/oar/credential', { sessionId: 's-1' }),
+    ).resolves.toEqual({ ok: true });
+    expect(authHeaders).toEqual([`Bearer ${pairTok}`]);
+  });
+
+  it('workerToolTransport upgrades to minted access token when device key binds', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'cairn-worker-transport-bound-'));
+    dirs.push(home);
+    const paths = statePaths(home);
+    ensureDeviceKey(home);
+    const pairTok = 'b'.repeat(64);
+    writeFileSync(
+      paths.machineJson,
+      JSON.stringify({
+        machineId: 'm-bound',
+        teamId: '01234567-89ab-4cde-8f01-23456789abcd',
+        serverUrl: 'http://127.0.0.1:9999',
+        token: pairTok,
+      }),
+    );
+    const authHeaders: string[] = [];
+    const fetchMock: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/machine/credential/bind')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (url.endsWith('/api/machine/credential/challenge')) {
+        return new Response(JSON.stringify({ challenge: 'chal-1' }), { status: 200 });
+      }
+      if (url.endsWith('/api/machine/credential/token')) {
+        return new Response(JSON.stringify({ token: 'cmt1.minted_tok', expiresInMs: 3_600_000 }), {
+          status: 200,
+        });
+      }
+      const auth = new Headers(init?.headers).get('authorization') ?? '';
+      authHeaders.push(auth);
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    const transport = workerToolTransport(
+      { serverUrl: 'http://127.0.0.1:9999' } as Parameters<typeof workerToolTransport>[0],
+      paths,
+      fetchMock,
+    );
+    await expect(
+      transport.post('/api/machine/oar/credential', { sessionId: 's-2' }),
+    ).resolves.toEqual({ ok: true });
+    expect(authHeaders).toEqual(['Bearer cmt1.minted_tok']);
   });
 });

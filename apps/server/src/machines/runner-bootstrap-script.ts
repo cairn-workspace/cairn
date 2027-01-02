@@ -53,13 +53,13 @@ export function buildRunnerBootstrapScript(input: {
   const pollSecret = shellQuote(input.pollSecret);
   const _peerName = shellQuote(input.peerName);
   const wrapper = shellQuote(
-    `#!/bin/sh\nPATH="$HOME/.cairn/runtime/current/bin:$PATH"\nCAIRN_UPDATE_FEED_URL=${shellQuote(runnerFeedBase(input.serverUrl))}\nexport CAIRN_UPDATE_FEED_URL\nexec node "$HOME/.cairn/current/dist/cli.mjs" start --foreground --server ${shellQuote(input.serverUrl)} --name ${shellQuote(input.peerName)}\n`,
+    `#!/bin/sh\nPATH="$HOME/.cairn/runtime/current/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"\nexport PATH\nCAIRN_UPDATE_FEED_URL=${shellQuote(runnerFeedBase(input.serverUrl))}\nexport CAIRN_UPDATE_FEED_URL\nexec node "$HOME/.cairn/current/dist/cli.mjs" start --foreground --server ${shellQuote(input.serverUrl)} --name ${shellQuote(input.peerName)}\n`,
   );
   const systemdUnit = shellQuote(
     `[Unit]\nDescription=Cairn Runner\nAfter=network-online.target\n\n[Service]\nExecStart=%h/.cairn/current/start-bootstrap.sh\nRestart=always\nRestartSec=2\nKillMode=mixed\nTimeoutStopSec=600\n\n[Install]\nWantedBy=default.target\n`,
   );
-  const launchdPlist = shellQuote(
-    `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n<key>Label</key><string>com.cairn.runner</string>\n<key>AssociatedBundleIdentifiers</key><array><string>${MACOS_APP_BUNDLE_ID}</string></array>\n<key>ProgramArguments</key><array>\n<string>/bin/sh</string>\n<string>-c</string>\n<string>exec &quot;$HOME/.cairn/current/start-bootstrap.sh&quot;</string>\n</array>\n<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><true/>\n<key>StandardOutPath</key><string>$HOME/.cairn/daemon.log</string>\n<key>StandardErrorPath</key><string>$HOME/.cairn/daemon.log</string>\n</dict>\n</plist>\n`,
+  const launchdPlistScript = shellQuote(
+    `const fs=require("node:fs");const esc=(v)=>v.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;");const log=esc(process.env.HOME+"/.cairn/daemon.log");const xml='<?xml version="1.0" encoding="UTF-8"?>\\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\\n<plist version="1.0">\\n<dict>\\n<key>Label</key><string>com.cairn.runner</string>\\n<key>AssociatedBundleIdentifiers</key><array><string>${MACOS_APP_BUNDLE_ID}</string></array>\\n<key>ProgramArguments</key><array>\\n<string>/bin/sh</string>\\n<string>-c</string>\\n<string>exec &quot;$HOME/.cairn/current/start-bootstrap.sh&quot;</string>\\n</array>\\n<key>RunAtLoad</key><true/>\\n<key>KeepAlive</key><true/>\\n<key>StandardOutPath</key><string>'+log+'</string>\\n<key>StandardErrorPath</key><string>'+log+'</string>\\n</dict>\\n</plist>\\n';fs.writeFileSync(process.argv[1],xml);`,
   );
   return `#!/bin/sh
 set -eu
@@ -150,7 +150,8 @@ elif [ "$os" = Darwin ] && command -v launchctl >/dev/null 2>&1; then
   launch_dir="$HOME/Library/LaunchAgents"
   mkdir -p "$launch_dir"
   plist="$launch_dir/com.cairn.runner.plist"
-  printf '%s' ${launchdPlist} > "$plist"
+  node -e ${launchdPlistScript} "$plist" || fail remote-command
+  launchctl bootout "gui/$(id -u)/com.cairn.runner" >/dev/null 2>&1 || true
   if launchctl bootstrap "gui/$(id -u)" "$plist" >/dev/null 2>&1; then
     service=launchd
   else

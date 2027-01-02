@@ -87,6 +87,8 @@ done
 mkdir -p "$dir/dist"
 : > "$dir/dist/cli.mjs"`,
   );
+  executable(join(bin, 'uname'), 'if [ "$1" = "-m" ]; then echo x86_64; else echo Linux; fi');
+  executable(join(bin, 'launchctl'), 'exit 0');
   executable(join(bin, 'systemctl'), 'exit 0');
   return { home, bin };
 }
@@ -308,5 +310,79 @@ esac`,
     expect(source).toContain(
       `<key>AssociatedBundleIdentifiers</key><array><string>${nsh.id}</string></array>`,
     );
+  });
+
+  test('on macOS, expands and XML-escapes HOME in launchd plist, boots out before bootstrap, and exports standard CLI paths in start-bootstrap.sh', () => {
+    const base = makeTestTempDir('bootstrap-darwin-');
+    const home = join(base, 'u&1');
+    const bin = join(base, 'bin');
+    mkdirSync(bin, { recursive: true });
+    const cairn = join(home, '.cairn');
+    mkdirSync(join(cairn, 'versions', '0.1.991', 'dist'), { recursive: true });
+    writeFileSync(join(cairn, 'versions', '0.1.991', 'dist', 'cli.mjs'), '');
+    writeFileSync(join(cairn, 'versions', '0.1.991', '.complete'), '');
+    writeFileSync(
+      join(cairn, 'machine.json'),
+      JSON.stringify({ machineId: 'machine-1', token: 'token-1' }),
+    );
+    const latest = join(base, 'runner-latest.json');
+    writeFileSync(
+      latest,
+      JSON.stringify({
+        version: '0.1.991',
+        files: {
+          'darwin-arm64': { name: 'cairn-runner-darwin-arm64.tar.gz' },
+          'darwin-x64': { name: 'cairn-runner-darwin-x64.tar.gz' },
+        },
+      }),
+    );
+    const launchctlLog = join(base, 'launchctl.log');
+    executable(join(bin, 'uname'), 'if [ "$1" = "-m" ]; then echo arm64; else echo Darwin; fi');
+    executable(join(bin, 'id'), 'if [ "$1" = "-u" ]; then echo 501; else echo tester; fi');
+    executable(join(bin, 'launchctl'), `printf '%s\\n' "$*" >> ${shellQuote(launchctlLog)}`);
+    executable(
+      join(bin, 'node'),
+      `case "$1" in
+  */cli.mjs) sleep 30; exit 0 ;;
+esac
+exec ${JSON.stringify(process.execPath)} "$@"`,
+    );
+    executable(
+      join(bin, 'curl'),
+      `while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) shift 2 ;;
+    -*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+case "$url" in
+  */runner-latest.json) cat ${shellQuote(latest)} ;;
+esac`,
+    );
+    const result = spawnSync('sh', ['-s'], {
+      input: script(),
+      encoding: 'utf8',
+      env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` },
+    });
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(result.stdout).toContain('{"step":"starting","service":"launchd"}');
+
+    const plistPath = join(home, 'Library', 'LaunchAgents', 'com.cairn.runner.plist');
+    const plist = readFileSync(plistPath, 'utf8');
+    const escapedLog = `${home.replaceAll('&', '&amp;')}/.cairn/daemon.log`;
+    expect(plist).not.toContain('<string>$HOME/.cairn/daemon.log</string>');
+    expect(plist).toContain(`<key>StandardOutPath</key><string>${escapedLog}</string>`);
+    expect(plist).toContain(`<key>StandardErrorPath</key><string>${escapedLog}</string>`);
+
+    const launchctlCalls = readFileSync(launchctlLog, 'utf8').trim().split('\n');
+    expect(launchctlCalls[0]).toBe('bootout gui/501/com.cairn.runner');
+    expect(launchctlCalls[1]).toBe(`bootstrap gui/501 ${plistPath}`);
+
+    const wrapper = readFileSync(join(cairn, 'current', 'start-bootstrap.sh'), 'utf8');
+    expect(wrapper).toContain(
+      'PATH="$HOME/.cairn/runtime/current/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"',
+    );
+    expect(wrapper).toContain('export PATH');
   });
 });
