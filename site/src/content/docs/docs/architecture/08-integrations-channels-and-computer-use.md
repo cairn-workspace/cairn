@@ -39,7 +39,7 @@ flowchart TD
 - Unknown senders must be paired/approved before interacting with the Coordinator.
 - Decision cards (`ask_user` and merge confirmations) route answers through the exact same `answerChiefQuestion` handler used by Web and native clients.
 
-## Schedules & Automations (`apps/server/src/services/schedules/`)
+## Schedules & Automations (`apps/server/src/state/schedules/`)
 
 - Drives cron and one-shot recurring prompts (`scheduler.ts`, `scheduler-tick.ts`, `scheduler-fire.ts`, `schedule-cadence.ts`, `schedule-dispatch.ts`, `schedule-history.ts`).
 - Inbound webhooks enter via `apps/server/src/routes/schedule-webhook.ts` and `schedule-webhook.ts` in services.

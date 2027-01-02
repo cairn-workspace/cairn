@@ -31,9 +31,8 @@ sequenceDiagram
 | `apps/server/src/runtime/coordinator/merge-authority.ts` | Verifies owner approval quote (`ownerQuote`) before authorizing landing |
 | `apps/server/src/runtime/tasks/merge-confirm.ts` | Builds commit-bound merge cards (`mergeCardOf`) and validates approvals (`startConfirmedMerge`) |
 | `apps/server/src/runtime/tasks/task-ship.ts` | Validates exact `headSha` (`409 head-moved` on drift), dispatches repo-owned landing instructions to the owning worker, and runs idempotent restart/stop reconciliation (`advanceMergeQueues`) |
-| `apps/server/src/services/projects/main-catch-up.ts` | Runs test merges against moved base branches and detects conflicts before landing |
+| `apps/server/src/state/projects/main-catch-up.ts` | Runs test merges against moved base branches and detects conflicts before landing |
 | `apps/server/src/runtime/tasks/pr-autofix.ts`, `build-pr-probe.ts`, `thread-pr.ts` | Tracks external GitHub PRs and settles `waiting_merge` / `needs_input` tasks on objective `merged: true` truth |
-| `apps/server/src/services/integrations/autonomous-merge.ts` | Optional scoped autonomous merge path when explicitly configured on a project |
 
 ## Invariants
 
@@ -42,7 +41,7 @@ sequenceDiagram
 3. **Any other answer is the Worker's**: Only the option that merges is carried out by Cairn. Every other answer on a merge card, including the owner's own words, goes to the Worker of that task (`settleQuestionCard`); no Coordinator turn starts. Words on a merge card never count as an approval.
 4. **Receipts over prose**: Delivery truth comes from `GitReceipt` produced by `apps/daemon/src/oar-git-receipt.ts` and forge PR `merged: true` status rather than parsing free-form assistant text.
 5. **Idempotent restart, stop, and archive reconciliation**: Stopping, archiving, or disposing a session triggers `settleStoppedMerge` and `advanceMergeQueues` to clear any legacy `queued` rows and settle dead/archived `shipping` sessions solely from objective Git/PR state.
-6. **Formal verification backing**: The repository's own landing gate invariants are modeled in `docs/tla/merge-gate/` (`MergeGate.tla`, `LocalLanding.tla`) and enforced by `scripts/ops/landing/land.mjs`.
+6. **Formal verification backing**: Current squash and PR landing settlement invariants are modeled in `docs/tla/runtime/SquashAndPrMergeSettle.tla`, and merge-queue safety is checked by `scripts/ops/landing/merge-queue-invariants.test.mjs`. `docs/tla/merge-gate/` (`MergeGate.tla`, `LocalLanding.tla`) holds retired pre-queue local-gate models (`"retired"` in `coverage.json`).
 
 ## Failure Handling
 

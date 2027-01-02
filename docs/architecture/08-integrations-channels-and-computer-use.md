@@ -20,7 +20,7 @@ flowchart TD
   Runner --> Pty["Interactive PTY (pty-session-manager.ts)"]
 ```
 
-## External Integrations (`apps/server/src/services/integrations/`)
+## External Integrations (`apps/server/src/integrations/`)
 
 | Integration | Key Modules | Security / Behavior Rule |
 |---|---|---|

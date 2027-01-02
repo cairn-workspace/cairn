@@ -51,15 +51,15 @@ flowchart LR
   Correction --> Reflexion["reflexion.ts (lessons into next retry)"]
 ```
 
-- **Shared layout SSOT (`apps/server/src/services/memory/memory-file-layout.ts`)**: Holds `STALE_MEMORY_MARKER_RE`, `STRIKETHROUGH_BULLET_RE`, `TRAILING_PUNCT_RE`, and line-hash helpers so `memory-conflict.ts` and `memory-autodream-consolidate.ts` never disagree on which bullets are superseded.
-- **Lossless retrieval**: `memory_search` obeys the 8 KB MCP gate with byte/line cursors, supported by `apps/server/src/services/memory/cjk-fts5.ts` for Chinese and English queries.
+- **Shared layout SSOT (`apps/server/src/memory/memory-file-layout.ts`)**: Holds `STALE_MEMORY_MARKER_RE`, `STRIKETHROUGH_BULLET_RE`, `TRAILING_PUNCT_RE`, and line-hash helpers so `memory-conflict.ts` and `memory-autodream-consolidate.ts` never disagree on which bullets are superseded.
+- **Lossless retrieval**: `memory_search` obeys the 8 KB MCP gate with byte/line cursors, supported by `apps/server/src/memory/cjk-fts5.ts` for Chinese and English queries.
 - **Atomic writes & index protection**: `memory_write` uses atomic `append`/`patch` and rotates indexes while preserving protected owner lines.
-- **Subdirectory lazy loading**: `apps/server/src/services/memory/subdir-agents-lazyload.ts` surfaces scoped `AGENTS.md` instructions only when work touches those directories.
+- **Subdirectory lazy loading**: `apps/server/src/memory/subdir-agents-lazyload.ts` surfaces scoped `AGENTS.md` instructions only when work touches those directories.
 
 ## Skills & MCP Synchronization
 
 - **Skills (`apps/server/src/integrations/skills.ts`, `skills-sync.ts`, `skills-discovery.ts`, `skills-home.ts`, `skills-integrity.ts`)**: Skills live as folders containing `SKILL.md` under `$CAIRN_HOME/skills` (never mutating shared `~/.agents/skills` or `~/.claude/skills`). Connected Runners report local skills read-only so the server merges one catalog across machines.
-- **Daemon sync (`apps/daemon/src/skills-mcp-sync.ts`, `apps/daemon/src/skills-mcp-sync/`)**: Converges skills, MCP server configs, and instructions onto every supported harness (`fs-and-hash.ts`, `skills-directory.ts`, `mcp-and-converge.ts`, `instructions-and-cleanup.ts`).
+- **Daemon sync (`apps/daemon/src/sync/`)**: Converges skills, MCP server configs, and instructions onto every supported harness (`fs-and-hash.ts`, `skills-directory.ts`, `mcp-and-converge.ts`, `instructions-and-cleanup.ts`).
 - **Global MCP connectors**: `mcp_connector` rows are owner-managed (`mcp-servers.ts`, `mcp-servers-crud.ts`, `mcp-servers-oauth.ts`, `mcp-local.ts`). Sync never inserts rows automatically; stdio connection health derives strictly from Runner `machineAvailability` reports.
 
 ## Related Decisions

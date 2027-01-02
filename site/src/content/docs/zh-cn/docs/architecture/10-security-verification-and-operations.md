@@ -18,7 +18,7 @@ flowchart TD
   Agent -->|"Git 回执 + 绑定提交确认卡"| Owner
 ```
 
-- **鉴权与 CSRF（`SECURITY.md`、`apps/server/src/services/system/owner.ts`、`owner-password.ts`、`apps/server/src/machines/paired-devices.ts`）**：严格区分主人完整权限与受限配对设备令牌，对环境会话强制 `Sec-Fetch-Site` / `Origin` 检查。
+- **鉴权与 CSRF（`SECURITY.md`、`apps/server/src/system/owner.ts`、`owner-password.ts`、`apps/server/src/machines/paired-devices.ts`）**：严格区分主人完整权限与受限配对设备令牌，对环境会话强制 `Sec-Fetch-Site` / `Origin` 检查。
 - **密钥隔离与防泄漏（`packages/shared/src/secret-redaction.ts`、`scripts/ops/security/secret-scan.mjs`、`scripts/gates/public-content-gate.mjs`）**：`secretbox.key` 永不进入备份；CI 运行 gitleaks 并拦截私有标识与额度敏感文本。
 - **防命令/参数注入**：进入 Git 子进程的引用名在 `apps/daemon/src/oar-git-receipt/remote-landing.ts` 与 `git.ts` 中做严格白名单校验。
 - **提示注入威胁模型**：详见 `docs/security/agent-isolation.md` 与红队自检 `scripts/security/redteam-verify.mjs`。
@@ -27,9 +27,9 @@ flowchart TD
 
 | 层级 | 位置 | 校验范围 |
 |---|---|---|
-| TLA+ 合并门禁 | `docs/tla/merge-gate/` | 绑定评审 HEAD、过期判定拒绝、摘要复核与漂移恢复 |
-| TLA+ 任务抢占 | `docs/tla/step-claim/` | 单机单执行者、归档不可领、停止必达 Worker |
-| TLA+ 运行时模型 | `docs/tla/runtime/` | 追问生命周期、PTY、浏览器制备、Worktree 放置与 Git 密钥范围 |
+| TLA+ 合并门禁（历史） | `docs/tla/merge-gate/` | 已退役的早期本地合并门禁模型（`coverage.json` 已标记 `retired`），已由 `docs/tla/runtime/SquashAndPrMergeSettle.tla` 与 `merge-queue-invariants.test.mjs` 替代 |
+| TLA+ 任务抢占（历史） | `docs/tla/step-claim/` | 已退役的早期任务认领与租约模型（`coverage.json` 已标记 `retired`） |
+| TLA+ 运行时模型（现役） | `docs/tla/runtime/` | 追问生命周期、PTY、浏览器制备、Worktree 放置与 Git 密钥范围 |
 | 行为评估集 | `eval/README.md`、`eval/suites/coordinator/` | Coordinator/Worker 行为、唤醒投递、`NEEDS_OWNER` 保护与离线处理 |
 | 集成测试 | `integration/` | 站内搜索、`llms.txt` 全链接 HTTP 200 校验与跨包链路 |
 

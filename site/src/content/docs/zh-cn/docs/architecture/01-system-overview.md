@@ -34,7 +34,7 @@ flowchart LR
 
 ## 主要部署形态
 
-1. **桌面本地优先（`apps/nsh`）**：直接在本机拉起服务端与本地执行机；后续需要常驻主机时，通过 `apps/server/src/services/system/host-migration.ts` 与 `apps/nsh/src/api/this-computer.ts` 无缝迁移。
+1. **桌面本地优先（`apps/nsh`）**：直接在本机拉起服务端与本地执行机；后续需要常驻主机时，通过 `apps/server/src/system/host-migration.ts` 与 `apps/nsh/src/api/this-computer.ts` 无缝迁移。
 2. **Docker 自托管常驻服务端（`infra/compose/docker-compose.yml`）**：前置 Caddy 自动 HTTPS（`infra/compose/Caddyfile`），可选开启 Litestream WAL 持续复制（`infra/docker/litestream-config.mjs`）；笔记本、Mac mini 与 VPS 作为出站执行机接入。
 3. **Tailscale 私网直连（`docs/deploy/tailscale-mobile.md`）**：通过 `tailscale serve` 或私有 Unix socket 校验 tailnet 身份，叠加 `SECURITY.md` 定义的 CSRF 校验。
 4. **零局域网 WebRTC 远程访问**：通过 `apps/server/src/routes/remote.ts` 完成信令协商，端到端 DTLS DataChannel 传输 API 与流数据，无需开放入站端口。

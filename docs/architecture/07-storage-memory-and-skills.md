@@ -55,8 +55,8 @@ flowchart LR
 
 ## Skills & MCP Synchronization
 
-- **Skills (`apps/server/src/services/integrations/skills.ts`, `skills-sync.ts`, `skills-discovery.ts`, `skills-home.ts`, `skills-integrity.ts`)**: Skills live as folders containing `SKILL.md` under `$CAIRN_HOME/skills` (never mutating shared `~/.agents/skills` or `~/.claude/skills`). Connected Runners report local skills read-only so the server merges one catalog across machines.
-- **Daemon sync (`apps/daemon/src/skills-mcp-sync.ts`, `apps/daemon/src/skills-mcp-sync/`)**: Converges skills, MCP server configs, and instructions onto every supported harness (`fs-and-hash.ts`, `skills-directory.ts`, `mcp-and-converge.ts`, `instructions-and-cleanup.ts`).
+- **Skills (`apps/server/src/integrations/skills.ts`, `skills-sync.ts`, `skills-discovery.ts`, `skills-home.ts`, `skills-integrity.ts`)**: Skills live as folders containing `SKILL.md` under `$CAIRN_HOME/skills` (never mutating shared `~/.agents/skills` or `~/.claude/skills`). Connected Runners report local skills read-only so the server merges one catalog across machines.
+- **Daemon sync (`apps/daemon/src/sync/`)**: Converges skills, MCP server configs, and instructions onto every supported harness (`fs-and-hash.ts`, `skills-directory.ts`, `mcp-and-converge.ts`, `instructions-and-cleanup.ts`).
 - **Global MCP connectors**: `mcp_connector` rows are owner-managed (`mcp-servers.ts`, `mcp-servers-crud.ts`, `mcp-servers-oauth.ts`, `mcp-local.ts`). Sync never inserts rows automatically; stdio connection health derives strictly from Runner `machineAvailability` reports.
 
 ## Related Decisions

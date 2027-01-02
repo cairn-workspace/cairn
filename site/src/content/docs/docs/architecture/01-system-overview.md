@@ -34,7 +34,7 @@ flowchart LR
 
 ## Deployment Modes
 
-1. **Desktop local-first (`apps/nsh`)**: Launches the control plane and a local Runner on the owner's machine. Switching to a remote server later uses host migration (`apps/server/src/services/system/host-migration.ts`) and `apps/nsh/src/api/this-computer.ts`.
+1. **Desktop local-first (`apps/nsh`)**: Launches the control plane and a local Runner on the owner's machine. Switching to a remote server later uses host migration (`apps/server/src/system/host-migration.ts`) and `apps/nsh/src/api/this-computer.ts`.
 2. **Always-on self-hosted server (`infra/compose/docker-compose.yml`)**: Runs `apps/server` behind Caddy (`infra/compose/Caddyfile`) with optional Litestream WAL replication (`infra/docker/litestream-config.mjs`). Laptops, Mac minis, and Linux VPS hosts join as outbound-only Runners.
 3. **Private tailnet access (`docs/deploy/tailscale-mobile.md`)**: Owners authenticate over Tailscale identity (`tailscale serve` or the private Unix socket) with ambient CSRF checks enforced in `SECURITY.md`.
 4. **Zero-LAN WebRTC remote access**: Uses `apps/server/src/routes/remote.ts` for signaling so phones and external browsers establish end-to-end encrypted DataChannels without exposing inbound ports.
