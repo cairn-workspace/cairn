@@ -1,4 +1,5 @@
 import {
+  type AccountVendor,
   type MachineStreamEvent,
   parseStoredCapabilities,
   quotaWindowMetersModel,
@@ -123,6 +124,107 @@ export function ensureFreshAntigravityQuota(
   );
 
   return { ok: true, dispatched: machineIds.length, machineIds };
+}
+
+const READING_MAX_AGE_MS = 60_000;
+/** An Antigravity reading starts its CLI and takes about 15 seconds; the runner reads four at a time. */
+const READING_TIMEOUT_MS = 45_000;
+const READING_START_TIMEOUT_MS = 5_000;
+const READING_POLL_MS = 200;
+
+/**
+ * Asks for new readings of the accounts whose stored one is older than a minute, all at once. The returned
+ * function waits for one of them: until the runner stored it, reported that the read failed, or did not start.
+ */
+export function renewAccountReadings(
+  ctx: QuotaEnsureContext,
+  input: {
+    readonly teamId: string;
+    readonly machineId: string;
+    readonly vendor: AccountVendor;
+    readonly accountIds: readonly string[];
+  },
+): (accountId: string) => Promise<void> {
+  const settled = async () => {};
+  if (input.vendor !== 'antigravity') return settled;
+  const stored = () => {
+    const row = ctx.db
+      .select({ capabilities: machine.capabilities })
+      .from(machine)
+      .where(and(eq(machine.id, input.machineId), eq(machine.teamId, input.teamId)))
+      .get();
+    const accounts = parseStoredCapabilities(row?.capabilities)?.accounts?.antigravity?.accounts;
+    return new Map(accounts?.map((entry) => [entry.id, entry]));
+  };
+  const askedAt = Date.now();
+  const before = stored();
+  const stale = input.accountIds.filter(
+    (id) => askedAt - (before.get(id)?.usage?.updatedAt ?? 0) >= READING_MAX_AGE_MS,
+  );
+  const sent = ensureFreshAntigravityQuota(ctx, {
+    teamId: input.teamId,
+    machineIds: [input.machineId],
+    accountIds: stale,
+    vendor: 'antigravity',
+    trigger: 'manual_refresh',
+  });
+  if (sent.dispatched === 0) return settled;
+  return async (accountId) => {
+    if (!stale.includes(accountId)) return;
+    const old = before.get(accountId);
+    while (Date.now() - askedAt < READING_TIMEOUT_MS) {
+      const entry = stored().get(accountId);
+      if ((entry?.usage?.updatedAt ?? 0) > (old?.usage?.updatedAt ?? 0)) return;
+      const sync = entry?.quotaSync;
+      const tried = (sync?.lastAttemptAt ?? 0) > (old?.quotaSync?.lastAttemptAt ?? 0);
+      if (tried && sync?.refreshing !== true) return;
+      if (!tried && !sync?.refreshing && Date.now() - askedAt >= READING_START_TIMEOUT_MS) return;
+      await new Promise((resolve) => setTimeout(resolve, READING_POLL_MS));
+    }
+  };
+}
+
+const WAITING_READING_MAX_AGE_MS = 10 * 60_000;
+const WAITING_READ_GAP_MS = 60_000;
+const waitingReadAtByTeam = new Map<string, number>();
+
+/**
+ * A provider may give quota back before the time it announced. Runners read Codex and Claude quota by
+ * themselves and Antigravity quota only when asked, so work that waits for it asks here: one account
+ * a minute, the one read longest ago, each at most every ten minutes.
+ */
+export function readQuotaWhileWaiting(
+  ctx: QuotaEnsureContext,
+  teamId: string,
+  now: number = Date.now(),
+): void {
+  if (now - (waitingReadAtByTeam.get(teamId) ?? 0) < WAITING_READ_GAP_MS) return;
+  const due = ctx.db
+    .select({ id: machine.id, capabilities: machine.capabilities })
+    .from(machine)
+    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+    .all()
+    .filter((row) => !isServerHostMachineId(row.id) && ctx.machineHub.isConnected(row.id))
+    .flatMap((row) =>
+      (parseStoredCapabilities(row.capabilities)?.accounts?.antigravity?.accounts ?? [])
+        .filter((entry) => entry.state === 'signed-in' || entry.state === 'limited')
+        .map((entry) => ({
+          machineId: row.id,
+          accountId: entry.id,
+          readAt: Math.max(entry.usage?.updatedAt ?? 0, entry.quotaSync?.lastAttemptAt ?? 0),
+        })),
+    )
+    .filter(({ readAt }) => now - readAt >= WAITING_READING_MAX_AGE_MS)
+    .sort((left, right) => left.readAt - right.readAt)[0];
+  if (due === undefined) return;
+  waitingReadAtByTeam.set(teamId, now);
+  ensureFreshAntigravityQuota(ctx, {
+    teamId,
+    machineIds: [due.machineId],
+    accountIds: [due.accountId],
+    vendor: 'antigravity',
+    trigger: 'manual_refresh',
+  });
 }
 
 interface PreParkQuotaProbeResult {

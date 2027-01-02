@@ -18,6 +18,7 @@ import {
   acquireAccountDispatchReservation,
   collectSharedInFlightByAccountId,
 } from '../../machines/account-pool-routing.js';
+import { renewAccountReadings } from '../../machines/machine-account-quota-ensure-fresh.js';
 import { machineRowDisplayName } from '../../machines/machine-display.js';
 import {
   isRunnerVendorAccountUsable,
@@ -430,14 +431,25 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
   const records = input.store.readAll(currentRow.id);
   const quotaScope = { vendor, model: typeof meta?.model === 'string' ? meta.model : undefined };
 
+  // Readings renewed while this switch waits must not be written back from an older copy.
+  const storedMachine = () => {
+    const row = ctx.db
+      .select()
+      .from(machine)
+      .where(and(eq(machine.id, machineId), eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+      .get();
+    return row === undefined ? null : { row, caps: parseStoredCapabilities(row.capabilities) };
+  };
+
   const abortOrBlock = async (
     state: 'aborted' | 'blocked',
     reason: AccountSwitchReason,
   ): Promise<{ kind: 'parked_rate_limited'; session: SessionRow }> => {
-    if (reason !== 'non-subscription' && fromAccountId !== '' && machineRow !== undefined) {
+    const stored = storedMachine();
+    if (reason !== 'non-subscription' && fromAccountId !== '' && stored !== null) {
       retireRunnerAccountOnQuota(ctx, {
-        machineRow,
-        caps,
+        machineRow: stored.row,
+        caps: stored.caps,
         vendor,
         fromAccountId,
         nextAccount: null,
@@ -527,24 +539,55 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     return abortOrBlock('blocked', 'no-account');
   }
   const vendorAccounts = caps?.accounts?.[vendor];
-  const candidateAccount = resolveNextRunnerVendorAccount(
-    vendorAccounts,
-    fromAccountId,
-    now,
-    quotaScope,
-    {
-      role: 'worker',
-      machineId: machineRow.id,
-      excludeAccountIds: turnAttempt.triedAccountIds,
-      inFlightByAccountId: collectSharedInFlightByAccountId(ctx.db, input.store, {
-        teamId,
+  // Other tasks use these accounts too: the choice stands once the chosen account's reading is new.
+  const chooseNext = () =>
+    resolveNextRunnerVendorAccount(
+      storedMachine()?.caps?.accounts?.[vendor],
+      fromAccountId,
+      nowMs(),
+      quotaScope,
+      {
+        role: 'worker',
         machineId: machineRow.id,
-        runtime: currentRow.runtime as HarnessRuntime,
-        vendor,
-        now,
-      }),
-    },
-  );
+        excludeAccountIds: turnAttempt.triedAccountIds,
+        inFlightByAccountId: collectSharedInFlightByAccountId(ctx.db, input.store, {
+          teamId,
+          machineId: machineRow.id,
+          runtime: currentRow.runtime as HarnessRuntime,
+          vendor,
+          now: nowMs(),
+        }),
+      },
+    );
+  const reserve = (accountId: string) =>
+    acquireAccountDispatchReservation({
+      teamId,
+      machineId: machineRow.id,
+      vendor,
+      accountId,
+      now: nowMs(),
+      ttlMs: 2 * HANDOFF_SUMMARIZE_TIMEOUT_MS,
+    });
+  const readingOf = renewAccountReadings(ctx, {
+    teamId,
+    machineId: machineRow.id,
+    vendor,
+    accountIds: (vendorAccounts?.accounts ?? [])
+      .filter((entry) => !entry.paused && entry.state === 'signed-in')
+      .map((entry) => entry.id)
+      .filter((id) => !turnAttempt.triedAccountIds.has(id)),
+  });
+  const readAgain = new Set<string>();
+  let candidateAccount = chooseNext();
+  let releaseReservation = () => {};
+  while (candidateAccount !== null) {
+    releaseReservation = reserve(candidateAccount.id);
+    if (readAgain.has(candidateAccount.id)) break;
+    readAgain.add(candidateAccount.id);
+    await readingOf(candidateAccount.id);
+    releaseReservation();
+    candidateAccount = chooseNext();
+  }
 
   if (candidateAccount === null) {
     return abortOrBlock('blocked', 'no-account');
@@ -563,26 +606,20 @@ export async function settleAutomaticAccountSwitchOnTurnEnd(
     currentManualSelectionSeq: currentManualSelectionSeq(teamId, machineId, vendor),
   });
   if (!validated.ok) {
+    releaseReservation();
     if (validated.reason === 'setting-disabled' || validated.reason === 'owner-changed-selection') {
       return abortOrBlock('aborted', validated.reason);
     }
     return abortOrBlock('blocked', 'no-account');
   }
   const nextAccount = validated.account;
-  const releaseReservation = acquireAccountDispatchReservation({
-    teamId,
-    machineId: machineRow.id,
-    vendor,
-    accountId: nextAccount.id,
-    now,
-    ttlMs: 2 * HANDOFF_SUMMARIZE_TIMEOUT_MS,
-  });
   recordTurnAccountSwitchCommit(turnKey, nextAccount.id);
 
   if (!isModelMismatch) {
+    const stored = storedMachine();
     retireRunnerAccountOnQuota(ctx, {
-      machineRow,
-      caps,
+      machineRow: stored?.row ?? machineRow,
+      caps: stored?.caps ?? caps,
       vendor,
       fromAccountId,
       nextAccount,

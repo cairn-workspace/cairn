@@ -203,8 +203,20 @@ describe('worker Antigravity isolation and deferred account-switch banner (#7879
         antigravity: {
           activeAccountId: 'acct-1',
           accounts: [
-            { id: 'acct-1', label: 'AGY One', state: 'signed-in', paused: false },
-            { id: 'acct-2', label: 'AGY Two', state: 'signed-in', paused: false },
+            {
+              id: 'acct-1',
+              label: 'AGY One',
+              state: 'signed-in',
+              paused: false,
+              usage: { updatedAt: Date.now(), windows: [] },
+            },
+            {
+              id: 'acct-2',
+              label: 'AGY Two',
+              state: 'signed-in',
+              paused: false,
+              usage: { updatedAt: Date.now(), windows: [] },
+            },
           ],
         },
       },
@@ -318,9 +330,27 @@ describe('worker Antigravity isolation and deferred account-switch banner (#7879
         antigravity: {
           activeAccountId: 'acct-1',
           accounts: [
-            { id: 'acct-1', label: 'AGY One', state: 'signed-in', paused: false },
-            { id: 'acct-2', label: 'AGY Two', state: 'signed-in', paused: false },
-            { id: 'acct-3', label: 'AGY Three', state: 'signed-in', paused: false },
+            {
+              id: 'acct-1',
+              label: 'AGY One',
+              state: 'signed-in',
+              paused: false,
+              usage: { updatedAt: Date.now(), windows: [] },
+            },
+            {
+              id: 'acct-2',
+              label: 'AGY Two',
+              state: 'signed-in',
+              paused: false,
+              usage: { updatedAt: Date.now(), windows: [] },
+            },
+            {
+              id: 'acct-3',
+              label: 'AGY Three',
+              state: 'signed-in',
+              paused: false,
+              usage: { updatedAt: Date.now(), windows: [] },
+            },
           ],
         },
       },
