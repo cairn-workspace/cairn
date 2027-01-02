@@ -100,15 +100,17 @@ test("task waiting for quota offers Send, keeps new messages in queuedInputs, an
   await app.press("Quota wait delivery check");
   await app.waitFor("task-limit-line");
 
-  expect(app.shows("task-thread-send-btn")).toBe(true);
   expect(app.shows("task-thread-stop-btn")).toBe(false);
+  expect(app.shows("task-thread-talk-btn") || app.shows("task-thread-send-btn")).toBe(true);
 
   await app.type("task-thread-composer-input", "Please continue once quota returns");
+  expect(app.shows("task-thread-send-btn")).toBe(true);
+  expect(app.shows("task-thread-stop-btn")).toBe(false);
   await app.press("task-thread-send-btn");
 
   await app.waitUntil(() => lastClientMessageId.length > 0 && app.shows(`queued-send-now-${lastClientMessageId}`));
-  expect(app.shows("task-thread-send-btn")).toBe(true);
   expect(app.shows("task-thread-stop-btn")).toBe(false);
+  expect(app.shows("task-thread-talk-btn") || app.shows("task-thread-send-btn")).toBe(true);
   await maybeShoot(app, "01-quota-wait-queued");
 
   await app.press(`queued-send-now-${lastClientMessageId}`);
