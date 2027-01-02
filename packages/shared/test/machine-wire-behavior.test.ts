@@ -581,6 +581,7 @@ describe('machine-wire & claim-payload behavioral schema contracts', () => {
       { type: 'machine.account.login.code', loginId: 'l1', code: '1234' },
       { type: 'machine.account.login.cancel', loginId: 'l1' },
       { type: 'machine.desktop.install' },
+      { type: 'machine.own_browser.check' },
       { type: 'machine.desktop.start_driver' },
       { type: 'machine.desktop.permission_settings', permission: 'accessibility' },
       { type: 'machine.pty.close', sessionKey: 'pty-1' },

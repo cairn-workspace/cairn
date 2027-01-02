@@ -221,6 +221,8 @@ export function buildOarRunnerPresenceCapabilities(
     readonly release: OarRunnerRelease;
     readonly machineTools: MachineCapabilities['machineTools'];
     readonly desktop: MachineCapabilities['desktop'];
+    readonly ownBrowser?: true | undefined;
+    readonly ownBrowserStatus?: MachineCapabilities['ownBrowserStatus'];
     readonly openBrowsers?: MachineCapabilities['openBrowsers'];
     readonly accounts?: MachineCapabilities['accounts'];
     readonly cachedProjectIds?: MachineCapabilities['cachedProjectIds'];
@@ -261,6 +263,8 @@ export function buildOarRunnerPresenceCapabilities(
     ...(input.cleanup !== undefined ? { cleanup: input.cleanup } : {}),
     ...(input.machineTools !== undefined ? { machineTools: input.machineTools } : {}),
     ...(input.desktop !== undefined ? { desktop: input.desktop } : {}),
+    ...(input.ownBrowser === true ? { ownBrowser: true as const } : {}),
+    ...(input.ownBrowserStatus !== undefined ? { ownBrowserStatus: input.ownBrowserStatus } : {}),
     ...(input.openBrowsers !== undefined ? { openBrowsers: input.openBrowsers } : {}),
     ...(input.accounts !== undefined ? { accounts: input.accounts } : {}),
     ...(input.cachedProjectIds !== undefined ? { cachedProjectIds: input.cachedProjectIds } : {}),

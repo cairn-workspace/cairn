@@ -114,9 +114,15 @@ test("Settings Devices shows CuaDriver permissions and Browser control, and no p
   await app.press("settings-nav-machines");
   await app.waitFor("settings-machines-section");
   await app.waitFor("cua-permissions-card");
-  await app.waitFor("browser-control-section");
+  await app.waitFor("own-chrome-section");
   expect(app.texts().join(" ")).not.toContain("应用浏览器");
   expect(app.texts().join(" ")).toContain("Browser MCP");
+  expect(app.texts().join(" ")).toContain("我的 Chrome");
+  expect(app.shows("own-chrome-m-self")).toBe(false);
+  await app.press("own-chrome-toggle");
+  expect(app.shows("own-chrome-m-self")).toBe(true);
+  expect(app.shows("own-chrome-m-ios")).toBe(false);
+  expect(app.shows("own-chrome-m-android")).toBe(false);
   expect(app.shows("cua-grant-screen")).toBe(true);
   expect(app.texts().join(" ")).not.toContain("Mobile MCP");
   expect(app.texts().join(" ")).not.toContain("iPhone Use");

@@ -838,6 +838,7 @@ describe('foreground runner presence', () => {
       'browser_snapshot',
       'browser_act',
       ...CUA_DRIVER_TOOL_SPECS.map((tool) => tool.name),
+      'user_computer_browser',
     ]);
     expect(reported).not.toHaveProperty('antigravity');
     expect(reported).not.toHaveProperty('codexLogin');
@@ -937,6 +938,7 @@ describe('foreground runner presence', () => {
       'browser_snapshot',
       'browser_act',
       ...CUA_DRIVER_TOOL_SPECS.map((tool) => tool.name),
+      'user_computer_browser',
     ]);
     // The server reads this body as a runner inside the protocol window it dispatches to.
     const parsed = parseReportedCapabilities(reported);

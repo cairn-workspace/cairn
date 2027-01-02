@@ -189,6 +189,11 @@ export function markPresence(
   const machineToolsChanged =
     merged !== undefined &&
     JSON.stringify(merged.machineTools) !== JSON.stringify(row.capabilities?.machineTools);
+  const ownBrowserChanged =
+    merged !== undefined &&
+    (merged.ownBrowser !== row.capabilities?.ownBrowser ||
+      JSON.stringify(merged.ownBrowserStatus) !==
+        JSON.stringify(row.capabilities?.ownBrowserStatus));
   const speechChanged =
     merged !== undefined &&
     JSON.stringify(merged.transcribe) !== JSON.stringify(row.capabilities?.transcribe);
@@ -203,7 +208,7 @@ export function markPresence(
   if (loginChanged || accountsChanged) facets.push('accounts');
   if (desktopChanged || computerChanged) facets.push('desktop');
   if (runtimeUpdateChanged || antigravityChanged) facets.push('runtimes');
-  if (machineToolsChanged || githubPushChanged) facets.push('tools');
+  if (machineToolsChanged || githubPushChanged || ownBrowserChanged) facets.push('tools');
   if (speechChanged) facets.push('speech');
   if (strainChanged) facets.push('strain');
   if (facets.length > 0) {

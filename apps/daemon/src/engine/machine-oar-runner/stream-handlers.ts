@@ -20,6 +20,7 @@ import {
 } from '../../machine/browser/agent-browser.js';
 import { connectAgentBrowserScreen } from '../../machine/browser/agent-browser-stream.js';
 import { defaultBrowserFileChooserBridge } from '../../machine/browser/filechooser-bridge.js';
+import type { OwnBrowserController } from '../../machine/browser/own-browser-mcp.js';
 import type { MachineClient } from '../../machine/client.js';
 import { connectDesktopActs } from '../../machine/desktop/desktop-acts.js';
 import {
@@ -114,6 +115,7 @@ export interface RunnerStreamHandlers {
     | 'onAcpAgentAdd'
     | 'onAcpAgentRemove'
     | 'onDesktopInstall'
+    | 'onOwnBrowserCheck'
     | 'onDesktopPermissionSettings'
     | 'onDesktopStartDriver'
     | 'onPtyOpen'
@@ -152,6 +154,7 @@ export function createRunnerStreamHandlers(options: {
   readonly authHeader: () => string;
   readonly client: MachineClient;
   readonly desktop: DesktopController;
+  readonly ownBrowser?: OwnBrowserController;
   readonly taskApps: TaskApps;
   readonly scriptWatches?: ScriptWatches;
   readonly machineTools: MachineToolService;
@@ -541,6 +544,13 @@ export function createRunnerStreamHandlers(options: {
     onDesktopInstall: async () => {
       try {
         await options.desktop.install();
+      } finally {
+        options.presence.triggerPresenceIfConnected();
+      }
+    },
+    onOwnBrowserCheck: async () => {
+      try {
+        await options.ownBrowser?.checkNow(options.signal);
       } finally {
         options.presence.triggerPresenceIfConnected();
       }

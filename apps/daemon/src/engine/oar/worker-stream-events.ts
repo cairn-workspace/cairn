@@ -78,6 +78,9 @@ export interface OarWorkerStreamCallbackOptions {
   readonly onDesktopInstall?: (
     event: Extract<MachineStreamEvent, { type: 'machine.desktop.install' }>,
   ) => void | Promise<void>;
+  readonly onOwnBrowserCheck?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.own_browser.check' }>,
+  ) => void | Promise<void>;
   readonly onDesktopPermissionSettings?: (
     event: Extract<MachineStreamEvent, { type: 'machine.desktop.permission_settings' }>,
   ) => void | Promise<void>;
@@ -254,6 +257,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.desktop.install':
         runAsync(() => options.onDesktopInstall?.(event));
+        return;
+      case 'machine.own_browser.check':
+        runAsync(() => options.onOwnBrowserCheck?.(event));
         return;
       case 'machine.desktop.permission_settings':
         runAsync(() => options.onDesktopPermissionSettings?.(event));
