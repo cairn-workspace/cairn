@@ -659,15 +659,20 @@ export function groupOarRecords(records: OarStreamRecord[], active = false, prev
     const closing = out[outIndex + 1]?.kind !== "assistant";
     const leftover = closing && previous?.kind === "assistant" && steps.every((s) => s.kind === "thinking");
     if (leftover && !live) continue;
+    let report: TraceItem | undefined;
     if (previous?.kind === "assistant" && !settledAssistantItems.has(previous) && !leftover && steps.length > 0) {
-      steps.unshift({
-        key: previous.key,
-        kind: "note",
-        title: "",
-        detail: previous.text,
-        icon: "search",
-      });
       rows.pop();
+      if (steps.find((step) => step.kind === "tool")?.tool === "askUser") {
+        report = previous;
+      } else {
+        steps.unshift({
+          key: previous.key,
+          kind: "note",
+          title: "",
+          detail: previous.text,
+          icon: "search",
+        });
+      }
     }
     const prior = rows.at(-1);
     if (
@@ -687,6 +692,8 @@ export function groupOarRecords(records: OarStreamRecord[], active = false, prev
       if (live) item.state = "active";
       rows.push(item);
     }
+    // What is written right before a question is what the question is about, so it stays in the conversation.
+    if (report) rows.push(report);
   }
   return previous ? reconcileTraceItems(previous, rows) : rows;
 }
