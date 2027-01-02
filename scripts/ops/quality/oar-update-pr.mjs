@@ -391,6 +391,15 @@ function upsertFallbackUpgradeIssue(repo, plan, result, runGh) {
   return created ? Number.parseInt(created[1], 10) : null;
 }
 
+function resolveRemoteBranchLease(branch, runGit) {
+  const ref = `refs/heads/${branch}`;
+  const raw = String(runGit(['ls-remote', '--heads', 'origin', ref]) || '').trim();
+  if (!raw) return `--force-with-lease=${ref}:`;
+  const remoteSha = raw.split(/\s+/)[0];
+  if (!/^[0-9a-f]{40}$/i.test(remoteSha)) return '--force-with-lease';
+  return `--force-with-lease=${ref}:${remoteSha}`;
+}
+
 export function syncPrToGitHub(repo, result, deps = {}) {
   const runGh = deps.runGh ?? defaultRunGh;
   const runGit = deps.runGit ?? defaultRunGit;
@@ -417,7 +426,8 @@ export function syncPrToGitHub(repo, result, deps = {}) {
   if (runGit(['status', '--porcelain']).trim().length > 0) {
     runGit(['commit', '-m', result.title]);
   }
-  runGit(['push', '--force-with-lease', '-u', 'origin', plan.branch]);
+  const leaseArg = resolveRemoteBranchLease(plan.branch, runGit);
+  runGit(['push', leaseArg, '-u', 'origin', plan.branch]);
   let prNumber = plan.existingPrNumber;
   let prCreateForbidden = false;
   let fallbackIssueNumber = null;
