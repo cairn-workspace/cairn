@@ -152,7 +152,6 @@ export const enUSSidebarPanel: Record<keyof typeof zhCNSidebarPanel, string> = {
   "taskThread.loadingOar": "Loading task run history",
   "taskThread.oarError": "Failed to load task history",
   "taskThread.retry": "Retry",
-  "taskThread.loadingMessages": "Loading conversation history",
   "taskThread.messagesError": "Failed to load messages",
   "taskThread.actionsLabel": "Task actions",
   "taskThread.placeholder": "Discuss with this task (/btw to explain)…",

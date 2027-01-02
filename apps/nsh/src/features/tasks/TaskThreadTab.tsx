@@ -18,9 +18,9 @@ import {
   shouldRestoreClearedQuote,
   withOptionalQuote,
 } from "../../lib/composer-shared-behavior";
-import { lastSentConversationText, lastSentOarText } from "../../lib/composer-recall";
+import { lastSentOarText } from "../../lib/composer-recall";
 import { evalReadOnly } from "../../lib/eval-readonly";
-import { extractMessageText, isPureSystemNoise, phaseTone } from "../../lib/format";
+import { phaseTone } from "../../lib/format";
 import { resolveRunningArrival } from "../../lib/running-arrival";
 import { markActiveShortcutTarget } from "../../lib/window-shortcuts";
 import { pendingQuestionsForTask } from "../../lib/pending-question";
@@ -28,6 +28,7 @@ import { approvalCard } from "../../lib/approval";
 import { drawnPagesOf } from "../../lib/message-attachments";
 import { t as tr } from "../../i18n";
 import { resolveTaskAccountState } from "../../lib/task-account";
+import { taskMessageItems } from "../../lib/task-message-items";
 import { preparingLabel } from "../../lib/task-standing";
 import { registerTraceScrollHold } from "../../lib/trace-scroll-hold";
 import {
@@ -47,7 +48,6 @@ import {
   projectConversationTimeline,
   type TraceItem,
   taskCheckoutBranch,
-  visibleReply,
 } from "../../lib/work-trace";
 import {
   allTodos,
@@ -108,7 +108,7 @@ import { limitSignIn } from "./TaskLimitNotice";
 import { MachineHandoffBanner } from "../shell/MachineHandoffBanner";
 import { HelperTrace } from "../conversation/ConversationMenus";
 import { taskOriginConversation } from "../../lib/task-origin";
-import { LegacyTaskMessagesBody, TranscriptList } from "../conversation/TranscriptList";
+import { TranscriptList } from "../conversation/TranscriptList";
 
 export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const todo = computed(() => allTodos().find((t) => t.id === props.todoId));
@@ -129,6 +129,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const running = computed(() => isOar() && phaseTone(todo()?.phase) === "running");
   let prevGroupedOar: TraceItem[] | undefined;
   const groupedOar = computed(() => {
+    if (!isOar()) return taskMessageItems(thread().messages);
     prevGroupedOar = projectConversationTimeline({
       mode: "worker",
       records: thread().records,
@@ -149,18 +150,8 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     return sid && session?.id === sid ? (session.queuedInputs ?? []) : [];
   });
   const hasEarlier = computed(() => hasEarlierTaskThreadRecords(props.todoId));
-  const visibleMessages = computed(() => thread().messages.filter((m) => !isPureSystemNoise(m)));
-  const firstUserIdx = computed(() => visibleMessages().findIndex((m) => m.role === "user"));
   const taskReplies = computed(() =>
-    isOar()
-      ? groupedOar().flatMap((item) => (item.kind === "assistant" || item.kind === "user" ? [item.text] : []))
-      : visibleMessages().flatMap((m) =>
-          m.role === "user"
-            ? [extractMessageText(m.content)]
-            : m.role === "assistant"
-              ? [extractMessageText(visibleReply(m.content))]
-              : [],
-        ),
+    groupedOar().flatMap((item) => (item.kind === "assistant" || item.kind === "user" ? [item.text] : [])),
   );
   const taskDrawnPages = computed(() => drawnPagesOf(taskReplies()));
   const taskRequest = () => (todo()?.spec ?? "").trim();
@@ -343,10 +334,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       managed = createManagedComposer(
         keys.submit,
         keys.queue,
-        () =>
-          isOar()
-            ? lastSentOarText(groupedOar(), unechoedInputs(), offlineWorkerMessages(), queuedOarInputs())
-            : lastSentConversationText(visibleMessages(), offlineWorkerMessages()),
+        () => lastSentOarText(groupedOar(), unechoedInputs(), offlineWorkerMessages(), queuedOarInputs()),
         { scope: () => scope, registerMain: false },
       );
       return managed.composer;
@@ -375,14 +363,14 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     stop: () => stopTaskThreadRun(props.todoId),
     spoken: () =>
       latestSpokenReplyFromTranscript({
-        isOar: isOar(),
+        isOar: true,
         oarItems: groupedOar(),
-        messages: visibleMessages(),
-        extractText: (raw) => extractMessageText(visibleReply(raw)),
+        messages: [],
+        extractText: () => "",
       }),
     writing: () =>
       latestWritingFromTranscript({
-        isOar: isOar(),
+        isOar: true,
         oarItems: groupedOar(),
         streamText: "",
       }),
@@ -448,17 +436,10 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
       const items = projectConversationTimeline({ mode: "worker", records: view.records, active: view.session.status === "active" }).items;
       hasItems = items.length > 0;
       latestAssistantKey = latestTurnReplyKey(items, false);
-    } else if (isOar()) {
+    } else {
       const items = groupedOar();
       hasItems = items.length > 0 || unechoedInputs().length > 0;
       latestAssistantKey = latestTurnReplyKey(items, unechoedInputs().length > 0);
-    } else {
-      const list = visibleMessages();
-      hasItems = list.length > 0;
-      latestAssistantKey = latestTurnReplyKey(
-        list.map((m) => ({ kind: m.role, key: m.id })),
-        false,
-      );
     }
     const isInitialArrival = !prevHasItems && hasItems;
     prevHasItems = hasItems;
@@ -527,7 +508,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
               >
                 <ConversationSurface
                   surface="drawer"
-                  mode={() => (helper() || isOar() ? "worker" : "chief")}
+                  mode={() => "worker"}
                   worker={{
                     todo,
                     groupedOar,
@@ -541,8 +522,8 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     drawnPages: taskDrawnPages,
                     taskAccount,
                     taskRequest,
-                    recordsLoading: () => !helper() && isOar() && thread().recordsLoading,
-                    recordsError: () => (!helper() && isOar() ? thread().recordsError : null),
+                    recordsLoading: () => !helper() && (thread().recordsLoading || thread().messagesLoading),
+                    recordsError: () => (helper() ? null : (thread().recordsError ?? thread().messagesError)),
                     rawRecords: () => thread().records,
                     onReload: () => void reloadTaskThread(props.todoId),
                     hasEarlier: () => !helper() && isOar() && hasEarlier(),
@@ -573,23 +554,6 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
                     origin: taskOrigin,
                     todo,
                   }}
-                  legacySlot={
-                    <If when={!helper() && !isOar() && Boolean(t().latestBuildId)}>
-                      <LegacyTaskMessagesBody
-                        messages={visibleMessages}
-                        loading={() => thread().messagesLoading}
-                        error={() => thread().messagesError}
-                        onRetry={() => void reloadTaskThread(props.todoId)}
-                        firstUserIdx={firstUserIdx}
-                        taskOrigin={taskOrigin}
-                        drawnPages={taskDrawnPages}
-                        onAssistantView={(key, el) => {
-                          if (el) assistantViews.set(key, el);
-                          else assistantViews.delete(key);
-                        }}
-                      />
-                    </If>
-                  }
                 />
               </TranscriptList>
 

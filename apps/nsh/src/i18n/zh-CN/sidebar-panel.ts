@@ -150,7 +150,6 @@ export const zhCNSidebarPanel = {
   "taskThread.loadingOar": "正在加载任务执行记录",
   "taskThread.oarError": "任务记录加载失败",
   "taskThread.retry": "重试",
-  "taskThread.loadingMessages": "正在加载对话记录",
   "taskThread.messagesError": "消息加载失败",
   "taskThread.actionsLabel": "任务操作",
   "taskThread.placeholder": "直接与任务讨论细节（/btw 可临时解释）…",
