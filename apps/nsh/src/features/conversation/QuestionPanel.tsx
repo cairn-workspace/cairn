@@ -873,17 +873,17 @@ function receiptOriginInfo(card: QuestionCard) {
   const todo = linkedTodoOfCard(card, allTodos());
   if (card.origin?.kind === "worker") {
     return {
-      label: t("question.fromTask", { task: withLatinSpaces(card.origin.title) }),
+      label: withLatinSpaces(card.origin.title),
       todo,
     };
   }
   if (todo) {
     return {
-      label: t("question.fromTask", { task: withLatinSpaces(todo.title) }),
+      label: withLatinSpaces(todo.title),
       todo,
     };
   }
-  return { label: t("question.receiptTitle"), todo: null };
+  return { label: "", todo: null };
 }
 
 export function QuestionInConversation(props: { card: QuestionCard; session: QuestionSession | null; typing: boolean }) {

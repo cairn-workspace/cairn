@@ -36,12 +36,12 @@ import { drawnPagesOf } from "../../lib/message-attachments";
 import { consumeDirtyReplyContext } from "../../lib/reply-ui/memory";
 import { isCardMessage } from "../../lib/code-card";
 import { keyIn, waitingSecret, secretTitle} from "../../lib/secret-card";
-import { pendingQuestions, pendingQuestionsForTask, questionCardOf } from "../../lib/pending-question";
+import { pendingQuestions, pendingQuestionsForTask, questionCardOf, settledCard } from "../../lib/pending-question";
 import { type ThreadLine, threadTranscript } from "../../lib/thread-steps";
 import { placeReportedTasks } from "../../lib/reported-tasks";
 import { placeStartedTasks } from "../../lib/started-tasks";
 import { taskOriginConversation } from "../../lib/task-origin";
-import { resolveTaskAccountState } from "../../lib/task-account";
+import { isSessionRateLimited, resolveTaskAccountState } from "../../lib/task-account";
 import { type VoiceInput } from "../../lib/voice-input";
 import {
   latestSpokenReplyFromTranscript,
@@ -345,7 +345,8 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     () =>
       activeView().kind === "worker" &&
       Boolean(currentTodo()?.oarSessionId) &&
-      phaseTone(currentTodo()?.phase) === "running",
+      phaseTone(currentTodo()?.phase) === "running" &&
+      !isSessionRateLimited(currentOarSession(), oarRecords()),
   );
   const unechoedInputs = computed(() =>
     pendingInputs().filter((p) => p.sessionId === currentTodo()?.oarSessionId),
@@ -543,6 +544,8 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
   const leadsOn = (id: string) => {
     const idx = visibleIndexById().get(id);
     const next = idx === undefined ? undefined : visibleMessages()[idx + 1];
+    const asked = next && questionCardOf(next.content);
+    if (asked) return settledCard(asked, settledQuestions().get(asked.requestId)).status === "pending";
     if (next && isCardMessage(next.content)) return true;
     return next ? startedTasks().before.has(next.id) : startedTasks().trailing.length > 0;
   };

@@ -1,4 +1,4 @@
-import { signal, Text, View } from "nsh";
+import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { CairnTodo } from "../../api/types";
 import { t } from "../../i18n";
@@ -15,18 +15,18 @@ import { quotaResumeArmed, quotaResumeTime } from "../../lib/task-standing";
 import { automaticSwitching } from "../../store/account-switching";
 import {
   quotaResumeBusyTodoId,
-  selectView,
   switchingSessionAccount,
   switchTaskSessionAccount,
   toggleTodoQuotaResume,
 } from "../../store/app-store";
-import { Icon, SourceMark } from "../../ui/icons";
+import { Icon } from "../../ui/icons";
 import { useFallibleAction } from "../../ui/fallible-action";
+import { CopyButton } from "../../ui/copy-button";
+import { QuietDetail, QuietLine } from "../../ui/event-divider";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { Spinner } from "../../ui/loading";
 import { MenuButton } from "../../ui/menu-button";
 import { FILL } from "../../ui/surface-tokens";
-import { ModelPickerPopover } from "../conversation/ConversationComposer";
 import { triggerTaskAccountLogin } from "./TaskAccountControls";
 
 const limitedAccount = (state: TaskAccountState) =>
@@ -64,24 +64,27 @@ export function limitSignIn(state: TaskAccountState) {
   };
 }
 
-export function TaskLimitNotice(props: {
+function waitingTodo(todo: CairnTodo | null | undefined, state: TaskAccountState): CairnTodo | null {
+  if (!todo?.quotaWait || todo.phase === "done" || todo.phase === "cancelled") return null;
+  const status = state.sessionStatus;
+  const runs = status === "active" || status === "opening" || status === "warm_idle";
+  return runs && !state.rateLimited ? null : todo;
+}
+
+export function taskLimitShown(todo: CairnTodo | null | undefined, state: TaskAccountState): boolean {
+  if (isTaskAccountSwitching(state, automaticSwitching())) return false;
+  return waitingTodo(todo, state) !== null || (state.status !== "unsupported" && state.rateLimited);
+}
+
+export function TaskLimitLine(props: {
+  /** What the provider said, as it arrived. */
+  reason: () => string;
   todo: () => CairnTodo | null | undefined;
   state: () => TaskAccountState;
 }) {
-  const pickerOpen = signal(false);
   const resumeAction = useFallibleAction<"enable" | "cancel">({ resetOn: () => props.todo()?.id });
   const st = () => props.state();
-  const isSwitching = () => isTaskAccountSwitching(st(), automaticSwitching());
-  const waiting = () => {
-    const todo = props.todo();
-    if (!todo?.quotaWait || todo.phase === "done" || todo.phase === "cancelled") return null;
-    const status = st().sessionStatus;
-    if ((status === "active" || status === "opening" || status === "warm_idle") && !st().rateLimited) {
-      return null;
-    }
-    return todo;
-  };
-  const atLimit = () => st().status !== "unsupported" && st().rateLimited;
+  const waiting = () => waitingTodo(props.todo(), st());
   const armed = () => quotaResumeArmed(waiting());
   const spares = () => st().eligibleSpares;
   const unavailableReasonText = () => {
@@ -157,29 +160,28 @@ export function TaskLimitNotice(props: {
       };
     });
 
-  const nothingToDecide = () => armed() && spares().length === 0;
-
   return (
-    <If when={!isSwitching() && (waiting() !== null || atLimit())}>
-      <View class="w-full gap-1">
-      <View
-        testID={nothingToDecide() ? "task-limit-line" : "task-account-limit-notice"}
-        class="w-full flex-row items-center gap-2 rounded-[10px] border border-foreground/[0.08] bg-foreground/[0.04] px-3 py-1.5"
-      >
-        <If
-          when={st().vendor || waiting()?.quotaWait?.providerId}
-          else={<Icon name="info" size={15} tone="muted" />}
-        >
-          {(provider) => <SourceMark provider={provider()} size={15} />}
-        </If>
-        <Text
-          testID="task-account-limit-title"
-          class="min-w-0 flex-1 text-[13px] text-foreground"
-          style={{ numberOfLines: 1 }}
-        >
-          {title()}
-        </Text>
-        <View class="shrink-0 flex-row items-center gap-1.5">
+    <If when={taskLimitShown(props.todo(), st())}>
+      <QuietLine
+        testID="task-limit-line"
+        toggleTestID="task-limit-detail"
+        label={t(waiting()?.quotaWait?.kind === "capacity" ? "format.rateLimited" : "format.quotaUsedUp")}
+        detail={() => (
+          <QuietDetail testID="task-limit-detail-card">
+            <Text testID="task-account-limit-title" class="text-[13px] leading-[20px] text-foreground">
+              {title()}
+            </Text>
+            <If when={props.reason()}>
+              {(reason) => (
+                <View class="flex-row items-start justify-between gap-2">
+                  <Text testID="task-limit-reason" class="min-w-0 flex-1 text-[13px] leading-[20px] text-muted-foreground" style={{ userSelect: "text" }}>
+                    {reason()}
+                  </Text>
+                  <CopyButton testID="task-limit-copy" text={reason} label={t("convParts.copy")} copiedLabel={t("convParts.copied")} />
+                </View>
+              )}
+            </If>
+            <View class="-ml-2 flex-row flex-wrap items-center gap-1.5">
           <If when={spares().length === 1}>
             {() => {
               const spare = spares()[0]!;
@@ -231,30 +233,6 @@ export function TaskLimitNotice(props: {
               onPress={() => runToggleResume(true)}
             />
           </If>
-          <ModelPickerPopover
-            open={() => pickerOpen()}
-            onOpenChange={(open) => pickerOpen.set(open)}
-            notice={() => limitSignIn(st())}
-            placement="bottom"
-            popoverTestID="task-limit-model-picker"
-            triggerTestID="task-account-limit-model"
-            showQuota
-            offset={8}
-            renderTrigger={({ measure, toggle }) => (
-              <Button
-                testID="task-account-limit-model"
-                onPress={() => {
-                  const todo = props.todo();
-                  if (todo) selectView({ kind: "worker", todoId: todo.id, projectId: todo.projectId ?? null });
-                  toggle();
-                }}
-                class={`h-6 shrink-0 flex-row items-center justify-center rounded-[7px] px-2 ${FILL.idle} active:bg-foreground/[0.14]`}
-              >
-                {measure}
-                <Text class="text-[12px] font-medium text-foreground">{t("taskAccount.swapModel")}</Text>
-              </Button>
-            )}
-          />
           <If when={armed()}>
             <LineAction
               testID="task-quota-resume-cancel"
@@ -264,19 +242,16 @@ export function TaskLimitNotice(props: {
               onPress={() => runToggleResume(false)}
             />
           </If>
-        </View>
-      </View>
-      <If when={waiting() !== null}>
-        <InlineErrorSlot
-          compact
-          slotHeight={32}
-          slotTestID="task-quota-resume-error-slot"
-          testID="task-quota-resume-error"
-          message={resumeAction.error()}
-          onDismiss={resumeAction.clearError}
-        />
-      </If>
-      </View>
+            </View>
+            <InlineErrorSlot
+              compact
+              testID="task-quota-resume-error"
+              message={resumeAction.error()}
+              onDismiss={resumeAction.clearError}
+            />
+          </QuietDetail>
+        )}
+      />
     </If>
   );
 }

@@ -134,7 +134,7 @@ test("does not render always-on top-bar TaskAccountPopover on active worker view
   expect(app.shows("task-account-popover")).toBe(false);
 });
 
-test("shows slim single-row limit bar with 1-click switch and clears quotaWait immediately", async () => {
+test("the quota line offers the other account in its details and clears quotaWait immediately", async () => {
   const app = await openWorkerTask(
     workerBootstrap({ phase: "waiting" }),
     {
@@ -145,7 +145,8 @@ test("shows slim single-row limit bar with 1-click switch and clears quotaWait i
       },
     },
   );
-  await app.waitFor("task-account-limit-notice");
+  await app.waitFor("task-limit-line");
+  await app.press("task-limit-detail");
   await app.waitFor("task-account-limit-switch-acc-2");
   expect(app.shows("task-state")).toBe(false);
   await new Promise((r) => setTimeout(r, 400));
@@ -153,10 +154,10 @@ test("shows slim single-row limit bar with 1-click switch and clears quotaWait i
   await app.press("task-account-limit-switch-acc-2");
   await app.waitUntil(() => sent(app, "PUT", "/api/oar/sessions/sess-1/account").length === 1);
   expect(sent(app, "PUT", "/api/oar/sessions/sess-1/account")[0]).toEqual({ accountId: "acc-2" });
-  await app.waitUntil(() => !app.shows("task-account-limit-notice"));
+  await app.waitUntil(() => !app.shows("task-limit-line"));
 });
 
-test("shows account MenuButton for 2+ spares and opens macOS-style model picker with weekly quota", async () => {
+test("with two or more other accounts the details offer a menu, and no model button", async () => {
   const app = await openWorkerTask(
     workerBootstrap({
       phase: "waiting",
@@ -168,16 +169,10 @@ test("shows account MenuButton for 2+ spares and opens macOS-style model picker 
     }),
     RATE_LIMITED_SESSION,
   );
-  await app.waitFor("task-account-limit-notice");
+  await app.waitFor("task-limit-line");
+  await app.press("task-limit-detail");
   await app.waitFor("task-account-limit-switch-menu");
-  await app.waitFor("task-account-limit-model");
-  await new Promise((r) => setTimeout(r, 400));
-  await maybeShoot(app, "02-slim-limit-bar-multi-spare");
-  await app.press("task-account-limit-model");
-  await app.waitFor("task-limit-model-picker");
-  await app.waitFor("model-quota-badge-claude-sonnet-4-6");
-  await new Promise((r) => setTimeout(r, 600));
-  await maybeShoot(app, "03-model-picker-weekly-quota");
+  expect(app.shows("task-account-limit-model")).toBe(false);
 });
 
 test("explains when automaticAccountSwitching is disabled while a healthy spare is available", async () => {
@@ -196,12 +191,13 @@ test("explains when automaticAccountSwitching is disabled while a healthy spare 
       },
     },
   });
-  await app.waitFor("task-account-limit-notice");
+  await app.waitFor("task-limit-line");
+  await app.press("task-limit-detail");
   await app.waitFor("task-account-limit-switch-acc-2");
   expect(app.texts().join(" ")).toContain("已关闭自动换号");
   await app.press("task-account-limit-switch-acc-2");
   await app.waitUntil(() => sent(app, "PUT", "/api/oar/sessions/sess-1/account").length === 1);
-  await app.waitUntil(() => !app.shows("task-account-limit-notice"));
+  await app.waitUntil(() => !app.shows("task-limit-line"));
 });
 
 test("signed-in single-account CodeBuddy with a per-model hold hides sign-in button and names the limited model", async () => {
@@ -283,7 +279,8 @@ test("signed-in single-account CodeBuddy with a per-model hold hides sign-in but
   });
   await app.waitFor("CodeBuddy single model limit");
   await app.press("CodeBuddy single model limit");
-  await app.waitFor("task-account-limit-notice");
+  await app.waitFor("task-limit-line");
+  await app.press("task-limit-detail");
   expect(app.shows("task-account-limit-login")).toBe(false);
   expect(app.texts().some((line) => line.includes("Hy4.1 flash"))).toBe(true);
 });

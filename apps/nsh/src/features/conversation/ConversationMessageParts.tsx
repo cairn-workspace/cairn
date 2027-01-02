@@ -1,13 +1,6 @@
 import type { OarEntryGroupState } from "../../lib/message-grouping";
 import { Clipboard, computed, type JSX, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
-import { quotaGatesDispatch } from "../../../../../packages/shared/src/models/account-quota-scope";
-import { normalizeModelDisplayName } from "../../../../../packages/shared/src/models/model-display";
-import {
-  ACCOUNT_SWITCHED_KIND,
-  type AccountSwitchedContent,
-  accountVendorOfProvider,
-} from "../../../../../packages/shared/src/models/runner-accounts";
+import { ACCOUNT_SWITCHED_KIND, type AccountSwitchedContent } from "../../../../../packages/shared/src/models/runner-accounts";
 import { renderAttachmentTokensToLabels } from "../../../../../packages/shared/src/protocol/attachment-token";
 import { RUNNER_OFFLINE_NOTICE_PREFIX } from "../../../../../packages/shared/src/protocol/prompt-protocol-markers";
 import type { CairnMessage, CairnTodo } from "../../api/types";
@@ -22,20 +15,7 @@ import {
 } from "../../lib/format";
 import { t } from "../../i18n";
 import { machineOfflineCheckHint, runnerOfflineTitle } from "../../lib/machine-offline";
-import {
-  type Attachment,
-  collectReplyAttachmentMentions,
-  collectReplyMediaPool,
-  type GroupedReplyPart,
-  groupReplyParts,
-  isAttachmentOnlyParts,
-  localImage,
-  onlyPage,
-  readReply,
-  type ReadReply,
-  type ReplyPart,
-  splitReply,
-} from "../../lib/message-attachments";
+import { type Attachment, collectReplyAttachmentMentions, collectReplyMediaPool, type GroupedReplyPart, groupReplyParts, isAttachmentOnlyParts, localImage, onlyPage, readReply, type ReadReply, splitReply } from "../../lib/message-attachments";
 import { parseAttachmentTokenLines } from "../../../../../packages/shared/src/protocol/attachment-token";
 import { attachmentOf as attachmentFromToken } from "../../lib/message-attachments";
 import type { QuestionAttachment } from "../../lib/pending-question";
@@ -66,9 +46,9 @@ import {
   settledQuestions,
 } from "../../store/app-store";
 import { openTask } from "../../ui/task-menu";
-import { CopyButton, MessageActions } from "../../ui/copy-button";
-import { Icon, ModelMark, SourceMark } from "../../ui/icons";
-import { DividerAction, EventDivider } from "../../ui/event-divider";
+import { MessageActions } from "../../ui/copy-button";
+import { ModelMark } from "../../ui/icons";
+import { DividerAction, EventDivider, PlainDetail, QuietLine } from "../../ui/event-divider";
 import { NoticeCard } from "../../ui/notice-card";
 import type { FindBlock } from "../../lib/conversation-find";
 import { normalizeMarks, sanitizeMarks, streamingWithMarks, withoutMarks } from "../../../../../packages/shared/src/protocol/reply-mark";
@@ -459,14 +439,7 @@ export function SystemInputDivider(props: {
   title?: string;
   text: string;
 }) {
-  const detailOpen = signal(false);
   const isCatchUp = () => props.kind === "main-catch-up";
-  const iconName = () => {
-    if (props.kind === "main-catch-up") return "git-branch" as const;
-    if (props.kind === "schedule") return "clock" as const;
-    if (props.kind === "notification") return "bell" as const;
-    return "info" as const;
-  };
   const label = () => {
     if (props.kind === "main-catch-up") return t("convParts.mainCatchUpTitle");
     const custom = props.title?.trim();
@@ -483,36 +456,20 @@ export function SystemInputDivider(props: {
     isCatchUp() ? `oar-main-catch-up-card-${props.itemKey}` : `oar-system-input-card-${props.itemKey}`;
 
   return (
-    <View class="w-full gap-2">
-      <EventDivider testID={dividerTestID()}>
-        <Icon name={iconName()} size={15} tone="muted" />
-        <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-          {label()}
-        </Text>
-        <If when={hasDetail()}>
-          <DividerAction
-            testID={detailTestID()}
-            label={detailOpen() ? t("convParts.hideDetails") : t("convParts.details")}
-            onPress={() => detailOpen.update((open) => !open)}
-          />
-        </If>
-      </EventDivider>
-      <If when={detailOpen() && hasDetail()}>
-        <View
-          testID={cardTestID()}
-          class="self-center w-full max-w-[560px] bg-card border-[0.5px] border-hairline rounded-[12px] p-3 gap-1.5"
-        >
-          <Text
-            class="font-mono text-[12px] leading-[18px] text-muted-foreground"
-            style={{ userSelect: "text" }}
-          >
-            {props.text}
-          </Text>
-        </View>
-      </If>
-    </View>
+    <QuietLine
+      testID={dividerTestID()}
+      toggleTestID={detailTestID()}
+      label={label()}
+      hasDetail={hasDetail()}
+      detail={() => <PlainDetail testID={cardTestID()} text={props.text} />}
+    />
   );
 }
+
+const firstSentence = (text: string) => {
+  const line = text.split("\n").find((part) => part.trim())?.trim() ?? "";
+  return /^.*?(?:[。！？!?]|\.(?=\s))/u.exec(line)?.[0] ?? line;
+};
 
 export function OarRecordRow(props: {
   item: TraceItem;
@@ -531,13 +488,13 @@ export function OarRecordRow(props: {
   changedFiles?: ChangedFileEntry[];
   freshFiles?: boolean;
 }) {
-  const detailOpen = signal(false);
   const it = () => props.item;
   const isSystemInput = () => it().kind === "user" && (it().sender === "system" || it().systemKind !== undefined);
   const isCoord = () => it().kind === "user" && !isSystemInput() && Boolean(props.groupState ? props.groupState.isCoordinator : props.isCoordinator);
   const isFirstOrigin = () => props.groupState ? props.groupState.isFirstUser && props.coordinatorOrigin !== null && props.coordinatorOrigin !== undefined : Boolean(props.isFirstOrigin);
   const coordOrigin = () =>
     isCoord() ? coordinatorOriginProps(props.coordinatorOrigin, { isFirst: isFirstOrigin() }) : null;
+  const fromCoordinatorOnly = () => Boolean(it().coordinatorOnly) && !isFirstOrigin() && !workerQa();
   const workerQa = () => {
     if (it().kind !== "user" || isSystemInput()) return null;
     if (it().questionAnswer) return { payload: it().questionAnswer!, parsed: null };
@@ -548,31 +505,13 @@ export function OarRecordRow(props: {
     if (it().kind !== "error") return null;
     const info = it().errorInfo;
     const provider = info?.provider || props.runtime || undefined;
-    const vendor = provider ? accountVendorOfProvider(provider) : null;
-    const rawFacts: TurnErrorSource = {
+    const facts: TurnErrorSource = {
       message: info?.rawMessage ?? it().text,
       ...(info?.failure || info?.code ? { failureCode: info.failure || info.code } : {}),
       ...(provider ? { provider } : {}),
       ...(info?.model ? { model: info.model } : {}),
     };
-    const baseCopy = turnFailureText(rawFacts, { role: "worker", resetsAt: info?.resetsAt });
-    const perModelLabel =
-      baseCopy.kind === "quota" &&
-      vendor !== null &&
-      !quotaGatesDispatch(vendor) &&
-      typeof info?.model === "string" &&
-      info.model.trim() !== ""
-        ? normalizeModelDisplayName(info.model, info.model)
-        : null;
-    const facts: TurnErrorSource =
-      perModelLabel !== null ? { ...rawFacts, provider: perModelLabel } : rawFacts;
-    return {
-      facts,
-      vendor,
-      ...(perModelLabel !== null
-        ? turnFailureText(facts, { role: "worker", resetsAt: info?.resetsAt })
-        : baseCopy),
-    };
+    return { facts, ...turnFailureText(facts, { role: "worker", resetsAt: info?.resetsAt }) };
   });
   const switchNotice = computed(() =>
     it().kind === "account_switch" ? resolveOarSwitchNotice(it(), props.machineId) : null,
@@ -580,7 +519,15 @@ export function OarRecordRow(props: {
 
   return (
     <View class={it().kind === "user" && !isSystemInput() ? "items-end" : "items-start gap-2 w-full"}>
-      <If when={it().kind === "user" && !isSystemInput()}>
+      <If when={it().kind === "user" && !isSystemInput() && fromCoordinatorOnly()}>
+        <QuietLine
+          testID={`coordinator-words-${it().key}`}
+          label={[coordinatorOriginProps(props.coordinatorOrigin).label, firstSentence(it().text)].filter(Boolean).join(" · ")}
+          detail={() => <PlainDetail testID={`coordinator-words-detail-${it().key}`} text={it().text} />}
+        />
+      </If>
+
+      <If when={it().kind === "user" && !isSystemInput() && !fromCoordinatorOnly()}>
         <If
           when={workerQa()}
           else={
@@ -637,59 +584,9 @@ export function OarRecordRow(props: {
       </If>
 
       <If when={errorView()}>
-        {(v) => {
-          const meta = () => turnFailureMeta(v().facts);
-          const hasDetail = () => Boolean(v().facts.message);
-          return (
-            <View class="w-full gap-2">
-              <EventDivider testID="oar-error-divider">
-                <If when={v().kind === "quota" && Boolean(v().vendor)}>
-                  <SourceMark provider={v().vendor ?? ""} size={14} />
-                </If>
-                <Text
-                  class={`shrink text-[13px] ${v().kind === "quota" ? "font-medium text-status-waiting" : "text-muted-foreground"}`}
-                  style={{ numberOfLines: 1 }}
-                >
-                  {v().title}
-                </Text>
-                <If when={hasDetail()}>
-                  <DividerAction
-                    testID={`oar-error-detail-${it().key}`}
-                    label={detailOpen() ? t("convParts.hideDetails") : t("convParts.details")}
-                    onPress={() => detailOpen.update((open) => !open)}
-                  />
-                </If>
-              </EventDivider>
-              <If when={detailOpen() && hasDetail()}>
-                <View
-                  testID={`oar-error-detail-card-${it().key}`}
-                  class="self-center w-full max-w-[560px] bg-card border-[0.5px] border-hairline rounded-[12px] p-3 gap-2"
-                >
-                  <View class="flex-row items-center justify-between gap-2">
-                    <Text
-                      class="min-w-0 flex-1 text-[12px] text-muted-foreground"
-                      style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}
-                    >
-                      {meta() || t("convParts.diagnosticTitle")}
-                    </Text>
-                    <CopyButton
-                      testID={`oar-error-copy-${it().key}`}
-                      text={() => turnFailureDiagnostic(v().facts)}
-                      label={t("convParts.copy")}
-                      copiedLabel={t("convParts.copied")}
-                    />
-                  </View>
-                  <Text
-                    class="font-mono text-[12px] leading-[18px] text-muted-foreground"
-                    style={{ userSelect: "text" }}
-                  >
-                    {v().facts.message}
-                  </Text>
-                </View>
-              </If>
-            </View>
-          );
-        }}
+        {(v) => (
+          <TurnFailureLine testID="oar-error-divider" idOf={(part) => `oar-error-${part}-${it().key}`} title={v().title} back={v().back} facts={v().facts} />
+        )}
       </If>
 
       <If when={it().approval}>
@@ -737,74 +634,56 @@ function turnFailureDiagnostic(facts: TurnErrorSource): string {
   return meta ? `${meta}\n${facts.message}` : facts.message;
 }
 
+function TurnFailureLine(props: {
+  testID: string;
+  idOf: (part: "detail" | "detail-card") => string;
+  title: string;
+  back: string;
+  facts: TurnErrorSource;
+  children?: JSX.Element;
+}) {
+  return (
+    <QuietLine
+      testID={props.testID}
+      toggleTestID={props.idOf("detail")}
+      label={props.title}
+      hasDetail={Boolean(props.facts.message)}
+      detail={() => (
+        <PlainDetail
+          testID={props.idOf("detail-card")}
+          title={[turnFailureMeta(props.facts), props.back].filter(Boolean).join(" · ")}
+          text={props.facts.message ?? ""}
+          copyText={turnFailureDiagnostic(props.facts)}
+        />
+      )}
+    >
+      {props.children}
+    </QuietLine>
+  );
+}
+
 export function TurnFailureRow(props: { message: CairnMessage; latest: boolean; busy: boolean; onSwapModel: () => void }) {
-  const detailOpen = signal(false);
   const view = () => {
     const facts = turnFailureOf(props.message.content);
     return facts ? { facts, ...turnFailureText(facts) } : null;
   };
   return (
     <If when={view()}>
-      {(v) => {
-        const meta = () => turnFailureMeta(v().facts);
-        const hasDetail = () => Boolean(v().facts.message);
-        return (
-          <View class="w-full gap-2">
-            <EventDivider testID="turn-failure">
-              <Text class="shrink text-[13px] text-muted-foreground" style={{ numberOfLines: 1 }}>
-                {v().title}
-              </Text>
-              <If when={hasDetail()}>
-                <DividerAction
-                  testID="turn-failure-detail"
-                  label={detailOpen() ? t("convParts.hideDetails") : t("convParts.details")}
-                  onPress={() => detailOpen.update((open) => !open)}
-                />
-              </If>
-              <If when={props.latest}>
-                <If when={v().swap}>
-                  <DividerAction testID="turn-failure-swap" label={t("convParts.swapModel")} onPress={props.onSwapModel} />
-                </If>
-                <DividerAction
-                  testID="turn-failure-retry"
-                  label={retryingTurn() ? t("convParts.retrying") : t("convParts.retry")}
-                  disabled={retryingTurn() || props.busy}
-                  onPress={() => void retryLastTurn()}
-                />
-              </If>
-            </EventDivider>
-            <If when={detailOpen() && hasDetail()}>
-              <View
-                testID="turn-failure-detail-card"
-                class="self-center w-full max-w-[560px] bg-card border-[0.5px] border-hairline rounded-[12px] p-3 gap-2"
-              >
-                <View class="flex-row items-center justify-between gap-2">
-                  <Text
-                    testID="turn-failure-detail-meta"
-                    class="min-w-0 flex-1 text-[12px] text-muted-foreground"
-                    style={{ numberOfLines: 1, fontVariant: ["tabular-nums"] }}
-                  >
-                    {meta() || t("convParts.diagnosticTitle")}
-                  </Text>
-                  <CopyButton
-                    testID="turn-failure-copy"
-                    text={() => turnFailureDiagnostic(v().facts)}
-                    label={t("convParts.copy")}
-                    copiedLabel={t("convParts.copied")}
-                  />
-                </View>
-                <Text
-                  testID="turn-failure-detail-message"
-                  class="font-mono text-[12px] leading-[18px] text-muted-foreground"
-                  style={{ userSelect: "text" }}
-                >
-                  {v().facts.message}
-                </Text>
-              </View>
+      {(v) => (
+        <TurnFailureLine testID="turn-failure" idOf={(part) => `turn-failure-${part}`} title={v().title} back={v().back} facts={v().facts}>
+          <If when={props.latest}>
+            <If when={v().swap && v().kind !== "quota"}>
+              <DividerAction testID="turn-failure-swap" label={t("convParts.swapModel")} onPress={props.onSwapModel} />
             </If>
-          </View>
-        );
-      }}
+            <DividerAction
+              testID="turn-failure-retry"
+              label={retryingTurn() ? t("convParts.retrying") : t("convParts.retry")}
+              disabled={retryingTurn() || props.busy}
+              onPress={() => void retryLastTurn()}
+            />
+          </If>
+        </TurnFailureLine>
+      )}
     </If>
   );
 }

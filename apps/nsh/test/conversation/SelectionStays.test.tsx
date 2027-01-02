@@ -142,3 +142,66 @@ test("a full timeline opens the reply box for a reply of the Coordinator and of 
     await app.waitUntil(() => !app.shows(box));
   }
 });
+
+test("inline code, file names, and large multi-paragraph selections stay highlighted", async () => {
+  const CODE_SENTENCE =
+    "Check `apps/nsh/src/lib/held-selection.ts` and `apps/nsh/src/lib/transcript-quote.ts` before shipping.";
+  const LONG_PARA_1 = "First paragraph explains how the selection stays marked while the comment box is open.";
+  const LONG_BULLET_1 = "Bullet one covers inline code and file names inside the sentence.";
+  const LONG_BULLET_2 = "Bullet two covers multi-paragraph selections across bullet lists.";
+  const LONG_PARA_2 = "Second paragraph confirms the thin highlight covers the whole passage.";
+  const LONG_REPLY = `${LONG_PARA_1}\n\n- ${LONG_BULLET_1}\n- ${LONG_BULLET_2}\n\n${LONG_PARA_2}`;
+
+  const app = await open("../../App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 820,
+    colorScheme: "light",
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1", [STORAGE_KEYS.APPEARANCE]: "light" },
+    network: {
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen", locale: "en" },
+          projects: [{ id: "p1", name: "cairn", icon: "cloud", baseBranch: "main" }],
+          todos: [],
+          machines: [{ id: "m1", name: "Mac mini", kind: "local", online: true, capabilities: {} }],
+          chiefThreads: [{ id: "c1", projectId: null, title: "Main" }],
+          coordinatorChief: { threadId: "c1" },
+        },
+      },
+      "GET *api/conversations/*": {
+        status: 200,
+        body: {
+          messages: [
+            { id: "u1", role: "user", content: "Review the selection fix", createdAt: 3000 },
+            { id: "a1", role: "assistant", content: CODE_SENTENCE, createdAt: 4000 },
+            { id: "a2", role: "assistant", content: LONG_REPLY, createdAt: 5000 },
+          ],
+        },
+      },
+      "GET *oar/sessions*": { status: 200, body: { sessions: [] } },
+    },
+  });
+
+  await app.waitFor(`text:${LONG_PARA_2}`);
+  await app.wait(500);
+
+  await app.drag(
+    "text:Check apps/nsh/src/lib/held-selection.ts and apps/nsh/src/lib/transcript-quote.ts before shipping.",
+    { x: -320 },
+  );
+  await app.waitFor("selection-comment-input");
+  await app.wait(250);
+  await captureStep(app, "selection-inline-code", { settleFrames: 0 });
+  await app.keyboard.press("Escape");
+  await app.waitUntil(() => !app.shows("selection-comment-input"));
+
+  await app.drag(`text:${LONG_PARA_1}`, { x: 260, y: 120 });
+  await app.waitFor("selection-comment-input");
+  await app.wait(250);
+  await captureStep(app, "selection-large-passage", { settleFrames: 0 });
+  await app.keyboard.press("Escape");
+  await app.waitUntil(() => !app.shows("selection-comment-input"));
+});

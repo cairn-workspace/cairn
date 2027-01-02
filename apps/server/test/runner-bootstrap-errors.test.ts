@@ -8,6 +8,7 @@ import {
   type RunnerBootstrapDeps,
   type RunnerSshInput,
 } from '../src/machines/runner-bootstrap.js';
+import { listTeamMachines } from '../src/system/bootstrap.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const CHECK_URL = 'https://login.tailscale.com/f/ssh?node=linux-box.test';
@@ -89,18 +90,24 @@ describe('SSH failure taxonomy', () => {
     expect(classifySshFailure({ code: 1, stdout: '', stderr })).toMatchObject({ kind });
   });
 
-  test('check mode records the Tailscale consent URL', async () => {
+  test('check mode records the Tailscale consent URL, keeps SSH alive, and continues after approval', async () => {
     const s = bootServer();
+    let aborted = false;
+    let finishSsh!: (result: { code: number | null; stdout: string; stderr: string }) => void;
+    let emitOutput!: (chunk: string) => void;
     const service = createRunnerBootstrap(
       deps(s, {
         runSsh: async (input: RunnerSshInput) =>
           new Promise((resolve) => {
+            finishSsh = resolve;
+            emitOutput = input.onOutput;
             input.signal.addEventListener(
               'abort',
-              () => resolve({ code: null, stdout: '', stderr: 'aborted' }),
-              {
-                once: true,
+              () => {
+                aborted = true;
+                resolve({ code: null, stdout: '', stderr: 'aborted' });
               },
+              { once: true },
             );
             input.onOutput(`Tailscale SSH check required: ${CHECK_URL}\n`);
           }),
@@ -110,6 +117,58 @@ describe('SSH failure taxonomy', () => {
     const checking = await waitFor(service, started.id, 'enrolling', 'check-mode');
     expect(checking.consentUrl).toBe(CHECK_URL);
     expect(checking.message).not.toContain('Tailscale SSH check required');
+    expect(aborted).toBe(false);
+    expect(listTeamMachines(s.ctx, s.team.id).some((m) => m.name === 'linux-box')).toBe(false);
+
+    emitOutput(
+      [
+        `Tailscale SSH check required: ${CHECK_URL}`,
+        'CAIRN_BOOTSTRAP {"step":"installed","version":"0.1.2","path":"~/.cairn/versions/0.1.2"}',
+        'CAIRN_BOOTSTRAP {"step":"enrolled"}',
+        'CAIRN_BOOTSTRAP {"step":"starting","service":"systemd"}',
+      ].join('\n'),
+    );
+    finishSsh({ code: 0, stdout: '', stderr: '' });
+    const online = await waitFor(service, started.id, 'online');
+    expect(online.consentUrl).toBeNull();
+    expect(online.errorKind).toBeNull();
+    expect(listTeamMachines(s.ctx, s.team.id).some((m) => m.name === 'linux-box' && m.online)).toBe(
+      true,
+    );
+  });
+
+  test('check mode failure marks job failed, hides phantom machine, and allows starting over', async () => {
+    const s = bootServer();
+    let runs = 0;
+    let finishFirst!: (result: { code: number | null; stdout: string; stderr: string }) => void;
+    const service = createRunnerBootstrap(
+      deps(s, {
+        runSsh: async (input: RunnerSshInput) => {
+          runs += 1;
+          if (runs === 1) {
+            return new Promise((resolve) => {
+              finishFirst = resolve;
+              input.onOutput(`Tailscale SSH check required: ${CHECK_URL}\n`);
+            });
+          }
+          input.onOutput(
+            'CAIRN_BOOTSTRAP {"step":"installed","version":"0.1.2","path":"~/.cairn/versions/0.1.2"}\nCAIRN_BOOTSTRAP {"step":"enrolled"}\nCAIRN_BOOTSTRAP {"step":"starting","service":"systemd"}',
+          );
+          return { code: 0, stdout: '', stderr: '' };
+        },
+      }),
+    );
+    const first = await service.start({ peerId: 'linux-node' });
+    await waitFor(service, first.id, 'enrolling', 'check-mode');
+    finishFirst({ code: 255, stdout: '', stderr: 'Permission denied' });
+    const failed = await waitFor(service, first.id, 'failed', 'auth-refused');
+    expect(failed.consentUrl).toBeNull();
+    expect(listTeamMachines(s.ctx, s.team.id).some((m) => m.name === 'linux-box')).toBe(false);
+
+    const retry = await service.start({ peerId: 'linux-node' });
+    expect(retry.id).not.toBe(first.id);
+    const online = await waitFor(service, retry.id, 'online');
+    expect(online.status).toBe('online');
   });
 
   test('remote output cannot forge progress or poison the job error state', async () => {

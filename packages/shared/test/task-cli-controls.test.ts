@@ -752,4 +752,36 @@ describe('cairn api universal escape hatch', () => {
 
     expect(fetchCalls).toBe(0);
   });
+
+  test('artifacts fails with HTTP_404 on nonexistent task IDs without fetching artifacts or design', async () => {
+    const { fetchImpl, requests } = makeMockFetch((req) => {
+      if (req.method === 'GET' && req.path === '/api/instance') {
+        return jsonRes({ instance: { id: 'team_1', name: 'Local' }, singleUser: true });
+      }
+      if (
+        req.method === 'GET' &&
+        req.path.startsWith('/api/todos/') &&
+        !req.path.endsWith('/design')
+      ) {
+        return jsonRes({ error: 'Not found' }, 404);
+      }
+      if (req.method === 'GET' && req.path === '/api/artifacts') {
+        return jsonRes({ entries: [] });
+      }
+      if (req.method === 'GET' && req.path.endsWith('/design')) {
+        return jsonRes({ pages: [], shareOrigin: null });
+      }
+      return jsonRes({ error: `unexpected ${req.method} ${req.path}` }, 404);
+    });
+
+    for (const id of ['missing-task-999', '../../../etc/passwd', '中文任务ID']) {
+      const res = await runCli(['--host', '127.0.0.1:8787', 'artifacts', id, '--json'], {
+        fetchImpl,
+      });
+      expect(res.code).toBe(TASK_CLI_EXIT.failed);
+      expect(JSON.parse(res.stdout)).toMatchObject({ ok: false, code: 'HTTP_404' });
+    }
+    expect(requests.some((r) => r.path === '/api/artifacts')).toBe(false);
+    expect(requests.some((r) => r.path.endsWith('/design'))).toBe(false);
+  });
 });

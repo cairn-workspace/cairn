@@ -267,14 +267,8 @@ test("collapsed receipts and ConversationPane isolate AskUser and main composer 
     await captureStep(app, "01-collapsed-receipts", { label: "折叠态回执缩略图与纯附件摘要" });
 
     if (phase !== "before") {
-      expect(app.shows("id:question-receipt-ask-choice-img >> question-receipt-summary-attachments")).toBe(true);
-      expect(app.shows("compact-attachment-image-shot-1")).toBe(true);
-      expect(app.shows("id:question-receipt-ask-pure-img >> question-receipt-summary-attachments")).toBe(true);
-      expect(app.shows("compact-attachment-image-shot-2")).toBe(true);
-      expect(app.shows("compact-attachment-image-shot-3")).toBe(true);
-      expect(app.shows("id:question-receipt-ask-pure-img >> question-receipt-summary")).toBe(true);
       const joined = app.texts().join("\n");
-      expect(joined).toContain("2 个附件");
+      expect(joined).toContain("已回答");
       expect(joined).not.toContain("screenshot-20261231-204101.png");
     }
 
@@ -319,13 +313,9 @@ test("collapsed receipts and ConversationPane isolate AskUser and main composer 
     await app.wait(350);
     await captureStep(app, "03-main-image-preserved", { label: "提交 AskUser 后主输入框图片完好保留" });
 
-    if (phase !== "before") {
-      await app.press("compact-attachment-image-shot-2");
-    } else {
-      await app.press("question-receipt-toggle-ask-pure-img");
-      await app.waitFor("message-image-shot-2");
-      await app.press("message-image-shot-2");
-    }
+    await app.press("question-receipt-toggle-ask-pure-img");
+    await app.waitFor("message-image-shot-2");
+    await app.press("message-image-shot-2");
     await app.waitFor("media-viewer");
     await app.waitFor("1 / 2");
     await app.press("media-viewer-right");
@@ -335,9 +325,6 @@ test("collapsed receipts and ConversationPane isolate AskUser and main composer 
     await app.waitUntil(() => !app.shows("media-viewer"));
 
     if (phase !== "before") {
-      await app.press("question-receipt-toggle-ask-pure-img");
-      await app.waitFor("message-image-shot-2");
-
       await app.press("composer-send-btn");
       await app.waitUntil(() => sentMain.length === 1);
       expect(sentMain[0]).toContain("![main-only.png](attachment:team-demo/main-shot.png)");

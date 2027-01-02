@@ -25,24 +25,83 @@ export function isLeaseRequiredError(err: unknown): boolean {
   return err instanceof RequestError && err.status === 409 && lower.includes("lease");
 }
 
+function isValidIpv4(host: string): boolean {
+  const parts = host.split(".");
+  if (parts.length !== 4) return false;
+  return parts.every((part) => /^(?:0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255);
+}
+
+function isLikelyDomainHost(host: string): boolean {
+  if (!host || host.startsWith(".") || host.endsWith(".") || host.includes("..")) return false;
+  const labels = host.split(".");
+  if (labels.length < 2) return false;
+  const tld = labels[labels.length - 1] ?? "";
+  if (!/^(?:[a-zA-Z]{2,}|xn--[a-zA-Z0-9-]{2,})$/.test(tld)) return false;
+  return labels.every(
+    (label) =>
+      label.length > 0 &&
+      label.length <= 63 &&
+      !label.startsWith("-") &&
+      !label.endsWith("-") &&
+      /^[\p{L}\p{N}-]+$/u.test(label),
+  );
+}
+
+function googleSearchUrl(query: string): string {
+  return `https://www.google.com/search?q=${encodeURIComponent(query)}`;
+}
+
 export function normalizeBrowserUrl(raw: string): string | null {
   const trimmed = raw.trim();
-  if (!trimmed || /\s/.test(trimmed)) return null;
-  const isLocalHostPort =
-    /^(localhost|127\.0\.0\.1|\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?(?:[/?#]|$)/i.test(trimmed);
-  const hasExplicitScheme = !isLocalHostPort && /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(trimmed);
-  const candidate = hasExplicitScheme
-    ? trimmed
-    : isLocalHostPort
-      ? `http://${trimmed}`
-      : `https://${trimmed}`;
+  if (!trimmed) return null;
+  if (/^(?:javascript|data|vbscript|file):/i.test(trimmed)) return null;
+  if (/\s/.test(trimmed)) return googleSearchUrl(trimmed);
+  const isHostWithPort =
+    /^(?:localhost|\[[0-9a-fA-F:]+\]|\d{1,3}(?:\.\d{1,3}){3}|[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+):\d{1,5}(?:[/?#]|$)/i.test(
+      trimmed,
+    );
+  if (!isHostWithPort && /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+      if (!parsed.hostname) return null;
+      return parsed.href;
+    } catch {
+      return null;
+    }
+  }
+  const bracketedIpv6 = /^(\[[0-9a-fA-F:]+\])(?::(\d{1,5}))?(?:[/?#]|$)/.exec(trimmed);
+  if (bracketedIpv6) {
+    const portNum = bracketedIpv6[2] ? Number(bracketedIpv6[2]) : null;
+    if (portNum === null || (portNum >= 1 && portNum <= 65535)) {
+      try {
+        const parsed = new URL(`http://${trimmed}`);
+        if (parsed.hostname) return parsed.href;
+      } catch {
+        return googleSearchUrl(trimmed);
+      }
+    }
+    return googleSearchUrl(trimmed);
+  }
+  const authority = trimmed.split(/[/?#]/, 1)[0] ?? "";
+  const portMatch = /^(.+):(\d{1,5})$/.exec(authority);
+  const rawHost = portMatch ? (portMatch[1] ?? "") : authority;
+  const portNum = portMatch ? Number(portMatch[2]) : null;
+  if (portNum !== null && (portNum < 1 || portNum > 65535)) {
+    return googleSearchUrl(trimmed);
+  }
+  const isLocal = rawHost.toLowerCase() === "localhost" || isValidIpv4(rawHost);
+  if (!isLocal && !isLikelyDomainHost(rawHost)) {
+    return googleSearchUrl(trimmed);
+  }
+  const candidate = isLocal ? `http://${trimmed}` : `https://${trimmed}`;
   try {
     const parsed = new URL(candidate);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
     if (!parsed.hostname) return null;
     return parsed.href;
   } catch {
-    return null;
+    return googleSearchUrl(trimmed);
   }
 }
 
