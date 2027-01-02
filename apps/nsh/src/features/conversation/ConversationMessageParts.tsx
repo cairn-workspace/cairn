@@ -28,7 +28,7 @@ import { draftScopeForView } from "../../lib/composer-drafts";
 import { createReplyUiActions } from "../../lib/reply-ui/cairn-host";
 import { hostOf, LIVE_REPLY, memoryOf } from "../../lib/reply-ui/memory";
 import { TranscriptQuoteContext } from "../../lib/transcript-quote";
-import { activeView } from "../../store/app-store";
+import { activeView, openPageLarge } from "../../store/app-store";
 import { type TaskOrigin } from "../../lib/task-origin";
 import { readableReply } from "../../lib/reply-ui/readable";
 import { type ChangedFileEntry } from "../../lib/turn-summary";
@@ -56,7 +56,7 @@ import { normalizeMarks, sanitizeMarks, streamingWithMarks, withoutMarks } from 
 import { hasInlineUiTag } from "../../lib/reply-ui/inline";
 import { MarkerText } from "../../ui/marker-text";
 import { FindableText, foundIn, markdownText, markerRuns, plainFindText, REPLY_MARKDOWN } from "./ConversationFind";
-import { DiagramBlock, drawingOf, WidgetBlock } from "./LiveBlocks";
+import { DiagramBlock, drawingOf, PageBlock, WidgetBlock } from "./LiveBlocks";
 import { draftInComposer, focusComposer } from "./ConversationComposer";
 import { AttachmentRun, drawnPages, PageCard, UserBubble, userWords } from "./MessageAttachments";
 import { QuestionInConversation } from "./QuestionPanel";
@@ -165,6 +165,8 @@ function collectUiImages(node: UiElement, out: Attachment[], seen: Set<string>) 
   }
 }
 
+const REPLY_PAGE_HEIGHT = 360;
+
 function ReplyPartView(props: {
   part: GroupedReplyPart;
   msgId: string;
@@ -199,7 +201,16 @@ function ReplyPartView(props: {
       </If>
       <If when={view()}>{(value) => <View onMouseMove={() => props.onReach?.()}><Appear fresh={props.streaming ?? false}><UiPart view={value()} /></Appear></View>}</If>
       <If when={attachments()}>{(items) => <AttachmentRun items={items()} among={props.mediaPool} align="start" maxWidth={props.maxWidth} allowPageCard={false} drawnPages={props.drawnPages} />}</If>
-      <If when={page()}>{(value) => <PageCard part={value()} drawn={props.streaming || (props.drawnPages ?? drawnPages()).has(value().attachmentId)} align="start" maxWidth={props.maxWidth} />}</If>
+      <If when={page()}>
+        {(value) => (
+          <If
+            when={props.streaming || (props.drawnPages ?? drawnPages()).has(value().attachmentId)}
+            else={<PageCard part={value()} drawn={false} align="start" maxWidth={props.maxWidth} />}
+          >
+            <PageBlock file={value()} maxHeight={REPLY_PAGE_HEIGHT} scrollable={false} onOpen={() => void openPageLarge(value())} />
+          </If>
+        )}
+      </If>
       <If when={drawing()}>{(value) => <DiagramBlock drawing={value()} source={source() ?? ""} />}</If>
       <If when={widget()}>{(value) => <WidgetBlock widget={value()} streaming={props.streaming ?? false} />}</If>
       <If when={source() !== null && !drawing()}>

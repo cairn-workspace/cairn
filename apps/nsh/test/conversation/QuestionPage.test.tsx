@@ -1,0 +1,115 @@
+import { expect, test } from "nsh/test";
+import { STORAGE_KEYS } from "../../src/lib/storage-keys";
+import { open } from "../open-app";
+
+const file = (id: string, label: string) => ({ attachmentId: id, key: `team-demo/${id}.html`, label, ext: "html", mimeType: "text/html" });
+const PLAN = file("plan", "上线步骤.html");
+const LAYOUT = file("layout", "设置页布局.html");
+const REPORT = file("report", "PDF 预览调研.html");
+
+const page = (title: string, rows: [string, string][]) => `<!doctype html><html><head><meta charset="utf-8"><style>
+body{font:15px/1.7 -apple-system,sans-serif;margin:0;padding:24px 28px;color:#1d1d1f;background:#fff}h1{font-size:21px;margin:0 0 6px}p{margin:0 0 16px;color:#555}
+table{width:100%;border-collapse:collapse}td{padding:10px 0;border-top:1px solid #e6e6e6;vertical-align:top}td:first-child{width:30%;font-weight:600}</style></head>
+<body><h1>${title}</h1><p>先看结论，细节在下面。</p><table>${rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("")}</table></body></html>`;
+
+const PAGES: Record<string, string> = {
+  plan: page("上线步骤", [["第一步", "备份数据库，约 2 分钟"], ["第二步", "发布服务端，旧客户端不受影响"], ["第三步", "发布客户端，按 10%、50%、100% 放量"], ["第四步", "观察一天，再删掉旧接口"], ["出问题时", "退回上一个版本，数据不丢"]]),
+  layout: page("设置页布局", [["单列", "从上往下读，窗口窄时不变形"], ["双列", "一屏放得更多，窄窗口会折行"]]),
+  report: page("PDF 预览怎么做", [["系统自带预览", "打开快，不用装东西，推荐"], ["自己渲染", "样式能改，但要多维护一份代码"], ["转成网页", "能划线批注，大文件要等几秒"]]),
+};
+
+const card = {
+  kind: "ask_user_question",
+  requestId: "ask-1",
+  status: "pending",
+  origin: { kind: "worker", todoId: "t1", title: "整理上线步骤" },
+  questions: [
+    { header: "步骤", question: "上线步骤这样可以吗？", options: [{ label: "可以", recommended: true }, { label: "先改一下" }], attachments: [PLAN] },
+    { header: "布局", question: "设置页用哪种布局？", options: [{ label: "单列", recommended: true }, { label: "双列" }], attachments: [LAYOUT] },
+  ],
+  answers: null as unknown,
+  attachments: [PLAN, LAYOUT],
+};
+
+function openChat(messages: () => unknown[]) {
+  return open("../../App.tsx", {
+    platform: "macos",
+    width: 1280,
+    height: 860,
+    colorScheme: "light",
+    storage: { [STORAGE_KEYS.ONBOARDING_DONE]: "1", [STORAGE_KEYS.APPEARANCE]: "light" },
+    network: {
+      "GET *api/bootstrap": {
+        status: 200,
+        body: {
+          teamId: "team-demo",
+          user: { id: "u1", name: "Alex Chen", locale: "zh" },
+          projects: [{ id: "p1", name: "cairn", icon: "cloud", baseBranch: "main" }],
+          todos: [],
+          machines: [],
+          chiefThreads: [{ id: "c1", projectId: null }],
+          coordinatorChief: { threadId: "c1" },
+        },
+      },
+      "GET *api/conversations/*": () => ({ status: 200, body: { messages: messages() } }),
+      "GET *api/attachments/*": (request: { url: string }) => ({
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+        body: PAGES[Object.keys(PAGES).find((id) => request.url.includes(id)) ?? ""] ?? "",
+      }),
+      "POST *questions/ask-1/answer": { status: 200, body: { ...card, status: "answered" } },
+      "GET *oar/sessions*": { status: 200, body: { sessions: [] } },
+    },
+  });
+}
+
+const shot = (app: Awaited<ReturnType<typeof openChat>>, name: string) =>
+  app.screenshot(`dist/nsh-screenshots/${name}.png`).catch(() => undefined);
+
+test("a question shows its own page inside the card, enlarges it, and gives the chat back once answered", async () => {
+  const app = await openChat(() => [
+    { id: "u1", role: "user", content: "整理上线步骤和设置页布局", createdAt: 1000 },
+    { id: "ask-1", role: "assistant", content: JSON.stringify(card), createdAt: 3000 },
+  ]);
+  await app.waitFor("question-panel");
+  await app.wait(1500);
+  await shot(app, "question-page-1");
+  expect(app.shows("id:question-page >> page-block-plan")).toBe(true);
+  expect(app.shows("id:question-panel >> question-attachment-plan")).toBe(false);
+
+  await app.press("question-next");
+  await app.waitFor("id:question-page >> page-block-layout");
+  await app.wait(1200);
+  await shot(app, "question-page-2");
+  expect(app.shows("page-block-plan")).toBe(false);
+
+  await app.press("question-prev");
+  await app.waitFor("id:question-page >> page-block-plan");
+  await app.press("page-block-open");
+  await app.waitFor("right-panel");
+  await app.wait(1500);
+  await shot(app, "question-page-large");
+  expect(app.shows("page-block-plan")).toBe(false);
+});
+
+test("a research result is a short summary with one page and suggested replies", async () => {
+  const app = await openChat(() => [
+    { id: "u1", role: "user", content: "调研一下 PDF 预览怎么做比较好", createdAt: 1000 },
+    {
+      id: "s1-r",
+      role: "assistant",
+      content: `推荐用系统自带的预览：打开快，也不用多维护一份代码。
+
+- 想改样式，才需要自己渲染。
+- 想在 PDF 上划线批注，要先转成网页，大文件会等几秒。
+
+![${REPORT.label}](attachment:team-demo/${REPORT.attachmentId}.html)`,
+      createdAt: 3000,
+    },
+    { id: "quick-replies-s1", role: "system", content: JSON.stringify({ kind: "quick_replies", stepId: "s1", replies: ["就用系统自带的预览", "我需要划线批注"] }), createdAt: 3100 },
+  ]);
+  await app.waitFor("quick-reply-2");
+  await app.wait(1800);
+  await shot(app, "research-result");
+  expect(app.shows(`page-block-${REPORT.attachmentId}`)).toBe(true);
+});

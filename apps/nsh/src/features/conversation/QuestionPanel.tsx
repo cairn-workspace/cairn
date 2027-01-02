@@ -18,6 +18,7 @@ import {
   questionAttachmentsForPrompt,
   questionAttachmentsUncitedAcrossCard,
   questionHasPerQuestionAttachments,
+  questionPage,
   questionUnboundCardAttachments,
   quickAnswersOf,
   reviseOptionOf,
@@ -46,7 +47,9 @@ import {
   allTodos,
   answerQuestion,
   dismissQuestion,
+  enlargeQuestionPage,
   mediaViewer,
+  pageOpenInPanel,
   pendingAttachmentsFor,
   setPendingAttachmentsFor,
   showToast,
@@ -65,6 +68,7 @@ import { NativeTooltip } from "../../ui/native-tooltip";
 import { Tag } from "../../ui/primitives";
 import { openTask } from "../../ui/task-menu";
 import { FindableText, type TrailingQuestionAttachments } from "./ConversationFind";
+import { PageBlock } from "./LiveBlocks";
 import { QuestionReceiptCard } from "./QuestionReceipt";
 import { CardActionPill } from "../../ui/action-card";
 import { SheetButton } from "../../ui/settings-parts";
@@ -386,6 +390,7 @@ function OptionKeys(props: {
 }
 
 const ATTACHMENT_COLLAPSE_LIMIT = 3;
+const PAGE_HEIGHT = 300;
 
 function trailingQuestionAttachmentsOf(
   items: readonly QuestionAttachment[],
@@ -458,9 +463,13 @@ export function QuestionPanel(props: {
     const seen = new Set(own.map((a) => a.attachmentId));
     return [...own, ...card().attachments.filter((a) => !seen.has(a.attachmentId))];
   };
+  const page = () => {
+    const file = questionPage(card(), props.session.step());
+    return file && !pageOpenInPanel(file.attachmentId) ? file : null;
+  };
   const trailingAttachments = () =>
     trailingQuestionAttachmentsOf(
-      promptAttachmentList(),
+      promptAttachmentList().filter((file) => file.attachmentId !== page()?.attachmentId),
       expanded(),
       () => expandedFor.set(expandKey()),
     );
@@ -701,6 +710,20 @@ export function QuestionPanel(props: {
             class="text-[14px] leading-[23px] text-foreground"
           />
         </View>
+        </AppScroll>
+        <If when={page()}>
+          {(file) => (
+            <View testID="question-page" class="w-full px-2 pb-2.5">
+              <PageBlock
+                file={file()}
+                maxHeight={PAGE_HEIGHT}
+                scrollable
+                onOpen={() => void enlargeQuestionPage(card().requestId, file())}
+              />
+            </View>
+          )}
+        </If>
+        <AppScroll testID="question-notes-scroll" fadeEdges style={{ maxHeight: 200 }}>
         <If when={prompt().command}>
           {(command) => (
             <View class="mx-2 mb-2.5 rounded-[10px] bg-foreground/[0.06] px-3 py-2" style={{ borderCurve: "continuous" }}>

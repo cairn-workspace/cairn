@@ -2,7 +2,7 @@ import { INLINE_IMAGE_MIME_BY_EXT, isImageAttachmentExt, parseAttachmentTokenLin
 import { parseLegacyQuestionAnswerPrompt } from "../../../../packages/shared/src/protocol/question-answer-record";
 import type { CairnBootstrap, CairnMessage, CairnTodo } from "../api/types";
 import { mentionPieces, mentionToken } from "./mentions";
-import type { Attachment } from "./message-attachments";
+import { type Attachment, isPageFile } from "./message-attachments";
 import {
   getCollapsedQuestionIds,
   hydrateCollapsedQuestions,
@@ -289,6 +289,21 @@ export function questionAttachmentsForPrompt(card: QuestionCard, index: number):
     }
   }
   return out;
+}
+
+/** The page this question is about: the one its words name, else the first one it carries. */
+export function questionPage(card: QuestionCard, index: number): QuestionAttachment | null {
+  const prompt = card.questions[index];
+  if (!prompt) return null;
+  const pool = [...(prompt.attachments ?? []), ...card.attachments];
+  const named = mentionPieces(prompt.question).flatMap((piece) =>
+    "mention" in piece && piece.mention.kind === "attachment" ? [piece.mention.id] : [],
+  );
+  const pages = [
+    ...named.flatMap((id) => pool.find((one) => one.attachmentId === id) ?? []),
+    ...questionAttachmentsForPrompt(card, index),
+  ].filter((one) => isPageFile(one.ext));
+  return pages[0] ?? null;
 }
 
 export function questionTextWithInlineAttachments(

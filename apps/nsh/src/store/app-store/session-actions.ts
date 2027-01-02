@@ -10,7 +10,7 @@ import { answerChiefQuestion, answerCodeRequest, answerConnectorRequest, answerP
 import type { TaskSelectionAction } from "../../lib/task-selection";
 import type { HostConfig } from "../../api/types";
 import { hostConfig, bootstrapData, activeView, activeRun, liveActivity, liveStreamText, liveStreamThinking, activeTodos, allTodos, currentTodo, currentConversationId, errorText, type HostActionResult, withHost, withHostResult, messages, settledQuestions } from "./state";
-import { closeTaskTabByTodoId } from "./panels";
+import { closeTaskTabByTodoId, leaveQuestionPage } from "./panels";
 import { loadCurrentMessages } from "./session-messages";
 import { clearCollapsedQuestion } from "./ui-state";
 import { refreshBootstrapQuiet, scheduleBootstrapRefresh, selectView } from "./sessions";
@@ -182,6 +182,7 @@ async function settleQuestion(
     }
   } else {
     clearCollapsedQuestion(requestId);
+    leaveQuestionPage(requestId);
     if (settled !== "dismissed") {
     if (merging) {
       showToast(t("question.receiptMerging"), { tone: "ok" });

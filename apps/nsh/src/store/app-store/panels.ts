@@ -433,6 +433,38 @@ export function toggleRightExpanded() {
   syncRightTabShortcutTarget(rightOpen() ? activeRightTabObj() : null);
 }
 
+let beforeEnlarged: { requestId: string; open: boolean } | null = null;
+
+/** Opens a page over the whole stage. */
+export async function openPageLarge(file: StoredFile): Promise<boolean> {
+  await openReplyFile(file);
+  if (isPhone || !pageOpenInPanel(file.attachmentId)) return false;
+  if (!rightExpanded()) toggleRightExpanded();
+  return true;
+}
+
+export async function enlargeQuestionPage(requestId: string, file: StoredFile) {
+  const open = rightOpen();
+  if (await openPageLarge(file)) beforeEnlarged ??= { requestId, open };
+}
+
+/** Once the question is settled, the panels are as they were before its page was enlarged. */
+export function leaveQuestionPage(requestId: string) {
+  const before = beforeEnlarged;
+  if (before?.requestId !== requestId) return;
+  beforeEnlarged = null;
+  if (!rightExpanded()) return;
+  batch(() => {
+    rightExpanded.set(false);
+    rightOpen.set(before.open);
+  });
+  syncRightTabShortcutTarget(before.open ? activeRightTabObj() : null);
+}
+
+/** Whether this page is already in front of the owner in the right panel. */
+export const pageOpenInPanel = (attachmentId: string) =>
+  rightOpen() && activeRightTabObj()?.outputItem?.artifact.attachmentId === attachmentId;
+
 const pageTexts = new Map<string, Promise<string>>();
 
 /** The converter keeps an older page it finds in its folder, so nothing may be left there. */
