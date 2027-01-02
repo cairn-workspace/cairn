@@ -529,9 +529,6 @@ async function dispatchTask(
       : undefined;
   const projectId = resolvedProject?.id ?? rawProjectId;
   const accountId = str(args, 'accountId') ?? targetTodoRow?.routeOverride?.accountId;
-  const rawHelperPolicy = str(args, 'helperPolicy');
-  const helperPolicy =
-    rawHelperPolicy === 'inherit' || rawHelperPolicy === 'none' ? rawHelperPolicy : undefined;
   const clientMessageId = str(args, 'clientMessageId');
   const parsedModel =
     ownerModel ??
@@ -781,7 +778,6 @@ async function dispatchTask(
       ...(effectiveRouteModel !== null ? { routeOverrideModel: effectiveRouteModel } : {}),
       ...(explicitThinkingLevel !== undefined ? { overrideEffort: explicitThinkingLevel } : {}),
       ...(requiredCapabilities !== undefined ? { requiredCapabilities } : {}),
-      ...(helperPolicy !== undefined ? { helperPolicy } : {}),
       ...(issueId !== undefined ? { issueId } : {}),
       ...(plannedScopes !== undefined && plannedScopes.length > 0 ? { plannedScopes } : {}),
 

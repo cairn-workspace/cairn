@@ -1,10 +1,8 @@
-import { oarSessionsPath } from "../../../../../packages/shared/src/protocol/client-api/index";
 import { evalReadOnly } from "../../lib/eval-readonly";
 import { isOfflineRetryableError } from "../../lib/offline-outbox";
 import { enqueueOfflineMessage, flushOfflineOutboxForHost, hasPendingOutboxForScope } from "./outbox";
 import { batch, signal, untracked } from "nsh"; import { getLocale, t } from "../../i18n"; import { joinWords } from "../../lib/task-standing";
 import {
-  cairnFetch,
   fetchDesignPages,
   fetchMessages,
   fetchOarHandoffTargets,
@@ -29,7 +27,6 @@ import type {
   OarStreamRecord,
 } from "../../api/types";
 import { formatHandoffError, normalizeHandoffTargets } from "../../lib/machine-handoff";
-import { phrase } from "../../lib/phrase";
 import {
   clearCachedOarSessions,
   deleteCachedOarSession,
@@ -53,16 +50,7 @@ import {
 } from "../../lib/record-stream";
 import { showToast } from "../../lib/toast";
 import { pruneActiveAccountSwitchesForSession } from "../../lib/account-switch-notice";
-import { childrenOf, type ChildSession } from "../../lib/work-trace";
 import { allTodos, errorText, hostConfig, prepareScopedAttachmentsForSend, taskAttachmentScope, sessionBridge, activeAccountSwitches, pendingInputs } from "./state";
-
-export interface TaskThreadHelperView {
-  session: ChildSession;
-  records: OarStreamRecord[];
-  loading: boolean;
-  reconnecting?: boolean;
-  error?: string;
-}
 
 export interface TaskThreadState {
   todoId: string;
@@ -82,9 +70,6 @@ export interface TaskThreadState {
   messagesError: string | null;
   artifacts: CairnArtifact[];
   sending: boolean;
-  helperSessions: ChildSession[];
-  nativeAgents: string[][];
-  helperView: TaskThreadHelperView | null;
   handoffTargets: OarHandoffTarget[];
   handoffTargetsLoading: boolean;
   handoffTargetsError: string | null;
@@ -166,9 +151,6 @@ export const taskThreads: typeof rawTaskThreads = Object.assign(
 
 const threadStreams = new Map<string, FollowedThreadStream>();
 const threadRequests = new Map<string, number>();
-const threadHelperStreams = new Map<string, { close: () => void }>();
-const threadHelperRequests = new Map<string, symbol>();
-const threadChildrenTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const threadHandoffRequests = new Map<string, number>();
 const threadHandoffSessions = new Map<string, string | null>();
 const threadLiveCaps = new Map<string, number>();
@@ -180,7 +162,6 @@ function saveThreadSnapshot(hostUrl: string, todoId: string, cur: TaskThreadStat
     sessionId: cur.sessionId,
     records: cur.records,
     latestGlobalSeq: Math.max(threadLatestSeqs.get(todoId) ?? 0, lastSeqIn(cur.records)),
-    nativeAgents: cur.nativeAgents,
     session: cur.session,
     earlierNextBeforeSeq: cur.earlierNextBeforeSeq,
     earlierExhausted: cur.earlierExhausted,
@@ -207,9 +188,6 @@ export function emptyTaskThread(todoId: string): TaskThreadState {
     messagesError: null,
     artifacts: [],
     sending: false,
-    helperSessions: [],
-    nativeAgents: [],
-    helperView: null,
     handoffTargets: [],
     handoffTargetsLoading: false,
     handoffTargetsError: null,
@@ -251,58 +229,6 @@ function closeThreadStream(todoId: string) {
   }
 }
 
-function clearThreadChildrenTimer(todoId: string) {
-  const timer = threadChildrenTimers.get(todoId);
-  if (timer) {
-    clearTimeout(timer);
-    threadChildrenTimers.delete(todoId);
-  }
-}
-
-export function closeTaskThreadHelper(todoId: string) {
-  threadHelperStreams.get(todoId)?.close();
-  threadHelperStreams.delete(todoId);
-  threadHelperRequests.delete(todoId);
-  if (threadStore.get(todoId)?.helperView) {
-    patchThread(todoId, (prev) => ({ ...prev, helperView: null }));
-  }
-}
-
-function scheduleThreadChildrenRefresh(host: HostConfig, todoId: string) {
-  if (threadChildrenTimers.has(todoId)) return;
-  const timer = setTimeout(() => {
-    threadChildrenTimers.delete(todoId);
-    const cur = threadStore.get(todoId);
-    const todo = allTodos().find((t) => t.id === todoId);
-    const sid = todo?.oarSessionId;
-    const req = threadRequests.get(todoId);
-    if (cur && sid && req !== undefined) void loadThreadChildren(host, todoId, sid, req, true);
-  }, 1500);
-  threadChildrenTimers.set(todoId, timer);
-}
-
-async function loadThreadChildren(host: HostConfig, todoId: string, parent: string, request: number, quiet = false) {
-  try {
-    const { sessions } = await cairnFetch<{ sessions: ChildSession[] }>(
-      host,
-      oarSessionsPath({ kind: "helper", parentSessionId: parent, limit: 200 }),
-    );
-    if (threadRequests.get(todoId) !== request || !Array.isArray(sessions)) return;
-    if (allTodos().find((t) => t.id === todoId)?.oarSessionId !== parent) return;
-    const children = childrenOf(parent, sessions);
-    patchThread(todoId, (prev) => {
-      const view = prev.helperView;
-      const updated = children.find((s) => s.id === view?.session.id);
-      const nextHelperView = view && updated && updated.status !== view.session.status ? { ...view, session: updated } : view;
-      return { ...prev, helperSessions: children, helperView: nextHelperView };
-    });
-  } catch {
-    if (!quiet && threadRequests.get(todoId) === request && allTodos().find((t) => t.id === todoId)?.oarSessionId === parent) {
-      showToast(t("storeOar.helpersListFailed"));
-    }
-  }
-}
-
 function dropEchoedInputs(records: OarStreamRecord[]) {
   const echoed = new Set(records.map((r) => r.payload?.clientMessageId));
   if (pendingInputs().some((p) => echoed.has(p.id))) pendingInputs.update((prev) => prev.filter((p) => !echoed.has(p.id)));
@@ -313,11 +239,6 @@ function receiveThreadRecords(host: HostConfig, todoId: string, sessionId: strin
   const echoed = new Set(records.map((r) => r.payload?.clientMessageId));
   dropEchoedInputs(records);
   patchThread(todoId, (prev) => {
-    const agents = new Map(prev.nativeAgents.map((path) => [path.join("\n"), path]));
-    for (const r of records) {
-      const path = r.payload?.agentPath;
-      if (Array.isArray(path) && path.length > 0) agents.set(path.join("\n"), path.map(String));
-    }
     const nextSession =
       prev.session?.queuedInputs?.some((q) => echoed.has(q.clientMessageId))
         ? { ...prev.session, queuedInputs: prev.session.queuedInputs.filter((q) => !echoed.has(q.clientMessageId)) }
@@ -330,11 +251,9 @@ function receiveThreadRecords(host: HostConfig, todoId: string, sessionId: strin
       session: nextSession,
       records: shown,
       ...(cut ? { earlierNextBeforeSeq: cut.nextBeforeSeq, earlierExhausted: cut.exhausted } : {}),
-      nativeAgents: agents.size !== prev.nativeAgents.length ? [...agents.values()] : prev.nativeAgents,
     };
   });
   if (changesSessionStatus(records)) {
-    scheduleThreadChildrenRefresh(host, todoId);
     void fetchOarSession(host, sessionId)
       .then((session) => {
         if (session) pruneSwitchState(session);
@@ -380,7 +299,6 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
       threadLiveCaps.set(todoId, Math.max(MAX_LIVE_OAR_RECORDS, cached?.records.length ?? MAX_LIVE_OAR_RECORDS));
       if (cached) threadLatestSeqs.set(todoId, cached.latestGlobalSeq);
       else threadLatestSeqs.delete(todoId);
-      closeTaskThreadHelper(todoId);
     }
     patchThread(todoId, (prev) => ({
       ...prev,
@@ -388,8 +306,6 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
       buildId: null,
       records: cached ? cached.records : switchedSession ? [] : prev.records,
       session: cached ? cached.session : switchedSession ? null : prev.session,
-      helperSessions: switchedSession ? [] : prev.helperSessions,
-      nativeAgents: cached ? cached.nativeAgents : switchedSession ? [] : prev.nativeAgents,
       recordsLoading: cached ? false : switchedSession ? true : prev.records.length === 0,
       recordsError: null,
       earlierError: switchedSession ? null : prev.earlierError,
@@ -398,7 +314,6 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
       reconnecting: switchedSession ? false : prev.reconnecting,
       messagesLoading: false,
     }));
-    void loadThreadChildren(host, todoId, sid, request);
     try {
       let streamAfterSeq = 0;
       const applyFull = (
@@ -418,7 +333,6 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
             ...prev,
             session: sessionMeta ?? prev.session,
             artifacts: pages,
-            nativeAgents: res.nativeAgents,
             records: nextRecords,
             earlierNextBeforeSeq: cursor.nextBeforeSeq,
             earlierExhausted: cursor.exhausted,
@@ -448,7 +362,6 @@ export async function ensureTaskThreadLoaded(todoId: string, opts?: { force?: bo
               ...prev,
               session: sessionMeta ?? prev.session,
               artifacts: pages,
-              nativeAgents: delta.nativeAgents.length > 0 ? delta.nativeAgents : prev.nativeAgents,
               records: nextRecords,
               recordsLoading: false,
               recordsError: null,
@@ -615,51 +528,6 @@ export async function loadEarlierTaskThreadRecords(todoId: string): Promise<bool
     if (threadStore.get(todoId)) {
       patchThread(todoId, (prev) => ({ ...prev, earlierLoading: false }));
     }
-  }
-}
-
-export async function inspectTaskThreadHelper(todoId: string, session: ChildSession): Promise<void> {
-  if (evalReadOnly()) return;
-  const host = hostConfig();
-  const todo = allTodos().find((t) => t.id === todoId);
-  if (!host || session.kind !== "helper" || !session.parentSessionId || session.parentSessionId !== todo?.oarSessionId) {
-    return;
-  }
-  closeTaskThreadHelper(todoId);
-  const request = Symbol(session.id);
-  threadHelperRequests.set(todoId, request);
-  patchThread(todoId, (prev) => ({ ...prev, helperView: { session, records: [], loading: true } }));
-  const update = (patch: Partial<TaskThreadHelperView>) => {
-    const cur = threadStore.get(todoId)?.helperView;
-    if (cur && threadHelperRequests.get(todoId) === request) {
-      patchThread(todoId, (prev) => (prev.helperView ? { ...prev, helperView: { ...prev.helperView, ...patch } } : prev));
-    }
-  };
-  try {
-    const data = await fetchOarRecords(host, session.id);
-    if (!threadStore.get(todoId)?.helperView || threadHelperRequests.get(todoId) !== request) return;
-    update({ loading: false, records: data.records });
-    const stream = openRecordStream(host, session.id, newestSeq(data), {
-      onRecords: (records) => {
-        const prev = threadStore.get(todoId)?.helperView?.records ?? [];
-        update({ records: mergeRecords(prev, records) });
-        if (changesSessionStatus(records)) scheduleThreadChildrenRefresh(host, todoId);
-      },
-      onReconnecting: (reconnecting) => {
-        update({ reconnecting });
-        if (!reconnecting) {
-          scheduleThreadChildrenRefresh(host, todoId);
-          void flushOfflineOutboxForHost(host);
-        }
-      },
-      onExpired: () => {
-        const view = threadStore.get(todoId)?.helperView;
-        if (view && threadHelperRequests.get(todoId) === request) void inspectTaskThreadHelper(todoId, view.session);
-      },
-    });
-    threadHelperStreams.set(todoId, stream);
-  } catch {
-    update({ loading: false, error: t("storeOar.helperLoadFailed") });
   }
 }
 
@@ -946,12 +814,11 @@ export async function withdrawQueuedTaskThreadInput(todoId: string, clientMessag
   refreshTaskThreadSession(host, todoId, sessionId);
 }
 
-export function refreshOpenTaskThreadChildren(host: HostConfig, todoIds: readonly string[]): void {
+export function refreshOpenTaskThreadSessions(host: HostConfig, todoIds: readonly string[]): void {
   if (evalReadOnly()) return;
   for (const todoId of todoIds) {
     const sid = threadStore.get(todoId)?.sessionId;
     if (sid) {
-      scheduleThreadChildrenRefresh(host, todoId);
       refreshTaskThreadSession(host, todoId, sid);
     }
   }
@@ -972,10 +839,6 @@ export function disposeTaskThread(todoId: string): void {
   threadLatestSeqs.delete(todoId);
   threadRequests.set(todoId, (threadRequests.get(todoId) ?? 0) + 1);
   closeThreadStream(todoId);
-  clearThreadChildrenTimer(todoId);
-  threadHelperStreams.get(todoId)?.close();
-  threadHelperStreams.delete(todoId);
-  threadHelperRequests.delete(todoId);
   threadHandoffRequests.set(todoId, (threadHandoffRequests.get(todoId) ?? 0) + 1);
   threadHandoffSessions.delete(todoId);
   threadLoadedEarlier.delete(todoId);
@@ -992,18 +855,11 @@ export function disposeAllTaskThreads(): void {
     ...threadStore.keys(),
     ...threadSignals.keys(),
     ...threadStreams.keys(),
-    ...threadHelperStreams.keys(),
-    ...threadChildrenTimers.keys(),
   ])) {
     threadRequests.set(todoId, (threadRequests.get(todoId) ?? 0) + 1);
     closeThreadStream(todoId);
-    clearThreadChildrenTimer(todoId);
-    threadHelperStreams.get(todoId)?.close();
   }
   threadStreams.clear();
-  threadHelperStreams.clear();
-  threadHelperRequests.clear();
-  threadChildrenTimers.clear();
   threadHandoffSessions.clear();
   threadLoadedEarlier.clear();
   threadLiveCaps.clear();

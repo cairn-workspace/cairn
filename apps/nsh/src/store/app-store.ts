@@ -304,9 +304,6 @@ export {
   oarLoading,
   oarError,
   currentOarSession,
-  helperSessions,
-  nativeAgents,
-  helperView,
   earlierLoading,
   earlierError,
   hasEarlierRecords,
@@ -492,8 +489,6 @@ export {
   reloadTaskThread,
   hasEarlierTaskThreadRecords,
   loadEarlierTaskThreadRecords,
-  inspectTaskThreadHelper,
-  closeTaskThreadHelper,
   loadTaskThreadHandoffTargets,
   resetTaskThreadHandoffState,
   runTaskThreadMachineHandoff,
@@ -502,7 +497,6 @@ export {
   withdrawQueuedTaskThreadInput,
   stopTaskThreadRun,
   type TaskThreadState,
-  type TaskThreadHelperView,
 } from "./app-store/task-threads";
 export {
   quotaResumeBusyTodoId,

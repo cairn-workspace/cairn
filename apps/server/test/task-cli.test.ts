@@ -322,8 +322,6 @@ describe('Paseo-aligned task CLI end-to-end against live Cairn server', () => {
         'claude-code',
         '--machine',
         machineId,
-        '--helper-policy',
-        'none',
         '--no-wait',
         '--json',
         'Verify structured fields',
@@ -340,7 +338,6 @@ describe('Paseo-aligned task CLI end-to-end against live Cairn server', () => {
       machineId,
       effort: 'high',
       harness: 'claude-code',
-      helperPolicy: 'none',
       model: {
         provider: 'anthropic',
         modelId: 'claude-sonnet-4-6',
@@ -348,9 +345,8 @@ describe('Paseo-aligned task CLI end-to-end against live Cairn server', () => {
       },
     });
 
-    // 2. Seed worker + helper sessions for helpers, pr, and stop
+    // 2. Seed a worker session for pr and stop
     const parentSessId = newRecordId();
-    const helperSessId = newRecordId();
     const now = nowMs();
     s.db
       .insert(session)
@@ -363,23 +359,6 @@ describe('Paseo-aligned task CLI end-to-end against live Cairn server', () => {
           machineId,
           projectId,
           status: 'active',
-          runEpoch: 1,
-          nextGlobalSeq: 1,
-          epochCursors: {},
-          checkpointEveryRecords: 100,
-          createdAt: now,
-          updatedAt: now,
-        },
-        {
-          id: helperSessId,
-          teamId: s.team.id,
-          kind: 'helper',
-          runtime: 'claude',
-          machineId,
-          projectId,
-          parentSessionId: parentSessId,
-          workspaceMode: 'shared',
-          status: 'completed',
           runEpoch: 1,
           nextGlobalSeq: 1,
           epochCursors: {},
@@ -405,16 +384,6 @@ describe('Paseo-aligned task CLI end-to-end against live Cairn server', () => {
       .set({ phase: 'building', latestBuildId: parentSessId })
       .where(eq(todo.id, runPayload.taskId))
       .run();
-
-    const helpersRes = await runCli(['--host', host, 'helpers', runPayload.taskId, '--json'], {
-      env,
-    });
-    expect(helpersRes.code, helpersRes.stdout + helpersRes.stderr).toBe(0);
-    expect(
-      (JSON.parse(helpersRes.stdout) as { helpers: Array<{ id: string }> }).helpers.map(
-        (h) => h.id,
-      ),
-    ).toEqual([helperSessId]);
 
     const artRes = await runCli(['--host', host, 'artifacts', runPayload.taskId, '--json'], {
       env,

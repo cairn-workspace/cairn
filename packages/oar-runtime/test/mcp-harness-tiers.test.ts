@@ -1,7 +1,5 @@
 import {
   CAIRN_COORDINATOR_MCP_SERVER_NAME,
-  CAIRN_HELPER_MCP_SERVER_NAME,
-  CAIRN_HELPER_RO_MCP_SERVER_NAME,
   CAIRN_MCP_SERVER_NAMES,
   CAIRN_WORKER_MCP_SERVER_NAME,
   HARNESS_MCP_LOADING_TIERS,
@@ -56,8 +54,6 @@ describe('Role-scoped Cairn MCP server naming SSOT', () => {
       'cairn',
       CAIRN_COORDINATOR_MCP_SERVER_NAME,
       CAIRN_WORKER_MCP_SERVER_NAME,
-      CAIRN_HELPER_MCP_SERVER_NAME,
-      CAIRN_HELPER_RO_MCP_SERVER_NAME,
     ]);
     for (const name of CAIRN_MCP_SERVER_NAMES) {
       expect(isCairnMcpServerName(name)).toBe(true);

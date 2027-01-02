@@ -276,7 +276,6 @@ const worker = (sessionId: string, request: string, reply: string) => [
 const recordsOf = (sessionId: string) => {
   if (sessionId === "oar-t-merge") return worker(sessionId, "Safari 里登录按钮点不动", ANSWER);
   if (sessionId === "oar-t-run") return worker(sessionId, "给搜索结果加上高亮", "正在补键盘选择的测试。").slice(0, 7);
-  if (sessionId === HELPER.id) return worker(sessionId, "找出登录按钮外面盖着什么", "是加载遮罩，加载结束后没有放开点击。");
   if (sessionId === "oar-t-ask") return worker(sessionId, "登录页改用通行密钥", "通行密钥已经能注册和登录，还差一个决定。");
   return [];
 };
@@ -285,7 +284,6 @@ const recordsPage = (url: string) => {
   return ok({ records, summary: {}, latestGlobalSeq: records.at(-1)?.globalSeq ?? 0 });
 };
 
-const HELPER = { id: "agent-123456", parentSessionId: "oar-t-merge", kind: "helper", runtime: "pi", status: "completed" };
 
 const PROJECT_TALK = [
   said("pu", "user", "这周还剩什么没做完？", 3 * HOUR),
@@ -342,7 +340,6 @@ export const NETWORK: Network = {
   "GET *api/attachments/shot-1*": { status: 200, headers: { "content-type": "image/svg+xml" }, body: PICTURE },
   "GET *api/attachments/report-1*": { status: 200, headers: { "content-type": "application/pdf" }, body: atob(SAMPLES.pdf) },
   "GET *api/attachments/*": { status: 200, headers: { "content-type": "text/html" }, body: "<body style='font:15px -apple-system;padding:32px'><h1>修复说明</h1><p>登录按钮在 Safari 里恢复正常。</p></body>" },
-  "GET *api/oar/sessions?kind=helper*": ok({ sessions: [HELPER] }),
   "GET *api/oar/sessions?*": ok({ sessions: [] }),
   "GET *api/oar/sessions/*/records*": (request) => recordsPage(request.url),
   "GET *api/oar/sessions/*/events*": stream,

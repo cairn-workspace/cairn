@@ -52,7 +52,6 @@ test("Doubao ACP task renders Doubao mark on task card, right tab, and before-lo
         },
       },
       "GET *api/conversations/*": { status: 200, body: { messages } },
-      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions/*/records*": emptyRecords,
       "GET *api/oar/sessions/*/events*": sse,

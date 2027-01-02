@@ -179,7 +179,6 @@ test("Worker transcript unifies multi-edit FilesChangedCard, account_switch, com
       ...ws.network,
       "GET *api/bootstrap": { status: 200, body: bootstrap },
       "GET *api/conversations/*": { status: 200, body: { messages: [] } },
-      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       ...oarNetwork,
     },

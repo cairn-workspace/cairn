@@ -235,7 +235,7 @@ describe('Coordinator list_machines, update_project, and structured role metadat
       teamId: s.team.id,
       agentId: null,
       projectId: null,
-      helperPolicy: 'inherit',
+      workerRules: true,
     });
     expect(workerBuilt.appendSystemPrompt ?? '').not.toContain('## Execution Machines');
   });

@@ -89,7 +89,6 @@ async function openModelSettings(
       "GET *api/bootstrap": { status: 200, body: bootstrap },
       "GET *conversations/c1/messages*": { status: 200, body: { messages: [] } },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       ...extraNetwork,
     },
   });

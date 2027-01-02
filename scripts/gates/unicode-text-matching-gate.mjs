@@ -23,7 +23,6 @@ export const ALLOWLISTED_IDENTIFIER_FILES = new Map([
   ['apps/server/src/runtime/oar/oar-control-plane-hooks.ts', 'hook identifiers'],
   ['apps/server/src/runtime/oar/oar-pi-agent-dir.ts', 'agent directory filenames'],
   ['apps/daemon/src/machine/pty/pty-session-manager.ts', 'PTY session identifiers'],
-  ['apps/daemon/src/engine/oar/helper-crew.ts', 'helper crew identifiers'],
   ['packages/shared/src/tools/repo-ref.ts', 'git repo refs'],
   ['packages/shared/src/models/antigravity-login-url.ts', 'login URL parsing'],
   ['packages/shared/src/tools/commit-identity.ts', 'git commit identities'],

@@ -11,7 +11,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ORPHAN_SPOOL_MAX_AGE_MS } from '@cairn/oar-runtime';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { createHelperSpoolStore } from '../src/engine/oar/helper-upload.js';
 import { createOarLifecycleStore } from '../src/engine/oar/lifecycle-store.js';
 import { removeAccountDirInsideStore } from '../src/engine/oar/runner-accounts/storage.js';
 
@@ -53,26 +52,6 @@ describe('OAR runtime error logging (#6365)', () => {
 
     expect(warn).toHaveBeenCalledWith(
       '[lifecycle-store] failed to clean orphan spool file',
-      expect.objectContaining({ path: orphan }),
-    );
-  });
-
-  test('createHelperSpoolStore logs warning when orphan spool cleanup fails', () => {
-    const home = makeTempDir();
-    const spoolDir = join(home, 'oar', 'helper-spool');
-    mkdirSync(spoolDir, { recursive: true });
-    const orphan = join(spoolDir, 'helper-old.jsonl');
-    writeFileSync(orphan, '{}\n', 'utf8');
-    const oldTime = new Date(Date.now() - ORPHAN_SPOOL_MAX_AGE_MS - 60_000);
-    utimesSync(orphan, oldTime, oldTime);
-    chmodSync(spoolDir, 0o500);
-    lockedDirs.push(spoolDir);
-
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    createHelperSpoolStore(home);
-
-    expect(warn).toHaveBeenCalledWith(
-      '[helper-upload] failed to clean orphan spool file',
       expect.objectContaining({ path: orphan }),
     );
   });

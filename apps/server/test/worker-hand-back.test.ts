@@ -64,13 +64,13 @@ describe('worker hand-back', () => {
         teamId: s.team.id,
         agentId: null,
         projectId: null,
-        helperPolicy: 'inherit',
+        workerRules: true,
       }).appendSystemPrompt;
       expect(prompt).toContain(WORKER_HAND_BACK_INSTRUCTIONS);
       expect(prompt).not.toContain('falls outside this task');
       expect(prompt).toContain('belongs to this project repository and can run on this machine');
-      expect(prompt).toContain('call_helper');
-      expect(prompt).toContain('merge_helper');
+      expect(prompt).not.toMatch(/helper/i);
+      expect(prompt).not.toContain('常用模型');
       expect(prompt).toContain(
         "Hand back ONLY work that belongs to another project repository, requires another machine's hardware or desktop capabilities, or needs Coordinator-only team schedules or settings.",
       );

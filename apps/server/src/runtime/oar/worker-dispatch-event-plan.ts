@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join, posix } from 'node:path';
-import { supportsSubagentsForRole } from '@cairn/oar-runtime';
 import {
   type AccountVendor,
   canonicalHarnessWireModel,
@@ -9,7 +8,6 @@ import {
   gitReceiptDelivered,
   gitReceiptOfEpoch,
   type HarnessRuntime,
-  type HelperPolicy,
   type InputOrigin,
   isFastModeServiceTier,
   type MachineOarWorkerEvent,
@@ -49,7 +47,6 @@ import {
   readLocalCheckoutOriginUrl,
   repositoriesOfProjectRow,
 } from '../../state/projects/git.js';
-import { DEFAULT_HELPER_POLICY } from './hierarchical-workers.js';
 import { buildLazySkillsIndexBlock } from './lazy-skills-index.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import type { OarStreamStore } from './oar-stream-store.js';
@@ -131,7 +128,6 @@ export function recordDispatchMetadata(
       | undefined;
     serviceTier?: ServiceTier | undefined;
     accountId?: string | undefined;
-    helperPolicy: HelperPolicy;
     appendSystemPrompt: string | null;
     memoryIds: readonly string[];
     memoriesOmitted: number;
@@ -194,7 +190,6 @@ export function recordDispatchMetadata(
         ? { serviceTier: input.serviceTier, fastMode: isFastModeServiceTier(input.serviceTier) }
         : {}),
       ...(input.accountId !== undefined ? { accountId: input.accountId } : {}),
-      helperPolicy: input.helperPolicy,
       appendSystemPrompt:
         input.appendSystemPrompt === null
           ? null
@@ -351,7 +346,6 @@ export function buildOarWorkerEventPlan(
     serviceTier?: ServiceTier | undefined;
     accountId?: string | null | undefined;
     ship?: OarWorkerShipSpec | undefined;
-    helperPolicy?: HelperPolicy | undefined;
     resumesTurn?: boolean | undefined;
   },
 ): { event: MachineOarWorkerEvent; recordMetadata: () => void } {
@@ -403,15 +397,12 @@ export function buildOarWorkerEventPlan(
   });
   if (placement === 'unreachable') throw workspaceUnreachableError(input.runner);
   const projectId = input.projectId;
-  const effectiveHelperPolicy: HelperPolicy = supportsSubagentsForRole(row.kind)
-    ? (input.helperPolicy ?? existingMeta?.helperPolicy ?? DEFAULT_HELPER_POLICY)
-    : 'none';
   const promptContext = buildOarAppendSystemPrompt(deps.db, {
     teamId: row.teamId,
     agentId: null,
     projectId,
     ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
-    helperPolicy: effectiveHelperPolicy,
+    workerRules: true,
   });
   const skillsDir = deps.dataDir ? join(deps.dataDir, 'skills') : null;
   const localSkills = skillsDir && existsSync(skillsDir) ? scanLocalSkills(skillsDir) : [];
@@ -473,7 +464,6 @@ export function buildOarWorkerEventPlan(
     commitIdentity: resolveCommitIdentity(deps, row.teamId),
     ...(taskTitle !== undefined ? { taskTitle } : {}),
     ...(input.ship !== undefined ? { ship: input.ship } : {}),
-    helperPolicy: effectiveHelperPolicy,
   });
   return {
     event,
@@ -489,7 +479,6 @@ export function buildOarWorkerEventPlan(
         ...(input.modelChoice !== undefined ? { modelChoice: input.modelChoice } : {}),
         ...(effectiveServiceTier !== undefined ? { serviceTier: effectiveServiceTier } : {}),
         accountId: resolved.accountId,
-        helperPolicy: effectiveHelperPolicy,
         appendSystemPrompt,
         memoryIds: promptContext.memoryIds,
         memoriesOmitted: promptContext.memoriesOmitted,
@@ -611,7 +600,6 @@ export function buildOarWorkerEvent(
     serviceTier?: ServiceTier | undefined;
     accountId?: string | undefined;
     ship?: OarWorkerShipSpec | undefined;
-    helperPolicy?: HelperPolicy | undefined;
   },
 ): MachineOarWorkerEvent {
   const plan = buildOarWorkerEventPlan(deps, input);

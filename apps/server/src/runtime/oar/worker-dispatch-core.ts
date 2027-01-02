@@ -480,7 +480,6 @@ export async function dispatchOarWorker<T extends OarWorkerDispatchInput>(
             ? { serviceTier: route.serviceTier }
             : {}),
         accountId: effectiveAccountId,
-        ...(body.helperPolicy !== undefined ? { helperPolicy: body.helperPolicy } : {}),
       });
       if (rateLimited !== undefined) {
         if (deps.applyQuotaWait !== undefined && rateLimited.vendor !== null) {

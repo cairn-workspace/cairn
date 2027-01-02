@@ -398,7 +398,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
       gitCredHost,
       gitCredProtocol,
       gitCredUsername,
-      helperDepth,
       host,
       localRunnerEntry,
       localServerEntry,
@@ -407,7 +406,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
       otelEnvFile,
       otelEnvironment,
       otelHeaders,
-      parentSessionId,
       portBase,
       portEnd,
       portRange,
@@ -415,7 +413,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
       selfUpdateChild,
       selfUpdateTarget,
       serverHome,
-      sharedReadonlyHelper,
       taskTitle,
       updateFeedUrl,
       webOrigin,
@@ -459,7 +456,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
     expect(gitCredHost).toBe('CAIRN_GIT_CRED_HOST');
     expect(gitCredProtocol).toBe('CAIRN_GIT_CRED_PROTOCOL');
     expect(gitCredUsername).toBe('CAIRN_GIT_CRED_USERNAME');
-    expect(helperDepth).toBe('CAIRN_HELPER_DEPTH');
     expect(localRunnerEntry).toBe('CAIRN_LOCAL_RUNNER_ENTRY');
     expect(localServerEntry).toBe('CAIRN_LOCAL_SERVER_ENTRY');
     expect(mdns).toBe('CAIRN_MDNS');
@@ -467,7 +463,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
     expect(otelEnvFile).toBe('CAIRN_OTEL_ENV_FILE');
     expect(otelEnvironment).toBe('CAIRN_OTEL_ENVIRONMENT');
     expect(otelHeaders).toBe('CAIRN_OTEL_HEADERS');
-    expect(parentSessionId).toBe('CAIRN_PARENT_SESSION_ID');
     expect(portBase).toBe('CAIRN_PORT_BASE');
     expect(portEnd).toBe('CAIRN_PORT_END');
     expect(portRange).toBe('CAIRN_PORT_RANGE');
@@ -475,7 +470,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
     expect(selfUpdateChild).toBe('CAIRN_SELF_UPDATE_CHILD');
     expect(selfUpdateTarget).toBe('CAIRN_SELF_UPDATE_TARGET');
     expect(serverHome).toBe('CAIRN_SERVER_HOME');
-    expect(sharedReadonlyHelper).toBe('CAIRN_SHARED_READONLY_HELPER');
     expect(taskTitle).toBe('CAIRN_TASK_TITLE');
     expect(updateFeedUrl).toBe('CAIRN_UPDATE_FEED_URL');
     expect(webOrigin).toBe('CAIRN_WEB_ORIGIN');

@@ -31,8 +31,8 @@ function makeTempRepo() {
     `export const COORDINATOR_CORE_TOOL_NAMES = ['ask_user', 'dispatch_task'];\n`,
   );
   write(
-    'apps/daemon/src/engine/oar/helper-crew.ts',
-    `export const tools = [{ name: 'spawn_helper' }];\n`,
+    'apps/daemon/src/engine/cli-worker-tools.ts',
+    `export const tools = [{ name: 'attach_file' }];\n`,
   );
   write(
     'packages/shared/src/protocol/stream.ts',

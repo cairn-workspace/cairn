@@ -204,7 +204,7 @@
     },
     "session-method:graph": {
       "status": "exempt",
-      "reason": "Cairn tracks parent/child task hierarchy in server SQLite and helper-crew orchestration"
+      "reason": "Cairn tracks tasks in server SQLite and starts no child agents"
     },
     "session-method:id": {
       "status": "used"

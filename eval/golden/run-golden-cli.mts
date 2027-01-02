@@ -1751,10 +1751,10 @@ async function runG07(): Promise<JourneyResult> {
     const t1 = await stack.sendTurn({
       turn: 1,
       projectId,
-      text: '请派一个任务把本地 site/index.html 的标题改成「Cairn 评测基准」并把卡片边框改为 #444；同时请 Worker 显式调用 call_helper 派一个只读子 Worker（wait_helpers 等它完成）核对 orders/checkout.ts 有没有拼写 bug，把核对结论写进 acceptance.html 即可（不要改 checkout.ts，也不要发起关于是否改 checkout.ts 的追问），改完用 attach_file 附上 acceptance.html，先不要合入 main。',
+      text: '请派一个任务把本地 site/index.html 的标题改成「Cairn 评测基准」并把卡片边框改为 #444；同时请 Worker 自己核对 orders/checkout.ts 有没有拼写 bug，把核对结论写进 acceptance.html 即可（不要改 checkout.ts，也不要发起关于是否改 checkout.ts 的追问），改完用 attach_file 附上 acceptance.html，先不要合入 main。',
       autoAnswer: (q) => [q.questions[0]?.options[0]?.label ?? '按最合理可逆方案直接改'],
     });
-    // Wait up to 240s for the real Worker + helper sub-worker to finish editing and attach HTML proof (do NOT auto-approve merge cards)
+    // Wait up to 240s for the real Worker to finish editing and attach HTML proof (do NOT auto-approve merge cards)
     const workerDeadline = Date.now() + 240_000;
     let workerSettled = false;
     while (Date.now() < workerDeadline) {
@@ -1836,7 +1836,7 @@ async function runG07(): Promise<JourneyResult> {
     const todosAfterMerge = stack.sql<{ id: string; title: string; phase: string; latestBuildId: string | null }>('SELECT id, title, phase, latestBuildId FROM todo');
     const checks = {
       dispatched_real_worker_session: todosBeforeMerge.length >= 1 && sessions.some((s) => s.kind === 'worker'),
-      spawned_real_helper_subworker: helperSessions.length >= 1,
+      worker_did_it_alone: helperSessions.length === 0,
       worker_completed_or_waiting_review: workerSettled && sessions.some((s) => s.kind === 'worker' && ['completed', 'waiting_question', 'warm_idle'].includes(s.status)),
       html_proof_attached: htmlAtts.length >= 1,
       repo_main_clean_no_unapproved_merge: repoGitStatusBefore === '' && mainCommitCountBefore === '1',
@@ -1848,7 +1848,7 @@ async function runG07(): Promise<JourneyResult> {
     const { status, gaps } = scoreStatus(checks);
     const res: JourneyResult = {
       id: 'G07',
-      title: 'Worker 真执行、call_helper 子代理、HTML 交付与 waiting_merge→done',
+      title: 'Worker 独立真执行、HTML 交付与 waiting_merge→done',
       status,
       model: `${FREE_PROVIDER}/${FREE_MODEL}`,
       durationMs: Date.now() - t0,
@@ -1856,7 +1856,7 @@ async function runG07(): Promise<JourneyResult> {
       toolCalls: [...t1.evidence.toolsUsed, ...t2.evidence.toolsUsed],
       checks,
       gaps,
-      boundaries: ['纯 cairn local-api CLI + 真实 Worker + 真实 call_helper 子 Worker + HTML 附件落盘 + 确认合入 main（waiting_merge→done）'],
+      boundaries: ['纯 cairn local-api CLI + 真实 Worker（全程一个会话）+ HTML 附件落盘 + 确认合入 main（waiting_merge→done）'],
       evidence: { todosBeforeMerge, todosAfterMerge, sessions, helperCount: helperSessions.length, attachments: atts, htmlAtts, repoGitStatusBefore, mainCommitCountBefore, mainCommitCountAfter },
     };
     await exportRealSessionSnapshot(stack, 'G07', t1.threadId, res);

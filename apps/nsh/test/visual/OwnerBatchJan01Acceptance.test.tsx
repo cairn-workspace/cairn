@@ -227,7 +227,6 @@ function makeNetwork(state: { refreshCalls: number; connectionCalls: number }): 
       body: PREVIEW_SVG,
     },
     "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-    "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
     "GET *api/oar/sessions/sess-cb": {
       status: 200,
       body: {

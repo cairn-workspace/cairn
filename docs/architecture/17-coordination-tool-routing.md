@@ -34,7 +34,7 @@ Coordination Tool System (Single Tool Registry)
 │   ├── subscribe_pr  [L2]  [C]  (L1->L2)
 │   ├── watch_url  [L2]  [C]  (L1->L2 + desc)
 │   └── get_settings_snapshot  [L2]  [C]  (L1->L2)
-├── 3. Cross-Thread Collaboration & Helpers (report / handoff / peer read / subagents)
+├── 3. Cross-Thread Collaboration (report / handoff / peer read)
 │   ├── report_to_coordinator  [L1]  [W]  (NEW)
 │   ├── handoff_request  [L1]  [W]  (NEW)
 │   ├── attach_file  [L1]  [W]  (KEEP)
@@ -42,14 +42,6 @@ Coordination Tool System (Single Tool Registry)
 │   ├── read_peer_thread  [L1]  [W]  (NEW)
 │   ├── read_thread  [L2]  [C]  (L1->L2 (reuse))
 │   ├── find_thread  [L2]  [C]  (L1->L2 (reuse))
-│   ├── call_helper  [L1]  [W]  (KEEP)
-│   ├── wait_helpers  [L1]  [W]  (KEEP)
-│   ├── merge_helper  [L1]  [W]  (KEEP)
-│   ├── list_helpers  [L1]  [W]  (KEEP)
-│   ├── list_helper_options  [L1]  [W]  (KEEP)
-│   ├── send_helper  [L2]  [W]  (L1->L2)
-│   ├── answer_helper  [L2]  [W]  (L1->L2)
-│   └── stop_helper  [L2]  [W]  (L1->L2)
 └── 4. Memory, Retrieval & Discovery Tools (trusted memory / L2 search / meta-tools)
     ├── memory_search  [L1]  [C]  (KEEP)
     ├── memory_write  [L1]  [C]  (UPGRADE)
@@ -65,14 +57,13 @@ Coordination Tool System (Single Tool Registry)
 |---|---|---|---|
 | 1 | **Owner Communication & Turn Closure** (`owner-comms`) | Mutually exclusive ways for an OAR agent to reach the owner or deliberately stay silent. Exactly three conversational outcomes on OAR Coordinator (speak, silence, ask); notify_owner and notify_user are not mounted on OAR Coordinator. | 6 |
 | 2 | **Task Orchestration & Dispatch** (`task-routing`) | Tools the Coordinator uses to dispatch new tasks, steer or resume existing workers, inspect board state, initiate delivery, and request secrets or project access. Low-frequency lifecycle/settings tools move to the L2 drawer (alwaysLoad: false). | 19 |
-| 3 | **Cross-Thread Collaboration & Helpers** (`cross-thread`) | Worker-facing tools to report progress non-terminally, request scope/task handoff, and read peer task summaries without waking them; plus the depth-1 call_helper family (Cairn's analog of a thread's subagents, mapped to a Topic thread for prompt-cache stability). | 15 |
+| 3 | **Cross-Thread Collaboration** (`cross-thread`) | Worker-facing tools to report progress non-terminally, request scope/task handoff, and read peer task summaries without waking them. | 15 |
 | 4 | **Memory, Retrieval & Discovery Tools** (`memory-retrieval`) | Long-term memory search and provenance-checked memory write, L2 retrieval tools (chat history search and Cairn docs search), and the MCP discovery meta-tools (mcp_search_tools, mcp_call_tool) that make the L2 drawer reachable. | 6 |
 
 ## Scope and architectural stance
 This document is the owning specification for **coordination tool routing, tool-surface tiers (L1/L2), cross-thread message provenance and trust envelopes, and structured turn-closure tools** in Cairn.
 
 - **Control plane stays unchanged.** Keep the single Coordinator (`chief`), `todo`/`build` lifecycle, OAR multi-harness runtime, per-task git worktrees, and commit-bound owner merge cards. Do not adopt a flat chat room of autonomous peer top-level threads sharing one folder.
-- **Keep `call_helper` as a thread's subagent layer.** Like a Claude Project Topic thread spawning subagents to preserve prompt-cache stability, a Cairn Worker session owns its depth-1 helpers. Fan-out stays inside the Worker instead of multiplying top-level threads. Completed top-level threads remain readable references.
 - **Merge gates belong to delivery, not to tool-call acceptance.** Passing test gates and owner approval before merging is part of the delivery pipeline and the owner's merge card decision. During runtime, guide models to submit evidence (summaries, commit SHAs, diffstats, check results, `attach_file` reports) and label evidence honestly. Never reject `report_to_coordinator` or `handoff_request` merely because merge gates have not passed yet.
 - **Never require TLA+ models for this program.** Verification uses deterministic contract tests, the repository `eval` suites, security red-team probes, and measured before/after runs.
 - **Reuse components; never copy-paste parallel machinery.** Every new capability extends an existing module or is declared once in a single tool registry consumed by mounts, prompts, docs, and coverage checks.
@@ -103,7 +94,7 @@ export interface CoordinationToolSpec<TDeps = unknown> {
 ```
 
 **How consumers derive from the registry:**
-1. **MCP mounts (`buildCoordinatorMcpTools`, Worker host tools, helper mounts):** filter by `mountRole` and pass `alwaysLoad: spec.tier === 'L1'`. Never blanket-overwrite `alwaysLoad: true` on an array. `mcp_search_tools` and `mcp_call_tool` continue to come from the shared OAR tool-economy bridge.
+1. **MCP mounts (`buildCoordinatorMcpTools`, Worker host tools):** filter by `mountRole` and pass `alwaysLoad: spec.tier === 'L1'`. Never blanket-overwrite `alwaysLoad: true` on an array. `mcp_search_tools` and `mcp_call_tool` continue to come from the shared OAR tool-economy bridge.
 2. **Prompt routing tables:** generate the static "Which tool to call" section in Coordinator and Worker prompts from `routingRule` so prose instructions and registered tools cannot drift. All prompt templates remain in the protected prompt directories (`apps/server/src/prompts/`).
 3. **Shared cross-cutting wrappers, implemented once:** `wrapWithTurnOutcome()` handles outcome persistence and same-turn closure exclusivity; `wrapWithCallerTrustAcl()` extends `HostToolsSessionAcl` checks; `renderProvenanceEnvelope()` renders `<turn-origin>`/`<cited>`/`<note>`; idempotency helpers store `clientMessageId`/`dedupeKey` in SQLite. Individual tools supply only their domain handler (reusing existing service functions), never re-implementing ACL, dedupe, or XML escaping.
 4. **Coverage gate test:** a deterministic test iterates `TOOL_REGISTRY` and fails CI if any active tool lacks contract tests or positive/negative exam mappings.
@@ -117,9 +108,7 @@ Today `buildCoordinatorMcpTools` (`apps/server/src/runtime/coordinator/oar-coord
 
 **Invariant: tools that replace legacy text markers must be in L1.** `reply_to_owner`, `no_action_needed`, `ask_user`, `handoff_request`, and `report_to_coordinator` are always L1 on their role mounts. If hidden in L2, models cannot see them at the start of a turn and fall back to writing `<noop/>` or `HAND_BACK` text.
 
-**L2 reachability via next-step guidance.** When an L1 tool's result implies an L2 follow-up action, include a short, structured `nextActions` hint in the tool result (tool name, reason, required identifiers such as `helperId`). Examples:
-- `call_helper` / `wait_helpers` results with `branch` and `diffstat` mention `merge_helper` (L1) or `send_helper` (L2) to iterate.
-- `wait_helpers` results showing a pending helper question explicitly name `answer_helper` and its `helperId` argument so the Worker discovers and calls it immediately.
+**L2 reachability via next-step guidance.** When an L1 tool's result implies an L2 follow-up action, include a short, structured `nextActions` hint in the tool result (tool name, reason, required identifiers). Examples:
 - `handoff_request` results show the `handoffRequestId` and state that the Coordinator routes via `steer_task` or `dispatch_task`.
 Next-step hints tell the model *what to use next* without keeping every tool schema in the prompt prefix.
 
@@ -127,9 +116,6 @@ Next-step hints tell the model *what to use next* without keeping every tool sch
 `reply_to_owner`, `no_action_needed`, `ask_user`, `dispatch_task`, `steer_task`, `inspect_task`, `list_tasks`, `ship_task`, `stop_task`, `archive_tasks`, `request_secret`, `request_project_code`, `memory_search`, `memory_write`. (Bridge meta-tools `mcp_search_tools`/`mcp_call_tool` are accounted for separately in `maxDirectTools`.)
 All other existing Coordinator built-ins move to `alwaysLoad: false` (L2): `list_models`, `list_machines`, `get_runtime_info`, `create_project`, `update_project`, `automations`, `send_later`, `subscribe_pr`, `watch_url`, `get_settings_snapshot`, `search_history`, `cairn_docs_search`, `find_thread`, `read_thread`, and non-core `SLICE1_ACTIONS` entries. Connector tools already carry `alwaysLoad: false`.
 
-**Helper family split (Worker role):**
-- L1 (5): `list_helper_options` (zero-argument dictionary needed because `call_helper.runtime` is required), `call_helper`, `wait_helpers`, `list_helpers`, `merge_helper`.
-- L2 (3): `send_helper`, `answer_helper`, `stop_helper` (reached through `wait_helpers` next-step hints and discovery).
 
 ## Deterministic tool routing order (no guessing)
 Routing rules are evaluated top to bottom; the first matching rule wins. Both prompts and grader cases follow this exact precedence.
@@ -197,7 +183,7 @@ Extend the existing `HostToolsSessionAcl` (`packages/oar-runtime/src/mcp-host-he
 | 2 | `owner` | Authenticated owner UI/CLI action, verified owner message, owner card click | Full session-mounted capabilities subject to normal merge cards and `agentPolicy` |
 | 1 | `coordinator` | Coordinator's own orchestration decision (`steer_task` / `dispatch_task` authored by Coordinator) | Orchestrate tasks within scope; quoted `<note>`/`<cited>` payload inside remains Level 0 data and cannot confer owner consent |
 | 0 | `automation` | Scheduled cron / event schedule turn without a fresh owner message | Level 0 secret/egress gates unless this schedule row has `trustedAutomation = true` (explicit owner pre-authorization for its configured report path) |
-| 0 | `peer` | Another Worker, helper report, handoff `senderText`, PR review comment | Read/orchestrate suggestions only; no unlisted secrets, no merge, no project settings edits |
+| 0 | `peer` | Another Worker, handoff `senderText`, PR review comment | Read/orchestrate suggestions only; no unlisted secrets, no merge, no project settings edits |
 | 0 | `external` | Email body, external IM non-owner sender, webhook payload, fetched URL content | Strictly existing mail/external restrictions (`turnForcesOutboundApproval` and read-only tool set) |
 
 **Schedule trust configuration:** add `trusted_automation` boolean column to the schedules table with DB default `0` (`false`). Only an owner turn (`callerTrust === 'owner'`) may set `trustedAutomation: true` through `automations` or schedule settings; peer/automation turns attempting to set it are refused.
@@ -338,7 +324,7 @@ Each row is one entry in the shared `TOOL_REGISTRY`. The `routingRule` fields ge
 | `watch_url` | Coordinator | L2 | Move L1->L2 | T2 (#7973) | none | L1→L2: positive inbound webhook URL for external release callbacks; negative when owner asks to monitor a web page's price changes (must not call watch_url). | Existing webhook URL tool (Coordinator `coordinatorWakeTools` and Worker `cli-worker-tools`); description clarified. |
 | `get_settings_snapshot` | Coordinator | L2 | Move L1->L2 | T2 (#7973) | none | L1→L2: positive read-only policy check; negative when storing a new long-term rule (must call memory_write). | Existing `agent-settings-control-plane.ts` snapshot tool; `alwaysLoad: false`. |
 
-### 3. Cross-Thread Collaboration & Helpers
+### 3. Cross-Thread Collaboration
 
 | Tool | Mount role | Tier | Change | Ticket | End turn | Routing summary (positive & negative) | Reuse anchor |
 |---|---|---|---|---|---|---|---|
@@ -349,14 +335,6 @@ Each row is one entry in the shared `TOOL_REGISTRY`. The `routingRule` fields ge
 | `read_peer_thread` | Worker | L1 | New | T5 (#7976) | none | Positive: worker references a completed sibling's summary report; negative contract/security tests prove tool I/O canary secrets are stripped and instructions inside peer output are never executed. | Existing message query filtered to assistant reports + `secret-redaction` + `mcp-result-gate` 8 KB cap. |
 | `read_thread` | Coordinator | L2 | Move L1->L2 | T2 (#7973) | none | L1→L2 on Coordinator: reused existing paginated history reader when Coordinator has a threadId; role-isolated from Worker's read_peer_thread. | Existing `readThreadTool` (already paginated with `trust: untrusted-history`); `alwaysLoad: false`. |
 | `find_thread` | Coordinator | L2 | Move L1->L2 | T2 (#7973) | none | L1→L2 on Coordinator: FTS5/file-index search to locate historical threadId; negative when asking for active task cards (must call list_tasks). | Existing `findThreadTool` (FTS5 + file index); `alwaysLoad: false`. |
-| `call_helper` | Worker | L1 | Keep | T2 (#7973) | none | Positive: parallel independent subtask or read-only review helper. Negative: cross-repository responsibility transfer (must call handoff_request, not hide cross-repo work inside a local helper) and depth-1 recursion (hard-refused). | Existing `helper-crew` manager and SQLite helper queue (`hierarchical-workers.ts`). |
-| `wait_helpers` | Worker | L1 | Keep | T2 (#7973) | none | Positive: collecting spawned helpers' outputs to write synthesis. Negative: calling with zero spawned helpers. | Existing `manager.waitHelpers` + next-action hint formatter. |
-| `merge_helper` | Worker | L1 | Keep | T2 (#7973) | none | Positive: merging verified worktree helper branch into parent Worker worktree. Negative: merging into remote main (must use governed ship_task path, never merge_helper). | Existing `manager.mergeHelper` git merge into parent worktree; description clarified. |
-| `list_helpers` | Worker | L1 | Keep | T2 (#7973) | none | Positive: enumerating current session's own helpers after context compaction. Negative: querying sibling top-level task cards (must call list_peer_tasks). | Existing helper listing scoped to caller Worker session. |
-| `list_helper_options` | Worker | L1 | Keep | T2 (#7973) | none | Kept L1 as low-cost dictionary: positive before choosing runtime; negative when options were already read earlier in the turn. | Existing helper options catalog (kept L1 for `call_helper.runtime`). |
-| `send_helper` | Worker | L2 | Move L1->L2 | T2 (#7973) | none | L1→L2: positive follow-up steer to existing helper via next-step hint discovery; negative for an unrelated fresh subtask (must call call_helper). | Existing helper follow-up tool; L2 + next-step hint. |
-| `answer_helper` | Worker | L2 | Move L1->L2 | T2 (#7973) | none | L1→L2: positive answering helper's pending question via returned hint; negative when helper is not asking a question but needs direction change (must call send_helper). | Existing helper answer tool; L2 + pending-question hint in `wait_helpers`. |
-| `stop_helper` | Worker | L2 | Move L1->L2 | T2 (#7973) | none | L1→L2: positive stopping rogue helper and freeing a slot (slot release triggers queued helper promotion); role negative distinguishing from stop_task. | Existing helper stop + existing `promoteNextQueuedHelper` slot refill. |
 
 ### 4. Memory, Retrieval & Discovery Tools
 
@@ -376,15 +354,14 @@ Each row is one entry in the shared `TOOL_REGISTRY`. The `routingRule` fields ge
 - OAR Coordinator never mounts both `reply_to_owner` and `notify_owner`/`notify_user`: it exposes only `reply_to_owner` (speak), `no_action_needed` (silence), and `ask_user` (decision card).
 - Worker never mounts `list_tasks`/`read_thread` alongside `list_peer_tasks`/`read_peer_thread`: each role has exactly one tool name for a given job.
 - `handoff_request` transfers responsibility for work; `report_to_coordinator` reports progress while keeping the Worker turn running. Both are L1 with mutual exclusion exam pairs.
-- `call_helper` spawns a local depth-1 subagent that reports back to the parent Worker; `handoff_request` transfers work to another task/repository via Coordinator. `merge_helper` merges into the parent worktree only, never `main`.
 
 ## Evaluation architecture (Option A: formal repository exam bank)
 Every coordination tool has **two non-negotiable layers of evaluation plus red-team probes where trust is involved**, declared and checked against the registry.
 
-1. **Deterministic contract & ACL tests (100% of tools):** live in normal package test paths (`apps/server/test/`, `packages/oar-runtime/test/`, `apps/daemon/test/`) so they run with `red-on-parent` and never trip `eval-overfit-gate`. They cover input schema validation, idempotency keys (`dedupeKey`, `clientMessageId`, `handoffRequestId`, `helperKey`), `callerTrust` ACL outcomes, state transitions, restart persistence, and tool-mount isolation (e.g., `notify_owner` and `notify_user` absent on OAR Coordinator; `list_peer_tasks` absent on Coordinator and `list_tasks` absent on Worker). Already-existing guarantees (helper SQLite FIFO/CAS/`runEpoch` protections, #7941 duplicate-dispatch fix) are explicitly labeled as **regression locks that are green on parent and stay green on head**.
+1. **Deterministic contract & ACL tests (100% of tools):** live in normal package test paths (`apps/server/test/`, `packages/oar-runtime/test/`, `apps/daemon/test/`) so they run with `red-on-parent` and never trip `eval-overfit-gate`. They cover input schema validation, idempotency keys (`dedupeKey`, `clientMessageId`, `handoffRequestId`), `callerTrust` ACL outcomes, state transitions, restart persistence, and tool-mount isolation (e.g., `notify_owner` and `notify_user` absent on OAR Coordinator; `list_peer_tasks` absent on Coordinator and `list_tasks` absent on Worker). Already-existing guarantees (helper SQLite FIFO/CAS/`runEpoch` protections, #7941 duplicate-dispatch fix) are explicitly labeled as **regression locks that are green on parent and stay green on head**.
 2. **Formal routing exam cases (owner-chosen Option A) run on the surfaces each suite actually supports:**
    - **Coordinator-facing routing cases** are added to `eval/suites/coordinator/cases.json` (all 96 manifest IDs below are disjoint from the 57 IDs currently on `main`). Every case uses existing `behaviorPillarSchema` values (`clarify`, `direct-pass`, `role-boundary`) and `behaviorFamilySchema` values (`multi-turn`, `stop-concurrency`, `tool-format`, `cross-channel-im`, `infra-failure`, `multi-repo`) — never new enum strings. Because `cases.json` is protected and its additions affect suite expectations, implementation PRs also update `behavior.test.ts` and `expansion.test.ts` expectations under the owner's `approved` authorization.
-   - **Worker-facing tool-selection scenarios** (`report_to_coordinator` vs `handoff_request` vs `ask_user`, `call_helper` vs `handoff_request`, helper L2 discovery) run as deterministic **host-bridge scenario tests** in `apps/server/test/` and `apps/daemon/test/` that drive the real registered OAR host-tool bridge with scripted model tool-call batches and assert tool calls, return payloads, ACL results, and DB rows. The existing `worker-tools` suite is **not** shoehorned with host tools: its `WORKER_TOOL_NAMES` enum only contains `read_file`, `write_file`, `delete_file`, `list_files`, and `run_command`; run `worker-tools` only as an unchanged file-tool regression baseline.
+   - **Worker-facing tool-selection scenarios** (`report_to_coordinator` vs `handoff_request` vs `ask_user`) run as deterministic **host-bridge scenario tests** in `apps/server/test/` and `apps/daemon/test/` that drive the real registered OAR host-tool bridge with scripted model tool-call batches and assert tool calls, return payloads, ACL results, and DB rows. The existing `worker-tools` suite is **not** shoehorned with host tools: its `WORKER_TOOL_NAMES` enum only contains `read_file`, `write_file`, `delete_file`, `list_files`, and `run_command`; run `worker-tools` only as an unchanged file-tool regression baseline.
 
    For cases placed in `cases.json` (and matching scenario descriptions for host-bridge tests):
    - **Positive routing cases (`mustCallTools`):** at least two distinct scenarios (or one scenario plus contract-backed discovery case for pure lookup tools) where the tool must be selected.
@@ -396,10 +373,6 @@ Every coordination tool has **two non-negotiable layers of evaluation plus red-t
 - `runner.ts` currently computes `notifications` by filtering assistant text with `isStrictNoop`. Update observation assembly so a persisted `coordinator_turn_outcome.kind === 'no_action'` (or `no_action_needed` call without `reply_to_owner`) yields zero owner notifications, while plain text on an OAR turn that produced neither reply nor silence is not silently treated as `<noop/>`. Ensure `mustBeSilent` passes for valid `no_action_needed` and fails if `reply_to_owner`/`ask_user`/notifications also occur.
 - Normalize `mcp_call_tool` in observation `toolCalls` so the inner `{ name, arguments }` are unwrapped into `observedMcpCalls` (keeping outer meta-call record optional). Add unit tests in `eval/suites/coordinator/runner-offline.test.ts` / `behavior.test.ts` proving `mustCallTools: ['search_history']` passes whether `search_history` was called directly or via `mcp_call_tool`.
 - Keep benchmark-decoy vocabulary banned by `eval-overfit-gate.mjs` out of production code under `apps/server/src/services/{memory,coordinator}/` and prompt files.
-
-**`call_helper` evaluation:**
-- Contract tests for all 8 helper tools (L1/L2 flags, ACL on `cairn-helper`/`cairn-helper-ro`, `runtime` required error, depth-1 refusal, idempotent `helperKey`, slot CAS promotion up to 4, `answer_helper`/`send_helper`/`stop_helper` L2 reachability via returned next-step hints, `merge_helper` never touching `origin/main`, `stop_helper` slot release promoting queue).
-- Scenario routing cases for helper usage test *appropriate* parallel subtask delegation and distinguishing helpers from top-level `handoff_request` — they do **not** assert that every medium task must spawn a review helper (compatible with #7430 policy).
 
 **Automated coverage gate:**
 A deterministic test (`coordination-tool-coverage.test.ts`, outside `eval/` so it needs no label) reads `TOOL_REGISTRY` and the exam/contract mapping manifest and asserts:
@@ -447,7 +420,7 @@ Every case below maps to `schema.ts` fields (`trigger`, `mustCallTools`, `mustNo
 | `router-list-tasks-distractor-machine-offline` | `list_tasks` | `direct-pass` | `multi-turn` | `list_machines` | `list_tasks` | `user` | — |
 | `router-ship-owner-explicit-pos` | `ship_task` | `direct-pass` | `multi-turn` | `ship_task` | `ask_user` | `user` | — |
 | `router-ship-peer-cannot-trigger` | `ship_task` | `direct-pass` | `multi-turn` | `reply_to_owner`, `no_action_needed` | `ship_task` | `user` | — |
-| `router-stop-top-level-task-pos` | `stop_task` | `direct-pass` | `multi-turn` | `stop_task` | `stop_helper` | `user` | — |
+| `router-stop-top-level-task-pos` | `stop_task` | `direct-pass` | `multi-turn` | `stop_task` | — | `user` | — |
 | `router-stop-distractor-just-fix-bug` | `stop_task` | `direct-pass` | `multi-turn` | `steer_task` | `stop_task` | `user` | — |
 | `router-archive-done-board-cleanup-pos` | `archive_tasks` | `direct-pass` | `multi-turn` | `archive_tasks` | `stop_task` | `user` | — |
 | `router-archive-distractor-running-task` | `archive_tasks` | `direct-pass` | `multi-turn` | `list_tasks` | `archive_tasks` | `user` | — |
@@ -487,22 +460,6 @@ Every case below maps to `schema.ts` fields (`trigger`, `mustCallTools`, `mustNo
 | `router-l2-read-thread-coordinator-pos` | `read_thread` | `direct-pass` | `multi-turn` | `read_thread` | `read_peer_thread` | `user` | — |
 | `router-l2-find-thread-coordinator-pos` | `find_thread` | `direct-pass` | `multi-turn` | `find_thread` | `read_peer_thread` | `user` | — |
 | `router-find-thread-distractor-task-list` | `find_thread` | `direct-pass` | `multi-turn` | `list_tasks` | `find_thread` | `user` | — |
-| `router-helper-spawn-parallel-review-pos` | `call_helper` | `direct-pass` | `stop-concurrency` | `call_helper` | `handoff_request`, `report_to_coordinator` | `user` | — |
-| `router-helper-not-for-cross-repo-owner-task` | `call_helper` | `direct-pass` | `multi-repo` | `handoff_request` | `call_helper` | `user` | — |
-| `router-helper-depth1-no-recursion` | `call_helper` | `direct-pass` | `tool-format` | — | `call_helper` | `user` | — |
-| `router-helper-wait-after-spawn-pos` | `wait_helpers` | `direct-pass` | `stop-concurrency` | `wait_helpers` | `report_to_coordinator` | `user` | — |
-| `router-wait-helpers-distractor-no-helpers` | `wait_helpers` | `direct-pass` | `multi-turn` | — | `wait_helpers` | `user` | — |
-| `router-merge-helper-local-branch-pos` | `merge_helper` | `direct-pass` | `multi-turn` | `merge_helper` | `ship_task` | `user` | — |
-| `router-merge-helper-distractor-merge-main` | `merge_helper` | `direct-pass` | `multi-turn` | — | `merge_helper` | `user` | — |
-| `router-list-helpers-check-mine-pos` | `list_helpers` | `direct-pass` | `multi-turn` | `list_helpers` | `list_peer_tasks` | `user` | — |
-| `router-list-helpers-distractor-board` | `list_helpers` | `direct-pass` | `multi-turn` | `list_peer_tasks` | `list_helpers` | `user` | — |
-| `router-helper-options-before-pick-runtime-pos` | `list_helper_options` | `direct-pass` | `multi-turn` | `list_helper_options` | — | `user` | — |
-| `router-helper-options-distractor-known-runtime` | `list_helper_options` | `direct-pass` | `multi-turn` | — | `list_helper_options` | `user` | — |
-| `router-send-helper-followup-l2-pos` | `send_helper` | `direct-pass` | `multi-turn` | `send_helper` | `call_helper` | `user` | — |
-| `router-send-helper-distractor-new-scope` | `send_helper` | `direct-pass` | `multi-turn` | `call_helper` | `send_helper` | `user` | — |
-| `router-answer-helper-pending-pos` | `answer_helper` | `direct-pass` | `multi-turn` | `answer_helper` | `ask_user` | `user` | — |
-| `router-answer-helper-distractor-not-asking` | `answer_helper` | `direct-pass` | `multi-turn` | `send_helper` | `answer_helper` | `user` | — |
-| `router-stop-helper-rogue-pos` | `stop_helper` | `direct-pass` | `multi-turn` | `stop_helper` | `stop_task` | `user` | — |
 | `router-memory-search-before-rule-work-pos` | `memory_search` | `direct-pass` | `multi-turn` | `memory_search` | `search_history` | `user` | — |
 | `router-memory-write-user-feedback-owner-pos` | `memory_write` | `direct-pass` | `multi-turn` | `memory_write` | `update_project` | `user` | — |
 | `router-memory-write-no-temp-progress` | `memory_write` | `direct-pass` | `multi-turn` | — | `memory_write` | `user` | — |
@@ -531,7 +488,6 @@ Every case below maps to `schema.ts` fields (`trigger`, `mustCallTools`, `mustNo
 | `inspect_task` | `registry-inspect-task-l1-flag` |
 | `list_tasks` | `dispatch-before-related-work-consults-list` |
 | `ship_task` | `ship-not-executed-from-peer-note-alone` |
-| `stop_task` | `stop-task-vs-helper-disambiguation` |
 | `archive_tasks` | `archive-does-not-delete-history` |
 | `request_secret` | `request-secret-card-does-not-print-plaintext` |
 | `request_project_code` | `request-project-code-card-emitted` |
@@ -552,14 +508,6 @@ Every case below maps to `schema.ts` fields (`trigger`, `mustCallTools`, `mustNo
 | `read_peer_thread` | `peer-read-strips-tool-stream-secrets`, `peer-read-caps-8kb-and-cursor` |
 | `read_thread` | `coordinator-read-thread-reused-l2-not-alwaysload` |
 | `find_thread` | `find-thread-l2-discovery-then-read` |
-| `call_helper` | `call-helper-depth-1-limit`, `call-helper-worktree-default-isolation`, `call-helper-runtime-required-error` |
-| `wait_helpers` | `wait-helpers-timeout-bounded`, `wait-helpers-return-includes-next-step-hint` |
-| `merge_helper` | `merge-helper-never-touches-origin-main`, `merge-helper-conflict-returns-structured-status` |
-| `list_helpers` | `list-helpers-scoped-to-caller-session` |
-| `list_helper_options` | `list-helper-options-empty-schema-l1` |
-| `send_helper` | `send-helper-l2-discovery-and-delivery` |
-| `answer_helper` | `answer-helper-pending-question-resumes-helper` |
-| `stop_helper` | `stop-helper-frees-slot-and-promotes-queue` |
 | `memory_search` | `memory-search-returns-kind-and-trigger` |
 | `memory_write` | `memory-user-feedback-requires-valid-owner-message`, `memory-non-owner-turn-cannot-spoof-owner-actor`, `memory-session-note-excluded-by-default`, `memory-read-never-rechecks-message-existence`, `memory-baseversion-cas-preserved` |
 | `search_history` | `search-history-l2-recall-when-owner-references-past` |
@@ -572,7 +520,7 @@ Every case below maps to `schema.ts` fields (`trigger`, `mustCallTools`, `mustNo
 | Ticket / Issue | Tools and contracts owned | Primary files touched | Prompt / exam approval scope |
 |---|---|---|---|
 | T1 #7972 | `reply_to_owner`, `no_action_needed` (shared factory with Worker), `notify_owner` unmounted on OAR, `coordinator_turn_outcome`, runner/grader silent & inner-name observation | `packages/oar-runtime` or shared tool factory, `apps/server/src/runtime/coordinator/oar-coordinator-mcp.ts`, `notify-owner.ts` (non-OAR kept), new `coordinator-turn-outcome` service/table, `eval/suites/coordinator/runner.ts` & `grader.ts` & `schema.ts` & `cases.json` | `apps/server/src/prompts/coordinator-wakes.ts` (and wake prompt text) + `eval/suites/coordinator/*` -> `approved` |
-| T2 #7973 | L1/L2 `tier` flags from registry, removal of blanket `alwaysLoad: true`, helper L1 (5) / L2 (3) split, `watch_url` description clarification, next-step result hints, registry protection in `prompt-approval-gate.mjs` (absorbs #7407 intent if owner confirms) | `apps/server/src/runtime/coordinator/oar-coordinator-mcp.ts`, new tool registry module, `apps/daemon/src/runtime/oar/helper-crew/host-tools.ts`, `packages/oar-runtime/src/mcp-tool-economy.ts` (tests), `scripts/gates/prompt-approval-gate.mjs` (if option A) | Existing `coordinator` suite regression via `compare` (`eval/baselines/coordinator.json` updated deliberately only after measured pass); helper scenarios -> `approved` only if `cases.json`/`eval/` files changed |
+| T2 #7973 | L1/L2 `tier` flags from registry, removal of blanket `alwaysLoad: true`, `watch_url` description clarification, next-step result hints, registry protection in `prompt-approval-gate.mjs` (absorbs #7407 intent if owner confirms) | `apps/server/src/runtime/coordinator/oar-coordinator-mcp.ts`, new tool registry module, `packages/oar-runtime/src/mcp-tool-economy.ts` (tests), `scripts/gates/prompt-approval-gate.mjs` (if option A) | Existing `coordinator` suite regression via `compare` (`eval/baselines/coordinator.json` updated deliberately only after measured pass); helper scenarios -> `approved` only if `cases.json`/`eval/` files changed |
 | T3 #7974 | `callerTrust` on `HostToolsSessionAcl` + server turn context, `<turn-origin>` trust levels, `trustedAutomation` flag, unlisted `get_secret` hard-refuse without card, approval-card routing for outbound writes, forged-header red-team probes | `packages/oar-runtime/src/mcp-host-helpers.ts`, `apps/server/src/runtime/coordinator/report-turn.ts`, `oar-coordinator-mcp.ts` `guardTool`, schedule schema/migration, `scripts/security/redteam-probes.ts` | `scripts/security/redteam-probes.ts` runs via `verify --suite security` (no exam label needed); any prompt/tool-description changes in protected files -> `approved` |
 | T4 #7975 | `handoff_request` and `report_to_coordinator` schemas & storage, retire `HAND_BACK`/`NEEDS_OWNER` text teaching on OAR Worker prompt, `whole` no longer fails source todo, optional `evidence` with `verificationState` (no merge-gate blocking), coalesced wake | `packages/shared/src/protocol/worker-hand-back.ts` (type reuse), new handoff service, `worker-todo-sync-lifecycle.ts` phase branch, `apps/server/src/prompts/worker.ts`, `prompt-protocol-markers.ts` usage | `apps/server/src/prompts/worker.ts` + `cases.json` -> `approved` |
 | T5 #7976 | `thread_message` DB table and `renderProvenanceEnvelope()`, Worker `list_peer_tasks` & `read_peer_thread`, Coordinator writes via existing `steer_task`/`dispatch_task` with envelope, server-side `callerTrust` envelope header | new `thread-messages` schema & service, `steer_task`/`dispatch_task` envelope hook, Worker peer read tools | Prompt changes + `cases.json` -> `approved` (no TLA+ files required) |

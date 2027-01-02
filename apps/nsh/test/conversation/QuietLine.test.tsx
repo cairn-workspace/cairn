@@ -75,7 +75,6 @@ async function openTask(records: unknown[], todo: Record<string, unknown> = {}) 
       ...createFakeTeamWs(network).network,
       "GET *api/bootstrap": { status: 200, body: bootstrap },
       "GET *api/conversations/*": { status: 200, body: { messages: rich.coordinatorMessages } },
-      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       ...network,
     },

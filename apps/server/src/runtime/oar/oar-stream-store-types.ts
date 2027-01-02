@@ -1,7 +1,6 @@
 import { isNonSubagentWorkspaceRole } from '@cairn/oar-runtime';
 import {
   CLIENT_ERROR_CODES,
-  helperPolicySchema,
   type OarSessionKind,
   type OarSessionStatus,
   oarPreparingSchema,
@@ -134,7 +133,6 @@ export interface ListOarSessionsInput {
   teamId: string;
   kind?: OarSessionKind;
   status?: OarSessionStatus;
-  parentSessionId?: string;
   parentChiefThreadId?: string;
   limit?: number;
 }
@@ -169,7 +167,6 @@ export const oarSessionStreamMetadataSchema = z.object({
   model: z.string().optional(),
   serviceTier: serviceTierSchema.optional(),
   fastMode: z.boolean().optional(),
-  helperPolicy: helperPolicySchema.optional(),
   preparing: oarPreparingSchema.nullable().optional(),
   modelChoice: topModelSchema.nullable().optional(),
   pendingModelSwitchEpoch: z.number().int().nonnegative().optional(),
@@ -239,13 +236,11 @@ export type OarSessionListener = (event: StreamServerEvent) => void;
 export function admitOarSessionWrite(
   row: Pick<SessionRow, 'kind' | 'status' | 'runEpoch'>,
   runEpoch: number,
-  options: { allowStopping?: boolean; reportedStatus?: OarSessionStatus; backfill?: boolean } = {},
+  options: { allowStopping?: boolean; reportedStatus?: OarSessionStatus } = {},
 ): void {
   const completedToWarmIdle = row.status === 'completed' && options.reportedStatus === 'warm_idle';
-  const helperBackfill = options.backfill === true && isNonSubagentWorkspaceRole(row.kind);
   if (
     !completedToWarmIdle &&
-    !helperBackfill &&
     (row.status === 'completed' ||
       row.status === 'failed' ||
       row.status === 'disposed' ||

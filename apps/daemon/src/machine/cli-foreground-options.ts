@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import process from 'node:process';
 import {
@@ -8,8 +7,6 @@ import {
 } from '@cairn/oar-runtime';
 import { createHomeAcpRuntime } from '@cairn/oar-runtime/acp';
 import {
-  accountVendorOfHarnessRuntime,
-  CLIENT_ERROR_CODES,
   MACHINE_API_ROUTES,
   MANAGED_INSTALL_RUNTIME_IDS,
   type MachineOarWorkerCredentialRequest,
@@ -33,16 +30,6 @@ import type {
   OarRunnerRelease,
   OarRunnerSelfUpdateControls,
 } from '../engine/machine-oar-runner.js';
-import { createHelperRuntimeRegistry } from '../engine/oar/helper-crew/readonly-runtime.js';
-import { HelperCrewManager, type HelperOptionItem } from '../engine/oar/helper-crew.js';
-import {
-  backfillHelperSpools,
-  createHelperSpoolStore,
-  registerHelperWithServer,
-  reportHelperStatusOnServer,
-  uploadHelperSession,
-  waitForHelperSlotOnServer,
-} from '../engine/oar/helper-upload.js';
 import { createOarPresenceCapabilitiesCollector } from '../engine/oar/presence-capabilities.js';
 import { createProviderCatalogCache } from '../engine/oar/provider-catalog-cache.js';
 import { isRunnerAccountVendor, RunnerAccountsManager } from '../engine/oar/runner-accounts.js';
@@ -151,16 +138,6 @@ export function foregroundRunnerOptions(
       ),
     input.signal,
   );
-  const helperSpool = createHelperSpoolStore(input.paths.home);
-  void backfillHelperSpools({
-    store: helperSpool,
-    transport: credentialTransport,
-    signal: input.signal,
-    onError: (error) =>
-      input.logger.machine(
-        `helper spool backfill: ${error instanceof Error ? error.message : String(error)}`,
-      ),
-  });
   const acpRuntime = createHomeAcpRuntime(input.paths.home);
   const catalogCache = createProviderCatalogCache({
     filePath: join(input.paths.home, 'provider-catalog-cache.json'),
@@ -285,111 +262,7 @@ export function foregroundRunnerOptions(
         } catch {
           connectorTools = [];
         }
-        const helpersEnabled = worker.helperPolicy !== 'none';
-        let helperCrew: HelperCrewManager | undefined;
-        let workerTools: readonly import('../engine/oar/mcp.js').HostToolDefinition[] = [];
-        if (helpersEnabled) {
-          const runtimesRegistry = createHelperRuntimeRegistry(acpRuntime);
-          const reportHelperError = (error: unknown) =>
-            input.logger.machine(
-              `helper of ${worker.sessionId}: ${error instanceof Error ? error.message : String(error)}`,
-            );
-          helperCrew = new HelperCrewManager({
-            parentSessionId: worker.sessionId,
-            parentCwd: worker.cwd,
-            ...(worker.runtime !== undefined ? { parentRuntime: worker.runtime } : {}),
-            ...(worker.accountId !== undefined ? { parentAccountId: worker.accountId } : {}),
-            accounts,
-            helperMcp: {
-              directory: join(input.paths.home, 'oar', 'host-tools'),
-              runnerCommand: runner.command,
-              runnerArgs: runner.args,
-              ...(worker.secretNames !== undefined ? { secretNames: worker.secretNames } : {}),
-              getTools: () => [...workerTools, ...(live.getStdioMcpTools?.() ?? [])],
-            },
-            subagentsOptions: {
-              cwd: worker.cwd,
-              runtimes: runtimesRegistry,
-            },
-            registerHelper: (helper) =>
-              registerHelperWithServer(credentialTransport, {
-                parentSessionId: worker.sessionId,
-                parentRunEpoch: live.runEpoch(),
-                helperKey: randomUUID(),
-                runtime: helper.runtime,
-                workspaceMode: helper.workspaceMode === 'worktree' ? 'own' : 'shared',
-                onError: reportHelperError,
-              }),
-            waitHelperSlot: (sessionId, signal) =>
-              waitForHelperSlotOnServer(credentialTransport, sessionId, signal, {
-                onError: reportHelperError,
-              }),
-            reportHelperStatus: (sessionId, status) =>
-              reportHelperStatusOnServer(credentialTransport, {
-                sessionId,
-                runEpoch: live.runEpoch(),
-                status,
-                onError: reportHelperError,
-              }),
-            uploadHelper: (helper) =>
-              uploadHelperSession({
-                transport: credentialTransport,
-                parentSessionId: worker.sessionId,
-                parentRunEpoch: live.runEpoch(),
-                helperKey: randomUUID(),
-                runtime: helper.runtime,
-                workspaceMode: helper.workspaceMode === 'worktree' ? 'own' : 'shared',
-                session: helper.session,
-                sessionId: helper.serverSessionId,
-                spool: helperSpool,
-                onClosedByServer: helper.stop,
-                onError: reportHelperError,
-              }),
-            onError: reportHelperError,
-            listOptions: async (): Promise<readonly HelperOptionItem[]> => {
-              try {
-                const probed = await probeAllManagedRuntimes({
-                  timeoutMs: process.platform === 'win32' ? 15_000 : 5_000,
-                  includeModels: true,
-                  catalogPolicy: 'core_when_logged_in',
-                  envForRuntime: (runtimeId) => {
-                    const vendor = accountVendorOfHarnessRuntime(runtimeId);
-                    return vendor !== null && isRunnerAccountVendor(vendor)
-                      ? accounts.resolveProbeEnv(vendor)
-                      : undefined;
-                  },
-                });
-                return probed
-                  .filter((entry) => entry.installState === 'available')
-                  .map((entry) => ({
-                    runtime: entry.runtime,
-                    available: entry.authState !== 'logged_out',
-                    ...(entry.models !== undefined && entry.models.length > 0
-                      ? { models: entry.models.map((m) => m.id) }
-                      : {}),
-                  }));
-              } catch {
-                return [];
-              }
-            },
-            admitHelper: () => {
-              if (live.isClosed()) {
-                return {
-                  allowed: false,
-                  code: CLIENT_ERROR_CODES.sessionClosed,
-                  reason: 'Parent worker session is closed.',
-                };
-              }
-              return { allowed: true };
-            },
-          });
-          live.onDispose?.(() => helperCrew?.closeAll());
-        }
-        const onSessionClosed = () => {
-          void helperCrew?.closeAll();
-          live.onSessionClosed();
-        };
-        workerTools = createOarHostTools(
+        return createOarHostTools(
           input.config,
           input.paths,
           {
@@ -397,15 +270,11 @@ export function foregroundRunnerOptions(
             sessionId: worker.sessionId,
             runEpoch: live.runEpoch,
             isClosed: live.isClosed,
-            onSessionClosed,
+            onSessionClosed: live.onSessionClosed,
           },
           machineTools,
-          {
-            connectorTools,
-            ...(helperCrew !== undefined ? { helperCrew } : {}),
-          },
+          { connectorTools },
         );
-        return workerTools;
       },
     }),
   };

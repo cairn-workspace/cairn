@@ -53,7 +53,6 @@ const start = (messages: unknown[], todos: unknown[], network: Record<string, Ro
         },
       },
       "GET *api/conversations/*": { status: 200, body: { messages } },
-      "GET *api/oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
       "GET *api/oar/sessions/*/records*": page(),
       "GET *api/oar/sessions/*/events*": sse([]),

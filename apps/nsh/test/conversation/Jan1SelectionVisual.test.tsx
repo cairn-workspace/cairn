@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { test } from "nsh/test";
 import { open } from "../open-app";
 import { STORAGE_KEYS } from "../../src/lib/storage-keys";
 
@@ -40,7 +40,6 @@ test("selected text composer visual state", async () => {
       },
       "POST *api/conversations/*/messages": { status: 201, body: {} },
       "GET *oar/sessions?kind=coordinator*": { status: 200, body: { sessions: [] } },
-      "GET *oar/sessions?kind=helper*": { status: 200, body: { sessions: [] } },
     },
   });
 

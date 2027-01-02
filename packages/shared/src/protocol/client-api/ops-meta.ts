@@ -351,15 +351,10 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     action: 'sessions',
     method: 'GET',
     routeTemplate: '/api/oar/sessions',
-    summary: 'List OAR worker/helper sessions.',
+    summary: 'List OAR sessions.',
     agentPolicy: { group: 'switch-runtime', risk: 'low', readOnly: true },
     params: {
       kind: { in: 'query', type: 'string', description: 'Optional session kind filter' },
-      parentSessionId: {
-        in: 'query',
-        type: 'string',
-        description: 'Optional parent worker session ID filter',
-      },
       parentChiefThreadId: {
         in: 'query',
         type: 'string',
@@ -370,10 +365,6 @@ export const META_AND_WORKSPACE_API_OPS: readonly CairnApiOpDef[] = [
     buildPath: (input) =>
       appendQuery('/api/oar/sessions', [
         ['kind', typeof input.kind === 'string' ? input.kind : undefined],
-        [
-          'parentSessionId',
-          typeof input.parentSessionId === 'string' ? input.parentSessionId : undefined,
-        ],
         [
           'parentChiefThreadId',
           typeof input.parentChiefThreadId === 'string' ? input.parentChiefThreadId : undefined,

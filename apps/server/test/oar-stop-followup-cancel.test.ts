@@ -158,7 +158,7 @@ describe('OAR worker stop cancels pending follow-ups and archived projects rejec
     expect(row?.runEpoch).toBe(1);
   });
 
-  test('POST /api/oar/sessions/:id/stop cascades to child helpers, clears queuedAt, and cancels pending follow-ups', async () => {
+  test('POST /api/oar/sessions/:id/stop clears queuedAt and cancels pending follow-ups', async () => {
     const s = bootServer({ authToken: OWNER_TOKEN });
     const machineId = 'mach-conv-stop';
     const token = registerMachine(s, machineId);
@@ -166,26 +166,6 @@ describe('OAR worker stop cancels pending follow-ups and archived projects rejec
     await setStatus(s, sessionId, token, 'active', 1);
 
     const now = Date.now();
-    const helperId = 'oar-helper-cascade-1';
-    s.db
-      .insert(sessionTable)
-      .values({
-        id: helperId,
-        teamId: s.team.id,
-        kind: 'helper',
-        runtime: 'pi',
-        machineId,
-        parentSessionId: sessionId,
-        status: 'active',
-        runEpoch: 1,
-        nextGlobalSeq: 1,
-        epochCursors: {},
-        queuedAt: now,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .run();
-
     const inputRes = await s.app.request(`/api/oar/sessions/${sessionId}/input`, {
       method: 'POST',
       headers: ownerHeaders(),
@@ -202,11 +182,8 @@ describe('OAR worker stop cancels pending follow-ups and archived projects rejec
     expect(stopRes.status).toBe(200);
 
     const parent = s.db.select().from(sessionTable).where(eq(sessionTable.id, sessionId)).get();
-    const helper = s.db.select().from(sessionTable).where(eq(sessionTable.id, helperId)).get();
     expect(parent?.status).toBe('failed');
     expect(parent?.queuedAt).toBeNull();
-    expect(helper?.status).toBe('interrupted');
-    expect(helper?.queuedAt).toBeNull();
 
     const pending = s.db
       .select()

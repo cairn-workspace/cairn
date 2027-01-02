@@ -69,7 +69,6 @@ function buildCreateRouteOverride(body: CreateTodoBody): RouteOverride | undefin
   if (body.machineId !== undefined) override.machineId = body.machineId;
   if (body.harness !== undefined) override.harness = body.harness;
   if (body.effort !== undefined) override.effort = body.effort;
-  if (body.helperPolicy !== undefined) override.helperPolicy = body.helperPolicy;
   if (body.model !== undefined) {
     const slashIdx = body.model.indexOf('/');
     const provider = slashIdx > 0 ? body.model.slice(0, slashIdx) : (body.harness ?? 'default');

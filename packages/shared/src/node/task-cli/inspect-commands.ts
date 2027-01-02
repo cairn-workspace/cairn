@@ -9,7 +9,7 @@ import {
   type TodoSummary,
 } from './shared-types.js';
 
-export type InspectSubcommand = 'artifacts' | 'helpers' | 'pr';
+export type InspectSubcommand = 'artifacts' | 'pr';
 
 interface ArtifactEntry {
   readonly fileName: string;
@@ -27,21 +27,6 @@ interface ArtifactsResponse {
 interface DesignResponse {
   readonly pages: readonly Record<string, unknown>[];
 }
-
-interface HelperSession {
-  readonly id: string;
-  readonly parentSessionId?: string | null;
-  readonly status?: string;
-  readonly runtime?: string;
-  readonly workspaceMode?: string | null;
-  readonly updatedAt?: number;
-}
-
-interface SessionsResponse {
-  readonly sessions: readonly HelperSession[];
-}
-
-const DEFAULT_TASK_OUTPUT_LIMIT = 200;
 
 export async function executeInspectSubcommand(
   subcommand: InspectSubcommand,
@@ -79,30 +64,6 @@ export async function executeInspectSubcommand(
         io.writeOut(`${lines.join('\n')}\n`);
       } else {
         const lines = pages.map((page) => String(page.fileName ?? JSON.stringify(page)));
-        io.writeOut(`${lines.join('\n')}\n`);
-      }
-      return TASK_CLI_EXIT.done;
-    }
-    case 'helpers': {
-      const taskId = requireTaskId(positional, io.command);
-      const todo = await api.todos.get<TodoSummary>(taskId);
-      const parentSessionId = conversationIdOf(todo);
-      let helpers: HelperSession[] = [];
-      if (parentSessionId !== null) {
-        const res = await api.oar.sessions<SessionsResponse>({
-          kind: 'helper',
-          limit: DEFAULT_TASK_OUTPUT_LIMIT,
-        });
-        helpers = res.sessions.filter((sess) => sess.parentSessionId === parentSessionId);
-      }
-      if (json) {
-        io.writeOut(`${JSON.stringify({ ok: true, taskId, parentSessionId, helpers })}\n`);
-      } else if (helpers.length === 0) {
-        io.writeOut(`No helpers found for task ${taskId}.\n`);
-      } else {
-        const lines = helpers.map(
-          (h) => `${h.id}\t${h.status ?? 'unknown'}\t${h.runtime ?? ''}\t${h.workspaceMode ?? ''}`,
-        );
         io.writeOut(`${lines.join('\n')}\n`);
       }
       return TASK_CLI_EXIT.done;
