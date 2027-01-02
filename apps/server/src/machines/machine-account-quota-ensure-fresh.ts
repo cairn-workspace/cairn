@@ -127,7 +127,7 @@ export function ensureFreshAntigravityQuota(
 
 const WAITING_READING_MAX_AGE_MS = 10 * 60_000;
 const WAITING_READ_GAP_MS = 60_000;
-const waitingReadAtByTeam = new Map<string, number>();
+const waitingReadAtByDb = new WeakMap<Db, Map<string, number>>();
 
 /**
  * A provider may give quota back before the time it announced. Runners read Codex and Claude quota by
@@ -139,7 +139,9 @@ export function readQuotaWhileWaiting(
   teamId: string,
   now: number = Date.now(),
 ): void {
-  if (now - (waitingReadAtByTeam.get(teamId) ?? 0) < WAITING_READ_GAP_MS) return;
+  const readAtByTeam = waitingReadAtByDb.get(ctx.db) ?? new Map<string, number>();
+  waitingReadAtByDb.set(ctx.db, readAtByTeam);
+  if (now - (readAtByTeam.get(teamId) ?? 0) < WAITING_READ_GAP_MS) return;
   const due = ctx.db
     .select({ id: machine.id, capabilities: machine.capabilities })
     .from(machine)
@@ -158,7 +160,7 @@ export function readQuotaWhileWaiting(
     .filter(({ readAt }) => now - readAt >= WAITING_READING_MAX_AGE_MS)
     .sort((left, right) => left.readAt - right.readAt)[0];
   if (due === undefined) return;
-  waitingReadAtByTeam.set(teamId, now);
+  readAtByTeam.set(teamId, now);
   ensureFreshAntigravityQuota(ctx, {
     teamId,
     machineIds: [due.machineId],
