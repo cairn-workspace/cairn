@@ -80,5 +80,17 @@
       "fn macos_update_from_a_version_that_keeps_its_state_in_the_bundle_stays()",
       "fn macos_update_from_a_version_that_keeps_its_state_in_the_data_folder_stays()"
     ]
+  },
+  {
+    "issue": "#9394",
+    "keeps": "Browser address bar searches non-URL inputs via Google like Chrome and keeps close buttons aligned left on every tab",
+    "tests": [
+      "apps/nsh/test/computer-control-interleaving.test.ts",
+      "apps/nsh/test/connectivity/ComputersPanel.test.tsx"
+    ],
+    "cases": [
+      "normalizeBrowserUrl matches Chrome omnibox URL vs Google search classification",
+      "browser toolbar shows blank-page hint on fresh browser, validates URLs, and dispatches browser actions"
+    ]
   }
 ]

@@ -557,27 +557,8 @@ export function ComputerLive(props: {
                   <View
                     testID={`browser-tab-wrap-${tab().id}`}
                     style={{ borderCurve: "continuous", minWidth: compactBar() ? 42 : 68, maxWidth: 152 }}
-                    class={`h-7 flex-1 flex-row items-center gap-0.5 rounded-full active:bg-foreground/[0.14] ${compactBar() ? "pl-1.5 pr-0.5" : "pl-2.5 pr-1"} ${FILL.idle}`}
+                    class={`h-7 flex-1 flex-row items-center gap-0.5 rounded-full active:bg-foreground/[0.14] ${compactBar() ? "pl-1 pr-1.5" : "pl-1.5 pr-2.5"} ${FILL.idle}`}
                   >
-                    <NativeTooltip text={tab().title} placement="bottom" class="min-w-0 flex-1">
-                      <Button
-                        testID={`browser-tab-${tab().id}`}
-                        accessibilityLabel={tab().title}
-                        disabled={navAction.pending()}
-                        onPress={() => runNav("tab_select", undefined, tab().id)}
-                        class="h-7 min-w-0 flex-1 flex-row items-center gap-1"
-                      >
-                        <If when={!compactBar()}>
-                          <Icon name="globe" size={12} tone="muted" />
-                        </If>
-                        <Text
-                          class="min-w-0 flex-1 text-[12px] text-muted-foreground"
-                          style={{ numberOfLines: 1 }}
-                        >
-                          {tab().title}
-                        </Text>
-                      </Button>
-                    </NativeTooltip>
                     <NativeTooltip text={t("computerLive.closeTab")} placement="bottom">
                       <Button
                         testID={`browser-tab-close-${tab().id}`}
@@ -587,6 +568,22 @@ export function ComputerLive(props: {
                         class={`shrink-0 items-center justify-center rounded-full active:bg-foreground/[0.14] ${compactBar() ? "h-4 w-4" : "h-5 w-5"} ${FILL.idle}`}
                       >
                         <Icon name="close" size={12} tone="muted" />
+                      </Button>
+                    </NativeTooltip>
+                    <NativeTooltip text={tab().title} placement="bottom" class="min-w-0 flex-1">
+                      <Button
+                        testID={`browser-tab-${tab().id}`}
+                        accessibilityLabel={tab().title}
+                        disabled={navAction.pending()}
+                        onPress={() => runNav("tab_select", undefined, tab().id)}
+                        class="h-7 min-w-0 flex-1 flex-row items-center gap-1"
+                      >
+                        <Text
+                          class="min-w-0 flex-1 text-[12px] text-muted-foreground"
+                          style={{ numberOfLines: 1 }}
+                        >
+                          {tab().title}
+                        </Text>
                       </Button>
                     </NativeTooltip>
                   </View>

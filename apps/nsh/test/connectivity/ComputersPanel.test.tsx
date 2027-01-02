@@ -353,7 +353,7 @@ test("browser toolbar shows blank-page hint on fresh browser, validates URLs, an
     actionButtonTestIds: ["browser-nav-back", "browser-tab-new"],
   });
   await auto.app.clear("browser-url-input");
-  await auto.app.type("browser-url-input", "not a valid url");
+  await auto.app.type("browser-url-input", "javascript:alert(1)");
   await auto.app.keyboard.press("enter");
   await auto.app.waitFor("browser-nav-error");
   assertZeroLayoutShift(
@@ -366,19 +366,43 @@ test("browser toolbar shows blank-page hint on fresh browser, validates URLs, an
   expect(auto.browserActions()).toEqual([]);
 
   await auto.app.clear("browser-url-input");
-  await auto.app.type("browser-url-input", "example.com");
+  await auto.app.type("browser-url-input", "123");
   await auto.app.keyboard.press("enter");
   await auto.app.waitUntil(() => auto.browserActions().length === 1);
-  expect(auto.browserActions()[0]).toEqual({ action: "open", url: "https://example.com/" });
+  expect(auto.browserActions()[0]).toEqual({
+    action: "open",
+    url: "https://www.google.com/search?q=123",
+  });
   await auto.app.waitUntil(() => !auto.app.shows("browser-blank-overlay"));
 
-  await auto.app.press("browser-nav-back");
+  await auto.app.clear("browser-url-input");
+  await auto.app.type("browser-url-input", "not a valid url");
+  await auto.app.keyboard.press("enter");
   await auto.app.waitUntil(() => auto.browserActions().length === 2);
-  await auto.app.press("browser-nav-forward");
+  expect(auto.browserActions()[1]).toEqual({
+    action: "open",
+    url: "https://www.google.com/search?q=not+a+valid+url",
+  });
+
+  await auto.app.clear("browser-url-input");
+  await auto.app.type("browser-url-input", "1.2.3.4");
+  await auto.app.keyboard.press("enter");
   await auto.app.waitUntil(() => auto.browserActions().length === 3);
-  await auto.app.press("browser-nav-reload");
+  expect(auto.browserActions()[2]).toEqual({ action: "open", url: "http://1.2.3.4/" });
+
+  await auto.app.clear("browser-url-input");
+  await auto.app.type("browser-url-input", "example.com");
+  await auto.app.keyboard.press("enter");
   await auto.app.waitUntil(() => auto.browserActions().length === 4);
-  expect(auto.browserActions().slice(1)).toEqual([
+  expect(auto.browserActions()[3]).toEqual({ action: "open", url: "https://example.com/" });
+
+  await auto.app.press("browser-nav-back");
+  await auto.app.waitUntil(() => auto.browserActions().length === 5);
+  await auto.app.press("browser-nav-forward");
+  await auto.app.waitUntil(() => auto.browserActions().length === 6);
+  await auto.app.press("browser-nav-reload");
+  await auto.app.waitUntil(() => auto.browserActions().length === 7);
+  expect(auto.browserActions().slice(4)).toEqual([
     { action: "back" },
     { action: "forward" },
     { action: "reload" },
@@ -388,27 +412,39 @@ test("browser toolbar shows blank-page hint on fresh browser, validates URLs, an
   await auto.app.hover("browser-tab-new");
   await auto.app.wait(450);
   await auto.app.press("browser-tab-new");
-  await auto.app.waitUntil(() => auto.browserActions().length === 5);
-  expect(auto.browserActions()[4]).toEqual({ action: "tab_new" });
+  await auto.app.waitUntil(() => auto.browserActions().length === 8);
+  expect(auto.browserActions()[7]).toEqual({ action: "tab_new" });
   await auto.app.waitFor("browser-tab-t2");
   await auto.app.waitFor("browser-blank-overlay");
 
+  // Both inactive (t1) and active (t2) tabs must align their close button to the left.
+  const tab1Button = auto.app.layout("browser-tab-t1");
+  const tab1Close = auto.app.layout("browser-tab-close-t1");
+  const tab2Close = auto.app.layout("browser-tab-close-t2");
+  const urlInput = auto.app.layout("browser-url-input");
+  expect(tab1Close).not.toBeNull();
+  expect(tab1Button).not.toBeNull();
+  expect(tab2Close).not.toBeNull();
+  expect(urlInput).not.toBeNull();
+  expect(tab1Close!.x).toBeLessThan(tab1Button!.x);
+  expect(tab2Close!.x).toBeLessThan(urlInput!.x);
+
   await auto.app.press("browser-tab-t1");
-  await auto.app.waitUntil(() => auto.browserActions().length === 6);
-  expect(auto.browserActions()[5]).toEqual({ action: "tab_select", target: "t1" });
+  await auto.app.waitUntil(() => auto.browserActions().length === 9);
+  expect(auto.browserActions()[8]).toEqual({ action: "tab_select", target: "t1" });
 
   await auto.app.press("browser-tab-close-t2");
-  await auto.app.waitUntil(() => auto.browserActions().length === 7);
-  expect(auto.browserActions()[6]).toEqual({ action: "tab_close", target: "t2" });
+  await auto.app.waitUntil(() => auto.browserActions().length === 10);
+  expect(auto.browserActions()[9]).toEqual({ action: "tab_close", target: "t2" });
   await auto.app.waitUntil(() => !auto.app.shows("browser-tab-t2"));
 
   // Dedicated shortcut Option+Cmd+T opens a new browser tab instead of hijacking global Cmd+T.
   await auto.app.keyboard.press("mod+alt+t");
-  await auto.app.waitUntil(() => auto.browserActions().length === 8);
-  expect(auto.browserActions()[7]).toEqual({ action: "tab_new" });
+  await auto.app.waitUntil(() => auto.browserActions().length === 11);
+  expect(auto.browserActions()[10]).toEqual({ action: "tab_new" });
   await auto.app.waitFor("browser-tab-t3");
   await auto.app.press("browser-tab-close-t3");
-  await auto.app.waitUntil(() => auto.browserActions().length === 9);
+  await auto.app.waitUntil(() => auto.browserActions().length === 12);
   await auto.app.waitUntil(() => !auto.app.shows("browser-tab-t3"));
 });
 
