@@ -36,6 +36,7 @@ import type {
   HostConfig,
   PtyTokenResponse,
 } from "./types";
+import type { RunnerBootstrapJob } from "../../../../packages/shared/src/tools/remote-access";
 import { hostLabel, normalizeServerUrl, signInFailure, unreachable, type SignInWay } from "../lib/sign-in";
 import { t } from "../i18n";
 import { cairnFetch, nshApiClient } from "./http";
@@ -494,9 +495,8 @@ export interface TailnetPeerInfo {
 export interface TailnetBootstrapJobInfo {
   id: string;
   peerId: string;
-  status: string;
-  step: string;
-  message?: string | null;
+  status: RunnerBootstrapJob["status"];
+  errorKind?: RunnerBootstrapJob["errorKind"];
   consentUrl?: string | null;
 }
 
@@ -528,8 +528,8 @@ export async function fetchTailnetPeers(host: HostConfig): Promise<TailnetDiscov
 export async function startTailnetBootstrapJob(
   host: HostConfig,
   body: { peerId: string; loginUser?: string },
-): Promise<{ id?: string; status?: string }> {
-  return cairnFetch<{ id?: string; status?: string }>(host, remoteTailnetJobsPath(), {
+): Promise<TailnetBootstrapJobInfo> {
+  return cairnFetch<TailnetBootstrapJobInfo>(host, remoteTailnetJobsPath(), {
     method: "POST",
     body,
   });

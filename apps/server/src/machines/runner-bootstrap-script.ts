@@ -67,6 +67,7 @@ set -eu
 emit() {
   printf 'CAIRN_BOOTSTRAP %s\\n' "$1"
 }
+emit '{"step":"connected"}'
 
 fail() {
   emit "{\\"error\\":\\"$1\\"}"
@@ -150,7 +151,8 @@ elif [ "$os" = Darwin ] && command -v launchctl >/dev/null 2>&1; then
   launch_dir="$HOME/Library/LaunchAgents"
   mkdir -p "$launch_dir"
   plist="$launch_dir/com.cairn.runner.plist"
-  printf '%s' ${launchdPlist} > "$plist"
+  printf '%s' ${launchdPlist} | sed "s|<string>\\$HOME/|<string>$HOME/|" > "$plist"
+  launchctl bootout "gui/$(id -u)/com.cairn.runner" >/dev/null 2>&1 || true
   if launchctl bootstrap "gui/$(id -u)" "$plist" >/dev/null 2>&1; then
     service=launchd
   else

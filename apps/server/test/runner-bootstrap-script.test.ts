@@ -29,6 +29,8 @@ function preparedHome(): { home: string; bin: string } {
   const home = makeTestTempDir('bootstrap-home-');
   const bin = join(home, 'bin');
   mkdirSync(bin, { recursive: true });
+  // On a Mac the real one would register the test's own folder as a login service.
+  executable(join(bin, 'launchctl'), 'exit 1');
   const cairn = join(home, '.cairn');
   mkdirSync(join(cairn, 'versions', '0.1.991', 'dist'), { recursive: true });
   writeFileSync(join(cairn, 'versions', '0.1.991', 'dist', 'cli.mjs'), '');
@@ -174,6 +176,7 @@ describe('runner bootstrap script', () => {
     expect(source).not.toContain('github.com');
 
     const { home, bin } = preparedHome();
+    executable(join(bin, 'uname'), 'if [ "$1" = -m ]; then echo x86_64; else echo Linux; fi');
     const callsLog = join(home, 'curl-calls.log');
     executable(
       join(bin, 'curl'),
@@ -297,6 +300,20 @@ esac`,
     expect(source).toContain('loginctl enable-linger "$(id -un)" >/dev/null 2>&1 || true');
     expect(source).toContain(
       'elif [ "$os" = Darwin ] && command -v launchctl >/dev/null 2>&1; then',
+    );
+  });
+
+  test('the macOS service names real log paths, which launchd does not expand itself', () => {
+    const home = makeTestTempDir('cairn-plist-');
+    const plist = join(home, 'runner.plist');
+    const write = /^ {2}printf '%s' '<\?xml[\s\S]*?> "\$plist"$/m.exec(script())?.[0] ?? 'exit 9';
+    spawnSync('/bin/sh', ['-c', write], { env: { ...process.env, HOME: home, plist } });
+    const written = readFileSync(plist, 'utf8');
+    expect(written).toContain(
+      `<key>StandardOutPath</key><string>${home}/.cairn/daemon.log</string>`,
+    );
+    expect(written).toContain(
+      `<key>StandardErrorPath</key><string>${home}/.cairn/daemon.log</string>`,
     );
   });
 

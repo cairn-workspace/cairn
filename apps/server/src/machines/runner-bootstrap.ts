@@ -367,6 +367,7 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
       status: 'failed',
       errorKind: kind,
       message,
+      consentUrl: null,
       updatedAt: now(),
     });
 
@@ -498,7 +499,9 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
     const initial = requireRow(id);
     const controller = new AbortController();
     let output = '';
+    /** The connection stays open while the owner approves it, and the setup goes on over it. */
     let checkMode = false;
+    let approved = false;
     let scriptError: RunnerBootstrapErrorKind | null = null;
     let sawStarting = false;
     const onOutput = (chunk: string): void => {
@@ -510,10 +513,9 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
           status: 'enrolling',
           step: 'enrolling',
           errorKind: 'check-mode',
-          message: 'Approve this SSH connection in Tailscale, then continue.',
+          message: 'Approve this SSH connection in Tailscale.',
           consentUrl,
         });
-        controller.abort();
       }
       const lines = output.split('\n');
       for (const line of lines) {
@@ -528,6 +530,10 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
           continue;
         }
         if (event === null) continue;
+        if (checkMode && !approved) {
+          approved = true;
+          update(id, { errorKind: null, message: null, consentUrl: null });
+        }
         if (event.step === 'installed') {
           const installPath = eventText(event.path, 512);
           const version = eventText(event.version, 64);
@@ -621,7 +627,14 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
           onOutput,
           ...(hostKeys.length > 0 ? { hostKeys } : {}),
         });
-        if (checkMode) return;
+        if (checkMode && !approved) {
+          fail(
+            id,
+            'check-mode',
+            'The SSH connection was not approved in Tailscale. Retry to ask again.',
+          );
+          return;
+        }
         if (controller.signal.aborted || rowOf(id)?.status === 'cancelled') return;
         if (scriptError !== null) {
           const failure = classifySshFailure({
@@ -662,7 +675,7 @@ export function createRunnerBootstrap(deps: RunnerBootstrapDeps): RunnerBootstra
           consentUrl: null,
         });
       } catch (error) {
-        if (checkMode || controller.signal.aborted || rowOf(id)?.status === 'cancelled') return;
+        if (controller.signal.aborted || rowOf(id)?.status === 'cancelled') return;
         const message = error instanceof Error ? error.message : String(error);
         const failure = classifySshFailure({ code: null, stdout: '', stderr: message });
         fail(id, failure.kind, failure.message);

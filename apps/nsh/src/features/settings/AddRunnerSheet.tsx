@@ -1,4 +1,4 @@
-import { effect, openUrl, signal, Text, untracked, View } from "nsh";
+import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { Input } from "nsh/base";
 import {
   confirmMachineEnrollment,
@@ -28,6 +28,23 @@ import { MacButton, PopUpButton } from "../../ui/primitives";
 import { RefreshButton } from "../../ui/refresh-button";
 import { FormSheet, SheetCard } from "../../ui/settings-parts";
 
+const CONNECTING: ReadonlySet<TailnetBootstrapJobInfo["status"]> = new Set(["installing", "enrolling", "starting"]);
+const CONNECTING_POLL_MS = 1_500;
+
+const FAILURES = {
+  "host-key-unknown": "machinesSec.failHostKey",
+  "host-key-changed": "machinesSec.failHostKey",
+  "auth-refused": "machinesSec.failAuth",
+  "check-mode": "machinesSec.failNotApproved",
+  "no-node": "machinesSec.failNode",
+  "network-unreachable": "machinesSec.failNetwork",
+  "enrollment-expired": "machinesSec.failExpired",
+  "remote-command": "machinesSec.failCommand",
+  "unsupported-platform": "machinesSec.failPlatform",
+  cancelled: "machinesSec.failExpired",
+  interrupted: "machinesSec.failExpired",
+} as const satisfies Record<NonNullable<TailnetBootstrapJobInfo["errorKind"]>, string>;
+
 export function AddRunnerSheet(props: { open: boolean; onClose: () => void }) {
   const addTab = signal<"desktop" | "cli">("desktop");
   const resolvingRoute = signal(false);
@@ -36,25 +53,43 @@ export function AddRunnerSheet(props: { open: boolean; onClose: () => void }) {
   const tailnetPeers = signal<TailnetPeerInfo[]>([]);
   const tailnetJobs = signal<TailnetBootstrapJobInfo[]>([]);
   const tailnetLoading = signal(false);
-  const bootstrappingPeerId = signal("");
+  const askingPeerId = signal("");
+  const refusals = signal<Record<string, string>>({});
   const approveCode = signal("");
   const approvingCode = signal(false);
 
-  const loadTailnet = (showSpinner = true) => {
+  const jobOf = (peerId: string) => tailnetJobs().find((job) => job.peerId === peerId) ?? null;
+  const connecting = (peerId: string) => {
+    const job = jobOf(peerId);
+    return askingPeerId() === peerId || (job !== null && CONNECTING.has(job.status));
+  };
+
+  const readTailnet = async () => {
     const host = hostConfig();
     if (!host) return;
-    if (showSpinner) tailnetLoading.set(true);
-    void fetchTailnetPeers(host)
-      .then((res) => {
-        tailnetPeers.set(res.peers);
-        tailnetJobs.set(Array.isArray(res.jobs) ? res.jobs : []);
-      })
-      .catch(() => {
-        tailnetPeers.set([]);
-        tailnetJobs.set([]);
-      })
-      .finally(() => tailnetLoading.set(false));
+    const seen = await fetchTailnetPeers(host).catch(() => null);
+    if (seen === null) return;
+    const before = new Map(tailnetJobs().map((job) => [job.id, job]));
+    tailnetPeers.set(seen.peers);
+    tailnetJobs.set(seen.jobs);
+    for (const job of seen.jobs) {
+      const known = before.get(job.id);
+      if (known === undefined || !CONNECTING.has(known.status)) continue;
+      if (job.consentUrl && job.consentUrl !== known.consentUrl) void openUrl(job.consentUrl);
+      if (job.status === "online") void refreshBootstrapQuiet();
+    }
   };
+
+  const loadTailnet = (showSpinner = true) => {
+    if (showSpinner) tailnetLoading.set(true);
+    void readTailnet().finally(() => tailnetLoading.set(false));
+  };
+
+  effect(() => {
+    if (!props.open || !tailnetJobs().some((job) => CONNECTING.has(job.status))) return;
+    const timer = setTimeout(() => void readTailnet().then(() => tailnetJobs.update((jobs) => [...jobs])), CONNECTING_POLL_MS);
+    cleanup(() => clearTimeout(timer));
+  });
 
   const prepareAdd = () => {
     const initial = collectRunnerInstallOrigins({ hostUrl: hostConfig()?.url });
@@ -119,19 +154,36 @@ export function AddRunnerSheet(props: { open: boolean; onClose: () => void }) {
     }
   };
 
-  const bootstrapPeer = async (peer: TailnetPeerInfo) => {
+  const connect = async (peer: TailnetPeerInfo) => {
     const host = hostConfig();
     if (!host) return;
-    bootstrappingPeerId.set(peer.id);
+    askingPeerId.set(peer.id);
+    refusals.update(({ [peer.id]: _, ...others }) => others);
     try {
-      await startTailnetBootstrapJob(host, { peerId: peer.id });
-      showToast(t("machinesSec.connectStarted", { name: peer.name }));
-      loadTailnet(false);
+      const job = await startTailnetBootstrapJob(host, { peerId: peer.id });
+      tailnetJobs.update((jobs) => [job, ...jobs.filter((other) => other.peerId !== peer.id)]);
     } catch (err) {
-      showToast(t("machinesSec.connectFailed", { message: err instanceof Error ? err.message : String(err) }));
+      refusals.update((all) => ({ ...all, [peer.id]: err instanceof Error ? err.message : String(err) }));
     } finally {
-      bootstrappingPeerId.set("");
+      askingPeerId.set("");
     }
+  };
+
+  const failureOf = (peerId: string) => {
+    if (connecting(peerId)) return null;
+    const refusal = refusals()[peerId];
+    if (refusal !== undefined) return t("machinesSec.connectFailed", { message: refusal });
+    const job = jobOf(peerId);
+    return job?.status === "failed" ? t(FAILURES[job.errorKind ?? "remote-command"]) : null;
+  };
+
+  const standing = (peer: TailnetPeerInfo) => {
+    if (peer.enrolledMachineId !== null) return t("machinesSec.connectedBadge");
+    if (connecting(peer.id)) return t(jobOf(peer.id)?.consentUrl ? "machinesSec.tailnetApprove" : "machinesSec.connecting");
+    if (failureOf(peer.id) !== null) return t("machinesSec.notConnected");
+    if (peer.readiness === "ready") return t("machinesSec.tailnetCanAdd");
+    if (peer.readiness === "needs-ssh") return t("machinesSec.tailnetNeedSsh");
+    return t(peer.readiness === "offline" ? "machinesSec.offline" : "machinesSec.tailnetManual");
   };
 
   return (
@@ -171,19 +223,8 @@ export function AddRunnerSheet(props: { open: boolean; onClose: () => void }) {
             <Each of={tailnetPeers()} key={(p) => p.id}>
               {(p) => {
                 const canAdd = () => p().readiness === "ready" && p().enrolledMachineId === null;
-                const latestJob = () => tailnetJobs().find((j) => j.peerId === p().id) ?? null;
-                const badge = () =>
-                  p().enrolledMachineId !== null
-                    ? t("machinesSec.connectedBadge")
-                    : p().readiness === "ready"
-                      ? t("machinesSec.tailnetCanAdd")
-                      : p().readiness === "needs-ssh"
-                        ? t("machinesSec.tailnetNeedSsh")
-                        : p().readiness === "offline"
-                          ? t("machinesSec.offline")
-                          : t("machinesSec.tailnetManual");
-                const subtitle = () =>
-                  `${p().os}${p().address ? ` · ${p().address}` : ""} · ${badge()}`;
+                const consentUrl = () => (connecting(p().id) ? jobOf(p().id)?.consentUrl : null);
+                const subtitle = () => [p().os, p().address, standing(p())].filter(Boolean).join(" · ");
                 return (
                   <View
                     testID={`tailnet-peer-${p().id}`}
@@ -195,30 +236,30 @@ export function AddRunnerSheet(props: { open: boolean; onClose: () => void }) {
                         <ClippedText class="text-[13px] font-medium text-foreground" text={p().name} />
                         <ClippedText class="text-[12px] text-muted-foreground" text={subtitle()} />
                       </View>
-                      <If when={latestJob()?.consentUrl}>
-                        <MacButton
-                          testID={`tailnet-consent-${p().id}`}
-                          label={t("machinesSec.tailnetConsentBtn")}
-                          onPress={() => {
-                            const url = latestJob()?.consentUrl;
-                            if (url) void openUrl(url);
-                          }}
-                        />
+                      <If when={consentUrl()}>
+                        {(url) => (
+                          <MacButton
+                            testID={`tailnet-consent-${p().id}`}
+                            label={t("machinesSec.tailnetConsentBtn")}
+                            onPress={() => void openUrl(url())}
+                          />
+                        )}
                       </If>
-                      <If when={canAdd() && !latestJob()?.consentUrl}>
+                      <If when={canAdd() && !consentUrl()}>
                         <MacButton
                           testID={`tailnet-add-${p().id}`}
-                          label={t("machinesSec.oneClickConnect")}
-                          busy={bootstrappingPeerId() === p().id}
-                          disabled={Boolean(bootstrappingPeerId())}
-                          onPress={() => void bootstrapPeer(p())}
+                          label={failureOf(p().id) === null ? t("machinesSec.oneClickConnect") : t("machinesSec.connectAgain")}
+                          busy={connecting(p().id)}
+                          onPress={() => void connect(p())}
                         />
                       </If>
                     </View>
-                    <If when={latestJob()?.status === "failed" && Boolean(latestJob()?.message)}>
-                      <Text class="pl-6 text-[11px] text-status-waiting">
-                        {latestJob()?.message ?? ""}
-                      </Text>
+                    <If when={failureOf(p().id)}>
+                      {(reason) => (
+                        <Text testID={`tailnet-failure-${p().id}`} class="pl-[26px] text-[12px] text-muted-foreground">
+                          {reason()}
+                        </Text>
+                      )}
                     </If>
                   </View>
                 );

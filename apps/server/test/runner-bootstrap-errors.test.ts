@@ -8,6 +8,7 @@ import {
   type RunnerBootstrapDeps,
   type RunnerSshInput,
 } from '../src/machines/runner-bootstrap.js';
+import { listTeamMachines } from '../src/system/bootstrap.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const CHECK_URL = 'https://login.tailscale.com/f/ssh?node=linux-box.test';
@@ -89,27 +90,96 @@ describe('SSH failure taxonomy', () => {
     expect(classifySshFailure({ code: 1, stdout: '', stderr })).toMatchObject({ kind });
   });
 
-  test('check mode records the Tailscale consent URL', async () => {
+  test('setup goes on over the same connection once the owner approved it in Tailscale', async () => {
     const s = bootServer();
+    let approve: () => void = () => {};
     const service = createRunnerBootstrap(
       deps(s, {
         runSsh: async (input: RunnerSshInput) =>
           new Promise((resolve) => {
-            input.signal.addEventListener(
-              'abort',
-              () => resolve({ code: null, stdout: '', stderr: 'aborted' }),
-              {
-                once: true,
-              },
+            input.signal.addEventListener('abort', () =>
+              resolve({ code: null, stdout: '', stderr: 'aborted' }),
             );
-            input.onOutput(`Tailscale SSH check required: ${CHECK_URL}\n`);
+            const asked = `Tailscale SSH check required: ${CHECK_URL}\n`;
+            input.onOutput(asked);
+            approve = () => {
+              input.onOutput(
+                `${asked}CAIRN_BOOTSTRAP ${JSON.stringify({ step: 'installed', path: '/opt/cairn', version: '1.0.0' })}\n`,
+              );
+              afterApproval.push(service.get(started.id)?.consentUrl ?? null);
+              input.onOutput(
+                `${asked}CAIRN_BOOTSTRAP ${JSON.stringify({ step: 'starting', service: 'systemd' })}\n`,
+              );
+              resolve({ code: 0, stdout: '', stderr: '' });
+            };
           }),
       }),
     );
+    const afterApproval: (string | null)[] = [];
     const started = await service.start({ peerId: 'linux-node' });
     const checking = await waitFor(service, started.id, 'enrolling', 'check-mode');
     expect(checking.consentUrl).toBe(CHECK_URL);
     expect(checking.message).not.toContain('Tailscale SSH check required');
+    approve();
+    expect(await waitFor(service, started.id, 'online')).toMatchObject({
+      consentUrl: null,
+      errorKind: null,
+    });
+    expect(afterApproval).toEqual([null]);
+  });
+
+  test('a request nobody approved ends as failed, and pressing again starts over', async () => {
+    const s = bootServer();
+    let runs = 0;
+    const service = createRunnerBootstrap(
+      deps(s, {
+        runSsh: async (input: RunnerSshInput) => {
+          runs += 1;
+          input.onOutput(`Tailscale SSH check required: ${CHECK_URL}\n`);
+          return { code: null, stdout: '', stderr: '' };
+        },
+      }),
+    );
+    const first = await service.start({ peerId: 'linux-node' });
+    await waitFor(service, first.id, 'failed', 'check-mode');
+    expect(service.get(first.id)?.consentUrl).toBeNull();
+    const second = await service.start({ peerId: 'linux-node' });
+    expect(second.id).not.toBe(first.id);
+    await waitFor(service, second.id, 'failed', 'check-mode');
+    expect(runs).toBe(2);
+  });
+
+  test('a computer is listed once its runner has reported, not while it is being set up', async () => {
+    const s = bootServer();
+    let reported: () => void = () => {};
+    const service = createRunnerBootstrap(
+      deps(s, {
+        runSsh: async (input: RunnerSshInput) => {
+          input.onOutput(
+            `CAIRN_BOOTSTRAP ${JSON.stringify({ step: 'starting', service: 'systemd' })}\n`,
+          );
+          return { code: 0, stdout: '', stderr: '' };
+        },
+        waitForOnline: (machineId) =>
+          new Promise((resolve) => {
+            reported = () => {
+              s.db
+                .update(machine)
+                .set({ online: true, lastSeenAt: Date.now() })
+                .where(eq(machine.id, machineId))
+                .run();
+              resolve(true);
+            };
+          }),
+      }),
+    );
+    const listed = () => listTeamMachines(s.ctx, s.team.id).map((row) => row.name);
+    const started = await service.start({ peerId: 'linux-node' });
+    await waitFor(service, started.id, 'starting');
+    expect(listed()).not.toContain('linux-box');
+    reported();
+    await waitFor(service, started.id, 'online');
+    expect(listed()).toContain('linux-box');
   });
 
   test('remote output cannot forge progress or poison the job error state', async () => {
