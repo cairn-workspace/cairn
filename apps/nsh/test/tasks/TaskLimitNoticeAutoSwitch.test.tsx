@@ -331,7 +331,6 @@ test("visual acceptance: auto-switch hides manual switch button, clears stale ep
   await new Promise((r) => setTimeout(r, 400));
   if (!isBeforeCapture) {
     expect(app.shows("task-limit-line")).toBe(false);
-    expect(app.shows("task-account-limit-notice")).toBe(false);
     expect(app.shows("task-account-limit-switch-acct-2")).toBe(false);
     expect(app.shows("task-account-limit-switch-menu")).toBe(false);
     await app.waitFor("account-switch-notice");
@@ -347,13 +346,14 @@ test("visual acceptance: auto-switch hides manual switch button, clears stale ep
   await new Promise((r) => setTimeout(r, 450));
   if (!isBeforeCapture) {
     expect(app.shows("account-switch-notice")).toBe(false);
-    expect(app.shows("task-account-limit-notice")).toBe(false);
     expect(app.shows("task-limit-line")).toBe(false);
   }
   await captureStep(app, "9046-02-next-epoch-clean", { label: "新轮次清零无残留条" });
 
   // Scenario 3: all other accounts paused or cooling down
   await app.press("任务三：其余账号均不可用");
+  await app.waitFor("task-limit-line");
+  await app.press("task-limit-detail");
   await app.waitFor("task-quota-resume-cancel");
   await new Promise((r) => setTimeout(r, 350));
   if (!isBeforeCapture) {
@@ -367,12 +367,12 @@ test("visual acceptance: auto-switch hides manual switch button, clears stale ep
   await captureStep(app, "9046-03-all-paused-or-cooling", { label: "其余账号已暂停或冷却中" });
 
   const beforeToggleSnap = captureLayoutSnapshot(app, {
-    siblingTestIds: ["task-quota-resume-error-slot"],
+    siblingTestIds: ["task-account-limit-title"],
   });
   await app.press("task-quota-resume-cancel");
   await app.waitFor("task-quota-resume-enable");
   const afterToggleSnap = captureLayoutSnapshot(app, {
-    siblingTestIds: ["task-quota-resume-error-slot"],
+    siblingTestIds: ["task-account-limit-title"],
   });
   if (!isBeforeCapture) {
     assertZeroLayoutShift(beforeToggleSnap, afterToggleSnap, 1);
@@ -384,6 +384,8 @@ test("visual acceptance: auto-switch hides manual switch button, clears stale ep
 
   // Scenario 4: switch stopped (setting-disabled) shows reason and supports manual switch
   await app.press("任务四：关闭自动换号可手切");
+  await app.waitFor("task-limit-line");
+  await app.press("task-limit-detail");
   await app.waitFor("task-account-limit-switch-acct-2");
   await new Promise((r) => setTimeout(r, 350));
   if (!isBeforeCapture) {
@@ -392,13 +394,8 @@ test("visual acceptance: auto-switch hides manual switch button, clears stale ep
   }
   await captureStep(app, "9046-04-switch-stopped-manual", { label: "关闭自动换号可手切" });
 
-  await app.press("task-account-limit-model");
-  await app.waitFor("task-limit-model-picker");
-  await app.press("task-account-limit-model >> nth=0");
-  await new Promise((r) => setTimeout(r, 200));
-
   await app.press("task-account-limit-switch-acct-2");
   await app.waitUntil(() => sent(app, "PUT", "/api/oar/sessions/sess-4/account").length === 1);
-  await app.waitUntil(() => !app.shows("task-account-limit-notice"));
+  await app.waitUntil(() => !app.shows("task-limit-line"));
   await captureStep(app, "9046-05-after-manual-switch", { label: "手动切号后提示消失" });
 });

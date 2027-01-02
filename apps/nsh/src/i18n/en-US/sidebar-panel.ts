@@ -134,7 +134,7 @@ export const enUSSidebarPanel: Record<keyof typeof zhCNSidebarPanel, string> = {
   "taskLimit.reason.historyCannotMove": "session history cannot move automatically",
   "taskLimit.reason.ownerChangedSelection": "account was changed manually",
   "quotaResume.cancelButton": "Don't resume",
-  "quotaResume.cancelLine": "Cancel",
+  "quotaResume.cancelLine": "Do not resume automatically",
   "quotaResume.enableButton": "Auto-resume",
   "quotaResume.failed": "Could not update auto-resume: {message}",
 

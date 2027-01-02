@@ -1,7 +1,6 @@
 import { barTop, isPhone } from "../../lib/phone";
-import { cleanup, Clipboard, computed, createMotion, Easing, effect, Image, keymap, linkedSignal, reduceMotion, type ScrollRef, signal, Text, untracked, Video, View, type ViewRef, WebView } from "nsh";
+import { cleanup, Clipboard, computed, createMotion, Easing, effect, keymap, linkedSignal, reduceMotion, type ScrollRef, signal, Text, untracked, Video, View, type ViewRef, WebView } from "nsh";
 import { Button } from "nsh/base";
-import { attachmentSource } from "../../api/cairn-client";
 import { prefetchAttachmentSource } from "../../api/projects-and-conversations";
 import { evalReadOnly } from "../../lib/eval-readonly";
 import type { PendingAttachment } from "../../api/types"; import { t } from "../../i18n";
@@ -9,19 +8,19 @@ import type { OutboxItemStatus } from "../../lib/offline-outbox";
 import { formatMessageTime } from "../../lib/format";
 import { fitImage } from "../../lib/image-layout";
 import { notifyTranscriptMediaLoaded } from "../../lib/transcript-follow";
-import { type Attachment, fileTypeName, isPageFile, isVideoFile, LOCAL_IMAGE, localImageSrc, type MessageFile, type MessageImage, splitMessageAttachments, splitQuote } from "../../lib/message-attachments";
+import { type Attachment, fileTypeName, isPageFile, isVideoFile, type MessageFile, splitMessageAttachments, splitQuote } from "../../lib/message-attachments";
 import { mentionsAsText } from "../../lib/mentions";
 import { dispatchOpenOutput, type Output } from "../../lib/outputs";
 import { pageThumbnailDocument } from "../../lib/output-preview";
 import { TranscriptQuoteContext } from "../../lib/transcript-quote";
 import { annotating, hostConfig, localCopyOf, mediaViewer, openArtifact, openAttachment, openInDefaultApp, openNativeMenu, openReplyFile, openTaskApp, pageHtml, quotedSnippet, removePendingAttachment, retryPendingAttachment } from "../../store/app-store";
 import { AppScroll } from "../../ui/app-scroll";
-import { CopyButton, MessageActions } from "../../ui/copy-button";
+import { MessageActions } from "../../ui/copy-button";
 import { useFallibleAction } from "../../ui/fallible-action";
 import { InlineErrorSlot } from "../../ui/feedback";
 import { DocumentShape, Icon } from "../../ui/icons";
 import { openImageContextMenu } from "../../ui/image-menu";
-import { Skeleton, Spinner } from "../../ui/loading";
+import { Spinner } from "../../ui/loading";
 import { NativeTooltip } from "../../ui/native-tooltip";
 import { createSlideFadeMotion } from "../../ui/panel-slide";
 import { ATTACHMENT_CARD_HOVER_SHADOW, ATTACHMENT_CARD_SHADOW, INTERACTION_CURSOR, READING, REMOVE_SHADOW, TEXT_SELECTION_CLASS, VIEWER_CONTROL } from "../../ui/surface-tokens";
@@ -840,30 +839,28 @@ export function UserBubble(props: {
       </View>
     );
     const briefingText = props.briefing?.trim();
+    if (!briefingText) return badge;
     return (
       <NativeTooltip
         testID="coordinator-briefing-tooltip"
         placement="top"
         delay={160}
         maxWidth={360}
-        text={briefingText ? undefined : t("attachments.noBriefing")}
         content={
-          briefingText ? (
-            <View class="max-w-[332px] gap-1.5 py-0.5">
-              <View class="flex-row items-center gap-1">
-                <Icon name="message" size={12} tone="muted" />
-                <Text class="text-[11px] font-medium text-muted-foreground">
-                  {t("attachments.coordinatorBriefing")}
-                </Text>
-              </View>
-              <Text
-                class="text-[12px] leading-[18px] text-popover-foreground"
-                style={{ numberOfLines: 14, userSelect: "text" }}
-              >
-                {briefingText}
+          <View class="max-w-[332px] gap-1.5 py-0.5">
+            <View class="flex-row items-center gap-1">
+              <Icon name="message" size={12} tone="muted" />
+              <Text class="text-[11px] font-medium text-muted-foreground">
+                {t("attachments.coordinatorBriefing")}
               </Text>
             </View>
-          ) : undefined
+            <Text
+              class="text-[12px] leading-[18px] text-popover-foreground"
+              style={{ numberOfLines: 14, userSelect: "text" }}
+            >
+              {briefingText}
+            </Text>
+          </View>
         }
       >
         {badge}

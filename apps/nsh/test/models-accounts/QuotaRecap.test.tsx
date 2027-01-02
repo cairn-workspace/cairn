@@ -275,7 +275,8 @@ test("renders account_switched divider and expands top 3 usage recap with zero l
   ]);
 
   await app.waitFor("account-switched-sw-1");
-  expect(app.texts().join(" ")).toContain("已从 alice-work 切到 alice-backup · 2 个任务继续");
+  expect(app.texts().join(" ")).toContain("已切换账号");
+  expect(app.texts().join(" ")).not.toContain("alice-work");
 
   const collapsedCard = app.layout("summary-card-sw-1");
   expect(collapsedCard === null || collapsedCard.height === 0).toBe(true);
@@ -351,7 +352,8 @@ test("renders quota_exhausted divider and opens settings usage from footer", asy
   ]);
 
   await app.waitFor("quota-exhausted-ex-1");
-  expect(app.texts().join(" ")).toContain("Claude 全部账号已用完 · 2 个任务暂停");
+  expect(app.texts().join(" ")).toContain("额度用完了");
+  expect(app.texts().join(" ")).not.toContain("Claude 全部账号已用完");
 
   await app.press("recap-toggle-ex-1");
   await app.waitFor("recap-card-ex-1");
