@@ -124,6 +124,8 @@ export const enUSMachinesSection: Record<keyof typeof zhCNMachinesSection, strin
   "machinesSec.tailnetManual": "Manual install",
   "machinesSec.tailnetConsentBtn": "Approve in Tailscale",
   "machinesSec.oneClickConnect": "Connect",
+  "machinesSec.tailnetConnecting": "Connecting…",
+  "machinesSec.tailnetAwaitingApproval": "Approve in Tailscale to continue",
   "machinesSec.cliStep1": "1. Install CLI (headless Linux / VPS)",
   "machinesSec.copyInstall": "Copy install command",
   "machinesSec.copiedInstall": "Install command copied",
