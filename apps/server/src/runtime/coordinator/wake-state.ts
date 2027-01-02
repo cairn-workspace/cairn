@@ -277,6 +277,9 @@ function extractBoundedSection(
 
 export function buildSettleFallbackNotice(renderedPrompt: string): string | null {
   if (!renderedPrompt.includes('status=completed.')) return null;
+  if (renderedPrompt.includes('NOT completed') || renderedPrompt.includes('activeWatchSummary')) {
+    return null;
+  }
   if (renderedPrompt.includes(`${WORKER_ARTIFACT_CHECK_HEADER} status=warn`)) return null;
   const linkMatch = /^Task (\[[^\]]+\]\(todo:[^)\s]+\))/m.exec(renderedPrompt);
   const prefix = linkMatch?.[1] ? `${linkMatch[1]} ` : '';

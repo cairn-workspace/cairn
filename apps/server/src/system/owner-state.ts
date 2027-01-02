@@ -309,7 +309,11 @@ export function sectionOf(
   waitsOnBlockers = false,
   starting = false,
   waitingOnStep = false,
+  hasActiveWatch = false,
 ): TodoSection | null {
+  if (hasActiveWatch && row.archivedAt === null && row.phase === 'done') {
+    return 'working';
+  }
   const contractSection = TODO_PHASE_CONTRACT[row.phase].section;
   if (isEndedPhase(row.phase)) {
     return row.phaseAt >= now - TASKS_RECENT_MS ? contractSection : null;

@@ -399,25 +399,32 @@ async function syncOarWorkerTodoStatusInner(
         ? 'needs_input'
         : unmerged
           ? 'waiting_merge'
-          : settledShip?.state === 'shipped' || landedOnBase
-            ? 'done'
-            : activeWatch !== null
-              ? currentRecord.phase === 'building'
-                ? null
-                : 'building'
-              : currentRecord.hasChanges || currentRecord.phase === 'waiting_merge'
-                ? 'done'
-                : currentRecord.mode === 'plan' ||
-                    currentRecord.mode === 'lookup' ||
-                    deps.quietWakes === true ||
-                    (sessionRow.parentChiefThreadId === null &&
-                      !hasWatchingCoordinator(deps.db, currentRecord.teamId, currentRecord.id))
-                  ? 'needs_input'
-                  : currentRecord.phase === 'needs_input'
-                    ? 'building'
-                    : currentRecord.phase === 'stopped'
-                      ? 'done'
-                      : null;
+          : activeWatch !== null &&
+              activeWatch.kind === 'pr' &&
+              settledShip?.prUrl !== undefined &&
+              Number(/\/pull\/(\d+)\b/.exec(settledShip.prUrl)?.[1]) !== activeWatch.prNumber
+            ? currentRecord.phase === 'building'
+              ? null
+              : 'building'
+            : settledShip?.state === 'shipped' || landedOnBase
+              ? 'done'
+              : activeWatch !== null
+                ? currentRecord.phase === 'building'
+                  ? null
+                  : 'building'
+                : currentRecord.hasChanges || currentRecord.phase === 'waiting_merge'
+                  ? 'done'
+                  : currentRecord.mode === 'plan' ||
+                      currentRecord.mode === 'lookup' ||
+                      deps.quietWakes === true ||
+                      (sessionRow.parentChiefThreadId === null &&
+                        !hasWatchingCoordinator(deps.db, currentRecord.teamId, currentRecord.id))
+                    ? 'needs_input'
+                    : currentRecord.phase === 'needs_input'
+                      ? 'building'
+                      : currentRecord.phase === 'stopped'
+                        ? 'done'
+                        : null;
     const hasOpenQuestionCard =
       openWorkerCard(deps.db, {
         threadId,
@@ -574,7 +581,7 @@ async function syncOarWorkerTodoStatusInner(
             sessionId: sessionRow.id,
             markerPrefix: OAR_QUESTION_SESSION_PREFIX,
           }) !== null,
-        activeWatch !== null && completedPhase !== 'needs_input' && !unmerged
+        activeWatch !== null && completedPhase !== 'needs_input' && completedPhase !== 'done'
           ? formatActiveWatchSummary(activeWatch)
           : undefined,
         runCalledTool(epochRecords),

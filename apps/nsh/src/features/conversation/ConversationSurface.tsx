@@ -16,6 +16,7 @@ import { takeoverCardOf } from "../../lib/takeover-card";
 import type { resolveTaskAccountState } from "../../lib/task-account";
 import { anchorTaskArtifacts } from "../../lib/task-artifact-anchors";
 import type { taskOriginConversation } from "../../lib/task-origin";
+import { isArchivedSidebarTodo } from "../../../../../packages/shared/src/ui-tokens/sidebar-task-tree";
 import { awaitsFirstRecord, watchStanding, withLatinSpaces } from "../../lib/task-standing";
 import { extractChangedFiles } from "../../lib/turn-summary";
 import { type PlacedWork, interleaveCoordinatorWork, projectWorkTrace, type TraceItem, type WorkStep, hasCheckoutWorkStep, oneQuotaNotice, quotaRoleOf, type StepTokenUsage } from "../../lib/work-trace";
@@ -228,7 +229,7 @@ function OarTranscript(source: OarTranscriptProps) {
   const hasCheckoutInWork = computed(() => hasCheckoutWorkStep(props.groupedOar()));
   const activeWatchTodo = () => {
     const todo = props.todo();
-    return todo?.waitingOn?.on === "watch" && todo.phase !== "done" && todo.phase !== "cancelled"
+    return todo?.waitingOn?.on === "watch" && todo.phase !== "cancelled" && !isArchivedSidebarTodo(todo)
       ? todo
       : null;
   };

@@ -181,3 +181,26 @@ test("toolTitle and groupTitle localize checkout step and harness built-in tools
   expect(en2).toContain("Update steps");
   expect(en2).toContain("set schedule");
 });
+
+test("unarchived done-phase todo with active watch stays in watch standing instead of Done", () => {
+  const doneWithWatch = todoOf({
+    phase: "done",
+    section: "working",
+    waitingOn: {
+      on: "watch",
+      retryAt: null,
+      watch: { id: "w-9481", kind: "pr", nextRunAt: null, prNumber: 9481, events: ["merged", "check_failed"] },
+    },
+  });
+  expect(taskStanding(doneWithWatch)).toContain("9481");
+  expect(rowDetail(doneWithWatch, "cairn")).toContain("9481");
+  expect(signOf(doneWithWatch)).toEqual({ state: "still", tone: "muted" });
+  expect(taskTone(doneWithWatch)).toBe("done");
+
+  const archivedWithWatch = todoOf({
+    ...doneWithWatch,
+    archivedAt: 1_766_900_100_000,
+  });
+  expect(taskStanding(archivedWithWatch)).toMatch(/Done|已完成/);
+  expect(signOf(archivedWithWatch)).toEqual({ state: "check-circle", tone: "muted" });
+});
