@@ -11,8 +11,8 @@ import type { MachineWakeHub } from '../../machines/machine-wake-hub.js';
 import { getTodo } from '../../runtime/tasks/todo-read.js';
 import type { ConversationStreamHub, TeamStreamHub } from '../../system/events.js';
 import {
-  coordinatorHandoffSummarizer,
   handoffOarSession,
+  handoffSummarizerOf,
   type OarHandoffSummarize,
   type OarSessionHandoffDeps,
 } from './oar-session-handoff.js';
@@ -89,16 +89,7 @@ export function oarHandoffDepsOf(
     hub: ctx.hub,
     user: ctx.user,
     forkSummarize: createWorkerForkSummarizer({ resolveTarget: async () => null }),
-    summarize:
-      ctx.oarHandoffSummarize ??
-      (() => {
-        const sup = ctx.oarCoordinatorSupervisor;
-        return coordinatorHandoffSummarizer({
-          db: ctx.db,
-          box: ctx.secretBox,
-          ...(sup ? { oarOneShot: (req) => sup.runOneShot(req) } : {}),
-        });
-      })(),
+    summarize: handoffSummarizerOf(ctx),
     ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
   };
 }

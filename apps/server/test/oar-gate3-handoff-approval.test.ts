@@ -446,7 +446,9 @@ describe('Gate 3: workspace handoff', () => {
     };
     expect(mockInput.goal).toContain('Ship the export fix');
     expect(mockInput.tail).toContain('assistant: Export written to out/report.csv');
-    expect(mockInput.diffStat).toBe('(diff unavailable: the worktree lives on the runner)');
+    expect(mockInput.diffStat).toBe(
+      '(not read: run `git status` and `git diff --stat` in the workspace before anything else)',
+    );
     expect(mockInput.rateLimitLine).toContain('usage limit reached');
     // Briefs never carry the raw secret.
     expect(body.brief).not.toContain(SECRET);
@@ -511,7 +513,9 @@ describe('Gate 3: workspace handoff', () => {
     expect(body.summaryKind).toBe('deterministic');
     expect(body.brief).toContain('Task goal: Ship the export fix');
     expect(body.brief).toContain('assistant: Export written to out/report.csv');
-    expect(body.brief).toContain('(diff unavailable: the worktree lives on the runner)');
+    expect(body.brief).toContain(
+      '(not read: run `git status` and `git diff --stat` in the workspace before anything else)',
+    );
     expect(body.brief).toContain('usage limit reached');
     // The store redacts at append and the brief redacts again: no raw secret.
     expect(body.brief).not.toContain(SECRET);

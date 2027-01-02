@@ -134,6 +134,7 @@ export interface OarSessionHandoffDeps {
 
 import {
   collectHandoffFacts,
+  DIFF_NOT_READ,
   deterministicHandoffBrief,
   HANDOFF_BRIEF_MAX_CHARS,
   type HandoffFacts,
@@ -142,12 +143,13 @@ import {
 
 export { deterministicHandoffBrief, HANDOFF_BRIEF_MAX_CHARS, type HandoffFacts };
 
-const HANDOFF_SUMMARIZE_TIMEOUT_MS = 30_000;
+export const HANDOFF_SUMMARIZE_TIMEOUT_MS = 30_000;
 
 function handoffSummarizePrompt(input: OarHandoffSummarizerInput): string {
   return [
-    'Write a compact handoff brief (under 400 words) that lets another run continue this task in the same workspace.',
-    'Cover: the task goal, what has been done, the current workspace changes, and why the previous run stopped.',
+    'Write a compact handoff brief (under 400 words) for the Worker that continues this task in the same workspace and does the work itself.',
+    'Cover: the task goal, what has been done, what is next, and why the previous run stopped.',
+    'Write it from the text below only, and use no tools: you are in an empty folder on another machine, so a command here says nothing about the workspace.',
     'Never include secrets, tokens, or credentials; the input is already redacted, keep it that way.',
     '',
     `Task goal: ${input.goal}`,
@@ -155,8 +157,11 @@ function handoffSummarizePrompt(input: OarHandoffSummarizerInput): string {
     'Recent stream tail:',
     input.tail,
     '',
-    'Workspace `git diff --stat`:',
-    input.diffStat,
+    ...(input.diffStat === DIFF_NOT_READ
+      ? [
+          'The workspace changes are not known here. Say so, and tell the Worker to read `git status` and `git diff --stat` first.',
+        ]
+      : ['Workspace `git diff --stat`:', input.diffStat]),
     '',
     `Rate limit that parked the run: ${input.rateLimitLine}`,
   ].join('\n');
@@ -183,6 +188,22 @@ export function coordinatorHandoffSummarizer(deps: {
     if (!res.ok) return null;
     return res.text.trim() === '' ? null : res.text;
   };
+}
+
+/** The one way a hand-over gets its summary model, whoever starts the hand-over. */
+export function handoffSummarizerOf(ctx: {
+  readonly db: Db;
+  readonly secretBox: SecretBox;
+  readonly oarHandoffSummarize?: OarHandoffSummarize | undefined;
+  readonly oarCoordinatorSupervisor?: { readonly runOneShot: OarOneShotExecutor } | undefined;
+}): OarHandoffSummarize {
+  if (ctx.oarHandoffSummarize !== undefined) return ctx.oarHandoffSummarize;
+  const supervisor = ctx.oarCoordinatorSupervisor;
+  return coordinatorHandoffSummarizer({
+    db: ctx.db,
+    box: ctx.secretBox,
+    ...(supervisor !== undefined ? { oarOneShot: (req) => supervisor.runOneShot(req) } : {}),
+  });
 }
 
 function linkedProjectId(db: Db, sessionId: string): string | null {
