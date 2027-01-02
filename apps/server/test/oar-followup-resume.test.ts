@@ -16,6 +16,7 @@ import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { buildWorkerHandoffContinuationBrief } from '../src/runtime/oar/oar-session-handoff.js';
 import { relayOarWorkerInput } from '../src/runtime/oar/oar-worker-dispatch.js';
 import { oarWorkerDispatchOf } from '../src/runtime/oar/oar-worker-dispatch-context.js';
+import { listFollowupsNotSent } from '../src/runtime/oar/worker-dispatch-followup-store.js';
 import { bootServer, machineHeaders, type TestServer } from './helpers.js';
 import { openMemoryDb } from './test-db.js';
 
@@ -562,33 +563,10 @@ describe('oar follow-up resume lifecycle', () => {
 
     expect((await postFollowup(s, sessionId, 'live third', 'cm-fifo-third')).status).toBe(200);
     expect(
-      secondConnection.events.some(
-        (e) => e.type === 'oar.worker.input' && e.clientMessageId === 'cm-fifo-third',
-      ),
-    ).toBe(false);
-    expect(
-      s.db
-        .select()
-        .from(oarSessionFollowup)
-        .where(eq(oarSessionFollowup.clientMessageId, 'cm-fifo-third'))
-        .get(),
-    ).toMatchObject({ state: 'queued_offline', targetEpoch: null });
-
-    await setStatus(s, sessionId, token, 'completed', 2);
-    expect(
-      secondConnection.events.some(
-        (e) =>
-          e.type === 'oar.worker' &&
-          e.runEpoch === 3 &&
-          e.prompt === 'offline second' &&
-          e.clientMessageId === 'cm-fifo-second',
-      ),
-    ).toBe(true);
-    expect(
-      secondConnection.events.some(
-        (e) => e.type === 'oar.worker' && e.runEpoch === 3 && e.clientMessageId === 'cm-fifo-third',
-      ),
-    ).toBe(false);
+      secondConnection.events
+        .filter((e) => e.type === 'oar.worker.input' && e.runEpoch === 2)
+        .map((e) => e.clientMessageId),
+    ).toEqual(['cm-fifo-second', 'cm-fifo-third']);
   });
 
   test('a rejected input blocks newer live input until it resumes first', async () => {
@@ -1407,7 +1385,7 @@ describe('oar follow-up resume lifecycle', () => {
     expect(todoRow?.phase).toBe('building');
   });
 
-  test('offline runner + server restart + duplicate retry: emits waiting notice, survives restart, drains FIFO exactly once', async () => {
+  test('offline runner + server restart + duplicate retry: waits outside the conversation, survives restart, drains FIFO exactly once', async () => {
     const sharedDb = openMemoryDb();
     const s1 = bootServer({ db: sharedDb, authToken: OWNER_TOKEN });
     const machineId = 'm-offline';
@@ -1430,21 +1408,19 @@ describe('oar follow-up resume lifecycle', () => {
     expect(r1Retry).toEqual({ status: 200, body: { ok: true, queued: true } });
     expect(r2).toEqual({ status: 200, body: { ok: true, queued: true } });
 
-    const preRestartRecords = oarStreamStoreOf(s1.ctx).readAll(sessionId);
-    expect(
-      preRestartRecords.filter(
-        (r) =>
-          r.kind === 'user' &&
-          (r.payload as { clientMessageId?: string })?.clientMessageId === 'cm-off-1',
-      ),
-    ).toHaveLength(1);
-    expect(
-      preRestartRecords.some(
-        (r) =>
-          r.kind === 'lifecycle' &&
-          (r.payload as { event?: string })?.event === 'followup_waiting_for_runner',
-      ),
-    ).toBe(true);
+    const userRecords = (s: TestServer, id: string) =>
+      oarStreamStoreOf(s.ctx)
+        .readAll(sessionId)
+        .filter(
+          (r) =>
+            r.kind === 'user' &&
+            (r.payload as { clientMessageId?: string })?.clientMessageId === id,
+        );
+    expect(userRecords(s1, 'cm-off-1')).toHaveLength(0);
+    expect(listFollowupsNotSent(s1.db, sessionId).map((row) => row.text)).toEqual([
+      'offline msg 1',
+      'offline msg 2',
+    ]);
 
     const s2 = bootServer({
       db: sharedDb,
@@ -1461,6 +1437,10 @@ describe('oar follow-up resume lifecycle', () => {
         (e) => e.type === 'oar.worker' && e.runEpoch === 2 && e.prompt === 'offline msg 1',
       ),
     ).toBe(true);
+    expect(userRecords(s2, 'cm-off-1')).toHaveLength(1);
+    expect(listFollowupsNotSent(s2.db, sessionId).map((row) => row.text)).toEqual([
+      'offline msg 2',
+    ]);
 
     await setStatus(s2, sessionId, token, 'active', 2);
     await appendRecords(s2, sessionId, token, 2, [

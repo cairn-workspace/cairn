@@ -137,10 +137,6 @@ const SETTLED_OAR_FOLLOWUP_STATUSES = new Set<string>([
   'interrupted',
 ]);
 
-const OFFLINE_FOLLOWUP_REASON = 'Runner is offline; queued to run as soon as it reconnects.';
-const NO_ACCOUNT_FOLLOWUP_REASON =
-  'No account can run this now; queued to run as soon as one has quota again.';
-
 export function isLiveOarInputStatus(status: string): status is LiveOarInputStatus {
   return (LIVE_OR_WARM_OAR_SESSION_STATUSES as readonly string[]).includes(status);
 }
@@ -568,6 +564,33 @@ export function listFollowupsWaitingTheirTurn(db: Db, sessionId: string): Follow
   return listPendingFollowupsForSession(db, sessionId).filter((row) => row.state === 'queued_turn');
 }
 
+/** Owner-typed words no turn has taken yet; they enter the conversation when one does. */
+function ownerWordsNotSent(row: FollowupRow): boolean {
+  return (
+    row.state === 'queued_offline' &&
+    row.targetEpoch === null &&
+    row.userRecordEmitted !== 1 &&
+    row.origin === 'user' &&
+    !isQuestionOutcomeClientMessageId(row.clientMessageId)
+  );
+}
+
+export function listFollowupsNotSent(db: Db, sessionId: string): FollowupRow[] {
+  return listPendingFollowupsForSession(db, sessionId).filter(
+    (row) => row.state === 'queued_turn' || ownerWordsNotSent(row),
+  );
+}
+
+export function followupWaits(
+  db: Db,
+  sessionId: string,
+  clientMessageId: string,
+): { queued?: true } {
+  return getFollowup(db, sessionId, clientMessageId)?.state === 'queued_offline'
+    ? { queued: true }
+    : {};
+}
+
 export interface FollowupDrainOptions {
   resendInFlight?: boolean;
   reopenTodo?: boolean;
@@ -604,17 +627,12 @@ export function withdrawQueuedFollowup(
   sessionId: string,
   clientMessageId: string,
 ): boolean {
+  const waiting = listFollowupsNotSent(db, sessionId).find(
+    (row) => row.clientMessageId === clientMessageId,
+  );
+  if (waiting === undefined) return false;
   return (
-    db
-      .delete(oarSessionFollowup)
-      .where(
-        and(
-          eq(oarSessionFollowup.sessionId, sessionId),
-          eq(oarSessionFollowup.clientMessageId, clientMessageId),
-          eq(oarSessionFollowup.state, 'queued_turn'),
-        ),
-      )
-      .run().changes > 0
+    db.delete(oarSessionFollowup).where(eq(oarSessionFollowup.id, waiting.id)).run().changes > 0
   );
 }
 
@@ -910,6 +928,21 @@ export async function appendFollowupUserRecord(
   });
 }
 
+/** Marks the row first: from here on the message can no longer be withdrawn. */
+export async function recordFollowupInConversation(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'store'>,
+  row: SessionRow,
+  followup: FollowupRow,
+): Promise<void> {
+  updateFollowup(deps.db, followup.id, { userRecordEmitted: 1 });
+  try {
+    await appendFollowupUserRecord(deps, row, followup);
+  } catch (error) {
+    updateFollowup(deps.db, followup.id, { userRecordEmitted: 0 });
+    throw error;
+  }
+}
+
 function appendFollowupUserRecordToSupersededEpochSync(
   deps: Pick<OarWorkerDispatchDeps, 'store'> & Partial<Pick<OarWorkerDispatchDeps, 'db'>>,
   input: { sessionId: string; runEpoch: number },
@@ -924,46 +957,21 @@ function appendFollowupUserRecordToSupersededEpochSync(
   });
 }
 
-async function appendFollowupWaitingRecord(
-  deps: Pick<OarWorkerDispatchDeps, 'store' | 'machineHub'>,
-  row: SessionRow,
-  followup: FollowupRow,
-): Promise<void> {
-  await appendServerOarRecords(deps.store, {
-    sessionId: row.id,
-    runEpoch: row.runEpoch,
-    records: [
-      {
-        kind: 'lifecycle',
-        payload: {
-          event: 'followup_waiting_for_runner',
-          machineId: row.machineId,
-          ...(followup.clientMessageId ? { clientMessageId: followup.clientMessageId } : {}),
-          reason:
-            row.machineId !== null && deps.machineHub.isConnected(row.machineId)
-              ? NO_ACCOUNT_FOLLOWUP_REASON
-              : OFFLINE_FOLLOWUP_REASON,
-        },
-      },
-    ],
-  });
-}
-
 export async function queueFollowupOffline(
   deps: OarWorkerDispatchDeps,
   row: SessionRow,
   followup: FollowupRow,
 ): Promise<{ ok: true; queued: true }> {
-  if (followup.userRecordEmitted !== 1 && isSettledOarFollowupStatus(row.status)) {
-    await appendFollowupUserRecord(deps, row, followup);
-    await appendFollowupWaitingRecord(deps, row, followup);
-    updateFollowup(deps.db, followup.id, {
-      state: 'queued_offline',
-      targetEpoch: null,
-      userRecordEmitted: 1,
-    });
-  } else {
-    updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
+  updateFollowup(deps.db, followup.id, { state: 'queued_offline', targetEpoch: null });
+  const waiting = getFollowup(deps.db, row.id, followup.clientMessageId);
+  if (
+    waiting !== undefined &&
+    waiting.userRecordEmitted !== 1 &&
+    !ownerWordsNotSent(waiting) &&
+    isSettledOarFollowupStatus(row.status)
+  ) {
+    await recordFollowupInConversation(deps, row, waiting);
   }
+  deps.hub?.publish?.(row.teamId, () => ({ type: 'session.updated' }));
   return { ok: true, queued: true };
 }

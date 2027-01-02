@@ -20,7 +20,6 @@ import {
 } from "../../lib/composer-shared-behavior";
 import { lastSentOarText } from "../../lib/composer-recall";
 import { evalReadOnly } from "../../lib/eval-readonly";
-import { phaseTone } from "../../lib/format";
 import { resolveRunningArrival } from "../../lib/running-arrival";
 import { markActiveShortcutTarget } from "../../lib/window-shortcuts";
 import { pendingQuestionsForTask } from "../../lib/pending-question";
@@ -29,7 +28,7 @@ import { drawnPagesOf } from "../../lib/message-attachments";
 import { t as tr } from "../../i18n";
 import { resolveTaskAccountState } from "../../lib/task-account";
 import { taskMessageItems } from "../../lib/task-message-items";
-import { preparingLabel } from "../../lib/task-standing";
+import { preparingLabel, taskTurnRuns } from "../../lib/task-standing";
 import { registerTraceScrollHold } from "../../lib/trace-scroll-hold";
 import {
   createTranscriptScrollState,
@@ -126,7 +125,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
   const thread = () => taskThreadOf(props.todoId);
   const helper = () => thread().helperView;
   const isOar = () => Boolean(todo()?.oarSessionId);
-  const running = computed(() => isOar() && phaseTone(todo()?.phase) === "running");
+  const running = computed(() => isOar() && taskTurnRuns(todo()));
   let prevGroupedOar: TraceItem[] | undefined;
   const groupedOar = computed(() => {
     if (!isOar()) return taskMessageItems(thread().messages);

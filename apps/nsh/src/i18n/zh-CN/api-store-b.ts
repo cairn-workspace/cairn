@@ -27,6 +27,8 @@ export const zhCNApiStoreB = {
   "storeOar.earlierLoadFailed": "读取更早的记录失败，请重试",
   "storeOar.sendFailed": "发送失败：{message}",
   "storeOar.withdrawFailed": "撤回失败：{message}",
+  "storeOar.stillNoQuota": "额度还没恢复，恢复后会自动发出",
+  "storeOar.stillWaits": "任务暂时收不到，能收到时会自动发出",
   "storeOar.stopFailed": "停止失败：{message}",
 
   "storePanels.tab.tasks": "任务",

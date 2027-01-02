@@ -53,7 +53,7 @@ import {
 import {
   cancelPendingOarSessionFollowups,
   dispatchOarWorker,
-  listFollowupsWaitingTheirTurn,
+  listFollowupsNotSent,
   relayOarWorkerInput,
   withdrawQueuedFollowup,
 } from '../../runtime/oar/oar-worker-dispatch.js';
@@ -351,7 +351,7 @@ export function createOwnerOarControlRoutes(ctx: AppContext) {
           session: {
             ...withOarSessionMetadata(store, row),
             ...(context !== null ? { context } : {}),
-            queuedInputs: listFollowupsWaitingTheirTurn(ctx.db, sessionId).map((waiting) => ({
+            queuedInputs: listFollowupsNotSent(ctx.db, sessionId).map((waiting) => ({
               clientMessageId: waiting.clientMessageId,
               text: waiting.text,
               at: waiting.createdAt,

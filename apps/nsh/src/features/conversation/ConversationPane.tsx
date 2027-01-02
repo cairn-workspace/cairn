@@ -27,6 +27,7 @@ import {
   isSubstantiveAssistantReply,
   phaseTone,
 } from "../../lib/format";
+import { taskTurnRuns } from "../../lib/task-standing";
 import { markActiveShortcutTarget } from "../../lib/window-shortcuts";
 import { panelResizing } from "../../lib/panel-resize";
 import { parseSideChatCommand } from "../../lib/btw-command";
@@ -345,7 +346,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     () =>
       activeView().kind === "worker" &&
       Boolean(currentTodo()?.oarSessionId) &&
-      phaseTone(currentTodo()?.phase) === "running",
+      taskTurnRuns(currentTodo()),
   );
   const unechoedInputs = computed(() =>
     pendingInputs().filter((p) => p.sessionId === currentTodo()?.oarSessionId),

@@ -38,6 +38,7 @@ export {
   hasPendingQuestionFollowup,
   isLiveOarInputStatus,
   LIVE_OAR_INPUT_STATUSES,
+  listFollowupsNotSent,
   listFollowupsWaitingTheirTurn,
   markOarFollowupsDeliveredForEpoch,
   resolveFollowupEpochRestartInTransaction,

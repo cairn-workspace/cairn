@@ -79,8 +79,8 @@ export function sendOarInput(
   text: string,
   clientMessageId: string,
   arrival?: MessageArrival,
-): Promise<unknown> {
-  return cairnFetch(host, oarSessionInputPath(sessionId), {
+): Promise<{ queued?: boolean }> {
+  return cairnFetch<{ queued?: boolean }>(host, oarSessionInputPath(sessionId), {
     method: "POST",
     body: { text, clientMessageId, ...(arrival ? { arrival } : {}) },
   });

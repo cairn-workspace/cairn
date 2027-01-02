@@ -11,6 +11,11 @@ import { machine, session } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import { relayOarWorkerInput } from '../src/runtime/oar/oar-worker-dispatch.js';
+import {
+  insertFollowup,
+  listFollowupsNotSent,
+  queueFollowupOffline,
+} from '../src/runtime/oar/worker-dispatch-followup-store.js';
 import { bootServer, insertMachine, req } from './helpers.js';
 
 const disposables: Array<() => void> = [];
@@ -64,7 +69,7 @@ function world() {
 }
 
 describe('a quota-parked task continues once', () => {
-  test('a message to a task that waits for quota says so, while its runner is online', async () => {
+  test('a message to a task that waits for quota stays out of the conversation and can be taken back', async () => {
     const w = world();
     const deps = oarWorkerDispatchOf(w.s.ctx);
     const task = await w.dispatch({ prompt: 'task A' });
@@ -102,13 +107,55 @@ describe('a quota-parked task continues once', () => {
       text: 'continue',
       clientMessageId: 'cm-continue',
     });
-    expect(sent).toMatchObject({ ok: true });
-    const waiting = deps.store
-      .readAll(task.workerSessionId)
-      .map((record) => record.payload as { event?: string; reason?: string })
-      .find((payload) => payload.event === 'followup_waiting_for_runner');
-    expect(waiting?.reason).toContain('quota');
-    expect(waiting?.reason).not.toContain('offline');
+    expect(sent).toEqual({ ok: true, queued: true });
+    const shown = () =>
+      deps.store.readAll(task.workerSessionId).filter((record) => {
+        const payload = record.payload as { clientMessageId?: string };
+        return payload.clientMessageId === 'cm-continue';
+      });
+    expect(shown()).toHaveLength(0);
+    const again = await relayOarWorkerInput(deps, task.workerSessionId, {
+      text: 'continue',
+      clientMessageId: 'cm-continue',
+      arrival: 'interrupt',
+    });
+    expect(again).toEqual({ ok: true, queued: true });
+    expect(shown()).toHaveLength(0);
+    const listed = await req(w.s.app, 'GET', `/api/oar/sessions/${task.workerSessionId}`);
+    expect(await listed.json()).toMatchObject({
+      session: { queuedInputs: [{ clientMessageId: 'cm-continue', text: 'continue' }] },
+    });
+    const path = `/api/oar/sessions/${task.workerSessionId}/input/cm-continue`;
+    expect((await req(w.s.app, 'DELETE', path)).status).toBe(200);
+    expect((await req(w.s.app, 'DELETE', path)).status).toBe(409);
+  });
+
+  test('words of the Coordinator to a waiting task are recorded at once', async () => {
+    const w = world();
+    const deps = oarWorkerDispatchOf(w.s.ctx);
+    const task = await w.dispatch({ prompt: 'task A' });
+    w.park({ ...w.s.svc, oarWorkers: () => deps }, task.workerSessionId);
+    const row = w.s.db.select().from(session).where(eq(session.id, task.workerSessionId)).get();
+    if (row === undefined) throw new Error('session missing');
+    const followup = insertFollowup(w.s.db, {
+      sessionId: row.id,
+      teamId: row.teamId,
+      machineId: row.machineId ?? '',
+      clientMessageId: 'cm-coordinator',
+      text: 'note',
+      origin: 'coordinator',
+      state: 'queued_offline',
+      targetEpoch: null,
+      userRecordEmitted: false,
+    });
+    await queueFollowupOffline(deps, row, followup);
+    expect(listFollowupsNotSent(w.s.db, row.id)).toEqual([]);
+    expect(
+      deps.store.readAll(row.id).some((record) => {
+        const payload = record.payload as { clientMessageId?: string };
+        return record.kind === 'user' && payload.clientMessageId === 'cm-coordinator';
+      }),
+    ).toBe(true);
   });
 
   test('a task the owner released while the sweep waited on another task is not resumed again', async () => {

@@ -29,6 +29,8 @@ export const enUSApiStoreB: Record<keyof typeof zhCNApiStoreB, string> = {
   "storeOar.earlierLoadFailed": "Failed to load earlier records; please retry",
   "storeOar.sendFailed": "Send failed: {message}",
   "storeOar.withdrawFailed": "Withdraw failed: {message}",
+  "storeOar.stillNoQuota": "Still no quota. It is sent as soon as there is.",
+  "storeOar.stillWaits": "The task cannot take it yet. It is sent as soon as it can.",
   "storeOar.stopFailed": "Stop failed: {message}",
 
   "storePanels.tab.tasks": "Tasks",

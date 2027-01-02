@@ -1,7 +1,7 @@
 ------------------------ MODULE OarFollowupLifecycle ------------------------
 EXTENDS Naturals, Sequences, FiniteSets
 
-\* Negative controls (Mut): "refuseOfflineSend", "doubleExecOnDuplicateSend", "skipCoordNotifyOnFail", "doubleStreamBubbleOnDrain", "skipUserStreamOnRelayedAccept", "skipPromptExecOnResume".
+\* Negative controls (Mut): "refuseOfflineSend", "doubleExecOnDuplicateSend", "skipCoordNotifyOnFail", "doubleStreamBubbleOnDrain", "skipUserStreamOnRelayedAccept", "skipPromptExecOnResume", "recordBeforeSend".
 
 CONSTANTS Messages, MaxEpoch, Mut
 
@@ -89,13 +89,15 @@ OwnerSend(m) ==
                            inbox, inboxEpoch, userStreamCount, refusedCount, coordNotifiedEpoch>>
        ELSE /\ UNCHANGED vars
      ELSE IF ~runnerOnline
-     THEN \* Runner offline in ANY state: persist queued_offline + emit user & waiting lifecycle records once
+     THEN \* Runner offline in ANY state: persist queued_offline; the words enter the stream only when a turn takes them
        IF Mut = "refuseOfflineSend"
        THEN /\ refusedCount' = 1
             /\ UNCHANGED <<serverState, serverEpoch, runnerOnline, runnerPhase, runnerEpoch,
                            inbox, inboxEpoch, userStreamCount, promptExecCount, coordNotifiedEpoch>>
        ELSE /\ inbox' = [inbox EXCEPT ![m] = "queued_offline"]
-            /\ userStreamCount' = [userStreamCount EXCEPT ![m] = @ + 1]
+            /\ userStreamCount' = IF Mut = "recordBeforeSend"
+                                  THEN [userStreamCount EXCEPT ![m] = @ + 1]
+                                  ELSE userStreamCount
             /\ UNCHANGED <<serverState, serverEpoch, runnerOnline, runnerPhase, runnerEpoch,
                            inboxEpoch, promptExecCount, refusedCount, coordNotifiedEpoch>>
      ELSE IF serverState \in LiveStates
@@ -105,11 +107,10 @@ OwnerSend(m) ==
        /\ UNCHANGED <<serverState, serverEpoch, runnerOnline, runnerPhase, runnerEpoch,
                       userStreamCount, promptExecCount, refusedCount, coordNotifiedEpoch>>
      ELSE IF serverState = "stopping" \/ HasInFlightFollowup
-     THEN \* Stopping or another resume already opening: queue durably & emit user bubble once
+     THEN \* Stopping or another resume already opening: queue durably, outside the stream
        /\ inbox' = [inbox EXCEPT ![m] = "queued_offline"]
-       /\ userStreamCount' = [userStreamCount EXCEPT ![m] = @ + 1]
        /\ UNCHANGED <<serverState, serverEpoch, runnerOnline, runnerPhase, runnerEpoch,
-                      inboxEpoch, promptExecCount, refusedCount, coordNotifiedEpoch>>
+                      inboxEpoch, userStreamCount, promptExecCount, refusedCount, coordNotifiedEpoch>>
      ELSE \* Settled state (completed, failed, disposed, parked_offline, rate_limited) + runner online:
           \* Resume on the task's own runner at serverEpoch + 1; the workspace is the live one or is rebuilt from the pushed branch (workspace is not modelled).
        /\ serverEpoch < MaxEpoch
@@ -148,9 +149,8 @@ RecoverUnconfirmedRelayed(m) ==
   /\ (runnerPhase = "none" \/ runnerEpoch /= inboxEpoch[m] \/ serverState \in SettledStates)
   /\ inbox' = [inbox EXCEPT ![m] = "queued_offline"]
   /\ inboxEpoch' = [inboxEpoch EXCEPT ![m] = 0]
-  /\ userStreamCount' = [userStreamCount EXCEPT ![m] = IF @ = 0 THEN 1 ELSE @]
   /\ UNCHANGED <<serverState, serverEpoch, runnerOnline, runnerPhase, runnerEpoch,
-                 promptExecCount, refusedCount, coordNotifiedEpoch>>
+                 userStreamCount, promptExecCount, refusedCount, coordNotifiedEpoch>>
 
 \* 4. Runner confirms active status on a resumed epoch
 RunnerConfirmResume(m) ==
@@ -187,8 +187,8 @@ DrainQueuedFollowup(m) ==
           /\ inboxEpoch' = [inboxEpoch EXCEPT ![m] = nextEp]
           /\ promptExecCount' = [promptExecCount EXCEPT ![m] = @ + 1]
           /\ userStreamCount' = IF Mut = "doubleStreamBubbleOnDrain"
-                                THEN [userStreamCount EXCEPT ![m] = IF @ < 2 THEN @ + 1 ELSE 2]
-                                ELSE userStreamCount
+                                THEN [userStreamCount EXCEPT ![m] = 2]
+                                ELSE [userStreamCount EXCEPT ![m] = IF @ = 0 THEN 1 ELSE @]
           /\ UNCHANGED <<runnerOnline, refusedCount, coordNotifiedEpoch>>
 
 \* 6. Lifecycle transitions of active/opening/warm_idle worker
@@ -276,10 +276,8 @@ StopSettle ==
        ELSE IF inbox[m] = "relayed" THEN "queued_offline"
        ELSE inbox[m]]
   /\ inboxEpoch' = [m \in Messages |-> IF inbox[m] = "relayed" THEN 0 ELSE inboxEpoch[m]]
-  /\ userStreamCount' = [m \in Messages |->
-       IF inbox[m] = "relayed" /\ userStreamCount[m] = 0 THEN 1 ELSE userStreamCount[m]]
   /\ coordNotifiedEpoch' = serverEpoch
-  /\ UNCHANGED <<serverEpoch, runnerOnline, promptExecCount, refusedCount>>
+  /\ UNCHANGED <<serverEpoch, runnerOnline, userStreamCount, promptExecCount, refusedCount>>
 
 \* 7. Runner disconnect & reconnect
 RunnerDisconnect ==
@@ -295,9 +293,7 @@ RunnerDisconnect ==
        ELSE IF inbox[m] = "relayed" THEN "queued_offline"
        ELSE inbox[m]]
   /\ inboxEpoch' = [m \in Messages |-> IF inbox[m] = "relayed" THEN 0 ELSE inboxEpoch[m]]
-  /\ userStreamCount' = [m \in Messages |->
-       IF inbox[m] = "relayed" /\ userStreamCount[m] = 0 THEN 1 ELSE userStreamCount[m]]
-  /\ UNCHANGED <<serverEpoch, promptExecCount, refusedCount, coordNotifiedEpoch>>
+  /\ UNCHANGED <<serverEpoch, userStreamCount, promptExecCount, refusedCount, coordNotifiedEpoch>>
 
 RunnerReconnect ==
   /\ ~runnerOnline
@@ -317,11 +313,8 @@ ServerRestart ==
        ELSE inbox[m]]
   /\ inboxEpoch' = [m \in Messages |->
        IF inbox[m] = "relayed" /\ runnerPhase = "none" THEN 0 ELSE inboxEpoch[m]]
-  /\ userStreamCount' = [m \in Messages |->
-       IF inbox[m] = "relayed" /\ runnerPhase = "none" /\ userStreamCount[m] = 0 THEN 1
-       ELSE userStreamCount[m]]
   /\ UNCHANGED <<serverEpoch, runnerOnline, runnerPhase, runnerEpoch,
-                 promptExecCount, refusedCount, coordNotifiedEpoch>>
+                 userStreamCount, promptExecCount, refusedCount, coordNotifiedEpoch>>
 
 Next ==
   \/ \E m \in Messages :
@@ -354,6 +347,11 @@ ExactlyOnceStreamBubble ==
 DeliveredImpliesExecutedAndStreamedOnce ==
   \A m \in Messages :
     inbox[m] = "delivered" => (promptExecCount[m] = 1 /\ userStreamCount[m] = 1)
+
+\* A message that waits is listed as waiting, never drawn as if the task had it.
+WaitingIsNotInTheConversation ==
+  \A m \in Messages :
+    (inbox[m] \in {"queued_offline", "relayed"} /\ promptExecCount[m] = 0) => userStreamCount[m] = 0
 
 CoordinatorLearnsCompletedOrFailedEpoch ==
   serverState \in {"completed", "failed"} => coordNotifiedEpoch = serverEpoch

@@ -84,6 +84,11 @@ function mergeStanding(todo: CairnTodo): string {
   }
 }
 
+/** A turn is under way, so there is something to stop. */
+export function taskTurnRuns(todo: Pick<CairnTodo, "phase" | "quotaWait"> | null | undefined): boolean {
+  return phaseTone(todo?.phase) === "running" && !todo?.quotaWait;
+}
+
 export function quotaResumeArmed(todo: Pick<CairnTodo, "quotaWait"> | null | undefined): boolean {
   return todo?.quotaWait?.userResumeAt != null;
 }
