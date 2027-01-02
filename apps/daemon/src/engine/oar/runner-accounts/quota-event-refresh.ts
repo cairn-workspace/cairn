@@ -25,6 +25,7 @@ import {
 } from './usage-record.js';
 
 const EVENT_QUOTA_COOLDOWN_MS = 10 * 60_000;
+const EVENT_QUOTA_INTERACTIVE_COOLDOWN_MS = 60_000;
 const EVENT_QUOTA_FAILURE_BASE_COOLDOWN_MS = 60_000;
 const EVENT_QUOTA_FAILURE_MAX_COOLDOWN_MS = 5 * 60_000;
 const EVENT_QUOTA_EXHAUSTED_MIN_INTERVAL_MS = 60_000;
@@ -143,10 +144,14 @@ function decideEventQuotaGate(input: EventQuotaGateInput): EventQuotaGateDecisio
 
   if (input.lastError === 'rate_limited') return { action: 'probe' };
 
+  const successCooldownMs =
+    input.trigger === 'workbench_visible'
+      ? EVENT_QUOTA_COOLDOWN_MS
+      : EVENT_QUOTA_INTERACTIVE_COOLDOWN_MS;
   const cooldownMs =
     input.consecutiveFailures > 0
       ? failureCooldownMs(input.consecutiveFailures)
-      : EVENT_QUOTA_COOLDOWN_MS;
+      : successCooldownMs;
   if (elapsedMs >= cooldownMs) {
     return { action: 'probe' };
   }
@@ -482,7 +487,7 @@ export class EventQuotaRefresher {
       lastError = 'unsupported';
     } else if (lastAttemptAt !== undefined && lastError !== 'rate_limited') {
       const failures = rec?.consecutiveFailures ?? 0;
-      const cdMs = failures > 0 ? failureCooldownMs(failures) : EVENT_QUOTA_COOLDOWN_MS;
+      const cdMs = failures > 0 ? failureCooldownMs(failures) : EVENT_QUOTA_INTERACTIVE_COOLDOWN_MS;
       const until = lastAttemptAt + cdMs;
       if (until > nowMs) nextRetryAt = until;
     }

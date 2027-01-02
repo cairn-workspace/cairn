@@ -1,6 +1,7 @@
 import { ensureFreshMachineQuota } from "../../api/cairn-client";
 import { createQuotaEnsureGate, type QuotaEnsureTrigger } from "../../lib/quota-ensure";
-import { bootstrapData, hostConfig, runnersPopoverOpen, settingsOpen, settingsSection, sidebarAccountsDetailOpen, trayPopoverOpen } from "./state";
+import { bootstrapData, hostConfig, runnersPopoverOpen, settingsOpen, settingsMachineId,
+  settingsSection, sidebarAccountsDetailOpen, trayPopoverOpen } from "./state";
 
 const gate = createQuotaEnsureGate({
   post: async (body) => {
@@ -17,6 +18,7 @@ const gate = createQuotaEnsureGate({
 function quotaSurfaceVisible(): boolean {
   return (
     (settingsOpen() && settingsSection() === "models") ||
+    (settingsOpen() && settingsSection() === "machines" && Boolean(settingsMachineId())) ||
     trayPopoverOpen() ||
     (runnersPopoverOpen() && sidebarAccountsDetailOpen())
   );

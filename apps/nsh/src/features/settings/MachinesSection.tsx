@@ -40,6 +40,7 @@ import {
   setDefaultMachine,
   settingDefaultMachineId,
   settingsMachineId,
+  settingsOpen,
   toggleMachineAcceptDispatch,
   togglingMachineDispatch,
   renameMachineAccount,
@@ -125,6 +126,10 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
     (MANAGED_UPDATE_RUNTIMES as readonly string[]).includes(runtime);
 
   const selected = () => list().find((m) => m.id === settingsMachineId()) ?? null;
+  effect(() => {
+    const m = selected();
+    if (settingsOpen() && m?.online) requestQuotaEnsureFresh("open", "panel_open", [m.id]);
+  });
 
   effect(() => {
     if (!selected()) untracked(() => detailUpdatePopoverOpen.set(false));

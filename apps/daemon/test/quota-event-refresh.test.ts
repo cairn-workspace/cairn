@@ -353,11 +353,11 @@ describe('EventQuotaRefresher narrow event gate', () => {
     expect(afterSuccess.lastError).toBeUndefined();
     await h.advance(60_001);
     expect(
-      h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).scheduled,
+      h.refresher.ensureFresh({ trigger: 'workbench_visible', accountIds: ['a1'] }).scheduled,
     ).toEqual([]);
     await h.advance(10 * 60_000);
     expect(
-      h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).scheduled,
+      h.refresher.ensureFresh({ trigger: 'workbench_visible', accountIds: ['a1'] }).scheduled,
     ).toEqual(['a1']);
     await h.refresher.whenIdle();
     h.refresher.dispose();
@@ -384,12 +384,16 @@ describe('EventQuotaRefresher narrow event gate', () => {
 
     // Before reset: cooldown.
     await h.advance(60_000);
-    expect(h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).skipped).toEqual({
+    expect(
+      h.refresher.ensureFresh({ trigger: 'workbench_visible', accountIds: ['a1'] }).skipped,
+    ).toEqual({
       'antigravity:a1': 'cooldown',
     });
     // Reset just happened (<30s settle): still cooldown.
     await h.advance(60_000 + 10_000);
-    expect(h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).skipped).toEqual({
+    expect(
+      h.refresher.ensureFresh({ trigger: 'workbench_visible', accountIds: ['a1'] }).skipped,
+    ).toEqual({
       'antigravity:a1': 'cooldown',
     });
     // Reset + 31s (still within 10m attempt cooldown): allowed bypass.
@@ -644,6 +648,67 @@ describe('EventQuotaRefresher narrow event gate', () => {
     await h.refresher.whenIdle();
     expect(usageFn).toHaveBeenCalledTimes(2);
     expect(cachedPercents(h, 'a1')['gemini-5h']).toBe(25);
+    h.refresher.dispose();
+  });
+
+  test('interactive opens and manual_refresh use 1m cooldown while workbench_visible keeps 10m and 429 backoff stays', async () => {
+    const usageFn = vi.fn(async () => ({
+      kind: 'available' as const,
+      rateLimited: false,
+      windows: [{ id: 'w', name: 'w', usedPercent: 40 }],
+    }));
+    const h = createHarness({ accountIds: ['a1'], accountUsage: usageFn });
+
+    expect(
+      h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).scheduled,
+    ).toEqual(['a1']);
+    await h.refresher.whenIdle();
+    expect(usageFn).toHaveBeenCalledTimes(1);
+
+    await h.advance(59_000);
+    expect(h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).skipped).toEqual({
+      'antigravity:a1': 'cooldown',
+    });
+    expect(h.refresher.ensureFresh({ trigger: 'tray_open', accountIds: ['a1'] }).skipped).toEqual({
+      'antigravity:a1': 'cooldown',
+    });
+    expect(
+      h.refresher.ensureFresh({ trigger: 'manual_refresh', accountIds: ['a1'] }).skipped,
+    ).toEqual({ 'antigravity:a1': 'cooldown' });
+
+    await h.advance(1_000);
+    expect(
+      h.refresher.ensureFresh({ trigger: 'workbench_visible', accountIds: ['a1'] }).skipped,
+    ).toEqual({ 'antigravity:a1': 'cooldown' });
+    expect(
+      h.refresher.ensureFresh({ trigger: 'manual_refresh', accountIds: ['a1'] }).scheduled,
+    ).toEqual(['a1']);
+    await h.refresher.whenIdle();
+    expect(usageFn).toHaveBeenCalledTimes(2);
+
+    await h.advance(60_000);
+    expect(
+      h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).scheduled,
+    ).toEqual(['a1']);
+    await h.refresher.whenIdle();
+    expect(usageFn).toHaveBeenCalledTimes(3);
+
+    await h.advance(10 * 60_000);
+    expect(
+      h.refresher.ensureFresh({ trigger: 'workbench_visible', accountIds: ['a1'] }).scheduled,
+    ).toEqual(['a1']);
+    await h.refresher.whenIdle();
+    expect(usageFn).toHaveBeenCalledTimes(4);
+
+    h.rateLimitTracker.recordRateLimit('antigravity:a1', T0 + 12 * 60_000, 120_000, () => 0);
+    await h.advance(61_000);
+    expect(
+      h.refresher.ensureFresh({ trigger: 'manual_refresh', accountIds: ['a1'] }).skipped,
+    ).toEqual({ 'antigravity:a1': 'backoff' });
+    expect(h.refresher.ensureFresh({ trigger: 'panel_open', accountIds: ['a1'] }).skipped).toEqual({
+      'antigravity:a1': 'backoff',
+    });
+
     h.refresher.dispose();
   });
 

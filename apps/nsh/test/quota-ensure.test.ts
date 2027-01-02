@@ -73,7 +73,9 @@ test("seeded randomized interleaving property test matches reference oracle and 
     let clock = 500_000;
     const actual: SentRecord[] = [];
     const expected: SentRecord[] = [];
-    let oracleLast: number | null = null;
+    let oracleAny: number | null = null;
+    let oracleUnscoped: number | null = null;
+    const oracleMachine = new Map<string, number>();
     const gate = createQuotaEnsureGate({
       now: () => clock,
       post: async (body) => {
@@ -82,31 +84,45 @@ test("seeded randomized interleaving property test matches reference oracle and 
     });
 
     for (let step = 0; step < 2000; step += 1) {
-      const roll = rand();
       clock += (step & 15) === 0 ? Math.floor(rand() * 900_000) + 1 : Math.floor(rand() * 40_000);
       const op = Math.floor(rand() * 5);
       if (op <= 1) {
         const trigger = op === 0 ? "panel_open" : "tray_open";
-        const ids = rand() > 0.5 ? ["m1"] : undefined;
+        const r = rand();
+        const ids = r > 0.66 ? ["m1"] : r > 0.33 ? ["m2"] : undefined;
         const fired = gate.open(trigger, ids);
-        const should = oracleLast === null || clock - oracleLast >= 30_000;
-        expect(fired).toBe(should);
-        if (should) {
-          expected.push({ t: clock, body: { trigger, ...(ids ? { machineIds: ids } : {}) } });
-          oracleLast = clock;
+        if (ids) {
+          const prev = oracleMachine.get(ids[0]!);
+          const should = prev === undefined || clock - prev >= 30_000;
+          expect(fired).toBe(should);
+          if (should) {
+            expected.push({ t: clock, body: { trigger, machineIds: ids } });
+            oracleMachine.set(ids[0]!, clock);
+            oracleAny = clock;
+          }
+        } else {
+          const should = oracleUnscoped === null || clock - oracleUnscoped >= 30_000;
+          expect(fired).toBe(should);
+          if (should) {
+            expected.push({ t: clock, body: { trigger } });
+            oracleUnscoped = clock;
+            oracleAny = clock;
+          }
         }
       } else if (op <= 3) {
         const fired = gate.foreground();
-        const should = oracleLast === null || clock - oracleLast >= 600_000;
+        const should = oracleAny === null || clock - oracleAny >= 600_000;
         expect(fired).toBe(should);
         if (should) {
           expected.push({ t: clock, body: { trigger: "workbench_visible" } });
-          oracleLast = clock;
+          oracleUnscoped = clock;
+          oracleAny = clock;
         }
       } else {
         expect(gate.manual()).toBe(true);
         expected.push({ t: clock, body: { trigger: "manual_refresh" } });
-        oracleLast = clock;
+        oracleUnscoped = clock;
+        oracleAny = clock;
       }
     }
     expect(actual).toEqual(expected);
@@ -153,4 +169,35 @@ test("rejected post is swallowed silently and still advances cooldown anchor to 
   clock += 5_000;
   expect(gate.open("panel_open")).toBe(false);
   expect(calls).toBe(1);
+});
+
+test("createQuotaEnsureGate coalesces per machine without dropping another machine or sidebar after models", () => {
+  let clock = 1_000_000;
+  const sent: SentRecord[] = [];
+  const gate = createQuotaEnsureGate({
+    now: () => clock,
+    post: async (body) => {
+      sent.push({ t: clock, body });
+    },
+  });
+
+  expect(gate.open("panel_open")).toBe(true);
+  clock += 5_000;
+  expect(gate.open("panel_open", ["m1"])).toBe(true);
+  clock += 5_000;
+  expect(gate.open("panel_open", ["m2"])).toBe(true);
+  clock += 5_000;
+  expect(gate.open("panel_open", ["m1"])).toBe(false);
+  expect(gate.open("panel_open", ["m1", "m3"])).toBe(true);
+  expect(gate.foreground()).toBe(false);
+  clock += 600_000;
+  expect(gate.foreground()).toBe(true);
+
+  expect(sent.map((entry) => entry.body)).toEqual([
+    { trigger: "panel_open" },
+    { trigger: "panel_open", machineIds: ["m1"] },
+    { trigger: "panel_open", machineIds: ["m2"] },
+    { trigger: "panel_open", machineIds: ["m3"] },
+    { trigger: "workbench_visible" },
+  ]);
 });

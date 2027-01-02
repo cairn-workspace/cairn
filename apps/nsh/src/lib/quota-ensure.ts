@@ -34,31 +34,48 @@ export function createQuotaEnsureGate(options: {
   const now = options.now ?? (() => Date.now());
   const coalesceMs = options.coalesceMs ?? DEFAULT_COALESCE_MS;
   const foregroundCooldownMs = options.foregroundCooldownMs ?? DEFAULT_FOREGROUND_COOLDOWN_MS;
-  let lastSentAt: number | null = null;
+  let lastAnySentAt: number | null = null;
+  let lastUnscopedSentAt: number | null = null;
+  const lastMachineSentAt = new Map<string, number>();
 
-  const send = (body: QuotaEnsureBody) => {
-    lastSentAt = now();
+  const send = (body: QuotaEnsureBody, t: number) => {
+    lastAnySentAt = t;
     void options.post(body).catch(() => undefined);
   };
 
   return {
     open(trigger, machineIds) {
       const t = now();
-      if (lastSentAt !== null && t - lastSentAt < coalesceMs) return false;
-      send({
-        trigger,
-        ...(machineIds !== undefined && machineIds.length > 0 ? { machineIds } : {}),
-      });
+      if (machineIds !== undefined && machineIds.length > 0) {
+        const freshIds: string[] = [];
+        const seen = new Set<string>();
+        for (const id of machineIds) {
+          if (seen.has(id)) continue;
+          seen.add(id);
+          const prev = lastMachineSentAt.get(id);
+          if (prev === undefined || t - prev >= coalesceMs) freshIds.push(id);
+        }
+        if (freshIds.length === 0) return false;
+        for (const id of freshIds) lastMachineSentAt.set(id, t);
+        send({ trigger, machineIds: freshIds }, t);
+        return true;
+      }
+      if (lastUnscopedSentAt !== null && t - lastUnscopedSentAt < coalesceMs) return false;
+      lastUnscopedSentAt = t;
+      send({ trigger }, t);
       return true;
     },
     foreground() {
       const t = now();
-      if (lastSentAt !== null && t - lastSentAt < foregroundCooldownMs) return false;
-      send({ trigger: "workbench_visible" });
+      if (lastAnySentAt !== null && t - lastAnySentAt < foregroundCooldownMs) return false;
+      lastUnscopedSentAt = t;
+      send({ trigger: "workbench_visible" }, t);
       return true;
     },
     manual() {
-      send({ trigger: "manual_refresh" });
+      const t = now();
+      lastUnscopedSentAt = t;
+      send({ trigger: "manual_refresh" }, t);
       return true;
     },
   };
