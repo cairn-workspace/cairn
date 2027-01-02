@@ -219,7 +219,7 @@ test('nsh release workflows cache apps/nsh/target and cargo build-dir for releas
 test('nsh release workflows prune old rolling release assets after upload', () => {
   for (const path of ['.github/workflows/nsh-canary.yml', '.github/workflows/nsh-build.yml']) {
     const workflow = read(path);
-    const uploadIdx = workflow.indexOf('gh release upload "$RELEASE_TAG"');
+    const uploadIdx = workflow.lastIndexOf('node scripts/ops/release/release-upload.mjs');
     const pruneIdx = workflow.lastIndexOf('scripts/ops/release/prune-rolling-release-assets.mjs');
     assert.notEqual(uploadIdx, -1, path);
     assert.notEqual(pruneIdx, -1, path);
@@ -277,14 +277,22 @@ test('Windows releases ship an Inno Setup per-user .exe installer alongside the 
 test('rolling nsh release workflows omit --target on gh release edit to avoid 403 when workflow files change on main', () => {
   for (const path of ['.github/workflows/nsh-canary.yml', '.github/workflows/nsh-build.yml']) {
     const workflow = readFileSync(join(ROOT, path), 'utf8');
-    const editMatch = /gh release edit[\s\S]*?\belse\b/.exec(workflow);
-    assert.ok(editMatch, `expected gh release edit block in ${path}`);
-    assert.doesNotMatch(
-      editMatch[0],
-      /--target\b/,
-      `${path} must not pass --target to gh release edit`,
+    assert.match(
+      workflow,
+      /node scripts\/ops\/release\/release-upload\.mjs\s+\\\n\s+--upsert\b/,
+      path,
     );
   }
+  const helper = read('scripts/ops/release/release-upload.mjs');
+  const editMatch = /const editArgs = \['release', 'edit'[\s\S]*?return \{ action: 'edit'/.exec(
+    helper,
+  );
+  assert.ok(editMatch, 'expected release edit block in scripts/ops/release/release-upload.mjs');
+  assert.doesNotMatch(
+    editMatch[0],
+    /--target\b/,
+    'release-upload.mjs must not pass --target to gh release edit',
+  );
 });
 
 test('the stable release workflow runs daily with a 24h soak and nsh.json declares both stable and canary feeds (#7492)', () => {

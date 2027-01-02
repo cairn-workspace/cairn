@@ -903,22 +903,18 @@ jobs:
           NOTES_FILE="$RUNNER_TEMP/nsh-release-notes.md"
           trap 'rm -f "$NOTES_FILE"' EXIT
           test -s "$NOTES_FILE"
-          if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release edit "$RELEASE_TAG" \
-              --repo "${{ github.repository }}" \
-              --prerelease \
-              --title "$TITLE" \
-              --notes-file "$NOTES_FILE"
-          else
-            gh release create "$RELEASE_TAG" \
-              --repo "${{ github.repository }}" \
-              --target "$BUILD_SHA" \
-              --prerelease \
-              --title "$TITLE" \
-              --notes-file "$NOTES_FILE"
-          fi
+          node scripts/ops/release/release-upload.mjs \
+            --upsert \
+            --repo "${{ github.repository }}" \
+            --tag "$RELEASE_TAG" \
+            --target "$BUILD_SHA" \
+            --prerelease \
+            --title "$TITLE" \
+            --notes-file "$NOTES_FILE"
           shopt -s nullglob
-          gh release upload "$RELEASE_TAG" \
+          node scripts/ops/release/release-upload.mjs \
+            --repo "${{ github.repository }}" \
+            "$RELEASE_TAG" \
             dist/nsh-manifest/*.patch \
             dist/nsh-release/*.dmg \
             dist/nsh-release/*.tar.gz \
@@ -928,9 +924,7 @@ jobs:
             dist/nsh-release/*.deb \
             dist/nsh-release/SHA256SUMS-*.txt \
             dist/nsh-manifest/latest.json \
-            dist/nsh-manifest/latest.json.sig \
-            --repo "${{ github.repository }}" \
-            --clobber
+            dist/nsh-manifest/latest.json.sig
           node scripts/ops/release/verify-release-notes-smoke.mjs \
             --repo "${{ github.repository }}" \
             --tag "$RELEASE_TAG"
