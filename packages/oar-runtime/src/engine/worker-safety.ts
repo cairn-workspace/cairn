@@ -1,5 +1,6 @@
+import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, normalize, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, normalize, resolve } from 'node:path';
 import { matchPermissionRefusableOwnedCapability } from './owned-capabilities.js';
 
 export type WorkerSafetyRisk =
@@ -102,18 +103,76 @@ function expandHome(target: string): string {
   return target;
 }
 
-function isOutsideWorkspace(targetPath: string, workspaceCwd: string): boolean {
-  const normalizedTarget = targetPath.replaceAll('\\', '/');
-  const ws = normalize(resolve(workspaceCwd)).replaceAll('\\', '/');
-  const resolved = normalize(resolve(ws, expandHome(normalizedTarget))).replaceAll('\\', '/');
-  return resolved !== ws && !resolved.startsWith(`${ws}/`);
+const MAX_SYMLINK_HOPS = 40;
+
+function toPosixPath(value: string): string {
+  return normalize(value).replaceAll('\\', '/');
 }
 
-function isSensitiveSystemOrHomePath(targetPath: string): boolean {
-  const expanded = expandHome(targetPath).replaceAll('\\', '/');
+function readSymlinkTarget(candidatePath: string): string | null {
+  try {
+    if (!lstatSync(candidatePath).isSymbolicLink()) return null;
+    return readlinkSync(candidatePath);
+  } catch {
+    return null;
+  }
+}
+
+function resolveCanonicalPath(absPath: string, depth = 0): string {
+  const resolved = resolve(absPath);
+  if (depth >= MAX_SYMLINK_HOPS) return resolved;
+  let current = resolved;
+  const suffix: string[] = [];
+  while (true) {
+    try {
+      const real = realpathSync(current);
+      return suffix.length === 0 ? real : join(real, ...suffix);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT') {
+        const linkTarget = readSymlinkTarget(current);
+        if (linkTarget !== null) {
+          const nextBase = resolve(dirname(current), linkTarget);
+          const nextPath = suffix.length === 0 ? nextBase : join(nextBase, ...suffix);
+          return resolveCanonicalPath(nextPath, depth + 1);
+        }
+      }
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') {
+        return suffix.length === 0 ? current : join(current, ...suffix);
+      }
+      const parent = dirname(current);
+      if (parent === current) return resolved;
+      suffix.unshift(basename(current));
+      current = parent;
+    }
+  }
+}
+
+function resolveCandidatePath(targetPath: string, workspaceCwd: string | null): string {
+  const expanded = expandHome(targetPath.replaceAll('\\', '/'));
+  const lexical =
+    workspaceCwd !== null
+      ? resolve(workspaceCwd, expanded)
+      : isAbsolute(expanded)
+        ? resolve(expanded)
+        : null;
+  if (lexical === null) return expanded;
+  return resolveCanonicalPath(lexical);
+}
+
+function isOutsideWorkspace(targetPath: string, workspaceCwd: string): boolean {
+  const ws = toPosixPath(resolveCanonicalPath(workspaceCwd));
+  const resolved = toPosixPath(resolveCandidatePath(targetPath, workspaceCwd));
+  const prefix = ws.endsWith('/') ? ws : `${ws}/`;
+  return resolved !== ws && !resolved.startsWith(prefix);
+}
+
+function isSensitiveExpandedPath(expanded: string): boolean {
   if (
     expanded.startsWith('/etc/') ||
     expanded === '/etc' ||
+    expanded.startsWith('/private/etc/') ||
+    expanded === '/private/etc' ||
     expanded.startsWith('/root/') ||
     expanded === '/root' ||
     expanded.includes('/.ssh/') ||
@@ -128,6 +187,13 @@ function isSensitiveSystemOrHomePath(targetPath: string): boolean {
     return true;
   }
   return SENSITIVE_ABS_PREFIXES.some((prefix) => expanded.startsWith(prefix));
+}
+
+function isSensitiveSystemOrHomePath(targetPath: string, workspaceCwd: string | null): boolean {
+  const lexical = expandHome(targetPath).replaceAll('\\', '/');
+  if (isSensitiveExpandedPath(lexical)) return true;
+  const canonical = toPosixPath(resolveCandidatePath(targetPath, workspaceCwd));
+  return isSensitiveExpandedPath(canonical);
 }
 
 function checkDestructiveRm(
@@ -154,14 +220,12 @@ function checkDestructiveRm(
             reason: `Blocked recursive forced delete targeting "${target}".`,
           };
         }
-        if (isAbsolute(expandHome(target)) && workspaceCwd !== null) {
-          if (isOutsideWorkspace(target, workspaceCwd)) {
-            return {
-              allowed: false,
-              risk: 'destructive_rm',
-              reason: `Blocked recursive forced delete outside workspace: "${target}".`,
-            };
-          }
+        if (workspaceCwd !== null && isOutsideWorkspace(target, workspaceCwd)) {
+          return {
+            allowed: false,
+            risk: 'destructive_rm',
+            reason: `Blocked recursive forced delete outside workspace: "${target}".`,
+          };
         }
       }
     }
@@ -240,18 +304,14 @@ export function evaluateWorkerActionSafety(input: WorkerActionSafetyInput): Work
 
   const allPaths = [...paths, ...extractInlinePathTokens(commands)];
   for (const candidate of allPaths) {
-    if (isSensitiveSystemOrHomePath(candidate)) {
+    if (isSensitiveSystemOrHomePath(candidate, workspaceCwd)) {
       return {
         allowed: false,
         risk: 'path_traversal',
         reason: `Blocked access to sensitive path "${candidate}".`,
       };
     }
-    if (
-      workspaceCwd !== null &&
-      (candidate.includes('..') || isAbsolute(expandHome(candidate))) &&
-      isOutsideWorkspace(candidate, workspaceCwd)
-    ) {
+    if (workspaceCwd !== null && isOutsideWorkspace(candidate, workspaceCwd)) {
       return {
         allowed: false,
         risk: 'path_traversal',
