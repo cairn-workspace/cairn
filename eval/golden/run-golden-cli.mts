@@ -324,11 +324,14 @@ function freeRunnerEnv(home: string): NodeJS.ProcessEnv {
     mkdirSync(dirname(join(home, link)), { recursive: true });
     symlinkSync(join(homedir(), link), join(home, link));
   }
+  const binDir = join(home, '.eval-bin');
+  mkdirSync(binDir, { recursive: true });
+  symlinkSync(process.execPath, join(binDir, 'node'));
   writeFileSync(join(home, '.gitconfig'), '[user]\n\tname = Golden eval\n\temail = eval@example.test\n');
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !/(_API_KEY|_TOKEN|_SECRET)$/.test(name)),
   );
-  return { ...env, HOME: home, PATH: '/usr/local/bin:/usr/bin:/bin' };
+  return { ...env, HOME: home, PATH: `${binDir}:/usr/local/bin:/usr/bin:/bin` };
 }
 
 interface CliResult {
@@ -718,8 +721,8 @@ export async function bootRealStack(label: string, opts?: BootOptions): Promise<
     mkdirSync(homeDir, { recursive: true });
     const dLogs: string[] = [];
     const proc = spawn(
-      'pnpm',
-      ['exec', 'tsx', 'apps/daemon/src/cli.ts', 'start', '--foreground', '--server', serverUrl, '--name', name, '--workspaces-dir', workspacesDir],
+      process.execPath,
+      [join(REPO, 'node_modules/tsx/dist/cli.mjs'), 'apps/daemon/src/cli.ts', 'start', '--foreground', '--server', serverUrl, '--name', name, '--workspaces-dir', workspacesDir],
       { cwd: REPO, detached: true, env: { ...runnerEnv, CAIRN_HOME: homeDir }, stdio: ['ignore', 'pipe', 'pipe'] },
     );
     procs.push(proc);
