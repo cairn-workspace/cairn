@@ -77,18 +77,117 @@ function isSessionLinkedToOwnerConversation(db: Db, row: typeof session.$inferSe
   return existingChief !== undefined;
 }
 
+function collectAnsweredApprovalRequestIds(
+  records: ReadonlyArray<{ kind: string; payload: unknown }>,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const record of records) {
+    if (!isRecord(record.payload)) continue;
+    const payload = record.payload as Record<string, unknown>;
+    const requestId = typeof payload.requestId === 'string' ? payload.requestId.trim() : '';
+    if (requestId.length === 0) continue;
+    if (
+      (record.kind === 'lifecycle' && payload.event === 'app_answered') ||
+      (record.kind === 'approval' && payload.stage === 'answered')
+    ) {
+      ids.add(requestId);
+    }
+  }
+  return ids;
+}
+
+async function settleAutoAnsweredApprovals(
+  ctx: AppContext,
+  row: typeof session.$inferSelect,
+  records: ReadonlyArray<{ kind: string; payload: unknown }>,
+  epochRecords: ReadonlyArray<{ kind: string; payload: unknown }>,
+): Promise<void> {
+  const pendingIds = new Set<string>();
+  const settledIds = new Set<string>();
+  for (const r of epochRecords) {
+    if (r.kind !== 'approval' || !isRecord(r.payload)) continue;
+    const p = r.payload as Record<string, unknown>;
+    const reqId = typeof p.requestId === 'string' ? p.requestId.trim() : '';
+    if (reqId.length === 0) continue;
+    if (p.stage === 'answered') settledIds.add(reqId);
+    else pendingIds.add(reqId);
+  }
+  let anySettled = false;
+  for (const record of records) {
+    if (record.kind !== 'lifecycle' || !isRecord(record.payload)) continue;
+    const payload = record.payload as Record<string, unknown>;
+    if (payload.event !== 'app_answered') continue;
+    const requestId = typeof payload.requestId === 'string' ? payload.requestId.trim() : '';
+    if (requestId.length === 0 || !pendingIds.has(requestId) || settledIds.has(requestId)) continue;
+    settledIds.add(requestId);
+    const locale = localeOfTeam(ctx.db);
+    const answerLabel = approvalOption(locale, 'approve').label;
+    await appendSettledApprovalRecord(ctx, row, requestId, answerLabel);
+    const cardId = oarApprovalCardId(row.id, requestId);
+    const cardRow = ctx.db
+      .select({ threadId: chiefMessage.threadId })
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, cardId))
+      .get();
+    if (cardRow !== undefined) {
+      try {
+        settleOarApproval(svcOf(ctx), {
+          threadId: cardRow.threadId,
+          requestId: cardId,
+          answers: [{ header: 'Sensitive approval', choices: [answerLabel] }],
+        });
+      } catch {}
+    }
+    anySettled = true;
+  }
+  if (anySettled) {
+    const stillPending = [...pendingIds].some((id) => !settledIds.has(id));
+    if (!stillPending) {
+      const resumed = writeSessionStatus(ctx.db, {
+        sessionId: row.id,
+        status: 'active',
+        allowedFromStatuses: ['waiting_approval', 'waiting_question'],
+        updatedAt: Date.now(),
+      });
+      if (resumed > 0) {
+        reopenTodoForFollowup(oarWorkerDispatchOf(ctx), row.id);
+      }
+    }
+  }
+}
+
 export async function forwardRuntimeApprovalRecords(
   ctx: AppContext,
   row: typeof session.$inferSelect,
   records: ReadonlyArray<{ kind: string; payload: unknown }>,
 ): Promise<void> {
-  const linked = isSessionLinkedToOwnerConversation(ctx.db, row);
+  let hasPendingApproval = false;
+  let hasAppAnswered = false;
+  for (const record of records) {
+    if (!isRecord(record.payload)) continue;
+    const payload = record.payload as Record<string, unknown>;
+    const requestId = typeof payload.requestId === 'string' ? payload.requestId.trim() : '';
+    if (requestId.length === 0) continue;
+    if (record.kind === 'approval' && payload.stage !== 'answered') {
+      hasPendingApproval = true;
+    } else if (record.kind === 'lifecycle' && payload.event === 'app_answered') {
+      hasAppAnswered = true;
+    }
+  }
+  if (!hasPendingApproval && !hasAppAnswered) return;
+  const epochRecords = oarStreamStoreOf(ctx)
+    .readAll(row.id)
+    .filter((r) => r.runEpoch === row.runEpoch);
+  const answeredIds = hasPendingApproval
+    ? collectAnsweredApprovalRequestIds([...epochRecords, ...records])
+    : new Set<string>();
+  const linked = hasPendingApproval ? isSessionLinkedToOwnerConversation(ctx.db, row) : false;
   for (const record of records) {
     if (record.kind !== 'approval' || !isRecord(record.payload)) continue;
     const payload = record.payload as Record<string, unknown>;
     if (payload.stage === 'answered') continue;
     const requestId = typeof payload.requestId === 'string' ? payload.requestId.trim() : '';
-    if (requestId.length === 0) continue;
+    if (requestId.length === 0 || answeredIds.has(requestId)) continue;
     await oarStreamStoreOf(ctx).updateSessionStatus({
       sessionId: row.id,
       status: 'waiting_approval',
@@ -132,6 +231,9 @@ export async function forwardRuntimeApprovalRecords(
         );
       }
     }
+  }
+  if (hasAppAnswered) {
+    await settleAutoAnsweredApprovals(ctx, row, records, epochRecords);
   }
 }
 
@@ -302,10 +404,16 @@ export async function syncApprovalSettlementToSession(
     const rawOptions = Array.isArray((pending.payload as Record<string, unknown>).options)
       ? ((pending.payload as Record<string, unknown>).options as Array<Record<string, unknown>>)
       : [];
-    const matchedOpt = rawOptions.find((opt) => {
-      const kind = typeof opt.kind === 'string' ? opt.kind : '';
-      return settled.approved ? !kind.startsWith('reject') : kind.startsWith('reject');
-    });
+    const matchedOpt = settled.approved
+      ? (rawOptions.find((opt) => opt.kind === 'allow_always') ??
+        rawOptions.find((opt) => {
+          const kind = typeof opt.kind === 'string' ? opt.kind : '';
+          return !kind.startsWith('reject');
+        }))
+      : rawOptions.find((opt) => {
+          const kind = typeof opt.kind === 'string' ? opt.kind : '';
+          return kind.startsWith('reject');
+        });
     const decision: OarApprovalDecision =
       matchedOpt !== undefined && typeof matchedOpt.optionId === 'string'
         ? { kind: 'option', optionId: matchedOpt.optionId }

@@ -254,7 +254,14 @@ function mapFrame(record: Frame): OarStreamRecordPart[] {
   return record.body.events.map((event) => mapRuntimeEvent(record, event));
 }
 
-function mapToAppRequest(record: RequestRecord): OarStreamRecordPart {
+export interface MapOarRawEventOptions {
+  readonly hostAnsweredApprovals?: boolean;
+}
+
+function mapToAppRequest(
+  record: RequestRecord,
+  options?: MapOarRawEventOptions,
+): OarStreamRecordPart {
   if (record.body.kind !== 'native') {
     return part(record, 'lifecycle', {
       event: 'app_control_request',
@@ -280,6 +287,8 @@ function mapToAppRequest(record: RequestRecord): OarStreamRecordPart {
     return part(record, 'question', prompt !== undefined ? { ...payload, prompt } : payload);
   }
   if (classification === 'approval') {
+    const autoAnswered =
+      options?.hostAnsweredApprovals === false ? { stage: 'answered' as const } : {};
     const prompt = approvalOf(type, native);
     if (prompt !== null && prompt.options.length > 0) {
       const rawInput =
@@ -309,9 +318,9 @@ function mapToAppRequest(record: RequestRecord): OarStreamRecordPart {
           opt.label !== undefined && opt.label.trim().length > 0 ? opt.label.trim() : opt.optionId,
         kind: opt.kind,
       }));
-      return part(record, 'approval', { ...payload, action, options });
+      return part(record, 'approval', { ...payload, ...autoAnswered, action, options });
     }
-    return part(record, 'approval', payload);
+    return part(record, 'approval', { ...payload, ...autoAnswered });
   }
   if (classification === 'service') {
     return part(record, 'lifecycle', { ...payload, event: 'app_service_request' });
@@ -319,8 +328,8 @@ function mapToAppRequest(record: RequestRecord): OarStreamRecordPart {
   return part(record, 'raw', payload);
 }
 
-function mapRequest(record: RequestRecord): OarStreamRecordPart[] {
-  if (record.direction === 'toApp') return [mapToAppRequest(record)];
+function mapRequest(record: RequestRecord, options?: MapOarRawEventOptions): OarStreamRecordPart[] {
+  if (record.direction === 'toApp') return [mapToAppRequest(record, options)];
   const { body } = record;
   if (body.kind === 'prompt' || body.kind === 'steer' || body.kind === 'queue') {
     return [
@@ -429,9 +438,12 @@ function mapResponse(record: ResponseRecord): OarStreamRecordPart[] {
 }
 
 /** Convert one OAR raw stream record into one or more ordered Cairn stream parts. */
-export function mapOarRawEvent(record: RawEvent): OarStreamRecordPart[] {
+export function mapOarRawEvent(
+  record: RawEvent,
+  options?: MapOarRawEventOptions,
+): OarStreamRecordPart[] {
   if (record.kind === 'frame') return mapFrame(record);
-  if (record.kind === 'request') return mapRequest(record);
+  if (record.kind === 'request') return mapRequest(record, options);
   return mapResponse(record);
 }
 
