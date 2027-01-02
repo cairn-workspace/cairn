@@ -11,6 +11,7 @@ import {
   requireDesignVersion,
   saveUserVersion,
 } from '../runtime/tasks/artifact-versions.js';
+import { requireTeamTodo } from '../runtime/tasks/tool-guards.js';
 import type { AppContext } from '../system/context.js';
 import { zodJson } from './helpers.js';
 
@@ -24,12 +25,14 @@ export function createArtifactRoutes(ctx: AppContext): Hono {
     }),
   );
 
-  app.get('/api/todos/:id/design', (c) =>
-    c.json({
-      pages: listDesignPages(ctx.db, ctx.team.id, c.req.param('id')),
+  app.get('/api/todos/:id/design', (c) => {
+    const id = c.req.param('id');
+    requireTeamTodo(ctx.db, id, ctx.team.id);
+    return c.json({
+      pages: listDesignPages(ctx.db, ctx.team.id, id),
       shareOrigin: null,
-    }),
-  );
+    });
+  });
 
   app.get('/api/todos/:id/design/:fileName/versions', (c) =>
     c.json(listDesignVersions(ctx.db, ctx.team.id, c.req.param('id'), c.req.param('fileName'))),
