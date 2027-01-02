@@ -79,8 +79,7 @@ async function runOpenWorkspaceFile(rawPath: string, options?: OpenFileOptions, 
   const convId = currentConversationId();
   const view = activeView();
   const serverPath = normalizeServerWorkspacePath(rawPath);
-  const ext = rawPath.trim().split(".").at(-1) ?? "";
-  const isDocument = isDocumentFile(ext) && !isPhone;
+  const isDocument = isDocumentFile(rawPath.trim()) && !isPhone;
 
   if (!isDocument && host && convId && msgId && msgId !== LIVE_REPLY && serverPath) {
     const remote = await fetchWorkspaceMessageFile(host, convId, msgId, serverPath);
@@ -116,7 +115,7 @@ async function runOpenWorkspaceFile(rawPath: string, options?: OpenFileOptions, 
   try {
     const info = await stat(resolved.path);
     if (isDocument && info.isFile()) {
-      if (hostConfig() === host && activeView() === view) openWorkspaceDocument(resolved.path, ext);
+      if (hostConfig() === host && activeView() === view) await openWorkspaceDocument(resolved.path);
       return;
     }
     if (!info.isFile() || info.size > MAX_PREVIEW_FILE_BYTES) {

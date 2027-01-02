@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "fs/promises";
+import { mkdir, readFile, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { spawn } from "process";
 import { batch, cleanup, computed, effect, signal, Text, untracked, View, type WebViewRef } from "nsh";
@@ -19,6 +19,7 @@ import {
   resolvePreviewBarDensity,
   sortVersionsDesc,
 } from "../../lib/output-preview-controls";
+import { isDocumentFile } from "../../lib/document-preview";
 import { isPhone } from "../../lib/phone";
 import { defaultAppOpenCommand } from "../../lib/platform-guards";
 import type { PopupItems } from "../../lib/popup-menu";
@@ -27,10 +28,12 @@ import {
   activeRightTabObj,
   annotating,
   artifactSubtitle,
+  documentFile,
   hostConfig,
   latestVersionBump,
   localCopyOf,
   noteTargetOf,
+  openDocumentOutside,
   pageHtml,
   readySurfaces,
   rememberNoteTarget,
@@ -44,7 +47,6 @@ import { Spinner } from "../../ui/loading";
 import { MacButton, PopUpButton } from "../../ui/primitives";
 import { FILL } from "../../ui/surface-tokens";
 import { AnnotatedPage } from "./AnnotatedPage";
-import { DocumentPreviewPane } from "./DocumentPreviewPane";
 import { PageView } from "../conversation/LiveBlocks";
 import { MarkdownPreviewPane } from "./MarkdownPreviewPane";
 
@@ -94,9 +96,6 @@ export function activeHtmlPreviewTab(): (RightPanelTab & { outputItem: OutputPre
   const active = rightOpen() ? activeRightTabObj() : null;
   return isHtmlPreviewTab(active) ? active : null;
 }
-
-type DocumentItem = OutputPreviewItem & { document: NonNullable<OutputPreviewItem["document"]> };
-const documentOf = (item: OutputPreviewItem): DocumentItem | null => (item.document ? { ...item, document: item.document } : null);
 
 export function reloadPreview(tabId: string) {
   previewPages()[tabId]?.reload();
@@ -158,6 +157,19 @@ export async function exportPreviewHtml(item: OutputPreviewItem) {
     });
     if (!target) return;
     await writeFile(target, item.html);
+    showToast(t("outputPreview.exported", { name: fileName }), { tone: "ok" });
+  } catch {
+    showToast(t("outputPreview.exportFailed"), { tone: "error" });
+  }
+}
+
+async function saveDocumentCopy(item: OutputPreviewItem) {
+  const fileName = item.artifact.fileName;
+  try {
+    const target = await FileDialog.saveFile({ fileName, title: t("outputPreview.exportTitle") });
+    const path = target ? await documentFile(item) : null;
+    if (!target || path === null) return;
+    await writeFile(target, await readFile(path));
     showToast(t("outputPreview.exported", { name: fileName }), { tone: "ok" });
   } catch {
     showToast(t("outputPreview.exportFailed"), { tone: "error" });
@@ -239,7 +251,7 @@ async function switchTabVersion(
   if (tab.outputItem.artifact.attachmentId === version.attachmentId) return { ok: true };
   const gen = bumpGen(switchGen, tab.id);
   try {
-    const html = await pageHtml(host, version.attachmentId);
+    const html = await pageHtml(host, version.attachmentId, version.fileName);
     if (switchGen.get(tab.id) !== gen || hostConfig() !== host) return { ok: true };
     const before = tab.outputItem.artifact.attachmentId;
     const artifact = {
@@ -308,7 +320,7 @@ async function restoreTabVersion(
   try {
     const restored = await restoreDesignVersion(host, scopeKey, version.fileName, version.id);
     if (hostConfig() !== host) return { ok: true };
-    const html = await pageHtml(host, restored.attachmentId);
+    const html = await pageHtml(host, restored.attachmentId, restored.fileName);
     if (hostConfig() !== host) return { ok: true };
     const existing = tabVersions()[tab.id] ?? [];
     const nextList = sortVersionsDesc([restored, ...existing.filter((v) => v.id !== restored.id)]);
@@ -355,9 +367,16 @@ async function restoreTabVersion(
   }
 }
 
+/** The app a preview opens in outside Cairn: the browser for a page, its own app for a document. */
+export const openOutside = (item: OutputPreviewItem) =>
+  isDocumentFile(item.artifact.fileName)
+    ? { label: t("documentPreview.openInApp"), open: () => void openDocumentOutside(item) }
+    : { label: t("outputPreview.openInBrowser"), open: () => void openPreviewInBrowser(item) };
+
 export function outputPreviewMenu(tab: RightPanelTab): PopupItems {
   const item = tab.outputItem;
   if (!item) return [];
+  const isDocument = isDocumentFile(item.artifact.fileName);
   const versions = tabVersions()[tab.id] ?? [];
   const latest = versions[0] ?? null;
   const active = activeVersionOf(tab, versions);
@@ -373,10 +392,15 @@ export function outputPreviewMenu(tab: RightPanelTab): PopupItems {
     },
   }));
   return [
-    { label: t("outputPreview.reload"), symbol: "arrow.clockwise", onSelect: () => reloadPreview(tab.id) },
-    { label: t("outputPreview.openInBrowser"), symbol: "safari", onSelect: () => void openPreviewInBrowser(item) },
-    { label: t("outputPreview.exportHtml"), symbol: "square.and.arrow.down", onSelect: () => void exportPreviewHtml(item) },
-    { label: t("outputPreview.printPdf"), symbol: "printer", onSelect: () => void printPreviewHtml(item) },
+    ...(isDocument
+      ? [
+          { label: t("documentPreview.saveCopy"), symbol: "square.and.arrow.down", onSelect: () => void saveDocumentCopy(item) },
+        ]
+      : [
+          { label: t("outputPreview.reload"), symbol: "arrow.clockwise", onSelect: () => reloadPreview(tab.id) },
+          { label: t("outputPreview.exportHtml"), symbol: "square.and.arrow.down", onSelect: () => void exportPreviewHtml(item) },
+          { label: t("outputPreview.printPdf"), symbol: "printer", onSelect: () => void printPreviewHtml(item) },
+        ]),
     ...(versions.length > 0 && target
       ? [
           { type: "separator" as const },
@@ -388,7 +412,7 @@ export function outputPreviewMenu(tab: RightPanelTab): PopupItems {
             disabled: versions.length < 2,
             onSelect: () => toggleTabCompare(tab),
           },
-          ...(isOlder && active
+          ...(isOlder && active && !isDocument
             ? [
                 {
                   label: t("outputPreview.restoreVersion"),
@@ -400,7 +424,7 @@ export function outputPreviewMenu(tab: RightPanelTab): PopupItems {
             : []),
         ]
       : []),
-    ...(target
+    ...(target && !isDocument
       ? [
           { type: "separator" as const },
           {
@@ -480,7 +504,7 @@ export function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }
     }
     const mine = ++compareReqSeq;
     compareLoading.set(true);
-    pageHtml(host, version.attachmentId)
+    pageHtml(host, version.attachmentId, version.fileName)
       .then((html) => {
         if (compareReqSeq !== mine) return;
         compareHtml.set(html);
@@ -509,7 +533,7 @@ export function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }
     <If when={item()}>
       {(art) => (
         <If
-          when={art().markdown !== undefined || art().document !== undefined}
+          when={art().markdown !== undefined}
           else={
             <View
               testID="outputs-webview-container"
@@ -687,9 +711,7 @@ export function OutputPreviewTab(props: { tab: RightPanelTab; active?: boolean }
             </View>
           }
         >
-          <If when={documentOf(art())} else={<MarkdownPreviewPane title={art().title} markdown={art().markdown ?? ""} />}>
-            {(found) => <DocumentPreviewPane item={found()} />}
-          </If>
+          <MarkdownPreviewPane title={art().title} markdown={art().markdown ?? ""} />
         </If>
       )}
     </If>

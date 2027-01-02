@@ -50,7 +50,7 @@ import {
 } from "../../store/app-store";
 import { ComputerLive } from "../preview/ComputerLive";
 import { OutputCard, OutputFile, quantizeThumbnailWidth } from "../conversation/MessageAttachments";
-import { activeHtmlPreviewTab, outputPreviewMenu, OutputPreviewTab } from "../preview/OutputPreview";
+import { activeHtmlPreviewTab, openOutside, outputPreviewMenu, OutputPreviewTab } from "../preview/OutputPreview";
 import { appMenu, TaskAppCard, TaskAppTab } from "../tasks/TaskApp";
 import { SideChatTab } from "../conversation/SideChatTab";
 import { TaskThreadTab } from "../tasks/TaskThreadTab";
@@ -883,6 +883,19 @@ export function RightToolbar() {
               />
             )}
           </If>
+          <If when={activeHtmlPreviewTab()}>
+            {(tab) => (
+              <GlassIconButton
+                testID="right-open-outside"
+                icon="external-link"
+                accessibilityLabel={openOutside(tab().outputItem).label}
+                tooltip={openOutside(tab().outputItem).label}
+                tooltipPlacement="bottom"
+                tooltipTestID="tooltip-right-open-outside"
+                onPress={() => openOutside(tab().outputItem).open()}
+              />
+            )}
+          </If>
           <If when={runningApp()}>
             {(id) => <GlassIconButton testID="right-app-menu" icon="ellipsis-vertical" accessibilityLabel={t("taskApp.more")} tooltip={t("taskApp.more")} tooltipPlacement="bottom" tooltipTestID="tooltip-right-app-menu" menu={() => appMenu(id())} />}
           </If>
@@ -1065,7 +1078,7 @@ export function RightPanel(props?: { collapsedLeftReserve?: number }) {
   return (
     <View
       testID="right-panel"
-      class="flex-1 border-l-[0.5px] border-transparent bg-panel"
+      class="flex-1 bg-panel"
       style={{ position: "relative" }}
     >
       <View testID="right-panel-divider" class="bg-foreground/[0.25]" style={{ position: "absolute", zIndex: 5, top: 0, bottom: 0, left: 0, width: 1, pointerEvents: "none" }} />

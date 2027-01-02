@@ -265,7 +265,7 @@ export const enUSSidebarPanel: Record<keyof typeof zhCNSidebarPanel, string> = {
   "outputPreview.more": "Page actions",
   "outputPreview.reload": "Reload",
   "documentPreview.openInApp": "Open in default app",
-  "documentPreview.cannotShow": "This file cannot be shown here",
+  "documentPreview.saveCopy": "Save a copy…",
   "outputPreview.openInBrowser": "Open in browser",
   "outputPreview.exportHtml": "Export HTML…",
   "outputPreview.exportTitle": "Export HTML file",
