@@ -1,4 +1,4 @@
-import { QUOTA_TURN_ERROR_PATTERN } from '../tools/chinese-detection-patterns.js';
+import { isAllowanceBillingOrQuotaErrorText } from '../models/allowance-exhausted.js';
 import {
   CONNECTION_FAILURE_RE,
   isDiskFullFailure,
@@ -53,7 +53,7 @@ const RULES: readonly [TurnErrorKind, Pick<RegExp, 'test'>][] = [
     /context.length|context_length_exceeded|maximum context|prompt is too long|too many tokens/i,
   ],
   ['model', /\b404\b|model_not_found|not available in your region|does not exist/i],
-  ['quota', QUOTA_TURN_ERROR_PATTERN],
+  ['quota', { test: isAllowanceBillingOrQuotaErrorText }],
   ['busy', /\b(429|503|529)\b|overloaded|no available accounts|rate.limit/i],
   ['timeout', /timed out|timeout|ETIMEDOUT/i],
   ['connect', { test: isUnansweredFetch }],

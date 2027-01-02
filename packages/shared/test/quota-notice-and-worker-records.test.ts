@@ -2,8 +2,8 @@ import { describe, expect, test } from 'vitest';
 import {
   ACCOUNT_SWITCH_EVENT,
   accountSwitchRecordSchema,
+  isAllowanceBillingOrQuotaErrorText,
   isStandaloneAntigravityQuotaNotice,
-  QUOTA_PATTERN,
   SYSTEM_INPUT,
   stripStandaloneAntigravityQuotaNotice,
   systemInputSourceOf,
@@ -13,18 +13,20 @@ import {
 } from '../src/index.js';
 
 describe('quota detection and worker stream record schemas', () => {
-  test('QUOTA_PATTERN matches Antigravity Individual and Third-party quota reached notices', () => {
+  test('the used-up rule matches Antigravity Individual and Third-party quota reached notices', () => {
     expect(
-      QUOTA_PATTERN.test(
+      isAllowanceBillingOrQuotaErrorText(
         'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h48m19s.',
       ),
     ).toBe(true);
     expect(
-      QUOTA_PATTERN.test(
+      isAllowanceBillingOrQuotaErrorText(
         'Third-party quota reached. Please switch to Gemini models or upgrade your subscription to increase your limits. Resets in 1h0m0s.',
       ),
     ).toBe(true);
-    expect(QUOTA_PATTERN.test('TypeError: cannot read property of undefined')).toBe(false);
+    expect(isAllowanceBillingOrQuotaErrorText('TypeError: cannot read property of undefined')).toBe(
+      false,
+    );
   });
 
   test('turnErrorKind prioritizes structured quota and rate_limited failure codes', () => {
