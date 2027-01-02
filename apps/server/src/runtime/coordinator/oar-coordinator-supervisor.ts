@@ -6,6 +6,7 @@ import type {
   SideQuestionResult,
   UserQuestionAnswer,
 } from '@cairn/oar-runtime';
+import { createPromptCacheAuditLog } from '@cairn/shared/prompt-cache-audit';
 import { and, eq } from 'drizzle-orm';
 import { session } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
@@ -89,6 +90,8 @@ export class OarCoordinatorSupervisor {
           ...(deps.dataDir !== undefined ? { dataDir: deps.dataDir } : {}),
         }),
       ttftMetrics: createTtftMetricsTracker(),
+      cacheAudit: createPromptCacheAuditLog(),
+      lastCacheAuditSnapshotByThread: new Map(),
       lifecycleStore:
         deps.lifecycleStore ??
         createCoordinatorLifecycleStore({ db: deps.db, streamsDir: deps.streamsDir }),
@@ -365,5 +368,9 @@ export class OarCoordinatorSupervisor {
   async disposeAll(): Promise<void> {
     clearIdleEvictionTimer(this.state);
     return disposeAll(this.state);
+  }
+
+  cacheAuditSnapshot(threadId?: string) {
+    return this.state.cacheAudit.snapshot(threadId);
   }
 }

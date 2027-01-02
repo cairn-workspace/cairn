@@ -4,14 +4,10 @@ import {
   COORDINATOR_SHADOW_CONTEXT_RATIO,
   compactionThresholdsForRole,
   MIN_COMPACTION_MARGIN_TOKENS,
-  PRE_TTL_IDLE_COMPACT_LEAD_MS,
-  PRE_TTL_IDLE_COMPACT_MIN_CONTEXT_TOKENS,
-  PRE_TTL_IDLE_COMPACT_MIN_TTL_MS,
   WORKER_BACKGROUND_CONTEXT_RATIO,
   WORKER_SHADOW_CONTEXT_RATIO,
 } from '../src/contracts/compaction-policy.js';
 import { compactAtForModel } from '../src/models/agent-backend.js';
-import { ANTHROPIC_LONG_TTL_MS } from '../src/protocol/cold-slim.js';
 
 describe('compaction-policy', () => {
   it('exposes the canonical compaction constants', () => {
@@ -20,9 +16,6 @@ describe('compaction-policy', () => {
     expect(COORDINATOR_SHADOW_CONTEXT_RATIO).toBe(0.68);
     expect(WORKER_SHADOW_CONTEXT_RATIO).toBe(0.7);
     expect(WORKER_BACKGROUND_CONTEXT_RATIO).toBe(0.8);
-    expect(PRE_TTL_IDLE_COMPACT_MIN_CONTEXT_TOKENS).toBe(60_000);
-    expect(PRE_TTL_IDLE_COMPACT_MIN_TTL_MS).toBe(ANTHROPIC_LONG_TTL_MS);
-    expect(PRE_TTL_IDLE_COMPACT_LEAD_MS).toBe(360_000);
   });
 
   it('computes default coordinator thresholds for standard and 1M context windows', () => {
@@ -34,12 +27,6 @@ describe('compaction-policy', () => {
       blockingAt: 183_616,
       backgroundAt: Math.min(standardTarget, 150_848),
       shadowAt: Math.min(Math.min(standardTarget, 150_848), 136_000),
-      idlePreTtl: {
-        enabled: true,
-        minTtlMs: ANTHROPIC_LONG_TTL_MS,
-        minContextTokens: 60_000,
-        leadMs: 360_000,
-      },
     });
 
     const oneMillion = compactionThresholdsForRole('coordinator', 1_000_000, {
@@ -105,12 +92,6 @@ describe('compaction-policy', () => {
       blockingAt: 183_616,
       shadowAt: 140_000,
       backgroundAt: 160_000,
-      idlePreTtl: {
-        enabled: true,
-        minTtlMs: ANTHROPIC_LONG_TTL_MS,
-        minContextTokens: 60_000,
-        leadMs: 360_000,
-      },
     });
 
     const tight = compactionThresholdsForRole('worker', 20_000);
@@ -175,35 +156,5 @@ describe('compaction-policy', () => {
     });
     expect(fallback.shadowAt).toBe(140_000);
     expect(fallback.backgroundAt).toBe(160_000);
-  });
-
-  it('applies idlePreTtl overrides including explicit falsy values', () => {
-    const disabled = compactionThresholdsForRole('worker', 200_000, {
-      overrides: {
-        idlePreTtlEnabled: false,
-        idlePreTtlMinContextTokens: 0,
-        idlePreTtlLeadMs: 0,
-      },
-    });
-    expect(disabled.idlePreTtl).toEqual({
-      enabled: false,
-      minTtlMs: ANTHROPIC_LONG_TTL_MS,
-      minContextTokens: 0,
-      leadMs: 0,
-    });
-
-    const custom = compactionThresholdsForRole('coordinator', 200_000, {
-      overrides: {
-        idlePreTtlEnabled: true,
-        idlePreTtlMinContextTokens: 90_000,
-        idlePreTtlLeadMs: 120_000,
-      },
-    });
-    expect(custom.idlePreTtl).toEqual({
-      enabled: true,
-      minTtlMs: ANTHROPIC_LONG_TTL_MS,
-      minContextTokens: 90_000,
-      leadMs: 120_000,
-    });
   });
 });

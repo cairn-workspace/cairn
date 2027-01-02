@@ -1,4 +1,4 @@
-import type { CairnMessage } from "../../api/types";
+import type { CairnMessage, OarStreamRecord } from "../../api/types";
 
 export const MESSAGE_REFRESH_RETRY_SLOW_MS = 1_200;
 export const MESSAGE_REFRESH_RETRY_FAST_MS = 900;
@@ -8,6 +8,8 @@ export const activeFetchBuffers = new Set<{ convId: string; items: CairnMessage[
 export const lastLiveWriteByConv = new Map<string, number>();
 export const bootstrapEtagByHost = new Map<string, string>();
 export const tombstonesByConv = new Map<string, Set<string>>();
+const memoryMessagesByConv = new Map<string, CairnMessage[]>();
+const memoryStepsByConv = new Map<string, OarStreamRecord[][]>();
 
 export const sessionSyncState = {
   loadingConversation: null as string | null,
@@ -15,6 +17,27 @@ export const sessionSyncState = {
   shownConversation: null as string | null,
   activeViewTouched: false,
 };
+
+export function rememberConversationMessages(convId: string, list: CairnMessage[]) {
+  memoryMessagesByConv.set(convId, list);
+}
+
+export function rememberedConversationMessages(convId: string): CairnMessage[] | undefined {
+  return memoryMessagesByConv.get(convId);
+}
+
+export function rememberCoordinatorSessions(convId: string, sessions: OarStreamRecord[][]) {
+  memoryStepsByConv.set(convId, sessions);
+}
+
+export function rememberedCoordinatorSessions(convId: string): OarStreamRecord[][] | undefined {
+  return memoryStepsByConv.get(convId);
+}
+
+export function clearConversationViewSnapshots() {
+  memoryMessagesByConv.clear();
+  memoryStepsByConv.clear();
+}
 
 export function noteLiveWrite(convId: string) {
   lastLiveWriteByConv.set(convId, Date.now());

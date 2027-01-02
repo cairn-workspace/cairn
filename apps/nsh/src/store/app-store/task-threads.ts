@@ -800,9 +800,14 @@ export async function sendToTask(
   } else if (sessionId) {
     pendingInputs.update((prev) => [...prev, { sessionId, id: clientMessageId, text: content }]);
   }
+  let serverQueued = false;
   try {
-    if (sessionId) await sendOarInput(host, sessionId, content, clientMessageId, arrival);
-    else await sendTodoMessage(host, todoId, content, clientMessageId);
+    if (sessionId) {
+      const result = await sendOarInput(host, sessionId, content, clientMessageId, arrival);
+      serverQueued = Boolean(result?.queued);
+    } else {
+      await sendTodoMessage(host, todoId, content, clientMessageId);
+    }
   } catch (err) {
     if (sessionId && queued) {
       patchThreadQueued(todoId, sessionId, (prev) => prev.filter((q) => q.clientMessageId !== clientMessageId));
@@ -813,7 +818,15 @@ export async function sendToTask(
     enqueueOfflineMessage({ ...message, error: errorText(err) });
     return "waits-for-connection";
   }
-  if (sessionId && queued) refreshTaskThreadSession(host, todoId, sessionId);
+  if (sessionId && !queued && serverQueued) {
+    pendingInputs.update((prev) => prev.filter((p) => p.id !== clientMessageId));
+    patchThreadQueued(todoId, sessionId, (prev) =>
+      prev.some((q) => q.clientMessageId === clientMessageId)
+        ? prev
+        : [...prev, { clientMessageId, text: content, at: Date.now() }],
+    );
+  }
+  if (sessionId && (queued || serverQueued)) refreshTaskThreadSession(host, todoId, sessionId);
   return "sent";
 }
 
@@ -893,7 +906,7 @@ export function reloadErroredTaskThreads(todoIds: readonly string[]): void {
 
 export async function sendQueuedTaskThreadInput(
   todoId: string,
-  item: Pick<OarQueuedInput, "clientMessageId" | "text">,
+  item: Pick<OarQueuedInput, "clientMessageId" | "text"> & { at?: number },
 ): Promise<void> {
   const host = hostConfig();
   const sessionId = allTodos().find((t) => t.id === todoId)?.oarSessionId;
@@ -903,7 +916,16 @@ export async function sendQueuedTaskThreadInput(
     prev.some((p) => p.id === item.clientMessageId) ? prev : [...prev, { sessionId, id: item.clientMessageId, text: item.text }],
   );
   try {
-    await sendOarInput(host, sessionId, item.text, item.clientMessageId, "interrupt");
+    const result = await sendOarInput(host, sessionId, item.text, item.clientMessageId, "interrupt");
+    if (result?.queued) {
+      pendingInputs.update((prev) => prev.filter((p) => p.id !== item.clientMessageId));
+      patchThreadQueued(todoId, sessionId, (prev) =>
+        prev.some((q) => q.clientMessageId === item.clientMessageId)
+          ? prev
+          : [...prev, { clientMessageId: item.clientMessageId, text: item.text, at: item.at ?? Date.now() }],
+      );
+      if (result.reason) showToast(result.reason);
+    }
   } catch (err) {
     pendingInputs.update((prev) => prev.filter((p) => p.id !== item.clientMessageId));
     showToast(t("storeOar.sendFailed", { message: errorText(err) }));

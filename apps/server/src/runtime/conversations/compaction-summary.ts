@@ -320,7 +320,8 @@ function collectSegmentFacts(
   };
 }
 
-function buildSummaryPrompt(facts: SegmentFacts): string {
+function buildSummaryPrompt(facts: SegmentFacts, opts?: { readonly inSession?: boolean }): string {
+  const inSession = opts?.inSession === true;
   const promptTasks = facts.tasks.slice(-SUMMARY_TASKS_MAX_ITEMS);
   const promptPending = facts.pending.slice(0, SUMMARY_PENDING_MAX_ITEMS);
   const taskList =
@@ -329,13 +330,17 @@ function buildSummaryPrompt(facts: SegmentFacts): string {
       : promptTasks.map((task) => `- todoId=${task.todoId} | title=${task.title}`).join('\n');
   const pendingList =
     promptPending.length === 0 ? '(none)' : promptPending.map((item) => `- ${item}`).join('\n');
-  return [
-    'Summarise the conversation below for the user to read. Answer with one JSON object: no code fence, no text before or after it.',
+  const lines = [
+    inSession
+      ? 'Summarise this conversation so far for the user to read. Answer with one JSON object: no code fence, no text before or after it.'
+      : 'Summarise the conversation below for the user to read. Answer with one JSON object: no code fence, no text before or after it.',
     '',
     'Shape:',
     '{"lead":"1-2 sentences: what this part of the conversation was about and for","decisions":["one settled point per item, one sentence each"],"tasks":[{"todoId":"the todoId from the list below if it matches, otherwise null","title":"readable task title","note":"one sentence on where it stands"}],"pending":["what still needs the user"],"narrative":[{"label":"topic","text":"1-2 sentences on how it went"}],"clues":["key module paths or technical findings; file paths may be in backticks"]}',
     '',
-    '- Write every text value in the language the user writes in below, in plain, short sentences.',
+    inSession
+      ? '- Write every text value in the language the user writes in, in plain, short sentences.'
+      : '- Write every text value in the language the user writes in below, in plain, short sentences.',
     '- Use only what the conversation says.',
     '- Name tasks by their titles. Tool names, JSON arguments, sessionId, workerSessionId and `#123` task numbers mean nothing to the user.',
     '- Use [] for an empty list. Settled points and what still needs the user matter most.',
@@ -345,10 +350,11 @@ function buildSummaryPrompt(facts: SegmentFacts): string {
     '',
     'Questions waiting for the user:',
     pendingList,
-    '',
-    'Conversation:',
-    facts.transcriptLines.join('\n'),
-  ].join('\n');
+  ];
+  if (!inSession) {
+    lines.push('', 'Conversation:', facts.transcriptLines.join('\n'));
+  }
+  return lines.join('\n');
 }
 
 function cleanTextField(text: string): string {
@@ -639,9 +645,10 @@ async function modelSummaryOf(
   threadId: string,
   facts: SegmentFacts,
   summarize: CompactionSummarize,
+  opts?: { readonly inSession?: boolean },
 ): Promise<CompactionSummary | null> {
   try {
-    const raw = await summarize(buildSummaryPrompt(facts));
+    const raw = await summarize(buildSummaryPrompt(facts, opts));
     return raw === null ? null : parseModelSummary(raw, facts);
   } catch (error) {
     deps.logger?.warn(
@@ -659,6 +666,7 @@ export async function summarizeUpToNow(
     readonly summarize: CompactionSummarize;
   },
   scope: { readonly teamId: string; readonly threadId: string },
+  opts?: { readonly inSession?: boolean },
 ): Promise<{ readonly boundaryAt: number; readonly summary: CompactionSummary } | null> {
   const newest = deps.db
     .select({ at: max(chiefMessage.createdAt) })
@@ -671,7 +679,7 @@ export async function summarizeUpToNow(
     before: newest + 1,
   });
   if (hasNothingToSummarize(facts)) return null;
-  const summary = await modelSummaryOf(deps, scope.threadId, facts, deps.summarize);
+  const summary = await modelSummaryOf(deps, scope.threadId, facts, deps.summarize, opts);
   return summary === null ? null : { boundaryAt: newest, summary };
 }
 

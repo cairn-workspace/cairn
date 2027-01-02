@@ -1,7 +1,7 @@
 import { expect, test } from "nsh/test";
 import type { CairnTodo } from "../src/api/types";
 import { mergeState, rowDetail, taskStanding, taskTone } from "../src/lib/task-standing";
-import { signOf } from "../src/ui/state-sign";
+import { drawStateSign, type SignState, signOf } from "../src/ui/state-sign";
 import { bootstrapData } from "../src/store/app-store/state";
 import { tasksByGroup, tasksUnderWay } from "../src/store/app-store/projects";
 
@@ -164,4 +164,39 @@ test("retired queued ship state is ignored while shipping and failed remain acti
   });
   expect(mergeState(failed)).toBe("failed");
   expect(taskStanding(failed)).toBe("合并没成功");
+});
+
+test("every settled task sign draws the same ring, stroke width, and full colour strength", () => {
+  const states: SignState[] = ["help", "check-circle", "x-circle", "minus-circle", "git-merge"];
+  for (const state of states) {
+    const strokes: { width: number; alpha: number; hasPath: boolean }[] = [];
+    const arcs: number[] = [];
+    const ctx = {
+      strokeStyle: "",
+      lineJoin: "",
+      lineCap: "",
+      lineWidth: 0,
+      globalAlpha: 0,
+      save() {},
+      restore() {},
+      scale() {},
+      translate() {},
+      beginPath() {},
+      arc(_x: number, _y: number, r: number) {
+        arcs.push(r);
+      },
+      stroke(path?: unknown) {
+        strokes.push({ width: this.lineWidth, alpha: this.globalAlpha, hasPath: path !== undefined });
+      },
+    };
+    drawStateSign(ctx as never, { width: 16, height: 16 }, state, "#d97706", 1);
+    expect([state, arcs]).toEqual([state, [5.4]]);
+    expect([state, strokes]).toEqual([
+      state,
+      [
+        { width: 1.3, alpha: 1, hasPath: false },
+        { width: 1.5, alpha: 1, hasPath: true },
+      ],
+    ]);
+  }
 });

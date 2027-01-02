@@ -73,14 +73,20 @@ export async function fetchOarRecord(
   return data?.record ?? null;
 }
 
+export interface SendOarInputResult {
+  ok?: boolean;
+  queued?: boolean;
+  reason?: string;
+}
+
 export function sendOarInput(
   host: HostConfig,
   sessionId: string,
   text: string,
   clientMessageId: string,
   arrival?: MessageArrival,
-): Promise<unknown> {
-  return cairnFetch(host, oarSessionInputPath(sessionId), {
+): Promise<SendOarInputResult> {
+  return cairnFetch<SendOarInputResult>(host, oarSessionInputPath(sessionId), {
     method: "POST",
     body: { text, clientMessageId, ...(arrival ? { arrival } : {}) },
   });

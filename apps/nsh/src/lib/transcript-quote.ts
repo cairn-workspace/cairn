@@ -2,6 +2,7 @@ import { context } from "nsh";
 import type { MenuItem } from "nsh/desktop";
 import { t } from "../i18n";
 import { selectionQuote } from "../store/app-store";
+import { clearPreview, previewSelected } from "./held-selection";
 
 export interface TranscriptQuoteSnippet {
   msgId: string;
@@ -22,15 +23,23 @@ export function createTranscriptQuote(
       start?: number;
       pageBounds?: { origin: { x: number; y: number }; size: { width: number; height: number } };
     }) => {
-      if (e.dragging) return;
       const text = e.text.trim();
+      const start = e.start === undefined ? undefined : e.start + e.text.length - e.text.trimStart().length;
+      if (e.dragging) {
+        if (text.length > 0) void previewSelected({ text, start, pageBounds: e.pageBounds });
+        else clearPreview();
+        return;
+      }
       const key = source();
       if (text.length > 0) {
+        void previewSelected({ text, start, pageBounds: e.pageBounds });
         onBeforeSelect?.();
-        const start = e.start === undefined ? undefined : e.start + e.text.length - e.text.trimStart().length;
         selectionQuote.set({ source: key, text, start, pageBounds: e.pageBounds });
-      } else if (selectionQuote()?.source === key) {
-        selectionQuote.set(null);
+      } else {
+        clearPreview();
+        if (selectionQuote()?.source === key) {
+          selectionQuote.set(null);
+        }
       }
     },
     contextMenu: [
