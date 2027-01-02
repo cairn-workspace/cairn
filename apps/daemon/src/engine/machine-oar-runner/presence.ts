@@ -356,6 +356,9 @@ export function createPresenceController(options: {
         mergedRuntimes.length > 0 || runtimes.runtimes !== undefined
           ? { ...runtimes, runtimes: mergedRuntimes }
           : runtimes;
+      const ownBrowserStatus = options.machineTools.probeOwnBrowser
+        ? await options.machineTools.probeOwnBrowser().catch(() => undefined)
+        : undefined;
       const presence = await options.client.presence(
         {
           connectionId,
@@ -369,6 +372,7 @@ export function createPresenceController(options: {
             runtimes: enrichedRuntimes,
             release: options.release,
             machineTools: options.machineTools.list(),
+            ...(ownBrowserStatus !== undefined ? { ownBrowserStatus } : {}),
             desktop: (() => {
               const advertised = desktopState.ready ? lanDirectServer?.advertised() : undefined;
               return advertised !== undefined

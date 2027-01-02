@@ -13,6 +13,7 @@ import {
   hostMigrationMovePath,
   machineBrowserEnsurePath,
   machineDesktopInstallPath,
+  machineOwnBrowserCheckPath,
   machineEnrollConfirmPath,
   machineEnrollmentRejectPath,
   machineEnrollmentsPath,
@@ -568,6 +569,12 @@ export async function checkMacPermissions(): Promise<MacPermissionStatus> {
 
 export async function installMachineDesktop(host: HostConfig, machineId: string): Promise<{ ok: true }> {
   return cairnFetch<{ ok: true }>(host, machineDesktopInstallPath(machineId), {
+    method: "POST",
+  });
+}
+
+export async function checkMachineOwnBrowser(host: HostConfig, machineId: string): Promise<{ ok: true }> {
+  return cairnFetch<{ ok: true }>(host, machineOwnBrowserCheckPath(machineId), {
     method: "POST",
   });
 }

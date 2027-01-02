@@ -5,6 +5,9 @@ import {
   computerRemoteTools,
   fenceMachineToolText,
   type MachineTool,
+  OWN_BROWSER_TOOL,
+  OWN_BROWSER_TOOL_DEF,
+  type OwnBrowserStatus,
   redactSecrets,
 } from '@cairn/shared';
 import { agentBrowserScopeOfScreen } from '@cairn/shared/agent-browser-session';
@@ -29,6 +32,7 @@ import {
 } from '../desktop/cua-driver-mcp.js';
 import { probeDesktop, resolveCuaDriverBinary } from '../desktop/desktop-stream.js';
 import { resolveLinuxDisplay } from '../desktop/linux-desktop-install.js';
+import { createOwnBrowserProber, type OwnBrowserProber } from './own-browser.js';
 
 const MACHINE_BROWSER_TOOLS = ['browser_navigate', 'browser_snapshot', 'browser_act'] as const;
 const MACHINE_TOOL_TIMEOUT_MS = 120_000;
@@ -75,6 +79,8 @@ export interface MachineToolService {
     workspaceDir?: string;
   }): HostToolDefinition[];
   setOwnerControlProbe(probe: () => boolean): void;
+  probeOwnBrowser?(options?: { readonly force?: boolean }): Promise<OwnBrowserStatus>;
+  getOwnBrowserStatus?(): OwnBrowserStatus | undefined;
   startProvisioning?(options?: MachineToolProvisionStartOptions): void;
   retryProvisioning?(): void;
   close?(): Promise<void>;
@@ -87,6 +93,7 @@ export interface MachineToolServiceOptions {
   readonly resolveInstall?: () => MachineToolResolution;
   readonly resolveDesktop?: () => MachineDesktopToolResolution;
   readonly mcpClient?: CuaDriverMcpClient;
+  readonly ownBrowser?: OwnBrowserProber;
   readonly run?: (
     name: BrowserToolName,
     args: Record<string, unknown>,
@@ -188,6 +195,11 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
   const run = options.run ?? runAgentBrowserTool;
   const ownedMcp = options.mcpClient === undefined;
   const mcpClient = options.mcpClient ?? new CuaDriverMcpClient();
+  const ownBrowser =
+    options.ownBrowser ??
+    createOwnBrowserProber({
+      ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
+    });
   let ownerControlProbe: () => boolean = () => false;
 
   const list = (): MachineTool[] => {
@@ -206,7 +218,13 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
       ready: desktopRes.binary !== null,
       unavailableReason: desktopRes.unavailableReason,
     });
-    return [...browserTools, ...cuaTools];
+    const ownBrowserTool: MachineTool = {
+      name: OWN_BROWSER_TOOL,
+      description: OWN_BROWSER_TOOL_DEF.description,
+      inputSchema: OWN_BROWSER_TOOL_DEF.parameters as Record<string, unknown>,
+      ready: true,
+    };
+    return [...browserTools, ...cuaTools, ownBrowserTool];
   };
 
   let reportChange: MachineToolProvisionStartOptions['onChange'];
@@ -216,6 +234,16 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
     args: Record<string, unknown>,
     ctx: { scopeKey: string; signal: AbortSignal; workspaceDir?: string },
   ): Promise<MachineToolOutcome> => {
+    if (name === OWN_BROWSER_TOOL) {
+      const commands = typeof args.commands === 'string' ? args.commands : '';
+      const outcome = await ownBrowser.execute(commands, {
+        signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(MACHINE_TOOL_TIMEOUT_MS)]),
+      });
+      if (!outcome.ok) {
+        return { ok: false, reason: 'tool_failed', message: outcome.message };
+      }
+      return { ok: true, text: fenceMachineToolText(name, outcome.text) };
+    }
     const isBrowser = MACHINE_BROWSER_TOOLS.includes(name as BrowserToolName);
     const isCua = !isBrowser && isCuaDriverToolName(name);
     if (!isBrowser && !isCua) {
@@ -315,6 +343,12 @@ export function createMachineToolService(options: MachineToolServiceOptions): Ma
     },
     setOwnerControlProbe(probe) {
       ownerControlProbe = probe;
+    },
+    probeOwnBrowser(probeOpts) {
+      return ownBrowser.probe(probeOpts);
+    },
+    getOwnBrowserStatus() {
+      return ownBrowser.getLastStatus();
     },
     startProvisioning(startOpts) {
       reportChange = startOpts?.onChange;

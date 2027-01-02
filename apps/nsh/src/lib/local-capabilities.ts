@@ -1,4 +1,4 @@
-import { OWN_BROWSER_EXTENSION_URL } from "../../../../packages/shared/src/protocol/own-browser";
+import { OWN_BROWSER_EXTENSION_URL, type OwnBrowserStatus } from "../../../../packages/shared/src/protocol/own-browser";
 import type { CairnMachine, ComputerRecord } from "../api/types";
 import { appBrowsers, isSelfMachine, orderMachines } from "./machine-surfaces";
 import { isMobileDevice } from "./mobile-device";
@@ -33,8 +33,18 @@ export function deviceEntryIconName(
   return isMobileOrSimulatorMachine(machine) ? "smartphone" : "monitor";
 }
 
+export function machineOwnBrowserStatus(machine: CairnMachine): OwnBrowserStatus {
+  if (!machine.online) return { state: "disconnected" };
+  const reported = machine.capabilities?.ownBrowserStatus;
+  if (reported) return reported;
+  if (machine.capabilities?.ownBrowser === true) return { state: "connected" };
+  return { state: "unknown" };
+}
+
 export interface BrowserCapabilitySummary {
   readonly ownChromeReady: boolean;
+  readonly connectedCount: number;
+  readonly desktopCount: number;
   readonly activeAppBrowsers: number;
   readonly extensionUrl: string;
 }
@@ -44,14 +54,22 @@ export function describeBrowserCapability(opts: {
   computers: readonly ComputerRecord[];
   selfMachineId?: string | null;
 }): BrowserCapabilitySummary {
+  const desktopMachines = orderMachines(opts.machines).filter(
+    (m) => !isMobileDevice(m) && !isMobileOrSimulatorMachine(m),
+  );
+  const connectedCount = desktopMachines.filter(
+    (m) => machineOwnBrowserStatus(m).state === "connected",
+  ).length;
   const self = opts.machines.find((m) => isSelfMachine(m, opts.selfMachineId));
   const ownChromeReady = Boolean(
-    self?.capabilities?.ownBrowser === true ||
-      opts.machines.some((m) => m.online && m.capabilities?.ownBrowser === true),
+    (self && machineOwnBrowserStatus(self).state === "connected") ||
+      connectedCount > 0,
   );
   const activeAppBrowsers = appBrowsers(opts.computers).length;
   return {
     ownChromeReady,
+    connectedCount,
+    desktopCount: desktopMachines.length,
     activeAppBrowsers,
     extensionUrl: OWN_BROWSER_EXTENSION_URL,
   };

@@ -116,6 +116,7 @@ export interface RunnerStreamHandlers {
     | 'onDesktopInstall'
     | 'onDesktopPermissionSettings'
     | 'onDesktopStartDriver'
+    | 'onOwnBrowserCheck'
     | 'onPtyOpen'
     | 'onPtyClose'
     | 'onTranscribeOpen'
@@ -550,6 +551,13 @@ export function createRunnerStreamHandlers(options: {
     },
     onDesktopStartDriver: async () => {
       await options.desktop.startDriver();
+    },
+    onOwnBrowserCheck: async () => {
+      try {
+        await options.machineTools.probeOwnBrowser?.({ force: true });
+      } finally {
+        options.presence.triggerPresenceIfConnected();
+      }
     },
     onSpeechModel: async (event) => {
       if (event.action === 'install') await options.speechLibrary?.install(event.modelId);

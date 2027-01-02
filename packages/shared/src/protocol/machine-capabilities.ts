@@ -29,6 +29,7 @@ import { THINKING_LEVELS, thinkingLevelSchema } from '../models/thinking-levels.
 import { httpsUrlSchema } from '../tools/external-url.js';
 import { lanDirectAdvertisedSchema } from './computer-screen.js';
 import { osDistributionSchema, osVersionSchema, parseReportedOsIdentity } from './machine-os.js';
+import { ownBrowserStatusSchema } from './own-browser.js';
 import { harnessCapabilityMatrixSchema } from './stream.js';
 
 export const machineHardwareSchema = z.object({
@@ -563,6 +564,7 @@ export const machineCapabilitiesSchema = z.object({
     machineExecutorSchema.optional(),
   ),
   ownBrowser: z.literal(true).optional(),
+  ownBrowserStatus: ownBrowserStatusSchema.optional(),
   computerKind: z.preprocess(
     (value) => (value === 'host' ? 'host' : undefined),
     z.literal('host').optional(),
@@ -640,6 +642,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
   const cleanup = machineCapabilitiesSchema.shape.cleanup.safeParse(rec.cleanup);
   const machineTools = machineCapabilitiesSchema.shape.machineTools.safeParse(rec.machineTools);
   const desktop = machineDesktopSchema.safeParse(rec.desktop);
+  const ownBrowserStatus = ownBrowserStatusSchema.safeParse(rec.ownBrowserStatus);
   const openBrowsers = machineCapabilitiesSchema.shape.openBrowsers.safeParse(rec.openBrowsers);
   const harnesses = Array.isArray(rec.harnesses)
     ? {
@@ -691,6 +694,7 @@ export function parseReportedCapabilities(raw: unknown): MachineCapabilities | u
     ...(hardware.success ? { hardware: hardware.data } : {}),
     ...(executor.success ? { executor: executor.data } : {}),
     ...(rec.ownBrowser === true ? { ownBrowser: true as const } : {}),
+    ...(ownBrowserStatus.success ? { ownBrowserStatus: ownBrowserStatus.data } : {}),
     ...(rec.computerKind === 'host' ? { computerKind: 'host' as const } : {}),
     ...(rec.mcpConnectors === true ? { mcpConnectors: true as const } : {}),
     ...(rec.claimGeneration === true ? { claimGeneration: true as const } : {}),

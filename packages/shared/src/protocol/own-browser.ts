@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { RemoteToolDef } from './chief-tools.js';
 import { TOOL_NAMES } from './tool-names.js';
 import { toolObjectSchema as obj, toolStringSchema as str } from './tool-parameters.js';
@@ -8,6 +9,28 @@ export const OWN_BROWSER_EXTENSION_URL =
   'https://chromewebstore.google.com/detail/bjfgambnhccakkhmkepdoekmckoijdlc';
 
 export const OWN_BROWSER_COMMANDS_MAX_CHARS = 20_000;
+
+export const OWN_BROWSER_STATES = [
+  'connected',
+  'pairing',
+  'paused',
+  'disconnected',
+  'not_installed',
+  'unknown',
+] as const;
+export const ownBrowserStateSchema = z.enum(OWN_BROWSER_STATES);
+export type OwnBrowserState = z.infer<typeof ownBrowserStateSchema>;
+
+export const ownBrowserStatusSchema = z.object({
+  state: ownBrowserStateSchema,
+  pairingCode: z
+    .string()
+    .regex(/^\d{3} \d{3}$/)
+    .optional(),
+  detail: z.string().max(240).optional(),
+  checkedAt: z.number().int().nonnegative().optional(),
+});
+export type OwnBrowserStatus = z.infer<typeof ownBrowserStatusSchema>;
 
 export type OwnBrowserSetup =
   { state: 'not-connected' } | { state: 'pairing'; code: string | null } | { state: 'paused' };

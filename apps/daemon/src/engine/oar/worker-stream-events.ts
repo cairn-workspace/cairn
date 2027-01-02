@@ -84,6 +84,9 @@ export interface OarWorkerStreamCallbackOptions {
   readonly onDesktopStartDriver?: (
     event: Extract<MachineStreamEvent, { type: 'machine.desktop.start_driver' }>,
   ) => void | Promise<void>;
+  readonly onOwnBrowserCheck?: (
+    event: Extract<MachineStreamEvent, { type: 'machine.own_browser.check' }>,
+  ) => void | Promise<void>;
   readonly onPtyOpen?: (
     event: Extract<MachineStreamEvent, { type: 'machine.pty.open' }>,
   ) => void | Promise<void>;
@@ -260,6 +263,9 @@ export function createOarWorkerStreamEventHandler(
         return;
       case 'machine.desktop.start_driver':
         runAsync(() => options.onDesktopStartDriver?.(event));
+        return;
+      case 'machine.own_browser.check':
+        runAsync(() => options.onOwnBrowserCheck?.(event));
         return;
       case 'machine.pty.open':
         runAsync(() => options.onPtyOpen?.(event));

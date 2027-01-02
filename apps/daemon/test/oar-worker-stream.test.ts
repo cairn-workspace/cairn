@@ -1181,6 +1181,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       onDesktopStartDriver: () => {
         handled.push('machine.desktop.start_driver');
       },
+      onOwnBrowserCheck: () => {
+        handled.push('machine.own_browser.check');
+      },
       onPtyOpen: () => {
         handled.push('machine.pty.open');
       },
@@ -1367,6 +1370,9 @@ describe('foreground OAR machine presence heartbeat', () => {
       },
       'machine.desktop.start_driver': {
         type: 'machine.desktop.start_driver',
+      },
+      'machine.own_browser.check': {
+        type: 'machine.own_browser.check',
       },
       'machine.pty.open': {
         type: 'machine.pty.open',

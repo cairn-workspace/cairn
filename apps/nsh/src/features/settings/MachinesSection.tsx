@@ -11,6 +11,7 @@ import { t } from "../../i18n";
 import { cleanup, effect, openUrl, signal, Text, untracked, View } from "nsh";
 import { AlertDialog, Input } from "nsh/base";
 import { AddRunnerSheet } from "./AddRunnerSheet";
+import { OwnBrowserSettingsView } from "./OwnBrowserSettingsView";
 import { confirmRemoveMachine, machineSpecLine, onlineNote } from "./machines-section-helpers";
 import { openServerConnectionSheet } from "./ServerConnectionSheet";
 import browserMcpIcon from "../../../assets/browser-mcp.svg";
@@ -96,6 +97,7 @@ export function MachinesPageActions() {
 export function MachinesSection(props: { onManageAccounts: () => void }) {
   const list = () => bootstrapData()?.machines ?? [];
   const checkingUpdates = signal(false);
+  const browserMcpOpen = signal(false);
   const updatingRuntime = signal("");
   const updatingAll = signal(false);
   const syncingUnion = signal(false);
@@ -295,7 +297,14 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
 
   return (
     <View testID="settings-machines-section" class="gap-4">
-      <If when={!selected()}>
+      <If when={!selected() && browserMcpOpen()}>
+        <OwnBrowserSettingsView
+          machines={list()}
+          extensionUrl={browserCap().extensionUrl}
+          onBack={() => browserMcpOpen.set(false)}
+        />
+      </If>
+      <If when={!selected() && !browserMcpOpen()}>
         <If when={allPendingUpdates().length > 0 || allActiveUpdates().length > 0 || unionPlan().gaps.length > 0}>
           <View
             testID="runtime-updates-banner"
@@ -478,33 +487,34 @@ export function MachinesSection(props: { onManageAccounts: () => void }) {
 
         <View testID="browser-control-section">
           <SettingsGroup title={t("machinesSec.browserGroup")}>
-            <View class="min-h-[52px] flex-row items-center gap-3 py-2.5">
-              <View
-                class="h-8 w-8 shrink-0 items-center justify-center rounded-[9px] border-[0.5px] border-hairline bg-card"
-                style={{ borderCurve: "continuous" }}
-              >
-                <Mark src={browserMcpIcon} style={{ width: 22, height: 22 }} />
+            <SettingsPressRow testID="browser-mcp-summary-row" onPress={() => browserMcpOpen.set(true)}>
+              <View class="min-h-[52px] flex-1 flex-row items-center gap-3 py-2.5">
+                <View
+                  class="h-8 w-8 shrink-0 items-center justify-center rounded-[9px] border-[0.5px] border-hairline bg-card"
+                  style={{ borderCurve: "continuous" }}
+                >
+                  <Mark src={browserMcpIcon} style={{ width: 22, height: 22 }} />
+                </View>
+                <View class="flex-1 min-w-0 gap-0.5">
+                  <Text class="text-[13px] font-medium text-foreground">{t("machinesSec.browserMcpTitle")}</Text>
+                  <Text class="text-[12px] text-muted-foreground">
+                    {browserCap().desktopCount > 0
+                      ? t("machinesSec.browserSummaryCount", {
+                          connected: browserCap().connectedCount,
+                          total: browserCap().desktopCount,
+                        })
+                      : t("machinesSec.browserPendingDesc")}
+                  </Text>
+                </View>
+                <View class="shrink-0 flex-row items-center gap-2">
+                  <StatusBadge
+                    label={browserCap().ownChromeReady ? t("machinesSec.browserReady") : t("machinesSec.browserPending")}
+                    tone={browserCap().ownChromeReady ? "running" : "neutral"}
+                  />
+                  <Icon name="chevron-right" size={16} tone="muted" />
+                </View>
               </View>
-              <View class="flex-1 min-w-0 gap-0.5">
-                <Text class="text-[13px] font-medium text-foreground">{t("machinesSec.browserMcpTitle")}</Text>
-                <Text class="text-[12px] text-muted-foreground">
-                  {browserCap().ownChromeReady
-                    ? t("machinesSec.browserReadyDesc")
-                    : t("machinesSec.browserPendingDesc")}
-                </Text>
-              </View>
-              <View class="shrink-0 flex-row items-center gap-2">
-                <StatusBadge
-                  label={browserCap().ownChromeReady ? t("machinesSec.browserReady") : t("machinesSec.browserPending")}
-                  tone={browserCap().ownChromeReady ? "running" : "neutral"}
-                />
-                <MacButton
-                  testID="browser-mcp-install-btn"
-                  label={browserCap().ownChromeReady ? t("machinesSec.browserExtensions") : t("machinesSec.browserInstall")}
-                  onPress={() => void openUrl(browserCap().extensionUrl)}
-                />
-              </View>
-            </View>
+            </SettingsPressRow>
           </SettingsGroup>
         </View>
       </If>

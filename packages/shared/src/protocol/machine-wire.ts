@@ -661,6 +661,7 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
     permission: z.enum(['accessibility', 'screenRecording']).optional(),
   }),
   z.object({ type: z.literal('machine.desktop.start_driver') }),
+  z.object({ type: z.literal('machine.own_browser.check') }),
   z.object({ type: z.literal('machine.pty.open'), channel: manualShellRequestSchema }),
   z.object({ type: z.literal('machine.pty.close'), sessionKey: z.string().min(1).max(256) }),
   machineTranscribeOpenEventSchema,

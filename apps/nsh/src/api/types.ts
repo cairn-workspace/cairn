@@ -224,6 +224,7 @@ export type MachineVendorAccounts = Pick<SharedMachineVendorAccounts, "canSignIn
 export type { MachineOfflineReason } from "../../../../packages/shared/src/protocol/machine";
 import type { AccountRoutingMode } from "../../../../packages/shared/src/models/account-weight";
 import type { MachineOfflineReason } from "../../../../packages/shared/src/protocol/machine";
+import type { OwnBrowserStatus } from "../../../../packages/shared/src/protocol/own-browser";
 export type CleanupGroup = MachineCleanupGroup;
 
 export interface CairnMachine {
@@ -252,6 +253,8 @@ export interface CairnMachine {
     hostname?: string;
     osPlatform?: string;
     osDistribution?: string;
+    ownBrowser?: boolean;
+    ownBrowserStatus?: OwnBrowserStatus;
     desktop?: {
       ready: boolean;
       reason?: string;

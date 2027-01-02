@@ -68,6 +68,7 @@ describe('startOarWorkerMachineStream callback forwarding (#6726)', () => {
       onDesktopInstall: rec('onDesktopInstall'),
       onDesktopPermissionSettings: rec('onDesktopPermissionSettings'),
       onDesktopStartDriver: rec('onDesktopStartDriver'),
+      onOwnBrowserCheck: rec('onOwnBrowserCheck'),
       onPtyOpen: rec('onPtyOpen'),
       onPtyClose: rec('onPtyClose'),
       onSpeechModel: rec('onSpeechModel'),
@@ -138,6 +139,7 @@ describe('startOarWorkerMachineStream callback forwarding (#6726)', () => {
       { type: 'machine.desktop.install' },
       { type: 'machine.desktop.permission_settings' },
       { type: 'machine.desktop.start_driver' },
+      { type: 'machine.own_browser.check' },
       {
         type: 'machine.pty.open',
         channel: { id: hex64, machineId: 'm1', sessionKey: 'p1', warmIdleMs: 1000, expiresAt: 1 },
