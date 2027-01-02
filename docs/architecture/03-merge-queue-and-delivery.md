@@ -39,9 +39,10 @@ sequenceDiagram
 
 1. **Repo-owned queuing and landing (no competing Cairn merge queue)**: Cairn does not serialize merges in an internal per-project queue (`merge-queue.ts` is retired) and never prescribes direct pushes to protected base branches in `buildDefaultShipPrompt`. Queuing, checks, and merging run exclusively through the repository's own mechanism (repo landing script, GitHub Merge Queue, or forge PR merge).
 2. **Stale approvals merge nothing**: Confirming an older card after new commits arrive is rejected (`409 head-moved`) because `mergeSessionId` and exact commit SHA are checked atomically inside `answerChiefQuestion` and `startOarSessionShip`.
-3. **Receipts over prose**: Delivery truth comes from `GitReceipt` produced by `apps/daemon/src/oar-git-receipt.ts` and forge PR `merged: true` status rather than parsing free-form assistant text.
-4. **Idempotent restart, stop, and archive reconciliation**: Stopping, archiving, or disposing a session triggers `settleStoppedMerge` and `advanceMergeQueues` to clear any legacy `queued` rows and settle dead/archived `shipping` sessions solely from objective Git/PR state.
-5. **Formal verification backing**: The repository's own landing gate invariants are modeled in `docs/tla/merge-gate/` (`MergeGate.tla`, `LocalLanding.tla`) and enforced by `scripts/ops/landing/land.mjs`.
+3. **Any other answer is the Worker's**: Only the option that merges is carried out by Cairn. Every other answer on a merge card, including the owner's own words, goes to the Worker of that task (`settleQuestionCard`); no Coordinator turn starts. Words on a merge card never count as an approval.
+4. **Receipts over prose**: Delivery truth comes from `GitReceipt` produced by `apps/daemon/src/oar-git-receipt.ts` and forge PR `merged: true` status rather than parsing free-form assistant text.
+5. **Idempotent restart, stop, and archive reconciliation**: Stopping, archiving, or disposing a session triggers `settleStoppedMerge` and `advanceMergeQueues` to clear any legacy `queued` rows and settle dead/archived `shipping` sessions solely from objective Git/PR state.
+6. **Formal verification backing**: The repository's own landing gate invariants are modeled in `docs/tla/merge-gate/` (`MergeGate.tla`, `LocalLanding.tla`) and enforced by `scripts/ops/landing/land.mjs`.
 
 ## Failure Handling
 

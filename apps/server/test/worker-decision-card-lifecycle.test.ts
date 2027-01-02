@@ -18,7 +18,7 @@ import {
   askQuestionContentOf,
   writeQuestion,
 } from '../src/runtime/coordinator/coordinator-question-store.js';
-import { extractMergeRevise } from '../src/runtime/coordinator/coordinator-questions.js';
+import { isReviseAnswer } from '../src/runtime/coordinator/coordinator-questions.js';
 import { coordinatorThreadRow, ensureChief } from '../src/runtime/coordinator/coordinator-store.js';
 import { buildHandoffSummaryForThread } from '../src/runtime/coordinator/oar-coordinator-supervisor/prompts.js';
 import { renderWakeState, wakeStateToken } from '../src/runtime/coordinator/wake-state.js';
@@ -84,7 +84,7 @@ describe('#7819 dual-view ask_user delivery, bootstrap payload, supersede & pref
     ).toBe(false);
   });
 
-  test('extractMergeRevise parses plain revise choice and feedback text forms', async () => {
+  test('feedback written behind the revise option is accepted as one text, other text is not', async () => {
     const t = await board();
     const card = mergeCardOf(oarWorkerDispatchOf(t.srv.ctx), {
       sessionId: 'sess_box',
@@ -101,16 +101,9 @@ describe('#7819 dual-view ask_user delivery, bootstrap payload, supersede & pref
     };
     const reviseLabel = card.merge.reviseOption ?? '';
     expect(reviseLabel).not.toBe('');
-    expect(
-      extractMergeRevise(content, [
-        { header: card.questions[0]?.header ?? '', choices: [reviseLabel] },
-      ]),
-    ).toEqual({ sessionId: 'sess_box', feedback: null });
-    expect(
-      extractMergeRevise(content, [
-        { header: card.questions[0]?.header ?? '', text: `${reviseLabel}：把按钮改成蓝色` },
-      ]),
-    ).toEqual({ sessionId: 'sess_box', feedback: '把按钮改成蓝色' });
+    const header = card.questions[0]?.header ?? '';
+    expect(isReviseAnswer(content, { header, text: `${reviseLabel}：把按钮改成蓝色` })).toBe(true);
+    expect(isReviseAnswer(content, { header, text: '把按钮改成蓝色' })).toBe(false);
   });
 
   test('direct owner message cancels live non-approval Worker ask_user card with superseded_by_message and preserves approval cards', async () => {

@@ -203,4 +203,18 @@ describe('question-answer-record protocol helpers', () => {
       }),
     ).toBe(true);
   });
+
+  it('on a merge card only the option that merges approves, whatever the words mention', () => {
+    const answered = (choice: string) =>
+      isMergeApprovalQuestionAnswer({
+        questions: [
+          { header: '合并确认', question: '要合并到 main 吗？', options: [{ label: '合并' }] },
+        ],
+        merge: { option: '合并' },
+        answers: [{ header: '合并确认', choices: [choice] }],
+      });
+    expect(answered('合并')).toBe(true);
+    expect(answered('这个怎么还停在待合并呀？')).toBe(false);
+    expect(answered('HTML 标签应该跟文字合并成一行')).toBe(false);
+  });
 });
