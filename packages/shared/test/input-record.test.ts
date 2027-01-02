@@ -9,6 +9,7 @@ import {
   shipClientMessageId,
   systemInputSourceOf,
 } from '../src/protocol/input-record.js';
+import { QUESTION_CANCEL_FOLLOWUP_PREFIX } from '../src/protocol/markers.js';
 
 describe('protocol/input-record', () => {
   it('identifies quota-continue origins and system input sources', () => {
@@ -70,5 +71,14 @@ describe('who wrote an input', () => {
     [null, undefined],
   ])('%j', (payload, sender) => {
     expect(inputSenderOf(payload)).toBe(sender);
+  });
+
+  it('a skipped question is told by Cairn, not by the owner (#9488)', () => {
+    expect(
+      inputSenderOf({
+        origin: { kind: 'user' },
+        clientMessageId: `${QUESTION_CANCEL_FOLLOWUP_PREFIX}ask-1`,
+      }),
+    ).toBe('system');
   });
 });
