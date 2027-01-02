@@ -31,29 +31,58 @@ describe("computer-control helpers", () => {
     expect(isLeaseRequiredError(new Error("network timeout"))).toBe(false);
   });
 
-  test("normalizeBrowserUrl matches Chrome omnibox URL vs Google search parsing and rejects unsafe schemes", () => {
+  test("normalizeBrowserUrl matches Chrome omnibox URL vs Google search classification", () => {
+    // Explicit valid URLs and domains
     expect(normalizeBrowserUrl("  example.com  ")).toBe("https://example.com/");
-    expect(normalizeBrowserUrl("localhost:3000/app")).toBe("http://localhost:3000/app");
-    expect(normalizeBrowserUrl("127.0.0.1:8080/health")).toBe("http://127.0.0.1:8080/health");
-    expect(normalizeBrowserUrl("[::1]:3000/app")).toBe("http://[::1]:3000/app");
+    expect(normalizeBrowserUrl("12306.cn")).toBe("https://12306.cn/");
+    expect(normalizeBrowserUrl("中文.cn")).toBe("https://xn--fiq228c.cn/");
     expect(normalizeBrowserUrl("http://mac-mini.tail-demo.example.com/path")).toBe(
       "http://mac-mini.tail-demo.example.com/path",
     );
     expect(normalizeBrowserUrl("https://github.com/cairn-workspace/cairn")).toBe(
       "https://github.com/cairn-workspace/cairn",
     );
+
+    // Real IPs, localhost, and explicit host:port
+    expect(normalizeBrowserUrl("localhost:3000/app")).toBe("http://localhost:3000/app");
+    expect(normalizeBrowserUrl("127.0.0.1:3000")).toBe("http://127.0.0.1:3000/");
+    expect(normalizeBrowserUrl("1.2.3.4")).toBe("http://1.2.3.4/");
+    expect(normalizeBrowserUrl("10.0.0.8:8000/v1")).toBe("http://10.0.0.8:8000/v1");
+    expect(normalizeBrowserUrl("[::1]:3000/app")).toBe("http://[::1]:3000/app");
+    expect(normalizeBrowserUrl("devbox:5173/dashboard")).toBe("http://devbox:5173/dashboard");
+
+    // Non-URL inputs search Google instead of resolving as 0.0.0.x or failing DNS
     expect(normalizeBrowserUrl("123")).toBe("https://www.google.com/search?q=123");
-    expect(normalizeBrowserUrl("123.45")).toBe("https://www.google.com/search?q=123.45");
+    expect(normalizeBrowserUrl("  123  ")).toBe("https://www.google.com/search?q=123");
+    expect(normalizeBrowserUrl("0")).toBe("https://www.google.com/search?q=0");
+    expect(normalizeBrowserUrl("3.14")).toBe("https://www.google.com/search?q=3.14");
+    expect(normalizeBrowserUrl("1.2")).toBe("https://www.google.com/search?q=1.2");
+    expect(normalizeBrowserUrl("1.2.3")).toBe("https://www.google.com/search?q=1.2.3");
     expect(normalizeBrowserUrl("999.999.999.999")).toBe("https://www.google.com/search?q=999.999.999.999");
+    expect(normalizeBrowserUrl("0177.0.0.1")).toBe("https://www.google.com/search?q=0177.0.0.1");
+    expect(normalizeBrowserUrl("0x7f000001")).toBe("https://www.google.com/search?q=0x7f000001");
     expect(normalizeBrowserUrl("hello")).toBe("https://www.google.com/search?q=hello");
-    expect(normalizeBrowserUrl("天气")).toBe("https://www.google.com/search?q=%E5%A4%A9%E6%B0%94");
-    expect(normalizeBrowserUrl("not a url")).toBe("https://www.google.com/search?q=not%20a%20url");
+    expect(normalizeBrowserUrl("not a url")).toBe("https://www.google.com/search?q=not+a+url");
+    expect(normalizeBrowserUrl("中文")).toBe("https://www.google.com/search?q=%E4%B8%AD%E6%96%87");
+    expect(normalizeBrowserUrl("今天 天气")).toBe(
+      "https://www.google.com/search?q=%E4%BB%8A%E5%A4%A9+%E5%A4%A9%E6%B0%94",
+    );
+    expect(normalizeBrowserUrl("site:github.com")).toBe("https://www.google.com/search?q=site%3Agithub.com");
+    expect(normalizeBrowserUrl("site:github.com cairn")).toBe(
+      "https://www.google.com/search?q=site%3Agithub.com+cairn",
+    );
     expect(normalizeBrowserUrl("user@example.com")).toBe("https://www.google.com/search?q=user%40example.com");
+    expect(normalizeBrowserUrl("v1.2")).toBe("https://www.google.com/search?q=v1.2");
+    expect(normalizeBrowserUrl("123:456")).toBe("https://www.google.com/search?q=123%3A456");
+
+    // Empty and disallowed schemes remain rejected
     expect(normalizeBrowserUrl("")).toBeNull();
     expect(normalizeBrowserUrl("   ")).toBeNull();
     expect(normalizeBrowserUrl("javascript:alert(1)")).toBeNull();
-    expect(normalizeBrowserUrl("javascript: alert(1)")).toBeNull();
     expect(normalizeBrowserUrl("ftp://example.com/file")).toBeNull();
+    expect(normalizeBrowserUrl("data:text/html,hi")).toBeNull();
+    expect(normalizeBrowserUrl("file:///etc/passwd")).toBeNull();
+    expect(normalizeBrowserUrl("http://")).toBeNull();
   });
 
   test("isBlankBrowserUrl identifies empty and new-tab pages only", () => {

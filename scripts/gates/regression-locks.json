@@ -85,5 +85,19 @@
     "issue": "#9184",
     "keeps": "The Ask User card floating over an expanded HTML preview stays open and selectable when hovering options outside the bottom composer",
     "tests": ["apps/nsh/test/conversation/AskUserOverHtmlHover.test.tsx"]
+  },
+  {
+    "issue": "#9394",
+    "keeps": "Browser address bar searches non-URL inputs via Google like Chrome",
+    "tests": ["apps/nsh/test/computer-control-interleaving.test.ts"],
+    "cases": ["normalizeBrowserUrl matches Chrome omnibox URL vs Google search classification"]
+  },
+  {
+    "issue": "#9394",
+    "keeps": "Browser toolbar searches non-URL inputs via Google and reveals tab close button on hover in the left icon slot",
+    "tests": ["apps/nsh/test/connectivity/ComputersPanel.test.tsx"],
+    "cases": [
+      "browser toolbar shows blank-page hint on fresh browser, validates URLs, and dispatches browser actions"
+    ]
   }
 ]

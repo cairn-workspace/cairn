@@ -389,6 +389,9 @@ ensure_disk_headroom() {
     fi
     if [[ -n "$gc_bin" ]]; then
       node "$gc_bin" --apply --cargo-only --repo-root "$REPO_DIR" --max-cargo-bytes "$CARGO_TARGET_MAX_BYTES" >&2 || true
+      if [[ -d "$HOME/.cargo/cairn-nsh-build" ]]; then
+        node "$gc_bin" --apply --cargo-only --build-dir "$HOME/.cargo/cairn-nsh-build" --repo-root "$REPO_DIR" --max-cargo-bytes "$CARGO_TARGET_MAX_BYTES" >&2 || true
+      fi
       avail_kb=$(free_kb_for_tmp || echo 0)
       [[ -z "$avail_kb" ]] && avail_kb=0
       if (( avail_kb < MIN_AUTO_GC_FREE_KB )); then
