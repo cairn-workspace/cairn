@@ -1,4 +1,4 @@
-import { MACHINE_API_ROUTES } from '@cairn/shared';
+import { MACHINE_API_ROUTES, type PrSubscriptionSpec } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -10,6 +10,10 @@ import {
 } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes/oar-streams.js';
 import { ingestExternalEventTrigger } from '../src/state/schedules/event-triggers.js';
+import {
+  evaluatePrSubscriptionEvent,
+  formatPrSubscriptionWakePrompt,
+} from '../src/state/schedules/pr-subscription.js';
 import { createScheduler } from '../src/state/schedules/scheduler.js';
 import {
   bootServer,
@@ -554,5 +558,72 @@ describe('PR subscriptions for comments, reviews, and failed checks (#7148)', ()
     expect(delRes.status).toBe(204);
     const afterDel = s.db.select().from(schedule).where(eq(schedule.id, sub2.id)).get();
     expect(afterDel).toBeUndefined();
+  });
+});
+
+describe('a watch for the merge says why there is none (#9444)', () => {
+  const spec = (events: PrSubscriptionSpec['events']): PrSubscriptionSpec => ({
+    prNumber: 42,
+    repo: 'acme/cairn',
+    events,
+    maxWakes: 5,
+    wakeCount: 0,
+    debounceMs: 15_000,
+  });
+  const judge = (events: PrSubscriptionSpec['events'], action: string, merged = false) =>
+    evaluatePrSubscriptionEvent(
+      spec(events),
+      'github.pull_request',
+      { action, pull_request: { number: 42, merged, title: 'T', head: { sha: 'abcdef12' } } },
+      {
+        source: 'github',
+        topic: 'github.pull_request',
+        deliveryId: `d-${action}`,
+        actor: null,
+        repository: 'acme/cairn',
+        projectIdHint: null,
+        labels: [],
+        title: 'T',
+        body: '',
+        text: '',
+        summary: null,
+      },
+      { at: 1_000 },
+    );
+
+  test.each([
+    ['conflict', 'It has a conflict with its base branch.', false, 15_000],
+    ['left_merge_queue', 'It left the merge queue without being merged.', false, 15_000],
+    ['closed', 'It was closed without being merged.', true, 0],
+  ])('%s is one fact', (action, body, terminal, debounceMs) => {
+    expect(judge(['merged'], action)).toMatchObject({
+      outcome: 'match',
+      terminal,
+      debounceMs,
+      item: { eventKind: 'blocked', body, headSha: 'abcdef12' },
+    });
+  });
+
+  test('a watch for something else stays quiet', () => {
+    expect(judge(['comment'], 'conflict')).toEqual({ outcome: 'ignore' });
+    expect(judge(['comment'], 'closed')).toEqual({ outcome: 'close' });
+    expect(judge(['merged'], 'closed', true)).toMatchObject({
+      item: { eventKind: 'merged' },
+      terminal: true,
+    });
+  });
+
+  test('the fact comes before a note that was written for the merge', () => {
+    const found = judge(['merged'], 'conflict');
+    if (found.outcome !== 'match') throw new Error('no match');
+    const text = formatPrSubscriptionWakePrompt(
+      'PR 42 landed, verify it',
+      spec(['merged']),
+      { kind: 'pr_subscription', terminal: false, events: [found.item] },
+      false,
+    );
+    expect(text).toBe(
+      'acme/cairn#42 is not merged:\n- It has a conflict with its base branch.\n\nNote left with this watch: PR 42 landed, verify it',
+    );
   });
 });

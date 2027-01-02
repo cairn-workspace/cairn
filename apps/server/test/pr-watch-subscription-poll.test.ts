@@ -126,6 +126,7 @@ function prPanelPayload(input: {
   merged?: boolean;
   headSha: string;
   title?: string;
+  mergeableState?: string;
 }) {
   return {
     state: input.state ?? 'open',
@@ -134,7 +135,7 @@ function prPanelPayload(input: {
     title: input.title ?? 'Upgrade watch tool',
     body: '',
     html_url: 'https://github.com/acme/cairn/pull/42',
-    mergeable_state: 'clean',
+    mergeable_state: input.mergeableState ?? 'clean',
     additions: 12,
     deletions: 3,
     head: { sha: input.headSha, ref: 'feat/watch' },
@@ -456,7 +457,7 @@ describe('webhook-less 60s pr-watch polling into prSubscription (#9148)', () => 
     ).toBeNull();
   });
 
-  test('polls merge-only watch(kind="pr") filter schedules and disables on closed-unmerged', async () => {
+  test('a Worker that waits for the merge hears once of each reason why the merge stopped (#9444)', async () => {
     const { s, machineId, token } = boot();
     const { workerId: mergedWorker } = await setupWorkerTask(s, machineId, {
       githubRepo: 'acme/cairn',
@@ -466,7 +467,6 @@ describe('webhook-less 60s pr-watch polling into prSubscription (#9148)', () => 
     });
     const sent = captureWorkerSends(s);
 
-    // Omitting events creates buildPrMergedTriggerSpec (filter-based schedule, not prSubscription).
     const mergeSub = (await (
       await postMachine(s, token, MACHINE_API_ROUTES.oarWatch, {
         action: 'create',
@@ -477,9 +477,7 @@ describe('webhook-less 60s pr-watch polling into prSubscription (#9148)', () => 
         repo: 'acme/cairn',
         note: 'PR 42 landed!',
       })
-    ).json()) as { id: string; triggerSpec: { prSubscription?: unknown; topic?: string } };
-    expect(mergeSub.triggerSpec.prSubscription).toBeUndefined();
-    expect(mergeSub.triggerSpec.topic).toBe('github.pull_request');
+    ).json()) as { id: string };
 
     const closeSub = (await (
       await postMachine(s, token, MACHINE_API_ROUTES.oarWatch, {
@@ -493,14 +491,14 @@ describe('webhook-less 60s pr-watch polling into prSubscription (#9148)', () => 
       })
     ).json()) as { id: string };
 
+    let first = prPanelPayload({ headSha: '1111aaaa', mergeableState: 'dirty' });
+    let second = prPanelPayload({ headSha: '2222bbbb' });
+    let queueEvents: unknown[] = [];
     const githubFetch: FetchLike = async (input) => {
       const url = typeof input === 'string' ? input : String(input);
-      if (url.includes('/pulls/42')) {
-        return jsonRes(prPanelPayload({ state: 'closed', merged: true, headSha: '1111aaaa' }));
-      }
-      if (url.includes('/pulls/43')) {
-        return jsonRes(prPanelPayload({ state: 'closed', merged: false, headSha: '2222bbbb' }));
-      }
+      if (url.includes('/issues/43/events')) return jsonRes(queueEvents);
+      if (url.includes('/pulls/42')) return jsonRes(first);
+      if (url.includes('/pulls/43')) return jsonRes(second);
       return jsonRes({ message: 'not found' }, 404);
     };
 
@@ -509,22 +507,54 @@ describe('webhook-less 60s pr-watch polling into prSubscription (#9148)', () => 
       { ...s.svc, oarWorkers: () => oarWorkerDispatchOf(s.ctx) },
       { tickMs: 60_000 },
     );
-    const now = Date.now() + 1_000;
-    await watcher.sweep(now);
-    await scheduler.tick(now);
+    let now = Date.now() + 1_000;
+    const minute = async () => {
+      now += 60_000;
+      await watcher.sweep(now);
+      await scheduler.tick(now + 20_000);
+    };
+    const enabled = (id: string) =>
+      s.db.select().from(schedule).where(eq(schedule.id, id)).get()?.enabled;
 
+    await minute();
+    await minute();
+    expect(sent.map((x) => x.sessionId)).toEqual([mergedWorker]);
+    expect(sent[0]?.text).toContain('acme/cairn#42 is not merged');
+    expect(sent[0]?.text).toContain('conflict with its base branch');
+    expect(enabled(mergeSub.id)).toBe(true);
+
+    // The push that resolves it is quiet; the next conflict is a new fact.
+    first = prPanelPayload({ headSha: '1111bbbb', mergeableState: 'clean' });
+    await minute();
     expect(sent).toHaveLength(1);
-    expect(sent[0]?.sessionId).toBe(mergedWorker);
-    expect(sent[0]?.text).toContain('PR 42 landed!');
-    expect(s.db.select().from(schedule).where(eq(schedule.id, mergeSub.id)).get()?.enabled).toBe(
-      false,
-    );
-    expect(s.db.select().from(schedule).where(eq(schedule.id, closeSub.id)).get()?.enabled).toBe(
-      false,
-    );
+    first = prPanelPayload({ headSha: '1111bbbb', mergeableState: 'dirty' });
+    await minute();
+    expect(sent).toHaveLength(2);
+
+    const at = (ms: number) => new Date(ms).toISOString();
+    queueEvents = [
+      { id: 1, event: 'added_to_merge_queue', created_at: at(now + 1_000) },
+      { id: 2, event: 'removed_from_merge_queue', created_at: at(now + 2_000) },
+    ];
+    await minute();
+    expect(sent).toHaveLength(2);
+    await minute();
+    await minute();
+    expect(sent).toHaveLength(3);
+    expect(sent[2]?.sessionId).toBe(closedWorker);
+    expect(sent[2]?.text).toContain('left the merge queue without being merged');
+
+    first = prPanelPayload({ state: 'closed', merged: true, headSha: '1111bbbb' });
+    second = prPanelPayload({ state: 'closed', merged: false, headSha: '2222bbbb' });
+    await minute();
+    await minute();
+    expect(sent).toHaveLength(5);
     expect(
-      s.db.select().from(schedule).where(eq(schedule.id, closeSub.id)).get()?.lastRunAt,
-    ).toBeNull();
+      sent.find((x) => x.text.includes('PR 42 landed!') && x.text.includes('was merged.')),
+    ).toBeDefined();
+    expect(sent.some((x) => x.text.includes('closed without being merged'))).toBe(true);
+    expect(enabled(mergeSub.id)).toBe(false);
+    expect(enabled(closeSub.id)).toBe(false);
   });
 
   test('wakes warm_idle worker in waiting_merge phase using the SAME sessionId (no defer forever, no new orphan session)', async () => {

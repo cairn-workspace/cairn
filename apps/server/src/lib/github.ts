@@ -12,6 +12,7 @@ export {
 export type {
   GithubCheckRun,
   GithubListPage,
+  GithubMergeQueueExit,
   GithubPrCommentItem,
   GithubPrReviewItem,
   GithubPullPanel,
@@ -19,6 +20,7 @@ export type {
 export {
   githubCommitCheckRuns,
   githubPullIssueComments,
+  githubPullLeftMergeQueue,
   githubPullPanel,
   githubPullReviewComments,
   githubPullReviews,
