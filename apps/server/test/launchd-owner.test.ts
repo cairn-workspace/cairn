@@ -126,15 +126,33 @@ describe('launchd server-owner.json lifecycle', () => {
     expect(JSON.parse(readFileSync(ownerFile, 'utf8'))).toEqual(replacement);
   });
 
-  test('non-launchd server does not write server-owner.json', async () => {
+  test('non-launchd server does not write server-owner.json but writes and cleans up server-url (#9455)', async () => {
     const booted = await boot({});
     await untilOnline(booted);
 
     const ownerFile = join(booted.home, 'server-owner.json');
+    const serverUrlFile = join(booted.home, 'server-url');
     expect(existsSync(ownerFile)).toBe(false);
+    expect(existsSync(serverUrlFile)).toBe(true);
+    expect(readFileSync(serverUrlFile, 'utf8').trim()).toBe(`http://127.0.0.1:${booted.port}`);
 
     booted.child.kill('SIGTERM');
     expect(await booted.exited).toBe(0);
     expect(existsSync(ownerFile)).toBe(false);
+    expect(existsSync(serverUrlFile)).toBe(false);
+  });
+
+  test('server does not remove server-url on SIGTERM when overwritten by another server (#9455)', async () => {
+    const booted = await boot({});
+    await untilOnline(booted);
+
+    const serverUrlFile = join(booted.home, 'server-url');
+    expect(existsSync(serverUrlFile)).toBe(true);
+    writeFileSync(serverUrlFile, 'http://127.0.0.1:49999\n', 'utf8');
+
+    booted.child.kill('SIGTERM');
+    expect(await booted.exited).toBe(0);
+    expect(existsSync(serverUrlFile)).toBe(true);
+    expect(readFileSync(serverUrlFile, 'utf8').trim()).toBe('http://127.0.0.1:49999');
   });
 });

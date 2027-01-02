@@ -4,12 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
-import {
-  ACCESS_TOKEN_FILE_NAME,
-  formatAccessTokenFile,
-  LOCAL_API_DIR_NAME,
-  LOCAL_API_URL_FILE,
-} from '@cairn/shared';
+import { ACCESS_TOKEN_FILE_NAME, formatAccessTokenFile, SERVER_URL_FILE_NAME } from '@cairn/shared';
 import { runTaskCliCommand } from '@cairn/shared/task-cli';
 import { serve } from '@hono/node-server';
 import { bootServer, type TestServer } from '../helpers.js';
@@ -131,15 +126,18 @@ export async function startCairnCliDriver(
   const ownsHomeDir = options.homeDir === undefined;
   const homeDir = options.homeDir ?? mkdtempSync(join(tmpdir(), 'cairn-cli-driver-'));
   const dataDir = join(homeDir, 'server');
-  const localApiDir = join(homeDir, LOCAL_API_DIR_NAME);
   assertEvalTraceAndIsolationInvariants({
     workDir: homeDir,
     hostHome: homedir(),
     traceSeqs: [],
-    touchedPaths: [homeDir, dataDir, localApiDir, join(homeDir, ACCESS_TOKEN_FILE_NAME)],
+    touchedPaths: [
+      homeDir,
+      dataDir,
+      join(homeDir, ACCESS_TOKEN_FILE_NAME),
+      join(homeDir, SERVER_URL_FILE_NAME),
+    ],
   });
   mkdirSync(dataDir, { recursive: true });
-  mkdirSync(localApiDir, { recursive: true });
 
   const authToken = options.authToken ?? randomBytes(32).toString('hex');
   writeFileSync(join(homeDir, ACCESS_TOKEN_FILE_NAME), formatAccessTokenFile(authToken), {
@@ -172,7 +170,7 @@ export async function startCairnCliDriver(
   const addr = httpServer.address() as AddressInfo;
   const host = `127.0.0.1:${addr.port}`;
   const baseUrl = `http://${host}`;
-  writeFileSync(join(localApiDir, LOCAL_API_URL_FILE), `${baseUrl}\n`, { mode: 0o600 });
+  writeFileSync(join(homeDir, SERVER_URL_FILE_NAME), `${baseUrl}\n`, { mode: 0o600 });
 
   const driverEnv: NodeJS.ProcessEnv = {
     HOME: homeDir,

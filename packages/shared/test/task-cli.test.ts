@@ -8,6 +8,7 @@ import { isTaskCliInvocation, runTaskCliCommand } from '../src/node/task-cli/ind
 import { parseOutputSchema, validateAgainstSchema } from '../src/node/task-cli/schema.js';
 import { resolveTaskTarget } from '../src/node/task-cli/target.js';
 import type { CairnApiOpDef } from '../src/protocol/client-api/index.js';
+import { formatServerConnectUrl, parseServerUrlFile } from '../src/tools/server-url-file.js';
 
 const tempDirs: string[] = [];
 
@@ -92,6 +93,54 @@ describe('resolveTaskTarget', () => {
       baseUrl: 'https://relay.example.com',
       token: 'tok_pair_123',
       relayKey: 'pub_abc',
+    });
+  });
+
+  test('ignores local-api/url and resolves server-url or default HTTP base (#9455)', () => {
+    const dir = makeTempDir('cairn-target-9455');
+    mkdirSync(join(dir, 'local-api'), { recursive: true });
+    writeFileSync(join(dir, 'local-api', 'url'), 'http://127.0.0.1:54321\n');
+
+    expect(resolveTaskTarget({ homeFlag: dir, env: {} })).toMatchObject({
+      transport: 'http',
+      baseUrl: 'http://127.0.0.1:8787',
+    });
+
+    writeFileSync(join(dir, 'server-url'), 'http://127.0.0.1:33557/\n');
+    expect(resolveTaskTarget({ homeFlag: dir, env: {} })).toMatchObject({
+      transport: 'http',
+      baseUrl: 'http://127.0.0.1:33557',
+    });
+
+    expect(
+      resolveTaskTarget({ homeFlag: dir, env: { CAIRN_SERVER: 'http://127.0.0.1:44444/' } }),
+    ).toMatchObject({
+      transport: 'http',
+      baseUrl: 'http://127.0.0.1:44444',
+    });
+  });
+
+  test('formatServerConnectUrl and parseServerUrlFile handle IPv4, wildcard, IPv6, and invalid values (#9455)', () => {
+    expect(formatServerConnectUrl('127.0.0.1', 8787)).toBe('http://127.0.0.1:8787');
+    expect(formatServerConnectUrl('0.0.0.0', 33557)).toBe('http://127.0.0.1:33557');
+    expect(formatServerConnectUrl('', 8787)).toBe('http://127.0.0.1:8787');
+    expect(formatServerConnectUrl('::', 8787)).toBe('http://[::1]:8787');
+    expect(formatServerConnectUrl('::1', 8787)).toBe('http://[::1]:8787');
+    expect(formatServerConnectUrl('fd00::1', 9000)).toBe('http://[fd00::1]:9000');
+
+    expect(parseServerUrlFile('http://127.0.0.1:33557/\n')).toBe('http://127.0.0.1:33557');
+    expect(parseServerUrlFile('https://cairn.local:8443/base/')).toBe(
+      'https://cairn.local:8443/base',
+    );
+    expect(parseServerUrlFile('')).toBeNull();
+    expect(parseServerUrlFile('not-a-url')).toBeNull();
+    expect(parseServerUrlFile('ftp://127.0.0.1:21')).toBeNull();
+
+    const dir = makeTempDir('cairn-target-invalid-9455');
+    writeFileSync(join(dir, 'server-url'), 'not-a-valid-url\n');
+    expect(resolveTaskTarget({ homeFlag: dir, env: {} })).toMatchObject({
+      transport: 'http',
+      baseUrl: 'http://127.0.0.1:8787',
     });
   });
 });
