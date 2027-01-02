@@ -311,8 +311,7 @@ export async function collectHandoffFacts(
     collapseWhitespace: true,
     preserveGoalOnOverflow: true,
   }).text;
-  let diffStat =
-    '(not read: run `git status` and `git diff --stat` in the workspace before anything else)';
+  let diffStat = DIFF_NOT_READ;
   const localPath =
     metadata?.workspace?.repoKind === 'local' ? metadata.workspace.localPath : undefined;
   if (localPath !== undefined && existsSync(localPath)) {
@@ -394,6 +393,10 @@ function handoffFramingFor(reason: HandoffResumeReason): {
     }
   }
 }
+
+/** The changes are on the runner, so the next run reads them itself. */
+export const DIFF_NOT_READ =
+  '(not read: run `git status` and `git diff --stat` in the workspace before anything else)';
 
 export function deterministicHandoffBrief(facts: HandoffFacts): string {
   const framing = handoffFramingFor(facts.reason);

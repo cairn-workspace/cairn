@@ -68,7 +68,7 @@ describe('a quota-parked task continues once', () => {
     const w = world();
     const deps = oarWorkerDispatchOf(w.s.ctx);
     const task = await w.dispatch({ prompt: 'task A' });
-    w.park({ ...w.s.svc, oarWorkers: () => deps } as never, task.workerSessionId);
+    w.park({ ...w.s.svc, oarWorkers: () => deps }, task.workerSessionId);
     w.s.db
       .update(machine)
       .set({
@@ -90,7 +90,7 @@ describe('a quota-parked task continues once', () => {
               ],
             },
           },
-        } as never,
+        },
       })
       .run();
     w.s.db
@@ -101,8 +101,7 @@ describe('a quota-parked task continues once', () => {
     const sent = await relayOarWorkerInput(deps, task.workerSessionId, {
       text: 'continue',
       clientMessageId: 'cm-continue',
-      origin: 'user',
-    } as never);
+    });
     expect(sent).toMatchObject({ ok: true });
     const waiting = deps.store
       .readAll(task.workerSessionId)

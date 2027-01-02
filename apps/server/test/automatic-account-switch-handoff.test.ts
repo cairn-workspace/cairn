@@ -142,13 +142,17 @@ describe('what the next account gets when a task runs out of quota', () => {
   test('the summary model of the running app writes the brief', async () => {
     const { s, store } = await stoppedByQuota(['sess-brief']);
     seedRoute(s, 'coordinator', { provider: 'antigravity', modelId: MODEL });
-    const runOneShot = vi.fn(async () => ({
+    const runOneShot = vi.fn(async (_request: { prompt: string }) => ({
       text: 'Removed the tidy-up page. Next: remove its strings and open the pull request.',
     }));
     Object.assign(s.ctx, { oarCoordinatorSupervisor: { runOneShot } });
     expect((await settle(s, store, 'sess-brief'))?.kind).toBe('switched');
     expect(runOneShot).toHaveBeenCalledWith(expect.objectContaining({ purpose: 'oar-handoff' }));
     expect(switchOf(store, 'sess-brief')?.summary).toContain('Next: remove its strings');
+    const prompt = runOneShot.mock.calls[0]?.[0].prompt;
+    expect(prompt).toContain('use no tools');
+    expect(prompt).toContain('The workspace changes are not known here.');
+    expect(prompt).toContain('git rm apps/nsh/src/TidyUp.tsx');
   });
 
   test('without a summary model the brief still names the commands that ran', async () => {
