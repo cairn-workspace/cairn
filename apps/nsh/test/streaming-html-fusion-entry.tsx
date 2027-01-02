@@ -51,7 +51,7 @@ const questionSession = createQuestionSession(
     ],
     answers: [],
     attachments: [
-      { attachmentId: "att-ask-html", key: "k-ask", label: "fusion-report.html", ext: "html" },
+      { attachmentId: "att-ask-md", key: "k-ask", label: "fusion-report.md", ext: "md" },
     ],
   },
   async () => {},

@@ -13,11 +13,13 @@ import {
   stagePointerDownFromMessage,
   stageScrollFromMessage,
 } from "../../lib/output-preview";
+import { isReportExpired } from "../../lib/request-error";
 import { notifyStageCanvasPress, notifyStageScroll } from "../../lib/stage-portal";
 import { APP_LINK_BRIDGE } from "../../lib/task-app";
 import { streamingWidgetHtml, widgetDocument } from "../../lib/widget";
-import { openDiagram, openWidget, showToast, widgetHeights } from "../../store/app-store";
+import { hostConfig, openDiagram, openWidget, pageHtml, showToast, widgetHeights } from "../../store/app-store";
 import { CopyButton } from "../../ui/copy-button";
+import { InlineErrorSlot } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { Skeleton } from "../../ui/loading";
 
@@ -58,6 +60,66 @@ export function PageView(props: {
         }}
         class="flex-1"
       />
+    </View>
+  );
+}
+
+/** A delivered page shown where it is talked about. It opens large from its bar; one that does not scroll in place opens from anywhere. */
+export function PageBlock(props: { file: { attachmentId: string; label: string }; maxHeight: number; scrollable: boolean; onOpen: () => void }) {
+  const html = signal<string | null>(null);
+  const failed = signal<"expired" | "failed" | null>(null);
+  const tries = signal(0);
+  const pageHeight = signal<number | null>(null);
+  effect(() => {
+    const host = hostConfig();
+    const { attachmentId, label } = props.file;
+    tries();
+    untracked(() => {
+      html.set(null);
+      failed.set(null);
+      pageHeight.set(null);
+    });
+    if (!host) return;
+    let live = true;
+    pageHtml(host, attachmentId, label).then(
+      (text) => live && html.set(text),
+      (err) => live && failed.set(isReportExpired(err) ? "expired" : "failed"),
+    );
+    cleanup(() => {
+      live = false;
+    });
+  });
+  const height = () => Math.min(props.maxHeight, pageHeight() ?? props.maxHeight);
+  return (
+    <View class="w-full">
+      <If
+        when={failed()}
+        else={
+          <View testID={`page-block-${props.file.attachmentId}`} class={BLOCK} style={{ borderCurve: "continuous" }}>
+            <BlockBar title={props.file.label} openTestID="page-block-open" onOpen={() => props.onOpen()} />
+            <View class="w-full border-t-[0.5px] border-foreground/[0.12]" style={{ height: height() }}>
+              <If when={html()} else={<View class="p-3.5"><Skeleton width="60%" height={14} /></View>}>
+                {(text) => <PageView testID="page-block-view" html={text()} scrollable={props.scrollable} onHeight={(next) => pageHeight.set(next)} />}
+              </If>
+              <If when={!props.scrollable}>
+                <Button
+                  testID="page-block-picture"
+                  accessibilityLabel={t("liveBlocks.openRight")}
+                  onPress={() => props.onOpen()}
+                  style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+                />
+              </If>
+            </View>
+          </View>
+        }
+      >
+        <InlineErrorSlot
+          testID="page-block-error"
+          compact
+          message={failed() === "expired" ? t("storePanels.reportExpired") : t("attachments.loadFailed", { label: props.file.label })}
+          onRetry={failed() === "expired" ? undefined : () => tries.update((n) => n + 1)}
+        />
+      </If>
     </View>
   );
 }

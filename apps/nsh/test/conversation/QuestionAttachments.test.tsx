@@ -140,6 +140,7 @@ test("multi-attachment strip expands +N overflow and Esc in MediaViewer never di
         { attachmentId: "att-2", key: "k-2", label: "spec-a.html", ext: "html" },
         { attachmentId: "att-3", key: "k-3", label: "spec-b.html", ext: "html" },
         { attachmentId: "att-4", key: "k-4", label: "notes.md", ext: "md" },
+        { attachmentId: "att-5", key: "k-5", label: "log.md", ext: "md" },
       ],
     },
     {
@@ -154,7 +155,7 @@ test("multi-attachment strip expands +N overflow and Esc in MediaViewer never di
   await app.waitFor("question-panel");
   await app.waitFor("id:question-panel >> question-attachments-more");
   expect(app.shows("question-attachments")).toBe(false);
-  expect(app.shows("id:question-panel >> question-attachment-att-4")).toBe(false);
+  expect(app.shows("id:question-panel >> question-attachment-att-5")).toBe(false);
   const panelTextBefore = app.layout("id:question-panel >> question-text");
   expectVerticallyInside(
     app.layout("id:question-panel >> question-attachments-more"),
@@ -163,13 +164,13 @@ test("multi-attachment strip expands +N overflow and Esc in MediaViewer never di
   );
 
   await app.press("id:question-panel >> question-attachments-more");
-  await app.waitFor("id:question-panel >> question-attachment-att-4");
+  await app.waitFor("id:question-panel >> question-attachment-att-5");
   expect(app.shows("id:question-panel >> question-attachments-more")).toBe(false);
   const panelTextAfter = app.layout("id:question-panel >> question-text");
   expectVerticallyInside(
-    app.layout("id:question-panel >> question-attachment-att-4"),
+    app.layout("id:question-panel >> question-attachment-att-5"),
     panelTextAfter,
-    "panel expanded att-4 chip",
+    "panel expanded att-5 chip",
   );
   await settleFrame();
   await app.screenshot("dist/nsh-screenshots/pr-7807-03-multi-expanded.png").catch(() => undefined);
@@ -264,6 +265,7 @@ test("collapsing QuestionPanel releases composer to send normal messages without
       ],
     },
     {
+      "GET *api/attachments/att-proto*": { status: 200, headers: { "content-type": "text/html" }, body: "<h1>Prototype</h1>" },
       "POST *questions/ask-1/answer": () => {
         answerCalls.push("answered");
         return { status: 200, body: { ok: true } };
@@ -276,18 +278,9 @@ test("collapsing QuestionPanel releases composer to send normal messages without
   );
 
   await app.waitFor("question-panel");
-  await app.waitFor("id:question-panel >> question-attachment-att-proto");
+  await app.waitFor("id:question-page-block >> page-block-att-proto");
   expect(app.shows("question-attachments")).toBe(false);
-  expect(app.count("question-attachment-att-proto")).toBe(2);
-  const panelTextBox = app.layout("id:question-panel >> question-text");
-  const panelProtoChip = app.layout("id:question-panel >> question-attachment-att-proto");
-  expectVerticallyInside(panelProtoChip, panelTextBox, "panel proto chip");
-  if (!(panelProtoChip!.x > panelTextBox!.x + 20 && panelProtoChip!.y <= panelTextBox!.y + 16)) {
-    throw new Error(
-      `expected proto chip inline on first line: chip=(${panelProtoChip!.x},${panelProtoChip!.y}) text=(${panelTextBox!.x},${panelTextBox!.y})`,
-    );
-  }
-  expect(panelProtoChip!.x > panelTextBox!.x + 20 && panelProtoChip!.y <= panelTextBox!.y + 16).toBe(true);
+  expect(app.shows("id:question-panel >> question-attachment-att-proto")).toBe(false);
   expect(app.shows("question-answer")).toBe(true);
   expect(app.shows("composer-send-btn")).toBe(false);
   await settleFrame();

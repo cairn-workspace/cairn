@@ -219,12 +219,11 @@ export function StageCoordinatorPortal() {
     );
   };
 
-  const { asked, question, activeQuestion } = createConversationFoot(() => ({
+  const { question, activeQuestion } = createConversationFoot(() => ({
     waiting:
       showsTargetMessages() && targetView().kind !== "worker"
         ? pendingQuestions(messages(), settledQuestions()).map((card) => ({ card, threadId: null }))
         : [],
-    quick: true,
     replies: [],
   }));
   const pendingNotesCount = () => pendingAttachments().filter((a) => Boolean(a.note)).length;
@@ -450,8 +449,7 @@ export function StageCoordinatorPortal() {
       canSend: untracked(canSend),
       running: untracked(targetRunning),
       sending: untracked(sendingMessage),
-      question: Boolean(untracked(asked)?.quick) ? (untracked(asked)?.session ?? null) : null,
-      quickQuestion: Boolean(untracked(asked)?.quick),
+      questionWaiting: untracked(question) !== null,
       quote: untracked(quotedSnippet),
       voice,
       mode,
@@ -461,7 +459,7 @@ export function StageCoordinatorPortal() {
     });
   };
 
-  const needsYou = () => asked() !== null;
+  const needsYou = () => question() !== null;
   const compactLabel = () => {
     if (needsYou()) return t("stagePortal.compactNeedsYou");
     if (targetRunning()) return t("stagePortal.compactRunning");

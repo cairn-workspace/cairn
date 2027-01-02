@@ -398,10 +398,9 @@ test("Ask User card stays interactive while hovering options over expanded HTML 
   await app.waitFor("question-panel");
   await app.scroll("conversation-scroll", -2000);
   await app.wait(settleMs(200));
-  await app.waitFor("page-card-eval-report");
-  await app.press("page-card-eval-report");
+  await app.waitFor("page-block-eval-report");
+  await app.press("id:page-block-eval-report >> page-block-open");
   await app.waitFor("sandbox-webview");
-  await app.press("right-expand-btn");
   await app.waitFor("stage-portal-compact-pill");
   await app.waitFor("stage-portal-needs-you-dot");
   await app.wait(holdMs(500));

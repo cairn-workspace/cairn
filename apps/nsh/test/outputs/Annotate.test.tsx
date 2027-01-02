@@ -65,9 +65,11 @@ const boot = async (over: Record<string, (request: StubRequest) => StubResponse>
       ...over,
     },
   });
-  await app.waitFor("page-card-page-1");
-  await app.press("page-card-page-1");
+  await app.waitFor("page-block-page-1");
+  await app.press("id:page-block-page-1 >> page-block-open");
   await app.waitFor("right-annotate-btn");
+  await app.press("right-expand-btn");
+  await app.waitUntil(() => !app.shows("stage-portal-root"));
   return { app, saw };
 };
 

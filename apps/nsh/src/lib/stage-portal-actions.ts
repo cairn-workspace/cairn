@@ -13,11 +13,6 @@ import {
   submitMessageToTarget,
 } from "../store/app-store";
 
-export interface StagePortalQuestionLike {
-  submit: (typed: string, attachments?: readonly string[]) => boolean;
-  collapsed?: () => boolean;
-}
-
 export interface StagePortalVoiceLike {
   consumeLastVoiceText: () => string | null;
 }
@@ -29,8 +24,7 @@ export function submitStagePortalDraft(input: {
   canSend: boolean;
   running: boolean;
   sending: boolean;
-  question: StagePortalQuestionLike | null;
-  quickQuestion: boolean;
+  questionWaiting: boolean;
   quote: { msgId: string; text: string } | null;
   voice: StagePortalVoiceLike;
   mode?: MessageArrival;
@@ -48,8 +42,7 @@ async function runSubmitStagePortalDraft(input: {
   canSend: boolean;
   running: boolean;
   sending: boolean;
-  question: StagePortalQuestionLike | null;
-  quickQuestion: boolean;
+  questionWaiting: boolean;
   quote: { msgId: string; text: string } | null;
   voice: StagePortalVoiceLike;
   mode?: MessageArrival;
@@ -57,12 +50,6 @@ async function runSubmitStagePortalDraft(input: {
   sendAndEmpty: (submit: () => Promise<boolean>) => Promise<boolean>;
   onBeforeSend?: () => void;
 }): Promise<boolean> {
-  const questionCollapsed = Boolean(input.question?.collapsed?.());
-  if (input.question && !questionCollapsed && (!input.quickQuestion || input.canSend)) {
-    if (!input.question.submit(input.words)) return false;
-    input.clearDraft();
-    return true;
-  }
   if (!input.canSend || input.sending) return false;
   const sideChat = parseSideChatCommand(input.words);
   if (sideChat.isSideChat) {
@@ -84,7 +71,7 @@ async function runSubmitStagePortalDraft(input: {
       body,
       arrival,
       replyState,
-      questionCollapsed ? { deferQuestions: true } : undefined,
+      input.questionWaiting ? { deferQuestions: true } : undefined,
     ),
   );
   if (

@@ -228,7 +228,7 @@ export function TaskThreadTab(props: { todoId: string; active?: boolean }) {
     return waiting.filter((one, at) => waiting.findIndex((other) => other.card.requestId === one.card.requestId) === at);
   };
   const foot = createConversationFoot(
-    () => ({ waiting: waitingQuestions(), quick: false, replies: [] }),
+    () => ({ waiting: waitingQuestions(), replies: [] }),
     async (requestId, answers) => {
       const ask = untracked(pendingApprovals).find((one) => one.requestId === requestId);
       const option = ask?.options.find((one) => one.label === answers[0]?.choices?.[0]);

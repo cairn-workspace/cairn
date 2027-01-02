@@ -41,8 +41,7 @@ test("a report removed after its task was archived says so when it is opened", a
       },
     },
   });
-  await app.waitFor("page-card-old-1");
-  await app.press("page-card-old-1");
-  await app.waitFor("任务归档已满 30 天，这份报告已清理");
+  await app.waitFor("text:任务归档已满 30 天，这份报告已清理");
+  expect(app.texts().join(" ")).not.toContain("重试");
   await captureStep(app, "report-expired", { settleFrames: 0 });
 });

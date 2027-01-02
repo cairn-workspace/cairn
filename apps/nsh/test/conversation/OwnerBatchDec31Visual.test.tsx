@@ -445,10 +445,9 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   // Capture HTML full-screen preview with AskUser tucked to the right-aligned liquid glass mini-pill
   await scrollToTopIfNeeded(app, "conversation-scroll", -2000);
   await app.wait(150);
-  await app.waitFor("page-card-spec-1");
-  await app.press("page-card-spec-1");
+  await app.waitFor("page-block-spec-1");
+  await app.press("id:page-block-spec-1 >> page-block-open");
   await app.waitFor("sandbox-webview");
-  await app.press("right-expand-btn");
   await app.waitFor("stage-portal-needs-you-dot");
   await app.press("stage-portal-compact-btn");
   await app.waitFor("stage-portal-composer");
@@ -482,10 +481,9 @@ test("Owner Dec 31 Round 2 visual verification across all modified Light-mode su
   // 3. HTML Smart Bottom Capsule (compact resting -> hover expanded unified composer without glued tab)
   await scrollToTopIfNeeded(app, "conversation-scroll", -2000);
   await app.wait(150);
-  await app.waitFor("page-card-spec-1");
-  await app.press("page-card-spec-1");
+  await app.waitFor("page-block-spec-1");
+  await app.press("id:page-block-spec-1 >> page-block-open");
   await app.waitFor("sandbox-webview");
-  await app.press("right-expand-btn");
   await app.waitFor("stage-portal-compact-pill");
   await captureStep(app, "04-html-pill-compact", { label: "HTML 预览静默透明原生胶囊", holdMs: stepHold(750) });
   record("HTML 放大预览", "默认静默透明单胶囊", "stage-portal-compact-pill", "open", "PASS · 无凸出顶部标签");

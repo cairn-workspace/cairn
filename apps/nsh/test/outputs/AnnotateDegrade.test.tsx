@@ -44,10 +44,12 @@ test("annotated page renders browsing and active states cleanly", async () => {
       "GET *api/teams/*/artifact-notes": () => ok([]),
     },
   });
-  await app.waitFor("page-card-page-1");
-  await app.press("page-card-page-1");
+  await app.waitFor("page-block-page-1");
+  await app.press("id:page-block-page-1 >> page-block-open");
   await app.waitFor("sandbox-webview");
   await app.waitFor("right-annotate-btn");
+  await app.press("right-expand-btn");
+  await app.waitUntil(() => !app.shows("stage-portal-root"));
   await app.screenshot("dist/nsh-screenshots/01-annotate-browsing-light.png").catch(() => undefined);
   await app.keyboard.press("mod+alt+3");
   await app.waitFor("annotate-hint");

@@ -48,13 +48,13 @@ test("A/B/C streaming HTML and tag fusion render continuously on native macOS", 
   await app.press("open-mention-att-inline");
   await app.wait(PACE_MS);
 
-  // Part B2: Ask User QuestionPanel fuses uncited .html attachment inline inside question-text.
+  // Part B2: Ask User QuestionPanel fuses uncited attachment inline inside question-text.
   await app.press("mode-b2");
   await app.waitFor("scene-b2");
-  await app.waitFor("question-attachment-att-ask-html");
+  await app.waitFor("question-attachment-att-ask-md");
   expect(app.shows("question-attachments")).toBe(false);
   const qBox = app.layout("question-text");
-  const chipBox = app.layout("question-attachment-att-ask-html");
+  const chipBox = app.layout("question-attachment-att-ask-md");
   expect(qBox).not.toBeNull();
   expect(chipBox).not.toBeNull();
   expect(chipBox!.y).toBeGreaterThanOrEqual(qBox!.y);
@@ -141,7 +141,7 @@ test("full app opens inline attachment chip alongside PageCard and runs inline R
     },
   });
 
-  await app.waitFor("page-card-att-page");
+  await app.waitFor("page-block-att-page");
   await app.waitFor("open-mention-att-inline");
   await app.waitFor("inline-reply-badge");
   await app.waitFor("reply-button-点我复制");
@@ -155,6 +155,6 @@ test("full app opens inline attachment chip alongside PageCard and runs inline R
   await app.waitFor("right-panel");
   await app.waitFor("sandbox-webview");
   await app.wait(800);
-  expect(app.shows("page-card-att-page")).toBe(true);
+  expect(app.shows("page-block-att-page")).toBe(true);
   await shoot(app, "07-app-dual-form-and-inline-preview");
 });

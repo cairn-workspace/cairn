@@ -1,7 +1,6 @@
-import { cleanup, computed, createMotion, effect, keymap, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../../i18n";
-import { evalReadOnly } from "../../lib/eval-readonly";
 import type { CairnTodo } from "../../api/types";
 import { mentionsAsText } from "../../lib/mentions";
 import {
@@ -18,8 +17,8 @@ import {
   questionAttachmentsForPrompt,
   questionAttachmentsUncitedAcrossCard,
   questionHasPerQuestionAttachments,
+  questionPage,
   questionUnboundCardAttachments,
-  quickAnswersOf,
   reviseOptionOf,
   splitTaskHeading,
 } from "../../lib/pending-question";
@@ -46,7 +45,9 @@ import {
   allTodos,
   answerQuestion,
   dismissQuestion,
+  enlargeQuestionPage,
   mediaViewer,
+  pageOpenInPanel,
   pendingAttachmentsFor,
   setPendingAttachmentsFor,
   showToast,
@@ -65,11 +66,11 @@ import { NativeTooltip } from "../../ui/native-tooltip";
 import { Tag } from "../../ui/primitives";
 import { openTask } from "../../ui/task-menu";
 import { FindableText, type TrailingQuestionAttachments } from "./ConversationFind";
+import { PageBlock } from "./LiveBlocks";
 import { QuestionReceiptCard } from "./QuestionReceipt";
 import { CardActionPill } from "../../ui/action-card";
 import { SheetButton } from "../../ui/settings-parts";
 import { SentMention } from "../../ui/mention-chip";
-import { ReplyChips } from "../../ui/reply-chips";
 import { Reveal, SmoothDockSwitch } from "../../ui/reveal";
 import { FILL, OPTION_ROW } from "../../ui/surface-tokens";
 import { questionWords, withLatinSpaces } from "../../lib/task-standing";
@@ -320,6 +321,11 @@ function PanelKeys(props: {
   onReturnToOptions?: () => void;
 }) {
   const scopeActive = () => isQuestionShortcutScopeActive(props.shortcutTargetKind);
+  const answer = () => {
+    if (mediaViewer() !== null || props.session.busy() || !scopeActive()) return;
+    if (props.onAnswer) props.onAnswer();
+    else props.session.submit("");
+  };
   cleanup(
     keymap.bind(
       {
@@ -327,11 +333,8 @@ function PanelKeys(props: {
           if (mediaViewer() !== null || !scopeActive()) return;
           props.session.dismiss();
         },
-        enter: () => {
-          if (mediaViewer() !== null || props.session.busy() || !scopeActive()) return;
-          if (props.onAnswer) props.onAnswer();
-          else props.session.submit("");
-        },
+        enter: answer,
+        "mod+enter": answer,
       },
       { when: "always" },
     ),
@@ -386,6 +389,7 @@ function OptionKeys(props: {
 }
 
 const ATTACHMENT_COLLAPSE_LIMIT = 3;
+const PAGE_HEIGHT = 300;
 
 function trailingQuestionAttachmentsOf(
   items: readonly QuestionAttachment[],
@@ -458,9 +462,13 @@ export function QuestionPanel(props: {
     const seen = new Set(own.map((a) => a.attachmentId));
     return [...own, ...card().attachments.filter((a) => !seen.has(a.attachmentId))];
   };
+  const page = () => {
+    const file = questionPage(card(), props.session.step());
+    return file && !pageOpenInPanel(file.attachmentId) ? file : null;
+  };
   const trailingAttachments = () =>
     trailingQuestionAttachmentsOf(
-      promptAttachmentList(),
+      promptAttachmentList().filter((file) => file.attachmentId !== page()?.attachmentId),
       expanded(),
       () => expandedFor.set(expandKey()),
     );
@@ -701,6 +709,20 @@ export function QuestionPanel(props: {
             class="text-[14px] leading-[23px] text-foreground"
           />
         </View>
+        </AppScroll>
+        <If when={page()}>
+          {(file) => (
+            <View testID="question-page-block" class="w-full px-2 pb-2.5">
+              <PageBlock
+                file={file()}
+                maxHeight={PAGE_HEIGHT}
+                scrollable
+                onOpen={() => void enlargeQuestionPage(card().requestId, file())}
+              />
+            </View>
+          )}
+        </If>
+        <AppScroll testID="question-notes-scroll" fadeEdges style={{ maxHeight: 200 }}>
         <If when={prompt().command}>
           {(command) => (
             <View class="mx-2 mb-2.5 rounded-[10px] bg-foreground/[0.06] px-3 py-2" style={{ borderCurve: "continuous" }}>
@@ -845,23 +867,6 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
   );
 }
 
-function SuggestedAnswers(props: { card: QuestionCard; session: QuestionSession | null; typing: boolean }) {
-  const answers = () => quickAnswersOf(props.card) ?? [];
-  return (
-    <ReplyChips
-      testID="suggested-answers"
-      itemID="suggested-answer"
-      label={t("question.suggested")}
-      replies={answers().map((answer) => answer.label)}
-      disabled={evalReadOnly() || !props.session || props.session.busy()}
-      keyed={!evalReadOnly() && !props.typing}
-      onPick={(index) => props.session?.pick(answers()[index]?.index ?? 0)}
-    />
-  );
-}
-
-const SETTLE_FADE_MS = 100;
-
 function receiptStatusLabel(card: QuestionCard): string {
   if (card.status === "answered") return t("question.answeredBadge");
   if (card.status === "pending") return t("question.pending");
@@ -886,25 +891,8 @@ function receiptOriginInfo(card: QuestionCard) {
   return { label: "", todo: null };
 }
 
-export function QuestionInConversation(props: { card: QuestionCard; session: QuestionSession | null; typing: boolean }) {
-  const quick = quickAnswersOf(props.card) !== null;
-  const settled = () => !quick || props.card.status !== "pending";
-  const asking = signal(!settled());
-  const buttons = createMotion({ initial: { opacity: 1 } });
-  effect(() => {
-    const done = settled();
-    untracked(() => {
-      if (!done) {
-        buttons.reset();
-        asking.set(true);
-        return;
-      }
-      if (!asking()) return;
-      void buttons.play({ keyframes: { opacity: [0] }, duration: SETTLE_FADE_MS, easing: "easeOut" }).then(({ finished }) => {
-        if (finished && settled()) asking.set(false);
-      });
-    });
-  });
+/** What the conversation keeps of a question; the panel above the message box asks it. */
+export function QuestionInConversation(props: { card: QuestionCard }) {
   const expandedFor = signal<string | null>(null);
   const trailingFor = (idx: number) => {
     const key = `${props.card.requestId}:${idx}`;
@@ -928,57 +916,31 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
   };
   const origin = () => receiptOriginInfo(props.card);
   return (
-    <If
-      when={settled()}
-      else={
-        <View class="w-full gap-2">
-          <Each of={props.card.questions} key={(q) => q.question}>
-            {(question, index) => (
-              <View testID="suggested-question" class="min-w-0 shrink">
-                <FindableText
-                  findKey={`question-${props.card.requestId}-${index()}`}
-                  plain={questionWords(question().question)}
-                  attachments={poolFor(question().attachments)}
-                  trailingAttachments={trailingFor(index())}
-                  class="text-[14px] leading-[23px] font-medium text-foreground"
-                />
-              </View>
-            )}
-          </Each>
-          <If when={asking()}>
-            <View style={{ opacity: buttons.opacity, pointerEvents: settled() ? "none" : "auto" }}>
-              <SuggestedAnswers card={props.card} session={props.session} typing={props.typing} />
-            </View>
-          </If>
-        </View>
-      }
-    >
-      <QuestionReceiptCard
-        testID={`question-receipt-${props.card.requestId}`}
-        toggleTestID={`question-receipt-toggle-${props.card.requestId}`}
-        originLabel={origin().label}
-        onOpenOrigin={origin().todo ? () => openTask(origin().todo!) : undefined}
-        statusLabel={receiptStatusLabel(props.card)}
-        answered={props.card.status === "answered"}
-        pending={props.card.status === "pending"}
-        items={props.card.questions.map((question, index) => {
-          const ans = props.card.answers[index];
-          const skipped = ans?.skipped === true;
-          const answered = props.card.status === "answered" && !skipped;
-          return {
-            key: `${props.card.requestId}-${index}`,
-            header: question.header,
-            question: question.question,
-            findKey: `question-${props.card.requestId}-${index}`,
-            attachments: poolFor(question.attachments),
-            trailingAttachments: trailingFor(index),
-            choices: answered ? ans?.choices : undefined,
-            answerText: answered ? (ans?.text ?? "") : skipped ? t("question.skippedBadge") : props.card.status === "pending" ? "" : outcomeOf(props.card, index),
-            answerAttachments: answered ? ans?.attachments : undefined,
-          };
-        })}
-      />
-    </If>
+    <QuestionReceiptCard
+      testID={`question-receipt-${props.card.requestId}`}
+      toggleTestID={`question-receipt-toggle-${props.card.requestId}`}
+      originLabel={origin().label}
+      onOpenOrigin={origin().todo ? () => openTask(origin().todo!) : undefined}
+      statusLabel={receiptStatusLabel(props.card)}
+      answered={props.card.status === "answered"}
+      pending={props.card.status === "pending"}
+      items={props.card.questions.map((question, index) => {
+        const ans = props.card.answers[index];
+        const skipped = ans?.skipped === true;
+        const answered = props.card.status === "answered" && !skipped;
+        return {
+          key: `${props.card.requestId}-${index}`,
+          header: question.header,
+          question: question.question,
+          findKey: `question-${props.card.requestId}-${index}`,
+          attachments: poolFor(question.attachments),
+          trailingAttachments: trailingFor(index),
+          choices: answered ? ans?.choices : undefined,
+          answerText: answered ? (ans?.text ?? "") : skipped ? t("question.skippedBadge") : props.card.status === "pending" ? "" : outcomeOf(props.card, index),
+          answerAttachments: answered ? ans?.attachments : undefined,
+        };
+      })}
+    />
   );
 }
 

@@ -1,4 +1,5 @@
 import { expect, test } from "nsh/test";
+import { assertZeroLayoutShift, captureLayoutSnapshot } from "../assert-layout-stability";
 import { open } from "../open-app";
 
 const said = (id: string, content: string) => ({ id, role: "assistant", content, createdAt: "2026-12-22T09:00:00.000Z" });
@@ -33,15 +34,14 @@ const start = async (messages: unknown[], pages: Record<string, unknown> = {}) =
 
 const PAGE = { status: 200, headers: { "content-type": "text/html" }, body: "<h1>ok</h1>" };
 
-test("a page is a card with a picture of it, always the same size, and opens on the right", async () => {
+test("a reply shows its page, and the page opens large", async () => {
   const app = await start([said("m1", page("old")), said("m2", page("new"))], { "GET *api/attachments/*": PAGE });
-  await app.waitFor("page-card-new");
-  expect(app.layout("page-card-new")!.height).toBe(236);
-  await app.waitFor("output-thumbnail-new");
-  expect(app.layout("page-card-new")!.height).toBe(236);
-  expect(app.layout("page-card-old")!.height).toBe(236);
-  await app.press("page-card-new");
+  await app.waitFor("page-block-new");
+  await app.waitFor("id:page-block-new >> page-block-view");
+  expect(app.layout("page-block-new")!.height).toBeLessThanOrEqual(400);
+  await app.press("id:page-block-new >> page-block-picture");
   await app.waitFor("sandbox-webview");
+  await app.waitFor("stage-portal-root");
 });
 
 test("several pages of one reply are file rows", async () => {
@@ -51,11 +51,18 @@ test("several pages of one reply are file rows", async () => {
   expect(app.shows("page-card-picture")).toBe(false);
 });
 
-test("a page that cannot be loaded keeps the size of its card", async () => {
+test("a page that cannot be loaded says so and can be tried again", async () => {
   const app = await start([said("m1", page("gone"))], { "GET *api/attachments/*": { status: 404, body: "" } });
-  await app.waitFor("page-card-gone");
-  expect(app.layout("page-card-gone")!.height).toBe(236);
-  expect(app.shows("output-thumbnail-gone")).toBe(false);
+  await app.waitFor("page-block-error");
+  await app.waitFor("重试");
+  expect(app.shows("page-block-gone")).toBe(false);
+  const around = { siblingTestIds: ["composer-input", "page-block-error"] };
+  const failed = captureLayoutSnapshot(app, around);
+  await app.press("重试");
+  await app.wait(400);
+  await app.waitFor("page-block-error");
+  await app.wait(400);
+  assertZeroLayoutShift(failed, captureLayoutSnapshot(app, around));
 });
 
 test("a diagram is drawn and opens on the right, one that cannot be drawn shows its source", async () => {

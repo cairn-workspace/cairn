@@ -81,7 +81,6 @@ export const zhCNProviders = {
   "question.skip": "不回答",
   "question.answer": "回答",
   "question.nextQuestion": "下一题",
-  "question.suggested": "建议的回答",
   "question.pending": "等你回答",
   "question.replaced": "已换成新的确认",
   "question.unanswered": "没有回答",
