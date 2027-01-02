@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { QUESTION_CANCEL_FOLLOWUP_PREFIX } from './markers.js';
 
 export const inputOriginSchema = z.object({
   kind: z.enum(['user', 'notification', 'automation']),
@@ -76,6 +77,7 @@ export function inputSenderOf(payload: unknown): InputSender | undefined {
   const { origin, clientMessageId } = payload as { origin?: unknown; clientMessageId?: unknown };
   const messageId = typeof clientMessageId === 'string' ? clientMessageId : '';
   if (isMainCatchUpClientMessageId(messageId)) return 'system';
+  if (messageId.startsWith(QUESTION_CANCEL_FOLLOWUP_PREFIX)) return 'system';
   if (typeof origin === 'string') {
     const sender = SENDER_OF_PLAIN_ORIGIN[origin.trim()];
     if (sender !== undefined) return sender;
