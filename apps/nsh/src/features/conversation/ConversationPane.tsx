@@ -629,13 +629,12 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
 
   const foot = createConversationFoot(() => ({
     waiting: waitingQuestions(),
-    quick: surfaceMode() === "chief",
     replies:
       activeView().kind === "worker"
         ? []
         : liveQuickReplies(messages(), { running: isRunningNow(), runningStepId: runningStepId() }),
   }));
-  const { asked, question, activeQuestion } = foot;
+  const { question, activeQuestion } = foot;
   const secretWanted = computed(() => (surfaceMode() === "worker" ? null : waitingSecret(messages())), {
     equals: (a, b) => a?.requestId === b?.requestId,
   });
@@ -696,7 +695,7 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     draftLength = length;
     if (pasted) queueMicrotask(keptFromSending);
   });
-  const thinkingAloud = () => liveStreamThinking() && !asked();
+  const thinkingAloud = () => liveStreamThinking() && !question();
   const cardShown = signal<QuestionSession | null>(null);
   const starting = () =>
     !messagesLoading() && (!messagesError() || messagesKept()) && visibleMessages().length === 0 && (connectionState() === "connected" || bootstrapData() !== null) && activeView().kind !== "worker";
@@ -737,14 +736,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
     }
   });
   const sendDraft = async (mode?: MessageArrival): Promise<boolean> => {
-    const waiting = asked();
-    if (waiting && waiting.quick && canSend()) {
-      if (waiting.session.submit(draft())) {
-        clearCurrentDraft();
-        return true;
-      }
-      return false;
-    }
     if (!canSend() || sendingMessage() || keptFromSending()) return false;
     const deferQuestions = Boolean(question());
     const quote = quotedSnippet();
@@ -951,7 +942,6 @@ export function ConversationPane(props: { bottomInset?: () => number } = {}) {
             leadsOn,
             awaitedReply,
             chiefWorkState,
-            asked,
             question,
             draft,
             onSecretView: (requestId, view) => {

@@ -418,7 +418,6 @@ export interface ConversationChiefTranscriptProps {
   leadsOn: (id: string) => boolean;
   awaitedReply: () => string | null;
   chiefWorkState: (id: string, steps: WorkStep[]) => TraceItem["state"];
-  asked: () => { session: QuestionSession; quick: boolean } | null;
   question: () => QuestionSession | null;
   draft: () => string;
   onSecretView: (requestId: string, view: ViewRef | null) => void;
@@ -510,8 +509,6 @@ function ConversationChiefTranscript(source: ConversationChiefTranscriptProps) {
     return (
       <QuestionInConversation
         card={card}
-        session={props.asked()?.session.card.requestId === card.requestId ? (props.asked()?.session ?? null) : null}
-        typing={props.draft().trim().length > 0}
       />
     );
   };
@@ -764,8 +761,6 @@ function ConversationChiefTranscript(source: ConversationChiefTranscriptProps) {
                             {(card) => (
                               <QuestionInConversation
                                 card={card()}
-                                session={props.asked()?.session.card.requestId === card().requestId ? (props.asked()?.session ?? null) : null}
-                                typing={props.draft().trim().length > 0}
                               />
                             )}
                           </If>

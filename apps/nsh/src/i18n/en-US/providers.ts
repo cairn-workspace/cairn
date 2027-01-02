@@ -83,7 +83,6 @@ export const enUSProviders: Record<keyof typeof zhCNProviders, string> = {
   "question.skip": "Skip",
   "question.answer": "Answer",
   "question.nextQuestion": "Next",
-  "question.suggested": "Suggested answer",
   "question.pending": "Waiting for your answer",
   "question.replaced": "Replaced by a newer prompt",
   "question.unanswered": "Unanswered",

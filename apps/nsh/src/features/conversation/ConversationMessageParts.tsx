@@ -607,8 +607,6 @@ export function OarRecordRow(props: {
         {(ask) => (
           <QuestionInConversation
             card={settledCard(approvalCard(ask(), t("approval.title")), settledQuestions().get(ask().requestId))}
-            session={null}
-            typing={false}
           />
         )}
       </If>

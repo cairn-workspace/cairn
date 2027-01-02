@@ -1,7 +1,6 @@
-import { cleanup, computed, createMotion, effect, keymap, signal, Text, untracked, View } from "nsh";
+import { cleanup, computed, effect, keymap, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { t } from "../../i18n";
-import { evalReadOnly } from "../../lib/eval-readonly";
 import type { CairnTodo } from "../../api/types";
 import { mentionsAsText } from "../../lib/mentions";
 import {
@@ -20,7 +19,6 @@ import {
   questionHasPerQuestionAttachments,
   questionPage,
   questionUnboundCardAttachments,
-  quickAnswersOf,
   reviseOptionOf,
   splitTaskHeading,
 } from "../../lib/pending-question";
@@ -73,7 +71,6 @@ import { QuestionReceiptCard } from "./QuestionReceipt";
 import { CardActionPill } from "../../ui/action-card";
 import { SheetButton } from "../../ui/settings-parts";
 import { SentMention } from "../../ui/mention-chip";
-import { ReplyChips } from "../../ui/reply-chips";
 import { Reveal, SmoothDockSwitch } from "../../ui/reveal";
 import { FILL, OPTION_ROW } from "../../ui/surface-tokens";
 import { questionWords, withLatinSpaces } from "../../lib/task-standing";
@@ -868,23 +865,6 @@ export function QuestionActions(props: { session: QuestionSession; onAnswer: () 
   );
 }
 
-function SuggestedAnswers(props: { card: QuestionCard; session: QuestionSession | null; typing: boolean }) {
-  const answers = () => quickAnswersOf(props.card) ?? [];
-  return (
-    <ReplyChips
-      testID="suggested-answers"
-      itemID="suggested-answer"
-      label={t("question.suggested")}
-      replies={answers().map((answer) => answer.label)}
-      disabled={evalReadOnly() || !props.session || props.session.busy()}
-      keyed={!evalReadOnly() && !props.typing}
-      onPick={(index) => props.session?.pick(answers()[index]?.index ?? 0)}
-    />
-  );
-}
-
-const SETTLE_FADE_MS = 100;
-
 function receiptStatusLabel(card: QuestionCard): string {
   if (card.status === "answered") return t("question.answeredBadge");
   if (card.status === "pending") return t("question.pending");
@@ -909,25 +889,8 @@ function receiptOriginInfo(card: QuestionCard) {
   return { label: "", todo: null };
 }
 
-export function QuestionInConversation(props: { card: QuestionCard; session: QuestionSession | null; typing: boolean }) {
-  const quick = quickAnswersOf(props.card) !== null;
-  const settled = () => !quick || props.card.status !== "pending";
-  const asking = signal(!settled());
-  const buttons = createMotion({ initial: { opacity: 1 } });
-  effect(() => {
-    const done = settled();
-    untracked(() => {
-      if (!done) {
-        buttons.reset();
-        asking.set(true);
-        return;
-      }
-      if (!asking()) return;
-      void buttons.play({ keyframes: { opacity: [0] }, duration: SETTLE_FADE_MS, easing: "easeOut" }).then(({ finished }) => {
-        if (finished && settled()) asking.set(false);
-      });
-    });
-  });
+/** What the conversation keeps of a question; the panel above the message box asks it. */
+export function QuestionInConversation(props: { card: QuestionCard }) {
   const expandedFor = signal<string | null>(null);
   const trailingFor = (idx: number) => {
     const key = `${props.card.requestId}:${idx}`;
@@ -951,57 +914,31 @@ export function QuestionInConversation(props: { card: QuestionCard; session: Que
   };
   const origin = () => receiptOriginInfo(props.card);
   return (
-    <If
-      when={settled()}
-      else={
-        <View class="w-full gap-2">
-          <Each of={props.card.questions} key={(q) => q.question}>
-            {(question, index) => (
-              <View testID="suggested-question" class="min-w-0 shrink">
-                <FindableText
-                  findKey={`question-${props.card.requestId}-${index()}`}
-                  plain={questionWords(question().question)}
-                  attachments={poolFor(question().attachments)}
-                  trailingAttachments={trailingFor(index())}
-                  class="text-[14px] leading-[23px] font-medium text-foreground"
-                />
-              </View>
-            )}
-          </Each>
-          <If when={asking()}>
-            <View style={{ opacity: buttons.opacity, pointerEvents: settled() ? "none" : "auto" }}>
-              <SuggestedAnswers card={props.card} session={props.session} typing={props.typing} />
-            </View>
-          </If>
-        </View>
-      }
-    >
-      <QuestionReceiptCard
-        testID={`question-receipt-${props.card.requestId}`}
-        toggleTestID={`question-receipt-toggle-${props.card.requestId}`}
-        originLabel={origin().label}
-        onOpenOrigin={origin().todo ? () => openTask(origin().todo!) : undefined}
-        statusLabel={receiptStatusLabel(props.card)}
-        answered={props.card.status === "answered"}
-        pending={props.card.status === "pending"}
-        items={props.card.questions.map((question, index) => {
-          const ans = props.card.answers[index];
-          const skipped = ans?.skipped === true;
-          const answered = props.card.status === "answered" && !skipped;
-          return {
-            key: `${props.card.requestId}-${index}`,
-            header: question.header,
-            question: question.question,
-            findKey: `question-${props.card.requestId}-${index}`,
-            attachments: poolFor(question.attachments),
-            trailingAttachments: trailingFor(index),
-            choices: answered ? ans?.choices : undefined,
-            answerText: answered ? (ans?.text ?? "") : skipped ? t("question.skippedBadge") : props.card.status === "pending" ? "" : outcomeOf(props.card, index),
-            answerAttachments: answered ? ans?.attachments : undefined,
-          };
-        })}
-      />
-    </If>
+    <QuestionReceiptCard
+      testID={`question-receipt-${props.card.requestId}`}
+      toggleTestID={`question-receipt-toggle-${props.card.requestId}`}
+      originLabel={origin().label}
+      onOpenOrigin={origin().todo ? () => openTask(origin().todo!) : undefined}
+      statusLabel={receiptStatusLabel(props.card)}
+      answered={props.card.status === "answered"}
+      pending={props.card.status === "pending"}
+      items={props.card.questions.map((question, index) => {
+        const ans = props.card.answers[index];
+        const skipped = ans?.skipped === true;
+        const answered = props.card.status === "answered" && !skipped;
+        return {
+          key: `${props.card.requestId}-${index}`,
+          header: question.header,
+          question: question.question,
+          findKey: `question-${props.card.requestId}-${index}`,
+          attachments: poolFor(question.attachments),
+          trailingAttachments: trailingFor(index),
+          choices: answered ? ans?.choices : undefined,
+          answerText: answered ? (ans?.text ?? "") : skipped ? t("question.skippedBadge") : props.card.status === "pending" ? "" : outcomeOf(props.card, index),
+          answerAttachments: answered ? ans?.attachments : undefined,
+        };
+      })}
+    />
   );
 }
 

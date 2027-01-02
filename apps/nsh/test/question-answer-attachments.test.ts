@@ -1,5 +1,4 @@
 import { expect, test } from "nsh/test";
-import { submitStagePortalDraft } from "../src/lib/stage-portal-actions";
 import {
   MAIN_ATTACHMENT_SCOPE,
   pendingAttachmentsFor,
@@ -142,50 +141,6 @@ test("sameQuestionCard compares answer attachments and createQuestionSession for
   expect(session.submit("")).toBe(true);
   expect(cleared).toBe(1);
   expect(delivered).toEqual([[{ header: "Reference", attachments: [IMG_TOKEN] }]]);
-});
-
-
-test("submitStagePortalDraft never steals or clears MAIN_ATTACHMENT_SCOPE when answering AskUser", async () => {
-  setPendingAttachmentsFor(MAIN_ATTACHMENT_SCOPE, [
-    {
-      id: "main-shot",
-      fileName: "main-shot.png",
-      mimeType: "image/png",
-      sizeBytes: 240,
-      uploading: false,
-      token: IMG_TOKEN_2,
-    },
-  ]);
-  const calls: Array<{ typed: string; attachments?: readonly string[] }> = [];
-  let clearedDraft = 0;
-  const session = {
-    collapsed: () => false,
-    submit: (typed: string, attachments?: readonly string[]) => {
-      calls.push({ typed, attachments });
-      return true;
-    },
-  };
-  const ok = await submitStagePortalDraft({
-    targetView: { kind: "coordinator" },
-    draftScope: "coordinator",
-    words: "合并到主干",
-    canSend: true,
-    running: false,
-    sending: false,
-    question: session,
-    quickQuestion: true,
-    quote: null,
-    voice: { consumeLastVoiceText: () => null },
-    clearDraft: () => {
-      clearedDraft += 1;
-    },
-    sendAndEmpty: async () => false,
-  });
-  expect(ok).toBe(true);
-  expect(calls).toEqual([{ typed: "合并到主干", attachments: undefined }]);
-  expect(clearedDraft).toBe(1);
-  expect(pendingAttachmentsFor(MAIN_ATTACHMENT_SCOPE).map((a) => a.id)).toEqual(["main-shot"]);
-  setPendingAttachmentsFor(MAIN_ATTACHMENT_SCOPE, []);
 });
 
 test("decoupled AskUser step attachment scopes never pollute main composer and survive prev/next until final submit", async () => {
