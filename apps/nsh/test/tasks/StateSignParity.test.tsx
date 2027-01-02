@@ -33,7 +33,7 @@ const made = (id: string, result: unknown, at: number) =>
   );
 
 test("needs-answer and result-ready signs share the same ring, stroke, and strength in the task list", async () => {
-  const ws = createFakeTeamWs();
+  const ws = createFakeTeamWs({});
   const messages = [
     say("u", "user", "Check task signs", 1000),
     say("a", "assistant", "Started two tasks.", 2000),
