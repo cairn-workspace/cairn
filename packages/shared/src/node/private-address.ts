@@ -33,6 +33,33 @@ function expandIpv6(address: string): number[] | null {
   return groups.length === 8 && groups.every((g) => Number.isFinite(g)) ? groups : null;
 }
 
+function ipv4FakeIp(a: number, b: number): boolean {
+  return a === 198 && (b === 18 || b === 19);
+}
+
+/**
+ * True for RFC 2544 benchmarking addresses (`198.18.0.0/15` and IPv4-mapped forms)
+ * used as virtual Fake-IP handles by TUN/transparent proxies such as Clash, Mihomo, and Surge.
+ */
+export function isFakeIpAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) {
+    const [a = 0, b = 0] = address.split('.').map(Number);
+    return ipv4FakeIp(a, b);
+  }
+  if (family === 6) {
+    const g = expandIpv6(address);
+    if (g === null) return false;
+    const embedded = (hi: number): boolean => ipv4FakeIp(hi >> 8, hi & 0xff);
+    const leadingZero = g.slice(0, 5).every((x) => x === 0);
+    if (leadingZero && g[5] === 0xffff) return embedded(g[6] ?? 0);
+    if (g.slice(0, 6).every((x) => x === 0)) return embedded(g[6] ?? 0);
+    if (g[0] === 0x64 && g[1] === 0xff9b) return embedded(g[6] ?? 0);
+    return false;
+  }
+  return false;
+}
+
 export function isPrivateAddress(address: string): boolean {
   const family = isIP(address);
   if (family === 4) {

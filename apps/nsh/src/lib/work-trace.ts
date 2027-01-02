@@ -421,6 +421,7 @@ export function groupOarRecords(records: OarStreamRecord[], active = false, prev
           text: checkout.reason || str(rec.payload.text) || "Workspace checkout failed",
         });
       } else if (checkout?.status === "ok" && checkout.branch.trim()) {
+        if (checkout.reused === true) continue;
         const normalizedBranch = checkout.branch.trim();
         if (seenCheckoutBranches.has(normalizedBranch)) continue;
         seenCheckoutBranches.add(normalizedBranch);

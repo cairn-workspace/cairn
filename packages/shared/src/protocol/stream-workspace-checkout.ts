@@ -8,6 +8,7 @@ export const workspaceCheckoutSchema = z.object({
   cwd: z.string().nullable(),
   status: z.enum(['ok', 'failed']),
   reason: z.string().nullable(),
+  reused: z.boolean().optional(),
 });
 export type WorkspaceCheckout = z.infer<typeof workspaceCheckoutSchema>;
 
@@ -22,7 +23,8 @@ export function formatWorkspaceCheckoutLine(checkout: WorkspaceCheckout): string
     return `Workspace checkout failed: branch=${checkout.branch}${base}${reason}`;
   }
   const cwd = checkout.cwd !== null && checkout.cwd !== '' ? ` cwd=${checkout.cwd}` : '';
-  return `Workspace checkout: branch=${checkout.branch}${base}${cwd}`;
+  const reused = checkout.reused === true ? ' reused=true' : '';
+  return `Workspace checkout: branch=${checkout.branch}${base}${cwd}${reused}`;
 }
 
 export function workspaceCheckoutStreamPayload(

@@ -107,7 +107,10 @@ export function taskCheckoutBranch(records: OarStreamRecord[]): string | null {
   for (const rec of records) {
     if (rec.kind !== "tool") continue;
     const checkout = workspaceCheckoutOfStreamPayload(rec.payload);
-    if (checkout?.status === "ok" && checkout.branch.trim()) return checkout.branch.trim();
+    if (checkout?.status === "ok" && checkout.branch.trim()) {
+      if (checkout.reused === true) continue;
+      return checkout.branch.trim();
+    }
     if (!fallback) {
       const receipt = gitReceiptOfStreamPayload(rec.payload);
       const branch = receipt?.branch?.trim();
