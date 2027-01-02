@@ -5,7 +5,6 @@ import {
   listEventDeliveryLogs,
   listTeamAutomationActivity,
 } from '../state/schedules/event-triggers.js';
-import { syncProjectTriggersFromRepo } from '../state/schedules/triggers-as-code.js';
 import type { AppContext } from '../system/context.js';
 import { integerQuery, optionalNumber, zodQuery } from './helpers.js';
 
@@ -44,21 +43,5 @@ export function createEventTriggerRoutes(ctx: AppContext) {
           limit: optionalNumber(q.limit) ?? 50,
         }),
       );
-    })
-    .post('/api/projects/:id/triggers/sync', (c) => {
-      const result = syncProjectTriggersFromRepo(
-        {
-          db: ctx.db,
-          hub: ctx.hub,
-          reposDir: ctx.reposDir,
-          workspacesDir: ctx.workspacesDir,
-        },
-        {
-          teamId: ctx.team.id,
-          projectId: c.req.param('id'),
-          createdBy: ctx.user.id,
-        },
-      );
-      return c.json(result);
     });
 }

@@ -130,7 +130,6 @@ export const enUSApps: Record<keyof typeof zhCNApps, string> = {
   "automations.group.code": "Code",
   "automations.group.work": "Work",
   "automations.group.local": "Local",
-  "automations.yamlBadge": "Repo YAML",
   "automations.webhookBadge": "Webhook",
   "automations.pageRule": "Rule",
   "automations.runsHeading": "Run history",

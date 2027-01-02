@@ -1,7 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseTriggerYamlFile } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { automationRun, chiefThread, project, schedule } from '../src/db/schema.js';
@@ -14,7 +13,6 @@ import {
   ingestExternalEventTrigger,
   listEventDeliveryLogs,
 } from '../src/state/schedules/event-triggers.js';
-import { syncProjectTriggersFromRepo } from '../src/state/schedules/triggers-as-code.js';
 import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];
@@ -359,92 +357,6 @@ describe('event triggers: GitHub, Slack, WeChat, Linear routing and filters', ()
       }),
     });
     expect(((await linearRes.json()) as { status: string }).status).toBe('routed');
-  });
-});
-
-describe('triggers-as-code (.cairn/triggers/*.yml)', () => {
-  test('parses valid trigger YAML and rejects invalid regex or missing fields', () => {
-    const ok = parseTriggerYamlFile(
-      [
-        'source: github',
-        'topic: github.issue',
-        'prompt: Fix labeled issue',
-        'rules:',
-        '  label: auto-fix',
-        '  from_users:',
-        '    - octocat',
-        '  exclude_contains:',
-        '    - draft',
-      ].join('\n'),
-      'auto-fix.yml',
-    );
-    expect(ok.ok).toBe(true);
-    if (ok.ok) {
-      expect(ok.trigger.source).toBe('github');
-      expect(ok.trigger.rules?.label).toBe('auto-fix');
-    }
-
-    const bad = parseTriggerYamlFile(
-      ['source: github', 'prompt: Bad regex', 'rules:', '  pattern: "(a+)+$"'].join('\n'),
-      'bad.yml',
-    );
-    expect(bad.ok).toBe(false);
-  });
-
-  test('syncs .cairn/triggers/*.yml into Server schedules and disables removed files', async () => {
-    const s = boot();
-    const repoDir = makeTempDir();
-    const triggersDir = join(repoDir, '.cairn', 'triggers');
-    mkdirSync(triggersDir, { recursive: true });
-    writeFileSync(
-      join(triggersDir, 'github-autofix.yml'),
-      [
-        'source: github',
-        'topic: github.issue',
-        'prompt: Investigate and fix issue',
-        'rules:',
-        '  label: auto-fix',
-      ].join('\n'),
-    );
-
-    const { projectId } = await setupProjectAndTodo(s, {
-      githubRepo: 'acme/cairn-sync',
-      localPath: repoDir,
-    });
-    insertProjectCoordinatorThread(s, projectId, 'thread-sync-1');
-
-    const first = syncProjectTriggersFromRepo(
-      { db: s.db, hub: s.hub },
-      { teamId: s.team.id, projectId, createdBy: s.user.id },
-    );
-    expect(first.created).toBe(1);
-    expect(first.updated).toBe(0);
-    expect(first.disabled).toBe(0);
-    expect(first.errors).toEqual([]);
-
-    writeFileSync(
-      join(triggersDir, 'github-autofix.yml'),
-      [
-        'source: github',
-        'topic: github.issue',
-        'prompt: Updated prompt for issue',
-        'rules:',
-        '  label: urgent-fix',
-      ].join('\n'),
-    );
-
-    const second = syncProjectTriggersFromRepo(
-      { db: s.db, hub: s.hub },
-      { teamId: s.team.id, projectId, createdBy: s.user.id },
-    );
-    expect(second.created).toBe(0);
-    expect(second.updated).toBe(1);
-
-    rmSync(join(triggersDir, 'github-autofix.yml'));
-    const thirdRes = await req(s.app, 'POST', `/api/projects/${projectId}/triggers/sync`, {});
-    expect(thirdRes.status).toBe(200);
-    const third = (await thirdRes.json()) as { disabled: number };
-    expect(third.disabled).toBe(1);
   });
 });
 

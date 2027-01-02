@@ -48,10 +48,6 @@ export const teamWebSearchPath = (teamId: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/web-search`;
 export const teamTopModelsPath = (teamId: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/top-models`;
-export const teamTopModelsOrganizePath = (teamId: string) =>
-  `/api/teams/${enc(teamId, 'teamId')}/top-models/organize`;
-export const teamTopModelsOrganizeStatusPath = (teamId: string) =>
-  `/api/teams/${enc(teamId, 'teamId')}/top-models/organize/status`;
 export const teamTopModelsSettingsPath = (teamId: string) =>
   `/api/teams/${enc(teamId, 'teamId')}/top-models/settings`;
 export const machineAccountsPath = (teamId: string, machineId: string) =>
@@ -138,8 +134,6 @@ export const schedulesActivityPath = (opts?: {
     ['status', opts?.status],
     ['limit', opts?.limit],
   ]);
-export const projectTriggersSyncPath = (projectId: string) =>
-  `/api/projects/${enc(projectId, 'projectId')}/triggers/sync`;
 export const teamGithubConnectionPath = (teamId: string, opts?: { refresh?: boolean }) =>
   appendQuery(`/api/teams/${enc(teamId, 'teamId')}/github/connection`, [
     ['refresh', opts?.refresh ? '1' : undefined],

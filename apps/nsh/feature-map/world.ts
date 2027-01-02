@@ -469,7 +469,6 @@ const DESKTOP = {
     [`GET ${BRIDGE}/host/tray`]: ok(TRAY),
     [`GET ${BRIDGE}/host/events`]: ok(""),
     [`GET ${BRIDGE}/host/awake`]: ok({ mode: "off", runnerActive: true, active: false, keepAwake: "system" }),
-    [`GET ${BRIDGE}/host/macos-unlock`]: ok({ supported: true, enabled: false, username: null, defaultUsername: "alex" }),
     [`POST ${BRIDGE}/host/presence/window`]: ok({}),
   },
 };

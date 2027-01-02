@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  patchTopModelsSettingsBodySchema,
   putTopModelsBodySchema,
   roleNoteSourceSchema,
   topModelSchema,
-  topModelsOrganizeJobSummarySchema,
   topModelsSchema,
 } from '../src/models/top-models.js';
 import { ROLE_NOTE_MAX, ROLE_TAGS_MAX } from '../src/protocol/common.js';
@@ -78,43 +76,7 @@ describe('top-models', () => {
     }
   });
 
-  it('validates organize job summaries, strict settings patch, and putTopModelsBodySchema', () => {
-    expect(
-      topModelsOrganizeJobSummarySchema.parse({
-        jobId: 'job-1',
-        status: 'completed',
-        trigger: 'periodic',
-        startedAt: 1_700_000_000_000,
-        finishedAt: 1_700_000_005_000,
-        count: 3,
-        models: [{ provider: 'anthropic', modelId: 'claude-sonnet-4-6', thinkingLevel: null }],
-        updatedAt: null,
-        unverifiedCount: 0,
-        cacheHits: 2,
-        webLookups: 1,
-        skippedUnchanged: false,
-      }),
-    ).toMatchObject({ jobId: 'job-1', status: 'completed', trigger: 'periodic' });
-
-    for (const invalidJob of [
-      { jobId: '', status: 'running', trigger: 'manual', startedAt: 0 },
-      { jobId: 'j'.repeat(129), status: 'running', trigger: 'manual', startedAt: 0 },
-      { jobId: 'j1', status: 'cancelled', trigger: 'manual', startedAt: 0 },
-      { jobId: 'j1', status: 'running', trigger: 'cron', startedAt: 0 },
-      { jobId: 'j1', status: 'running', trigger: 'manual', startedAt: -1 },
-      { jobId: 'j1', status: 'failed', trigger: 'manual', startedAt: 0, error: 'e'.repeat(1001) },
-      { jobId: 'j1', status: 'failed', trigger: 'manual', startedAt: 0, code: 'c'.repeat(129) },
-    ]) {
-      expect(topModelsOrganizeJobSummarySchema.safeParse(invalidJob).success).toBe(false);
-    }
-
-    expect(patchTopModelsSettingsBodySchema.parse({ autoOrganize: true })).toEqual({
-      autoOrganize: true,
-    });
-    expect(
-      patchTopModelsSettingsBodySchema.safeParse({ autoOrganize: true, extra: 1 }).success,
-    ).toBe(false);
-
+  it('validates putTopModelsBodySchema', () => {
     expect(
       putTopModelsBodySchema.parse({
         models: [{ provider: 'openai', modelId: 'gpt-5', thinkingLevel: null }],

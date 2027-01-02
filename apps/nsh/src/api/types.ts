@@ -705,8 +705,6 @@ export interface CairnSchedule {
   thread: { title: string; projectName: string } | null;
   webhookUrl?: string | null;
   webhookToken?: string | null;
-  sourceKind?: string | null;
-  sourceFile?: string | null;
   modelChoice?: { provider: string; modelId: string; thinkingLevel: string | null } | null;
   reportThreadId?: string | null;
   maxRunMs?: number | null;

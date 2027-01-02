@@ -4,7 +4,7 @@ import { open } from "../open-app";
 
 const RUNS = [
   { id: "run-hook", scheduleId: "s-hook", triggerKind: "webhook", status: "failed", error: "HMAC signature mismatch (401)", precheckOutput: null, createdAt: 1_800_000_002_000 },
-  { id: "run-yaml", scheduleId: "s-yaml", triggerKind: "schedule", status: "completed", error: null, precheckOutput: null, createdAt: 1_800_000_001_000 },
+  { id: "run-monthly", scheduleId: "s-monthly", triggerKind: "schedule", status: "completed", error: null, precheckOutput: null, createdAt: 1_800_000_001_000 },
 ];
 
 async function startAutomationsApp() {
@@ -31,12 +31,12 @@ async function startAutomationsApp() {
         status: 200,
         body: [
           {
-            id: "s-yaml",
+            id: "s-monthly",
             projectId: "p1",
             todoId: null,
             chiefThreadId: "chief-1",
             kind: "cron",
-            cron: "0 9 * * 1-5",
+            cron: "0 9 1-7 */3 1",
             prompt: "Review nightly CI regressions",
             enabled: true,
             at: null,
@@ -45,8 +45,6 @@ async function startAutomationsApp() {
             lastRunAt: null,
             lastRunStatus: null,
             pausedReason: null,
-            sourceKind: "repo_yaml",
-            sourceFile: ".cairn/triggers/nightly.yml",
             todo: null,
             thread: { title: "cairn", projectName: "cairn" },
           },
@@ -98,7 +96,7 @@ async function startAutomationsApp() {
   await app.waitFor("settings-nav-automations");
   await app.press("settings-nav-automations");
   await app.waitFor("settings-automations-section");
-  await app.waitFor("automation-row-s-yaml");
+  await app.waitFor("automation-row-s-monthly");
   return app;
 }
 
@@ -110,7 +108,7 @@ test("the list has no ledger tab and no repo sync, and each automation opens its
   await app.press("automation-open-s-hook");
   await app.press("automation-page-runs");
   await app.waitFor("automation-run-run-hook");
-  expect(app.shows("automation-run-run-yaml")).toBe(false);
+  expect(app.shows("automation-run-run-monthly")).toBe(false);
   await app.press("automation-run-toggle-run-hook");
   await app.waitFor("automation-run-detail-run-hook");
   expect(app.texts().join(" ")).toContain("HMAC signature mismatch");
@@ -119,10 +117,10 @@ test("the list has no ledger tab and no repo sync, and each automation opens its
   await app.waitFor("automation-webhook-receipt");
 });
 
-test("an automation kept in a repository file opens its runs and nothing to edit", async () => {
+test("an automation whose times the form cannot show opens its runs and nothing to edit", async () => {
   const app = await startAutomationsApp();
-  await app.press("automation-open-s-yaml");
-  await app.waitFor("automation-run-run-yaml");
+  await app.press("automation-open-s-monthly");
+  await app.waitFor("automation-run-run-monthly");
   expect(app.shows("automation-run-run-hook")).toBe(false);
   expect(app.shows("automation-prompt")).toBe(false);
   expect(app.shows("automation-sheet-confirm")).toBe(false);

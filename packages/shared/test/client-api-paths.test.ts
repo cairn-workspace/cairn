@@ -87,7 +87,6 @@ describe('client-api SSOT path builders', () => {
     expect(api.schedulesActivityPath({ projectId: 'p1', status: 'failed', limit: 20 })).toBe(
       '/api/schedules/activity?projectId=p1&status=failed&limit=20',
     );
-    expect(api.projectTriggersSyncPath('p1')).toBe('/api/projects/p1/triggers/sync');
     expect(api.teamMcpConnectorsPath('t1')).toBe('/api/teams/t1/mcp-connectors');
     expect(api.teamMcpConnectorPath('t1', 'c1')).toBe('/api/teams/t1/mcp-connectors/c1');
     expect(api.teamMcpGithubDevicePath('t1', 'a1')).toBe(
