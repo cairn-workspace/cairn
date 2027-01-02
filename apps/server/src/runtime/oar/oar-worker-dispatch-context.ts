@@ -19,7 +19,6 @@ import {
 import { OarStreamStore } from './oar-stream-store.js';
 import type { OarWorkerDispatchDeps } from './oar-worker-dispatch.js';
 import type { TestMergeHub } from './oar-worker-dispatch-deps.js';
-import { createWorkerForkSummarizer } from './worker-compaction.js';
 
 export interface OarWorkerDispatchContext {
   db: Db;
@@ -88,7 +87,6 @@ export function oarHandoffDepsOf(
     teamId: ctx.team.id,
     hub: ctx.hub,
     user: ctx.user,
-    forkSummarize: createWorkerForkSummarizer({ resolveTarget: async () => null }),
     summarize: handoffSummarizerOf(ctx),
     ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
   };

@@ -17,6 +17,18 @@ describe('replies tail of a Coordinator answer', () => {
     });
   });
 
+  it.each(['suggestedReplies', 'suggested_replies', 'Suggested-Replies', 'suggested replies'])(
+    'hides the tail under the name %s, whole and while it streams',
+    (name) => {
+      const text = `要不要派单？\n\n<${name}>["两件都派单做","都先不动"]</${name}>`;
+      const expected = { visible: '要不要派单？\n\n', replies: ['两件都派单做', '都先不动'] };
+      expect(read(text, 500)).toEqual(expected);
+      expect(read(text)).toEqual(expected);
+      const reader = createRepliesTailReader();
+      expect([...text].map((char) => reader.push(char)).join('')).toBe('要不要派单？\n\n');
+    },
+  );
+
   it('never shows a character of the tag while it streams', () => {
     const reader = createRepliesTailReader();
     const shown = [...'好。<replies>["继续"]</replies>'].map((char) => reader.push(char)).join('');

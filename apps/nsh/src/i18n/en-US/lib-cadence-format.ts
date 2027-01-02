@@ -125,6 +125,7 @@ export const enUSLibCadenceFormat: Record<keyof typeof zhCNLibCadenceFormat, str
   "format.durationMinutes": "{count}m",
   "format.durationDaysHours": "{days}d {hours}h",
   "format.durationHoursMinutes": "{hours}h {minutes}m",
+  "format.waitMomentWithRemaining": "{moment} ({remaining} left)",
   "format.resetsAtTime": "Resets at {time}",
   "format.resetsAtWeekday": "Resets {weekday} {time}",
   "format.resetsAtDate": "Resets {date}, {time}",
