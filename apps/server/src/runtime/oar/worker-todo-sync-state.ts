@@ -1,10 +1,14 @@
 import {
   type GitReceipt,
   gitReceiptOfStreamPayload,
+  inputOriginSchema,
+  inputRepeatFilter,
+  isQuotaContinueOrigin,
   type OarSessionStatus,
   parseWorkerHandBack,
   redactSecrets,
   type StreamRecord,
+  SYSTEM_INPUT,
   stripWorkerHandBackLines,
   type TaskShip,
   type TodoRecord,
@@ -365,6 +369,63 @@ export interface SurfacedDeliverable {
 export interface SurfacedSessionAttachments {
   readonly deliverables: SurfacedDeliverable[];
   readonly latestCreatedAt: number | null;
+}
+
+function isAutomationClientMessageId(clientMessageId: unknown): boolean {
+  return (
+    typeof clientMessageId === 'string' &&
+    (clientMessageId.startsWith('schedule-') || clientMessageId.startsWith('pr-autofix-'))
+  );
+}
+
+function isAutomationUserPayload(payload: unknown): boolean {
+  if (typeof payload !== 'object' || payload === null) return false;
+  const record = payload as { origin?: unknown; clientMessageId?: unknown };
+  if (isAutomationClientMessageId(record.clientMessageId)) return true;
+  const parsed = inputOriginSchema.safeParse(record.origin);
+  if (parsed.success) {
+    return (
+      parsed.data.kind === 'automation' &&
+      !isQuotaContinueOrigin(parsed.data) &&
+      parsed.data.source !== SYSTEM_INPUT.mainCatchUp.source &&
+      parsed.data.source !== SYSTEM_INPUT.worktreeBoundary.source
+    );
+  }
+  return false;
+}
+
+export function isAutomationStartedTurn(
+  records: readonly StreamRecord[],
+  targetRunEpoch?: number,
+  dispatchClientMessageId?: string | null,
+): boolean {
+  const scoped = recordsForEpoch(records, targetRunEpoch);
+  const isRepeat = inputRepeatFilter();
+  let lastTurnInput: Record<string, unknown> | null = null;
+  for (const rec of scoped) {
+    if (rec.kind !== 'user') continue;
+    if (isRepeat(rec.payload)) continue;
+    const payload =
+      typeof rec.payload === 'object' && rec.payload !== null
+        ? (rec.payload as Record<string, unknown>)
+        : null;
+    if (payload === null) continue;
+    if (
+      payload.event === 'user_message' &&
+      payload.origin === undefined &&
+      payload.clientMessageId === undefined
+    ) {
+      continue;
+    }
+    lastTurnInput = payload;
+  }
+  if (lastTurnInput !== null) {
+    return isAutomationUserPayload(lastTurnInput);
+  }
+  return (
+    (targetRunEpoch === undefined || targetRunEpoch <= 1) &&
+    isAutomationClientMessageId(dispatchClientMessageId)
+  );
 }
 
 export function ownerFollowupTextOf(
