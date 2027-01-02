@@ -38,6 +38,15 @@ const WORKER_NOTE_2 = [
   "- **监听**：PR watch `EzU-pqr3joaZbZMQKE8Lr` 已生效，收到 CI 结果或合入通知后立即继续跟进。",
 ].join("\n");
 
+const FAILED_WAKE = [
+  "Scheduled follow-up you set earlier:",
+  "",
+  "等 CI 全绿并合入 main 后汇报。",
+  "",
+  "Failed checks on cairn-workspace/cairn#9012:",
+  "- ops-tests: failure on commit 21b8e9ca8b0b",
+].join("\n");
+
 const rec = (globalSeq: number, offsetMs: number, kind: string, payload: Record<string, unknown>) => ({
   sessionId: "ws-pr",
   runEpoch: 1,
@@ -82,6 +91,9 @@ const WORKER_RECORDS = [
     output: "queued",
   }),
   rec(18, 13_000, "lifecycle", { event: "turn_ended" }),
+  rec(19, 60_000, "user", { text: FAILED_WAKE, clientMessageId: "schedule-w-pr-1", origin: { kind: "automation", source: "schedule" } }),
+  rec(20, 70_000, "assistant", { text: "少一张对比图，已补上并推送，检查重新跑起来了。" }),
+  rec(21, 71_000, "lifecycle", { event: "turn_ended" }),
 ];
 
 const TODOS = [
@@ -268,7 +280,7 @@ test("renders escaped mark cleanly with hand-drawn marker and displays truthful 
   await app.wait(300);
 
   const panelText = app.texts().join(" ");
-  expect(panelText).toContain("监听 PR #9012");
+  expect(panelText).toContain("等待 PR #9012 合并");
   expect(panelText).toContain("定时检查");
   await shoot(app, "02-watch-task-status");
 
@@ -283,8 +295,12 @@ test("renders escaped mark cleanly with hand-drawn marker and displays truthful 
     await app.wait(350);
   }
   const threadText = app.texts().join(" ");
-  expect(threadText).toContain("监听 PR #9012");
-  expect(threadText).toContain("触发后自动继续");
+  expect(threadText).toContain("等待 PR #9012 合并");
+  expect(threadText).not.toContain("触发后自动继续");
+  // The wait that ended keeps its place and says how it ended; the wait that goes on stands below it.
+  expect(threadText).toContain("PR #9012 的检查没通过");
+  expect(threadText).not.toContain("Failed checks on");
+  expect(app.layout("task-watch-notice")!.y).toBeGreaterThan(app.layout("text:PR #9012 的检查没通过")!.y);
   expect(threadText).toContain("已创建工作目录");
   expect(threadText).toContain("更新计划");
   expect(threadText).toContain("更新进度");

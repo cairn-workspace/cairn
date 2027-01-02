@@ -32,8 +32,8 @@ test("a row in the task list names its project and leaves out what its heading a
   expect(rowDetail(todo({ phase: "stopped", section: "stopped", lastRunAt: hourAgo }), "cairn")).toBe("cairn · 1 小时前");
 });
 
-test("waiting_merge renders git-merge sign, stuck conflict renders x-circle, and every task is in one of three groups", () => {
-  expect(signOf(todo({ phase: "waiting_merge", section: "needs_input" }))).toEqual({ state: "git-merge", tone: "waiting" });
+test("waiting_merge renders the sign of every task that waits for the owner, stuck conflict renders x-circle, and every task is in one of three groups", () => {
+  expect(signOf(todo({ phase: "waiting_merge", section: "needs_input" }))).toEqual({ state: "help", tone: "waiting" });
   expect(signOf(todo({ phase: "needs_input", section: "needs_input" }))).toEqual({ state: "help", tone: "waiting" });
   expect(signOf(todo({ mode: "lookup", phase: "needs_input", section: "needs_input" }))).toEqual({ state: "check-circle", tone: "waiting" });
   expect(signOf(todo({ phase: "waiting_merge", section: "needs_input", ship: { state: "shipping", at: 1 } }))).toEqual({ state: "turning", tone: "muted" });
@@ -145,7 +145,7 @@ test("retired queued ship state is ignored while shipping and failed remain acti
   expect(mergeState(legacyQueued)).toBe(null);
   expect(taskTone(legacyQueued)).toBe("waiting");
   expect(taskStanding(legacyQueued)).toBe("待合并");
-  expect(signOf(legacyQueued)).toEqual({ state: "git-merge", tone: "waiting" });
+  expect(signOf(legacyQueued)).toEqual({ state: "help", tone: "waiting" });
 
   const shipping = todo({
     phase: "waiting_merge",
@@ -167,7 +167,7 @@ test("retired queued ship state is ignored while shipping and failed remain acti
 });
 
 test("every settled task sign draws the same ring, stroke width, and full colour strength", () => {
-  const states: SignState[] = ["help", "check-circle", "x-circle", "minus-circle", "git-merge"];
+  const states: SignState[] = ["help", "check-circle", "x-circle", "minus-circle"];
   for (const state of states) {
     const strokes: { width: number; alpha: number; hasPath: boolean }[] = [];
     const arcs: number[] = [];

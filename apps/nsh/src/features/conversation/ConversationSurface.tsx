@@ -21,7 +21,7 @@ import { extractChangedFiles } from "../../lib/turn-summary";
 import { type PlacedWork, interleaveCoordinatorWork, projectWorkTrace, type TraceItem, type WorkStep, hasCheckoutWorkStep, oneQuotaNotice, quotaRoleOf, type StepTokenUsage } from "../../lib/work-trace";
 import { activeRun, activeView, artifacts, connectionState, currentConversationId, type currentOarSession, currentTodo, earlierError, earlierLoading, hasEarlierRecords, liveActivity, liveStreamText, loadCurrentMessages, messages, messagesError, messagesLoading, type modelSwitchMarks, oarError, oarLoading, oarRecords, type outboxForConversation, type outboxForWorker, type pendingInputs, retryOfflineMessage, sendingMessage, sendQueuedChiefMessage, sendQueuedTaskThreadInput, settledQuestions, submitMessage, withdrawOfflineMessage, withdrawQueuedChiefMessage, withdrawQueuedTaskThreadInput } from "../../store/app-store";
 import { InlineErrorSlot } from "../../ui/feedback";
-import { Icon } from "../../ui/icons";
+import { QuietLine } from "../../ui/event-divider";
 import { LoadingLine, ShimmerText, SkeletonMessages } from "../../ui/loading";
 import { NoticeCard } from "../../ui/notice-card";
 import { ReplyChips } from "../../ui/reply-chips";
@@ -390,40 +390,13 @@ function OarTranscript(source: OarTranscriptProps) {
         <View class="w-full gap-1.5">
           {props.handoffNode?.()}
           <If when={activeWatchTodo()}>
-            {(watching) => {
-              const w = () => (watching().waitingOn?.on === "watch" ? watching().waitingOn?.watch : undefined);
-              const iconName = () =>
-                w()?.kind === "pr"
-                  ? "git-pull-request"
-                  : w()?.kind === "webhook"
-                    ? "webhook"
-                    : w()?.kind === "script"
-                      ? "terminal"
-                      : "clock";
-              const detail = () => (w()?.kind === "pr" ? t("standing.watchPrHint") : t("standing.watchActiveHint"));
-              return (
-                <View
-                  testID="task-watch-notice"
-                  class="w-full flex-row items-center gap-2 rounded-[10px] border border-foreground/[0.08] bg-foreground/[0.04] px-3 py-1.5"
-                >
-                  <Icon name={iconName()} size={15} tone="muted" />
-                  <Text
-                    testID="task-watch-notice-title"
-                    class="min-w-0 shrink text-[13px] text-foreground"
-                    style={{ numberOfLines: 1 }}
-                  >
-                    {withLatinSpaces(watchStanding(watching()))}
-                  </Text>
-                  <Text
-                    testID="task-watch-notice-detail"
-                    class="min-w-0 flex-1 text-right text-[12px] text-muted-foreground"
-                    style={{ numberOfLines: 1 }}
-                  >
-                    {detail()}
-                  </Text>
-                </View>
-              );
-            }}
+            {(watching) => (
+              <QuietLine
+                testID="task-watch-notice"
+                labelTestID="task-watch-notice-title"
+                label={withLatinSpaces(watchStanding(watching()))}
+              />
+            )}
           </If>
           <TaskLimitLine todo={props.todo} state={props.taskAccount} reason={limitReason} />
         </View>
