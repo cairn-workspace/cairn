@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { todo } from '../src/db/schema.js';
+import { session, todo } from '../src/db/schema.js';
 import { oarStreamStoreOf } from '../src/routes/oar-streams.js';
 import { buildCoordinatorMcpTools } from '../src/runtime/coordinator/oar-coordinator-mcp.js';
 import {
@@ -11,6 +11,27 @@ import { supersedePriorFailedTodos } from '../src/runtime/coordinator/oar-coordi
 import { createTodo } from '../src/runtime/tasks/todos.js';
 import { bootServer, insertMachine, postProject } from './helpers.js';
 
+function seedWorkerSession(
+  srv: Awaited<ReturnType<typeof bootServer>>,
+  args: { id: string; status: 'rate_limited' | 'stopping' | 'active'; machineId?: string | null },
+) {
+  const now = Date.now();
+  srv.db
+    .insert(session)
+    .values({
+      id: args.id,
+      teamId: srv.team.id,
+      kind: 'worker',
+      runtime: 'acp',
+      machineId: args.machineId ?? null,
+      status: args.status,
+      runEpoch: 1,
+      epochCursors: {},
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+}
 describe('oar-coordinator-mcp-dispatch', () => {
   test('supersedes matching failed todos by title without self-superseding or touching unrelated todos', async () => {
     const srv = await bootServer();
@@ -525,6 +546,62 @@ describe('oar-coordinator-mcp-dispatch', () => {
         unsub1();
         unsub2();
       }
+    } finally {
+      srv.dispose();
+    }
+  });
+
+  test('dispatch_task with supersedesTaskId stops and archives a rate_limited prior task', async () => {
+    const srv = await bootServer();
+    try {
+      const projectId = await postProject(srv.app);
+      const pausedTodo = createTodo(srv.svc, {
+        teamId: srv.team.id,
+        projectId,
+        title: 'Quota paused build',
+        spec: 'Fix the failing query and verify',
+        createdBy: null,
+        ownerId: null,
+      });
+      seedWorkerSession(srv, { id: 'sess-paused-dispatch-1', status: 'rate_limited' });
+      srv.db
+        .update(todo)
+        .set({ phase: 'building', latestBuildId: 'sess-paused-dispatch-1' })
+        .where(eq(todo.id, pausedTodo.id))
+        .run();
+
+      const deps = {
+        db: srv.db,
+        teamId: srv.team.id,
+        store: oarStreamStoreOf(srv),
+        machineHub: srv.machineHub,
+        convHub: srv.convHub,
+        hub: srv.hub,
+        user: srv.user,
+        secretBox: srv.secretBox,
+        sessionId: 'chief-test-9459',
+        attachmentsDir: srv.attachmentsDir,
+      };
+      const runtime = createCoordinatorDispatchRuntime(deps);
+      const result = await handleDispatchTask(deps, runtime, {
+        supersedesTaskId: pausedTodo.id,
+        projectId,
+      });
+
+      const replacementId = (result as { todoId?: string }).todoId;
+      expect(replacementId).toBeTruthy();
+      expect(replacementId).not.toBe(pausedTodo.id);
+
+      const pausedAfter = srv.db.select().from(todo).where(eq(todo.id, pausedTodo.id)).get();
+      expect(pausedAfter?.archivedAt).not.toBeNull();
+      expect(pausedAfter?.supersededBy).toBe(replacementId);
+
+      const priorSessionAfter = srv.db
+        .select()
+        .from(session)
+        .where(eq(session.id, 'sess-paused-dispatch-1'))
+        .get();
+      expect(priorSessionAfter?.status).not.toBe('rate_limited');
     } finally {
       srv.dispose();
     }
