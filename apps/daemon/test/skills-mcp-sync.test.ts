@@ -1091,4 +1091,50 @@ describe('sync-v2 daemon engine: stdlib parsers, canonical symlinks, harness MCP
     const fp2 = mod.computeLocalSkillsMcpFingerprint({ homeDir, harnesses: ['claude'] });
     expect(fp2).toBe(fp1);
   });
+
+  it('discovers and fingerprints project .agents/skills once even when .claude/skills symlinks to it', async () => {
+    const mod = await import('../src/sync/index.js');
+    const root = mkdtempSync(join(tmpdir(), 'cairn-project-agents-skills-'));
+    const homeDir = join(root, 'home');
+    const projectDir = join(root, 'repo');
+    const skillDir = join(projectDir, '.agents', 'skills', 'deslopify');
+    mkdirSync(skillDir, { recursive: true });
+    mkdirSync(join(projectDir, '.claude'), { recursive: true });
+    mkdirSync(homeDir, { recursive: true });
+    writeFileSync(
+      join(skillDir, 'SKILL.md'),
+      '---\nname: deslopify\ndescription: Simplify codebase\n---\n# Deslopify\n',
+    );
+    symlinkSync('../.agents/skills', join(projectDir, '.claude', 'skills'));
+
+    const discovered = await mod.discoverLocalSkillsAndMcp({
+      homeDir,
+      projectDir,
+      harnesses: ['claude', 'antigravity'],
+    });
+    const matches = discovered.skills.filter((s) => s.slug === 'deslopify');
+    expect(matches).toHaveLength(1);
+    expect(matches[0]).toMatchObject({
+      slug: 'deslopify',
+      name: 'deslopify',
+      harness: 'shared',
+      scope: 'project',
+    });
+
+    const fpBefore = mod.computeLocalSkillsMcpFingerprint({
+      homeDir,
+      projectDir,
+      harnesses: ['claude', 'antigravity'],
+    });
+    writeFileSync(
+      join(skillDir, 'SKILL.md'),
+      '---\nname: deslopify\ndescription: Simplify codebase v2\n---\n# Deslopify v2\n',
+    );
+    const fpAfter = mod.computeLocalSkillsMcpFingerprint({
+      homeDir,
+      projectDir,
+      harnesses: ['claude', 'antigravity'],
+    });
+    expect(fpAfter).not.toBe(fpBefore);
+  });
 });

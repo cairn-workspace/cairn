@@ -42,6 +42,7 @@ export * from './harnesses/fake-login-matrix.js';
 export {
   CANONICAL_GLOBAL_INSTRUCTIONS_PATH,
   CANONICAL_GLOBAL_SKILL_DIR,
+  CANONICAL_PROJECT_SKILL_DIR,
   HOME_GLOBAL_INSTRUCTIONS_PATH,
   harnessLoadsNativeGlobalInstructions,
   type LocalSessionSourceRoot,

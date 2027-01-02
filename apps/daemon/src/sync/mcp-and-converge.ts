@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   CANONICAL_GLOBAL_SKILL_DIR,
+  CANONICAL_PROJECT_SKILL_DIR,
   ensureAccountInheritedSurfaceLinks,
   OAR_HARNESS_CONFIG_LOCATIONS,
 } from '@cairn/oar-runtime';
@@ -82,6 +83,21 @@ export async function discoverLocalSkillsAndMcp(
     });
   }
 
+  const canonicalProjectSkillRoot = opts.projectDir
+    ? expandConfigPath(CANONICAL_PROJECT_SKILL_DIR, homeDir, opts.projectDir)
+    : null;
+  if (canonicalProjectSkillRoot) {
+    scanSkillRootForDiscovery({
+      dir: canonicalProjectSkillRoot,
+      harness: 'shared',
+      scope: 'project',
+      managedSkills,
+      managedSkillHashes: manifest.skillHashes,
+      seenSkills,
+      skills,
+    });
+  }
+
   for (const harness of harnesses) {
     const loc = OAR_HARNESS_CONFIG_LOCATIONS[harness];
     if (!loc) continue;
@@ -90,6 +106,8 @@ export async function discoverLocalSkillsAndMcp(
       const dir = expandConfigPath(rawDir, homeDir, opts.projectDir);
       if (!dir) continue;
       if (canonicalSkillRoot && resolve(dir) === resolve(canonicalSkillRoot)) continue;
+      if (canonicalProjectSkillRoot && resolve(dir) === resolve(canonicalProjectSkillRoot))
+        continue;
       const scope = rawDir.startsWith('~/') ? 'global' : 'project';
       scanSkillRootForDiscovery({
         dir,

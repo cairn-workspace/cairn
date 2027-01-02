@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CANONICAL_GLOBAL_INSTRUCTIONS_PATH,
   CANONICAL_GLOBAL_SKILL_DIR,
+  CANONICAL_PROJECT_SKILL_DIR,
   HOME_GLOBAL_INSTRUCTIONS_PATH,
   OAR_HARNESS_CONFIG_LOCATIONS,
 } from '../src/harnesses/harness-config-locations.js';
@@ -51,12 +52,17 @@ describe('s290 harness config locations', () => {
     );
   });
 
-  it('exports CANONICAL_GLOBAL_SKILL_DIR and includes antigravity ~/.gemini/skills and opencode jsonc paths before json', () => {
+  it('exports CANONICAL_GLOBAL_SKILL_DIR and CANONICAL_PROJECT_SKILL_DIR, includes antigravity ~/.gemini/skills and .agents/skills, and orders opencode jsonc paths before json', () => {
     expect(CANONICAL_GLOBAL_SKILL_DIR).toBe('~/.agents/skills');
     expect((oarRuntime as Record<string, unknown>).CANONICAL_GLOBAL_SKILL_DIR).toBe(
       '~/.agents/skills',
     );
+    expect(CANONICAL_PROJECT_SKILL_DIR).toBe('.agents/skills');
+    expect((oarRuntime as Record<string, unknown>).CANONICAL_PROJECT_SKILL_DIR).toBe(
+      '.agents/skills',
+    );
     expect(OAR_HARNESS_CONFIG_LOCATIONS.antigravity.skillDirs).toContain('~/.gemini/skills');
+    expect(OAR_HARNESS_CONFIG_LOCATIONS.antigravity.skillDirs).toContain('.agents/skills');
 
     const opencodePaths = OAR_HARNESS_CONFIG_LOCATIONS.opencode.mcpConfigPaths;
     const globalJsoncIdx = opencodePaths.findIndex(

@@ -19,6 +19,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import {
   CANONICAL_GLOBAL_INSTRUCTIONS_PATH,
   CANONICAL_GLOBAL_SKILL_DIR,
+  CANONICAL_PROJECT_SKILL_DIR,
   HOME_GLOBAL_INSTRUCTIONS_PATH,
   OAR_HARNESS_CONFIG_LOCATIONS,
   type OarHarnessMcpConfigLocation,
@@ -394,8 +395,16 @@ export function computeLocalSkillsMcpFingerprint(
 
   const canonicalRoot = expandConfigPath(CANONICAL_GLOBAL_SKILL_DIR, homeDir);
   if (canonicalRoot) {
-    scannedDirs.add(resolve(canonicalRoot));
+    scannedDirs.add(safeRealpath(canonicalRoot) ?? resolve(canonicalRoot));
     fingerprintSkillRoot(canonicalRoot, entries);
+  }
+
+  const canonicalProjectRoot = opts.projectDir
+    ? expandConfigPath(CANONICAL_PROJECT_SKILL_DIR, homeDir, opts.projectDir)
+    : null;
+  if (canonicalProjectRoot) {
+    scannedDirs.add(safeRealpath(canonicalProjectRoot) ?? resolve(canonicalProjectRoot));
+    fingerprintSkillRoot(canonicalProjectRoot, entries);
   }
 
   for (const harness of harnesses) {
@@ -403,10 +412,10 @@ export function computeLocalSkillsMcpFingerprint(
     if (!loc || !isHarnessPresent(loc, homeDir, opts.projectDir)) continue;
 
     for (const rawDir of loc.skillDirs) {
-      if (!rawDir.startsWith('~/')) continue;
+      if (!rawDir.startsWith('~/') && !opts.projectDir) continue;
       const dir = expandConfigPath(rawDir, homeDir, opts.projectDir);
       if (!dir) continue;
-      const resolved = resolve(dir);
+      const resolved = safeRealpath(dir) ?? resolve(dir);
       if (scannedDirs.has(resolved)) continue;
       scannedDirs.add(resolved);
       fingerprintSkillRoot(dir, entries);

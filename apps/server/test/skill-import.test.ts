@@ -1448,4 +1448,118 @@ describe('local-directory import authorization (the source is owner data)', () =
       s.dispose();
     }
   });
+
+  test('auto-resolves single-skill repos under .agents/skills and rejects multi-skill repo roots with candidate names', async () => {
+    const repoRoot = makeRoot();
+    mkdirSync(join(repoRoot, '.agents', 'skills', 'deslopify'), { recursive: true });
+    mkdirSync(join(repoRoot, '.claude'), { recursive: true });
+    writeFileSync(
+      join(repoRoot, '.agents', 'skills', 'deslopify', 'SKILL.md'),
+      skillMd('deslopify', 'Simplify codebase'),
+    );
+    symlinkSync('../.agents/skills', join(repoRoot, '.claude', 'skills'));
+
+    const multiRepoRoot = makeRoot();
+    mkdirSync(join(multiRepoRoot, '.agents', 'skills', 'alpha'), { recursive: true });
+    mkdirSync(join(multiRepoRoot, '.agents', 'skills', 'beta'), { recursive: true });
+    writeFileSync(
+      join(multiRepoRoot, '.agents', 'skills', 'alpha', 'SKILL.md'),
+      skillMd('alpha', 'A'),
+    );
+    writeFileSync(
+      join(multiRepoRoot, '.agents', 'skills', 'beta', 'SKILL.md'),
+      skillMd('beta', 'B'),
+    );
+
+    const s = bootServer({
+      skillImportFetch: async (url) => {
+        const u = String(url);
+        if (u === 'https://api.github.com/repos/octo/single-skill-repo') {
+          return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200 });
+        }
+        if (u === 'https://api.github.com/repos/octo/single-skill-repo/commits/main') {
+          return new Response('a'.repeat(40), { status: 200 });
+        }
+        if (
+          u ===
+          `https://api.github.com/repos/octo/single-skill-repo/git/trees/${'a'.repeat(40)}?recursive=1`
+        ) {
+          return new Response(
+            JSON.stringify({
+              truncated: false,
+              tree: [
+                { path: 'README.md', type: 'blob', size: 10 },
+                { path: '.agents/skills/deslopify/SKILL.md', type: 'blob', size: 80 },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (
+          u ===
+          `https://api.github.com/repos/octo/single-skill-repo/contents/.agents/skills/deslopify/SKILL.md?ref=${'a'.repeat(40)}`
+        ) {
+          return new Response(skillMd('deslopify-gh', 'Simplify codebase'), { status: 200 });
+        }
+        if (u === 'https://api.github.com/repos/octo/multi-skill-repo') {
+          return new Response(JSON.stringify({ default_branch: 'main' }), { status: 200 });
+        }
+        if (u === 'https://api.github.com/repos/octo/multi-skill-repo/commits/main') {
+          return new Response('b'.repeat(40), { status: 200 });
+        }
+        if (
+          u ===
+          `https://api.github.com/repos/octo/multi-skill-repo/git/trees/${'b'.repeat(40)}?recursive=1`
+        ) {
+          return new Response(
+            JSON.stringify({
+              truncated: false,
+              tree: [
+                { path: '.agents/skills/alpha/SKILL.md', type: 'blob', size: 40 },
+                { path: '.agents/skills/beta/SKILL.md', type: 'blob', size: 40 },
+              ],
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response('not found', { status: 404 });
+      },
+    });
+    try {
+      const localRes = await req(s.app, 'POST', `/api/teams/${s.team.id}/skills/import`, {
+        localPath: repoRoot,
+      });
+      expect(localRes.status).toBe(201);
+      const localSkill = skillRecordSchema.parse(await localRes.json());
+      expect(localSkill.id).toBe('deslopify');
+
+      const localMulti = await req(s.app, 'POST', `/api/teams/${s.team.id}/skills/import`, {
+        localPath: multiRepoRoot,
+      });
+      expect(localMulti.status).toBe(400);
+      expect(String(((await localMulti.json()) as { error?: string }).error)).toContain(
+        'multiple skills found',
+      );
+
+      const ghRes = await req(s.app, 'POST', `/api/teams/${s.team.id}/skills/import`, {
+        url: 'https://github.com/octo/single-skill-repo',
+      });
+      expect(ghRes.status).toBe(201);
+      const ghSkill = skillRecordSchema.parse(await ghRes.json());
+      expect(ghSkill.id).toBe('deslopify-gh');
+      expect(readSkillSource(s.skillSourcesPath, 'deslopify-gh')?.ref).toBe(
+        'https://github.com/octo/single-skill-repo/tree/main/.agents/skills/deslopify',
+      );
+
+      const ghMulti = await req(s.app, 'POST', `/api/teams/${s.team.id}/skills/import`, {
+        url: 'https://github.com/octo/multi-skill-repo',
+      });
+      expect(ghMulti.status).toBe(400);
+      expect(String(((await ghMulti.json()) as { error?: string }).error)).toContain(
+        '.agents/skills/alpha',
+      );
+    } finally {
+      s.dispose();
+    }
+  });
 });
